@@ -1163,7 +1163,42 @@ test('model folders persist and GGUF discovery ignores shards, links, adapters a
 import {history as conversations,prompt as systemPrompt} from './history.mjs'
 import {randomUUID} from 'node:crypto'
 import {readdirSync} from 'node:fs'
-const {tableAt,cells}=createRequire(import.meta.url)('./markdown.js')
+const {tableAt,cells,markdownParts,inline}=createRequire(import.meta.url)('./markdown.js')
+
+test('live Markdown previews split bold delimiters and leaves literal code alone',t=>{
+  const node=tag=>({tag,children:[],append(value){this.children.push(value)}})
+  const original=globalThis.document
+  globalThis.document={createElement:node}
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document})
+  for(const [source,label] of [
+    ['между **внешним','внешним'],['между **внешним порядком*','внешним порядком'],
+    ['между **внешним порядком**','внешним порядком'],['между \\*\\*внешним\\*\\*','внешним']
+  ]){
+    const host=node('div')
+    inline(host,source,true)
+    assert.equal(host.children[0],'между ')
+    assert.equal(host.children[1].tag,'strong')
+    assert.deepEqual(host.children[1].children,[label])
+  }
+  const host=node('div')
+  inline(host,'`**literal**` и **без пары',false)
+  assert.equal(host.children[1].textContent,'**literal**')
+  assert.equal(host.children.at(-1),' и **без пары')
+})
+
+test('stream only seals completed paragraphs and fences, leaving partial tables and math editable',()=>{
+  const prefix='## Заголовок\n\n',code='```mermaid\ngraph LR\n\nA-->B\n'
+  for(const tail of [code,code+'``','$$x\n\n+1','\\[x','| A | B |\n|---|---|']){
+    const parts=[...markdownParts(prefix+tail,true)]
+    assert.deepEqual(parts.filter(p=>p.end).map(p=>p.end),[prefix.length])
+    assert.equal(parts.at(-1).type,tail.startsWith('|')?'prose':'pre')
+  }
+  const done=prefix+code+'```'+'$$x+1$$\\[a\\]'
+  const parts=[...markdownParts(done,true)]
+  assert.deepEqual(parts.map(p=>p.type),['prose','mermaid','math','math'])
+  assert.equal(parts.at(-1).end,done.length)
+  assert.deepEqual(parts,[...markdownParts(done,false)])
+})
 
 test('only relevant questions opt into formatting hints',()=>{
   for(const q of ['Привет','Какая разница между RS-232 и RS-485?', 'Расскажи про график работы']){

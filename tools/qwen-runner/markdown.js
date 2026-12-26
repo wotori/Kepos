@@ -1,6 +1,6 @@
 // The input is model output. Build DOM nodes, never interpret HTML.
-function inline(host,line){
-  const re=/\\\((.+?)\\\)|(?<![\\$])\$(?!\s)([^$\n]*?\S)\$(?![\d$])|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g
+function inline(host,line,live=false){
+  const re=/\\\((.+?)\\\)|(?<![\\$])\$(?!\s)([^$\n]*?\S)\$(?![\d$])|(\*\*|\\\*\\\*)([^*\n]+?)\3|`([^`\n]+)`/g
   let i=0
   for(const m of line.matchAll(re)){
     host.append(line.slice(i,m.index))
@@ -12,13 +12,23 @@ function inline(host,line){
       else formatMath(host,source,false)
     }else{
       const el=document.createElement(m[3]?'strong':'code')
-      if(m[3])inline(el,m[3])
-      else el.textContent=m[4]
+      if(m[3])inline(el,m[4])
+      else el.textContent=m[5]
       host.append(el)
     }
     i=m.index+m[0].length
   }
-  host.append(line.slice(i))
+  const rest=line.slice(i)
+  // Preview an open span only on the line still being typed. Never add
+  // synthetic delimiters to the source used for history or the next turn.
+  const open=live&&rest.match(/(\*\*|\\\*\\\*)([^*\n]*?)(?:\\?\*)?$|`([^`\n]*)$/)
+  if(open){
+    host.append(rest.slice(0,open.index))
+    const el=document.createElement(open[1]?'strong':'code')
+    if(open[1])inline(el,open[2])
+    else el.textContent=open[3]
+    host.append(el)
+  }else host.append(live?rest.replace(/(?:\\?\*|``)$/,''):rest)
 }
 
 function cells(line){
@@ -49,7 +59,7 @@ function tableAt(lines,index){
   const align=sep.map(s=>s.endsWith(':')?s.startsWith(':')?'center':'right':'left')
   return {head,rows,align}
 }
-function prose(node,s){
+function prose(node,s,live=false){
   // Some models flatten the header, separator and rows into a single line.
   const lines=s.split('\n').flatMap(line=>{
     if(/^\s*\|.*\|\s+\|\s*:?-{3,}/.test(line)){
@@ -60,7 +70,7 @@ function prose(node,s){
   })
   let afterTable=false
   for(let i=0;i<lines.length;i++){
-    const line=lines[i],data=tableAt(lines,i)
+    const line=lines[i],data=tableAt(lines,i),last=live&&i===lines.length-1
     if(i&&!data&&!afterTable)node.append('\n')
     afterTable=!!data
     if(data){
@@ -84,9 +94,9 @@ function prose(node,s){
     }else if(/^#{1,6}\s+/.test(line)){
       const title=document.createElement('strong')
       title.className='heading'
-      inline(title,line.replace(/^#{1,6}\s+/,''))
+      inline(title,line.replace(/^#{1,6}\s+/,''),last)
       node.append(title)
-    }else inline(node,line.replace(/^[-*] /,'• '))
+    }else inline(node,line.replace(/^[-*] /,'• '),last)
   }
 }
 
@@ -118,19 +128,45 @@ if(typeof window!=='undefined')window.addEventListener('message',event=>{
   }else if(Number.isFinite(event.data?.height))frame.height=Math.min(1600,Math.max(36,event.data.height))
 })
 
-function formatted(node,text){
-  node.replaceChildren()
-  text=text.replace(/\r\n/g,'\n')
-  let offset=0
-  const blocks=/```([^\n]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]/g
-  for(const match of text.matchAll(blocks)){
-    prose(node,match.input.slice(offset,match.index))
-    offset=match.index+match[0].length
-    const lang=(match[1]||'').trim().toLowerCase()
-    if(match[2]===undefined||['tex','math','latex'].includes(lang)){
-      formatMath(node,(match[2]||match[3]||match[4]||'').trim(),true)
-    }else if(lang==='plot'){
-      const expr=match[2].trim()
+// A blank line outside a block or a closing fence seals a prefix. The last
+// paragraph stays editable: the following line may turn it into a table.
+function* markdownParts(text,live){
+  let start=0,match
+  const markers=/```|\$\$|\\\[|\n\n/g
+  while((match=markers.exec(text))){
+    const mark=match[0]
+    if(mark==='\n\n'){
+      yield {type:'prose',value:text.slice(start,markers.lastIndex),end:markers.lastIndex}
+      start=markers.lastIndex
+      continue
+    }
+    const fence=mark==='```',close=mark==='\\['?'\\]':mark
+    const from=fence?text.indexOf('\n',markers.lastIndex)+1:markers.lastIndex
+    const to=from?text.indexOf(close,from):-1
+    if(to<0&&!live&&(!fence||!from))continue
+    if(match.index>start)yield {type:'prose',value:text.slice(start,match.index)}
+    if(to<0){
+      // Keep unfinished code and display math inert, including plot/Mermaid.
+      yield {type:'pre',value:from?text.slice(from):''}
+      return
+    }
+    const lang=fence?text.slice(markers.lastIndex,from).trim().toLowerCase():'math'
+    const type=['tex','math','latex'].includes(lang)?'math':
+      ['plot','mermaid'].includes(lang)?lang:'pre'
+    start=markers.lastIndex=to+close.length
+    yield {type,value:text.slice(from,to),end:start}
+  }
+  if(start<text.length)yield {type:'prose',value:text.slice(start),live}
+}
+
+function drawMarkdown(node,text,live=false){
+  let offset=0,count=0
+  for(const part of markdownParts(text,live)){
+    const {type,value}=part
+    if(type==='prose')prose(node,value,part.live)
+    else if(type==='math')formatMath(node,value.trim(),true)
+    else if(type==='plot'){
+      const expr=value.trim()
       const b=document.createElement('button')
       b.className='plot-button'
       b.textContent='↗  Построить график   ·   '+expr.slice(0,100)
@@ -138,11 +174,84 @@ function formatted(node,text){
       node.append(b)
     }else{
       const pre=document.createElement('pre')
-      pre.textContent=match[2].trimEnd()
-      if(lang==='mermaid')diagram(node,pre)
+      pre.textContent=value.trimEnd()
+      if(type==='mermaid')diagram(node,pre)
       else node.append(pre)
     }
+    if(part.end){offset=part.end;count=node.childNodes.length}
   }
-  prose(node,text.slice(offset))
+  return {offset,count}
 }
-if(typeof module!=='undefined')module.exports={cells,tableAt}
+
+function formatted(node,text){
+  node.replaceChildren()
+  drawMarkdown(node,text.replace(/\r\n/g,'\n'))
+}
+
+// Keep existing text nodes for selections, even inside a growing span or table.
+function patchTail(node,old,next){
+  for(const child of [...next.childNodes]){
+    if(!old){node.append(child);continue}
+    const sibling=old.nextSibling
+    if(!old.isEqualNode(child)){
+      if(old.nodeType===3&&child.nodeType===3&&child.data.startsWith(old.data))
+        old.appendData(child.data.slice(old.length))
+      else if(old.nodeType===1&&old.cloneNode(false).isEqualNode(child.cloneNode(false))&&
+              !old.matches('iframe,button,math,details'))
+        patchTail(old,old.firstChild,child)
+      else old.replaceWith(child)
+    }
+    old=sibling
+  }
+  while(old){const sibling=old.nextSibling;old.remove();old=sibling}
+}
+
+function markdownStream(node){
+  let tail='',last=null,frame=null
+  function paint(live){
+    frame=null
+    tail=tail.replace(/\r\n/g,'\n')
+    const next=document.createDocumentFragment()
+    const {offset,count}=drawMarkdown(next,tail,live)
+    patchTail(node,last?last.nextSibling:node.firstChild,next)
+    tail=tail.slice(offset)
+    // A failed diagram may remove its iframe, so use a node, not an index.
+    for(let i=0;i<count;i++)last=last?last.nextSibling:node.firstChild
+  }
+  return {
+    append(chunk){
+      tail+=chunk
+      if(frame===null)frame=requestAnimationFrame(()=>paint(true))
+    },
+    finish(){
+      if(frame!==null)cancelAnimationFrame(frame)
+      paint(false)
+    }
+  }
+}
+
+async function readAnswer(response,node,onText){
+  const renderer=markdownStream(node)
+  let pending='',answer='',saved
+  try{
+    for await(const chunk of response.body.pipeThrough(new TextDecoderStream())){
+      const lines=(pending+chunk).split('\n')
+      pending=lines.pop()
+      for(const line of lines){
+        const event=JSON.parse(line)
+        if(event.error)throw Error(event.error)
+        if(event.id)saved=event
+        if(event.text){
+          if(!answer)onText?.()
+          answer+=event.text
+          renderer.append(event.text)
+        }
+      }
+    }
+    if(!saved)throw Error('Ответ прерван.')
+    return {answer,saved}
+  }finally{
+    renderer.finish()
+  }
+}
+if(typeof module!=='undefined')module.exports={cells,tableAt,markdownParts,inline,readAnswer}

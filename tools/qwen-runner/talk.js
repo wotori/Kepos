@@ -595,25 +595,14 @@ document.querySelector('form').onsubmit=async e=>{
  feed.scrollTop=feed.scrollHeight
  notice.textContent='Модель готовит ответ…'
  try{
-  let pending=''
-  for await(const chunk of res.body.pipeThrough(new TextDecoderStream())){
-   const lines=(pending+chunk).split('\n')
-   pending=lines.pop()
-   for(const line of lines){
-    const event=JSON.parse(line)
-    if(event.error)throw Error(event.error)
-    if(event.id)saved=event
-    if(event.text){out.append(event.text);notice.textContent=''}
-   }
-  }
-  if(!saved)throw Error('Ответ прерван.')
+  const result=await readAnswer(res,out,()=>{notice.textContent=''})
+  saved=result.saved
   current=saved.id
   turn.id=own.dataset.at=out.dataset.at=saved.turn
-  turn.answer=out.textContent
+  turn.answer=result.answer
   if(selected?.at==='pending')selected.at=saved.turn
   chat??={id:current,branches:[],turns:[],notes:[]}
   chat.turns.push(turn)
-  formatted(out,turn.answer)
   await refresh()
  }catch(err){
   out.append(' [не сохранено]')

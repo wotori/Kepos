@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.1 — 2026-12-26
+
+- Kepos now formats Markdown during generation. Bold text and inline code appear as they arrive. Tables, formulas and diagrams render once their structure is known. The original answer remains available for history and follow-up questions.
+- Finished paragraphs keep their DOM nodes while the answer grows so reading, selecting a quote and adding a note work during streaming.
+
 ## 0.30.0 — 2026-12-26
 
 - The local conversation app is now **Kepos**, with an olive-branch K, a new welcome screen and a local SVG tab icon. The mark adapts to all four themes.

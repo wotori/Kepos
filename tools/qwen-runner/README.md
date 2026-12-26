@@ -79,7 +79,9 @@ Hover the question rail on the right to preview and click to jump. Streaming doe
 not follow the bottom. Use the swatches or the **Тема** menu below the history
 tree to switch between OLED, classic green, graphite and light. The selection
 persists across launches and applies to the graphs and diagram backgrounds.
-Markdown tables and plain measurements are supported. Fenced Mermaid diagrams use
+Kepos renders Markdown during streaming, including headings, bold text, code,
+tables and plain measurements. Formulas and diagrams wait for closing delimiters.
+The history file retains the original source. Fenced Mermaid diagrams use
 a sandboxed frame, strict mode and an existing local runtime from a global npm
 installation or the VS Code Mermaid extension bundle. Source remains available
 when rendering fails. Ordinary chat prompts contain no graph or diagram examples.
