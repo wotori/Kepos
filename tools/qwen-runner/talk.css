@@ -149,3 +149,24 @@ blockquote{margin:10px 0 18px;padding:3px 12px;border-left:2px solid var(--soft)
  dialog{padding:14px}
  .row{gap:6px}.row select{max-width:90%}
 }
+#ram{max-width:590px}
+#ram .actions{justify-content:space-between}
+#ram p{font-size:13px;margin-top:6px}
+#residents{display:grid;gap:10px;margin:18px 0}
+.resident{padding:12px 16px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow-wrap:anywhere}
+.resident strong{display:block;margin:7px 0}
+.resident button{padding:6px 11px}
+.resident .reason,#memoryStatus{color:var(--ink)}
+#ram #memoryStatus{white-space:pre-line;overflow-wrap:anywhere;margin-top:12px}
+#ram .permit{display:flex;gap:9px;align-items:center;margin:19px 0;font-size:14px}
+#ram input{flex:none;min-width:0;width:17px;height:17px;margin:0}
+progress{appearance:none;display:block;background:var(--line);height:7px;width:100%;border:none;border-radius:5px;overflow:hidden;margin:13px 0 9px}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--accent);border-radius:5px}
+progress::-moz-progress-bar{background:var(--accent);border-radius:5px}
+#loaded{font:12px var(--mono);margin-left:4px;color:var(--dim)}
+@media(max-width:640px){
+ header{gap:4px;padding:8px}
+ header button{padding:6px 7px;font-size:12px}
+ #count,#loaded{margin-left:1px}
+}

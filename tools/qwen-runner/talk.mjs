@@ -11,6 +11,7 @@ import {available,streamChat} from './local.mjs'
 
 import {history} from './history.mjs'
 import {diagramAssets} from './diagrams.mjs'
+import {memoryService,needsConfirmation} from './memory.mjs'
 
 const assets=new Map(['math.js','talk.js','markdown.js','diagram.js','talk.css'].map(name=>
   ['/'+name,readFileSync(new URL('./'+name,import.meta.url))]))
@@ -26,7 +27,7 @@ function mathRenderer() {
 assets.set('/katex.js',mathRenderer())
 const page=readFileSync(new URL('./talk.html',import.meta.url))
 
-export function conversationServer(dir,generate=streamChat,launcher='') {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService()) {
   const canLaunch=()=>isAbsolute(launcher)&&lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
   let opened=0
   mkdirSync(dir,{mode:0o700,recursive:true})
@@ -67,7 +68,7 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
     }
     if(req.method!=='POST'||req.headers.origin!==address()||req.headers['x-session']!==token)
       return send(403,{})
-    last=Date.now()
+    if(req.url!=='/memory')last=Date.now()
     try {
       let raw=''
       req.setEncoding('utf8')
@@ -80,24 +81,38 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
       if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
-      if(req.url==='/unload'&&!busy) {models.stop();return send(200,{})}
-      if(req.url==='/load'&&!busy) {
-        try {await models.start(id);return send(202,{})}
-        catch(e) {return send(200,{error:e.message==='occupied'?'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':'Проверьте файл и установку llama-server.'})}
-      }
-      if(req.url==='/list') return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch()})
-      if(req.url==='/start'&&canLaunch()&&Date.now()-opened>120000) {
-        if((await available()).some(m=>m.id==='llama')) return send(200,{})
-        opened=Date.now()
-        spawn('/usr/bin/open',[launcher],{stdio:'ignore'})
-        return send(202,{})
-      }
-      if(req.url!=='/send'||typeof question!=='string'||!question.trim()||question.length>8000||
-         typeof model!=='string'||model.length>170) return send(400,{})
-      if(busy) return send(409,{})
-      const {messages,finish}=chats.begin(data)
+      if(req.url==='/memory')return send(200,{...await memory.snapshot(),busy})
+      if(req.url==='/list')return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch()})
+      if(!['/release','/load','/start','/send'].includes(req.url))return send(400,{})
+      if(busy)return send(409,{})
       busy=true
-      try {
+      try{
+        if(req.url==='/release'){
+          if(data.confirm!==true||typeof data.key!=='string'||typeof id!=='string')return send(400,{})
+          try{
+            await memory.release(data)
+            if(id==='llama')opened=0
+            return send(200,{})
+          }catch(error){return send(200,{error:error.message})}
+        }
+        const load=req.url==='/load'||req.url==='/start'
+        const switching=load||typeof model==='string'&&model.startsWith('ollama:')
+        if(switching&&data.allowMultiple!==true&&needsConfirmation(await memory.snapshot(),load?'llama':model))
+          return send(412,{})
+
+        if(req.url==='/load') {
+          try {await models.start(id);return send(202,{})}
+          catch(e) {return send(200,{error:e.message==='occupied'?'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':'Проверьте файл и установку llama-server.'})}
+        }
+        if(req.url==='/start'&&canLaunch()&&Date.now()-opened>120000) {
+          if((await available()).some(m=>m.id==='llama')) return send(200,{})
+          opened=Date.now()
+          spawn('/usr/bin/open',[launcher],{stdio:'ignore'})
+          return send(202,{})
+        }
+        if(req.url!=='/send'||typeof question!=='string'||!question.trim()||question.length>8000||
+           typeof model!=='string'||model.length>170) return send(400,{})
+        const {messages,finish}=chats.begin(data)
         const cancel=new AbortController()
         res.once('close',()=>cancel.abort())
         const signal=AbortSignal.any([cancel.signal,AbortSignal.timeout(300000)])

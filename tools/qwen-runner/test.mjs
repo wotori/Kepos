@@ -1070,7 +1070,7 @@ test('conversation server binds to loopback, requires origin and token, remember
     if(model==='broken') throw Error('offline')
     emit('one')
     emit(' two')
-  })
+  },'',{snapshot:async()=>({rows:[]})})
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   t.after(()=>{server.close();server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
   const {origin,hash}=new URL(url())
@@ -1213,4 +1213,98 @@ test('diagram documents are sandboxed, edits require the session and theme survi
       assert.deepEqual(await (await post('/theme',i?{}:{theme:'light'})).json(),{theme:'light'})
     }finally{app.server.close();app.server.closeAllConnections()}
   }
+})
+
+import {memoryService,parseProcesses,describeMemory,needsConfirmation} from './memory.mjs'
+
+function memoryFixture(){
+  const home='/Users/example',listeners='p4321\nf3\nn127.0.0.1:8080\n'
+  const table=' 4321  501 7168 Sat Dec 26 12:31:28 2026    '+home+'/Documents/Models/Qwen/llama-cpp/bin/llama-server'
+  const fake={home,listeners,table,procs:parseProcesses(table,listeners,501,home),killed:[],requests:[],
+    slots:[{is_processing:false}],models:[{name:'gemma:4b',size:10,digest:'one'}]}
+  fake.service=memoryService({
+    inspect:async()=>fake.procs,terminate:pid=>{fake.killed.push(pid);fake.procs=[]},wait:async()=>{},
+    request:async(path,body)=>{
+      if(path==='/v1/models')return {data:fake.procs.length?[{id:'qwen-00001-of-00002.gguf',meta:{size:600}}]:[]}
+      if(path==='/slots')return fake.slots
+      if(path==='/api/ps')return {models:fake.models}
+      if(path==='/api/generate'){
+        fake.requests.push(body)
+        fake.models=[]
+        return {done:true}
+      }
+      throw Error('route')
+    }
+  })
+  return fake
+}
+
+test('memory snapshot distinguishes weights from resident memory and checks listener ownership',async()=>{
+  const {service,procs,table,listeners,home}=memoryFixture()
+  const state=await service.snapshot()
+  assert.deepEqual(state.rows.map(r=>[r.name,r.bytes,r.weights]),[['qwen',7168*1024,600],['gemma:4b',10,undefined]])
+  assert.equal(procs[0].trusted,true)
+  assert.equal(procs[0].listener,true)
+  assert.deepEqual(parseProcesses(table,listeners,777,home),[])
+  assert.equal(parseProcesses(table,listeners.replace('127.0.0.1','*'),501,home)[0].listener,false)
+  assert.equal(parseProcesses(table.replace(home,'/tmp'),listeners,501,home)[0].trusted,false)
+  assert.equal(needsConfirmation(state,'ollama:gemma:4b'),false)
+  assert.equal(needsConfirmation(state,'ollama:other'),true)
+  assert.match(describeMemory(state),/make unload MODEL=llama/)
+  assert.match(describeMemory(state),/make unload MODEL=ollama:gemma:4b/)
+})
+
+test('unload refuses changed, unverified and busy processes, including a race after the snapshot',async()=>{
+  const f=memoryFixture(),{service}=f
+  const [row]=(await service.snapshot()).rows
+  await assert.rejects(service.release({id:'llama',key:'stale'}))
+  f.slots=[{is_processing:true}]
+  await assert.rejects(service.release(row),/занята/)
+  f.slots=[]
+  await assert.rejects(service.release(row),/подтвердить/)
+  f.slots=[{is_processing:false}]
+  f.procs[0].trusted=false
+  await assert.rejects(service.release(row))
+  f.procs[0].trusted=true
+  let checks=0
+  Object.defineProperty(f,'procs',{get(){
+    return parseProcesses(f.table.replace('12:31:28',++checks>=3?'12:31:29':'12:31:28'),f.listeners,501,f.home)
+  }})
+  await assert.rejects(service.release(row),/изменился/)
+  assert.deepEqual(f.killed,[])
+})
+
+test('unload accepts only currently loaded local targets, waits for removal and ignores client PID',async()=>{
+  const f=memoryFixture()
+  const [llama,ollama]=(await f.service.snapshot()).rows
+  await f.service.release({...llama,pid:99999})
+  assert.deepEqual(f.killed,[4321])
+  await assert.rejects(f.service.release(llama))
+  f.models[0].remote_host='remote'
+  await assert.rejects(f.service.release(ollama))
+  delete f.models[0].remote_host
+  await f.service.release(ollama)
+  await assert.rejects(f.service.release(ollama))
+  assert.deepEqual(f.requests,[{model:'gemma:4b',keep_alive:0,stream:false}])
+  assert.deepEqual((await f.service.snapshot()).rows,[])
+})
+
+test('memory endpoint requires confirmation and blocks accidental second loads before generation',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-ram-'))
+  const fake=memoryFixture()
+  const app=conversationServer(dir,undefined,'',fake.service)
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+  t.after(()=>{app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin,hash}=new URL(app.url())
+  const post=(route,body,token=hash.slice(1))=>fetch(origin+route,{method:'POST',
+    headers:{Origin:origin,'X-Session':token},body:JSON.stringify(body)})
+  const [llama]=(await (await post('/memory',{})).json()).rows
+  assert.equal((await post('/release',{...llama,confirm:true},'')).status,403)
+  assert.equal((await post('/release',llama)).status,400)
+  assert.equal((await post('/send',{question:'hello',model:'ollama:unloaded'})).status,412)
+  assert.deepEqual(fake.killed,[])
+  assert.equal((await post('/release',{...llama,confirm:true})).status,200)
+  assert.deepEqual(fake.killed,[4321])
+  assert.equal((await post('/load',{id:'unknown'})).status,412)
+  assert.equal((await post('/start',{})).status,412)
 })

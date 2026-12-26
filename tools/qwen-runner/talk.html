@@ -23,6 +23,7 @@
  <button id="refresh" class="icon" title="Обновить список моделей" aria-label="Обновить список моделей">↻</button>
  <button id="start" hidden>Запустить Qwen</button>
  <div class="spacer"></div>
+ <button id="memory">Память <span id="loaded">…</span></button>
  <button id="graphs">Графики</button>
  <button id="settings" aria-label="Настройки моделей">Настройки</button>
  <button id="notes" aria-controls="notebook" aria-expanded="false">Заметки <span id="count">0</span></button>
@@ -66,6 +67,16 @@
  <p id="feedback" role="status"></p>
  <div class="actions"><button id="remove">Удалить</button><button id="cancel">Отмена</button><button id="apply"></button></div>
 </dialog>
+<dialog id="ram">
+ <div class="row"><h2>Модели в памяти</h2><button class="close icon" aria-label="Закрыть">✕</button></div>
+ <strong id="capacity"></strong>
+ <p id="services"></p>
+ <div id="residents"></div>
+ <p id="estimate">Шкала показывает долю от объёма ОЗУ. Для llama.cpp указан RSS процесса без части буферов GPU. Размер весов приведён отдельно. Данные Ollama получены от её сервера.</p>
+ <label class="permit"><input type="checkbox" id="multiple"> Разрешить загрузку нескольких моделей в этой вкладке</label>
+ <div class="actions"><button id="rescan">Обновить</button><button id="releaseAll" disabled>Выгрузить все</button></div>
+ <p id="memoryStatus" role="status"></p>
+</dialog>
 <dialog id="preferences">
  <div class="row"><h2>Локальные модели</h2><button class="close" aria-label="Закрыть">✕</button></div>
  <strong>Ollama</strong>
@@ -75,9 +86,9 @@
  <textarea rows="4" id="roots" spellcheck="false"></textarea>
  <div class="row"><button id="save">Сохранить и обновить</button><button id="defaults">По умолчанию</button></div>
  <p id="folderStatus" role="status"></p>
- <div class="row"><strong id="fileCount"></strong><button id="unload" hidden>Выгрузить модель</button></div>
+ <div class="row"><strong id="fileCount"></strong><button id="inspectRam">Модели в памяти</button></div>
  <div id="files"></div>
- <p>Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Другие серверы DevOS не останавливает. Для моделей с адаптером используйте их штатный запуск.</p>
+ <p>Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Выгрузить работающую модель можно в панели «Память». Для моделей с адаптером используйте их штатный запуск.</p>
 </dialog>
 <dialog id="math">
  <div class="row"><h2>Математика</h2>

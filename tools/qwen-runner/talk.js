@@ -9,6 +9,11 @@ el('graphs').onclick=()=>openMath()
 for(const btn of document.querySelectorAll('dialog .close'))btn.onclick=()=>btn.closest('dialog').close()
 async function api(path,data={},signal){
  const res=await fetch(path,{method:'POST',headers:{'X-Session':token,'Content-Type':'application/json'},body:JSON.stringify(data),signal})
+ if(res.status===412){
+  const message='В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.'
+  openMemory(message)
+  throw Error(message)
+ }
  if(res.status===409) throw Error('Уже идёт генерация в другой вкладке.')
  if(res.status===422) throw Error('Беседа заполнена. Начните новую.')
  if(!res.ok) throw Error('Снова откройте «Беседу» из DevOS.')
@@ -26,7 +31,6 @@ async function settings(roots){
   defaultRoots=s.defaults
   el('ollamaRoot').textContent=s.ollama
   el('roots').value=s.roots.join('\n')
-  el('unload').hidden=!s.owned
   el('fileCount').textContent='Найдено моделей GGUF · '+s.models.length
   el('files').replaceChildren(...s.models.map(m=>{
     const button=document.createElement('button')
@@ -37,11 +41,11 @@ async function settings(roots){
     button.onclick=async()=>{
       if(active){model.value='llama';el('preferences').close();return}
       try{
-        const result=await (await api('/load',{id:m.id})).json()
+        const result=await (await api('/load',{id:m.id,...loadPolicy()})).json()
         if(result.error){line.textContent=result.error;return}
         el('preferences').close()
         await waitForModel()
-      }catch(err){line.textContent='Дождитесь окончания генерации.'}
+      }catch(err){line.textContent=err.message}
     }
     return button
   }))
@@ -51,15 +55,7 @@ async function settings(roots){
 el('settings').onclick=()=>{el('preferences').showModal();settings()}
 el('save').onclick=()=>settings(el('roots').value.split('\n').map(s=>s.trim()).filter(Boolean))
 el('defaults').onclick=()=>{el('roots').value=defaultRoots.join('\n')}
-el('unload').onclick=async()=>{
- try{
-  await api('/unload')
-  await new Promise(r=>setTimeout(r,1200))
-  await refresh()
-  await settings()
- }catch{el('folderStatus').textContent='Дождитесь окончания генерации.'}
-}
-el('start').onclick=async()=>{try{await api('/start');await waitForModel()}catch(e){showError(e)}}
+el('start').onclick=async()=>{try{await api('/start',loadPolicy());await waitForModel()}catch(e){showError(e)}}
 async function waitForModel(){
  el('start').disabled=true
  try{
@@ -157,6 +153,7 @@ function tree(){
 }
 async function refresh(){
  try{
+  pollMemory()
   const data=await json('/list')
   el('start').hidden=!data.canLaunch||data.models.some(m=>m.id==='llama')
   const old=model.value
@@ -164,6 +161,11 @@ async function refresh(){
   if(data.models.some(m=>m.id===old))model.value=old
   if(!model.value)notice.textContent='Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   sessions=data.chats
+  const session=sessions.find(s=>s.id===current)
+  if(current&&!controller&&(!session||branch!=='root'&&!session.branches.some(b=>b.id===branch))){
+   clear()
+   notice.textContent='Эта беседа или ветка удалена.'
+  }
   theme(data.theme)
   tree()
  }catch(e){showError(e)}
@@ -231,7 +233,9 @@ el('refresh').onclick=()=>{notice.textContent='';refresh()}
 
 // Sidebar actions share a keyboard-accessible editor and explicit removal step.
 const action=el('action'),value=el('value'),apply=el('apply')
+let editorId=0
 function editor({title,caption='',quote='',initial='',max=100,label,submit,remove}){
+ const serial=++editorId
  el('actionTitle').textContent=title
  el('snippet').textContent=quote
  el('snippet').hidden=!quote
@@ -250,9 +254,9 @@ function editor({title,caption='',quote='',initial='',max=100,label,submit,remov
   apply.disabled=true
   try{
    await submit(value.value.trim())
-   action.close()
-  }catch(e){el('feedback').textContent=e.message}
-  finally{apply.disabled=false}
+   if(serial===editorId)action.close()
+  }catch(e){if(serial===editorId)el('feedback').textContent=e.message}
+  finally{if(serial===editorId)apply.disabled=false}
  }
  if(!action.open)action.showModal()
  if(max){value.focus();value.select()}
@@ -263,6 +267,8 @@ value.onkeydown=e=>{
 }
 el('cancel').onclick=()=>action.close()
 action.onclose=()=>{
+ if(action.open)return
+ editorId++
  for(const id of ['snippet','caption','feedback'])el(id).textContent=''
  value.value=''
  apply.onclick=el('remove').onclick=null
@@ -292,6 +298,7 @@ function manage(id,key,title){
       else if(branch!=='root'&&!data.branches.some(b=>b.id===branch))render(data)
       else chat.branches=data.branches
      }
+     for(const code of collapsed)if(code.startsWith(id))collapsed.delete(code)
      sessions=sessions.filter(item=>item.id!==id)
      tree()
      await refresh()
@@ -342,6 +349,7 @@ function locate(){
  const users=feed.querySelectorAll('article.user'),top=feed.getBoundingClientRect().top+40
  let n=0
  for(let i=0;i<users.length&&users[i].getBoundingClientRect().top<top;i++)n=i
+ if(el('bottom').hidden&&feed.scrollTop>0)n=users.length-1
  const map=el('map')
  const prev=map.querySelector('.active'),next=map.children[n]
  if(next&&prev!==next){
@@ -452,8 +460,9 @@ function fromSelection(n,config,submit,wait=false){
  editor({...config,quote:n.quote,submit:async text=>{
    if((wait||anchor.at==='pending')&&pending){
     el('feedback').textContent='Сохраню после окончания ответа…'
+    const serial=editorId
     const saved=await pending
-    if(!action.open)return
+    if(!action.open||editorId!==serial)return
     if(anchor.at==='pending'){
      if(!saved)throw Error('Ответ не сохранён. Скопируйте заметку перед закрытием.')
      anchor.at=saved.turn
@@ -505,14 +514,23 @@ document.querySelector('form').onsubmit=async e=>{
  const question=input.value.trim()
  if(!question)return
  if(!model.value){notice.textContent='Сначала выберите локальную модель.';return}
- const data={question,model:model.value,...active()}
+ const data={question,model:model.value,...active(),...loadPolicy()}
  opening++
  controller=new AbortController()
  let resolveTurn,saved
  stream=new Promise(resolve=>{resolveTurn=resolve})
  sending(true)
- input.value=''
- input.style.height=''
+ notice.textContent='Проверяю модель…'
+ let res
+ try{res=await api('/send',data,controller.signal)}
+ catch(err){
+  controller=stream=null
+  sending(false)
+  resolveTurn()
+  showError(err)
+  return
+ }
+ if(input.value.trim()===question){input.value='';input.style.height=''}
  if(!el('fork').hidden){
    const origin=element('div','wrap origin')
    el('fork').firstChild.textContent='ВЕТКА'
@@ -526,7 +544,6 @@ document.querySelector('form').onsubmit=async e=>{
  feed.scrollTop=feed.scrollHeight
  notice.textContent='Модель готовит ответ…'
  try{
-  const res=await api('/send',data,controller.signal)
   let pending=''
   for await(const chunk of res.body.pipeThrough(new TextDecoderStream())){
    const lines=(pending+chunk).split('\n')
@@ -562,6 +579,85 @@ document.querySelector('form').onsubmit=async e=>{
   resolveTurn(saved)
  }
 }
+const ram=el('ram'),ramStatus=el('memoryStatus')
+let pulse=null,scanning=0,releasing=false
+function formatSize(bytes){
+ return bytes?(bytes/2**30).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' ГиБ':'нет данных'
+}
+function loadPolicy(){
+ return {allowMultiple:el('multiple').checked}
+}
+function openMemory(message=''){
+ if(!ram.open)ram.showModal()
+ ramStatus.textContent=message
+ pollMemory()
+ clearInterval(pulse)
+ pulse=setInterval(()=>{if(!releasing&&!action.open)pollMemory()},5000)
+}
+function confirmRelease(rows){
+ editor({title:rows.length>1?'Выгрузить модели?':'Выгрузить модель?',max:0,
+  quote:rows.map(r=>r.name).join('\n'),label:'Выгрузить',
+  caption:'Файлы останутся на диске. '+(rows.some(r=>r.id==='llama')?'Для llama.cpp завершится сервер на порту 8080. ':'')+
+   'Убедитесь, что другие программы не используют эти модели.',
+  submit:async()=>{
+    releasing=true
+    const report=[]
+    try{
+      for(const {id,key,name} of rows){
+        el('feedback').textContent='Выгружаю '+name+'…'
+        try{
+          const data=await json('/release',{id,key,confirm:true})
+          report.push(name+' · '+(data.error||'выгружена'))
+        }catch(e){report.push(name+' · '+e.message)}
+      }
+      ramStatus.textContent=report.join('\n')
+      await refresh()
+      await pollMemory()
+    }finally{releasing=false}
+  }})
+}
+async function pollMemory(){
+ const seq=++scanning
+ try{
+  const state=await json('/memory')
+  if(seq!==scanning)return
+  const {rows,ollama,llama,total}=state
+  const partial=!state.processes||[ollama,llama].includes('unknown')
+  el('loaded').textContent=partial?(rows.length?rows.length+'+':'?'):rows.length
+  if(!ram.open)return
+  const status={online:'в сети',offline:'выключен',unknown:'нет данных'}
+  el('capacity').textContent='ОЗУ '+formatSize(total)+'  ·  '+(partial?'обнаружено ':'в памяти ')+rows.length
+  el('services').textContent='Сервер llama.cpp '+status[llama]+'   ·   Сервер Ollama '+status[ollama]+(state.processes?'':'   ·   процессы недоступны')
+  const targets=rows.filter(r=>!r.reason)
+  el('releaseAll').disabled=state.busy||!targets.length
+  el('releaseAll').onclick=()=>confirmRelease(targets)
+  const list=el('residents')
+  list.replaceChildren()
+  if(!rows.length)list.append(element('p','',partial?'Не удалось получить все данные.':'Загруженных моделей не обнаружено.'))
+  for(const row of rows){
+    const card=element('section','resident'),head=element('div','actions')
+    const stop=button('Выгрузить',()=>confirmRelease([row]))
+    stop.disabled=!!row.reason||state.busy
+    head.append(element('small','',row.engine),stop)
+    card.append(head,element('strong','',row.name))
+    if(row.bytes){
+      const bar=element('progress')
+      bar.max=total
+      bar.value=row.bytes
+      bar.setAttribute('aria-label',row.name+' · '+formatSize(row.bytes))
+      card.append(bar)
+    }
+    card.append(element('p','',formatSize(row.bytes)+' · '+row.basis+(row.weights?'   /   веса '+formatSize(row.weights):'')))
+    if(row.reason||state.busy)card.append(element('p','reason',row.reason||'Дождитесь окончания операции.'))
+    list.append(card)
+  }
+ }catch(e){el('loaded').textContent='?';ramStatus.textContent=e.message}
+}
+el('memory').onclick=el('inspectRam').onclick=()=>openMemory()
+el('rescan').onclick=pollMemory
+ram.onclose=()=>clearInterval(pulse)
+setInterval(()=>{if(!document.hidden&&!ram.open&&!controller)pollMemory()},30000)
+
 refresh()
 if(startMath)openMath('sin(x)','yang')
 else input.focus()

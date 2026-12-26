@@ -58,9 +58,11 @@ function prose(node,s){
     }
     return [line]
   })
+  let afterTable=false
   for(let i=0;i<lines.length;i++){
     const line=lines[i],data=tableAt(lines,i)
-    if(i)node.append('\n')
+    if(i&&!data&&!afterTable)node.append('\n')
+    afterTable=!!data
     if(data){
       const wrapper=document.createElement('div'),table=document.createElement('table')
       wrapper.className='table'
@@ -116,9 +118,10 @@ if(typeof window!=='undefined')window.addEventListener('message',event=>{
 
 function formatted(node,text){
   node.replaceChildren()
+  text=text.replace(/\r\n/g,'\n')
   let offset=0
   const blocks=/```([^\n]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]/g
-  for(const match of text.replace(/\r\n/g,'\n').matchAll(blocks)){
+  for(const match of text.matchAll(blocks)){
     prose(node,match.input.slice(offset,match.index))
     offset=match.index+match[0].length
     const lang=(match[1]||'').trim().toLowerCase()
@@ -138,6 +141,6 @@ function formatted(node,text){
       else node.append(pre)
     }
   }
-  prose(node,text.replace(/\r\n/g,'\n').slice(offset))
+  prose(node,text.slice(offset))
 }
 if(typeof module!=='undefined')module.exports={cells,tableAt}

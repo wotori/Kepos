@@ -4,6 +4,8 @@ addEventListener('message',async event=>{
   if(event.source!==parent||event.origin!==location.origin)return
   try{
     const {code,dark}=event.data
+    document.documentElement.style.background=dark?'#000':'#fff'
+    document.documentElement.style.colorScheme=dark?'dark':'light'
     const entry=document.body.dataset.entry
     if(!entry||typeof code!=='string'||code.length>12000||/%%\s*{|^\s*---|^\s*click\b|<\s*\/?[a-z]/im.test(code))throw Error()
     const runtime=window.mermaid||Object.values(await import(location.origin+'/mermaid/'+entry)).find(m=>m?.initialize&&m?.render)

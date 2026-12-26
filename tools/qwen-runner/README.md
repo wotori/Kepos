@@ -91,9 +91,21 @@ up to 16 directories. Home-relative paths with `~/` are accepted. The scan is bo
 to five levels, 6,000 entries and 150 models. It skips symlink entries, named adapters,
 auxiliary files and noninitial split shards. Folder preferences are stored in
 `conversations/folders.json`. Ollama supplies its own installed list through the local API.
-Loading a GGUF uses an existing Homebrew llama-server, offline on port 8080. Only the
-server launched from this UI can be stopped from its settings. Use a model's own
+Loading a GGUF uses an existing Homebrew llama-server, offline on port 8080. Use a model's own
 launcher when it needs a special build or adapter.
+
+**Память** and `make memory` show Ollama's `/api/ps` estimates and macOS
+llama-server RSS separately from weight size. RSS can exclude GPU allocations.
+The chat guards against a second model load by default, with an opt-in per tab.
+This check applies to the conversation UI, independently of agents and other apps.
+Use `make unload MODEL=llama` or `make unload MODEL=ollama:gemma4:26b` with the
+exact identifier shown by `make memory`. `make unload-all` attempts all listed
+targets. These commands act immediately, without deleting weights. Ollama uses
+`keep_alive: 0`. Check for other clients first. For llama.cpp, only an idle,
+verified current-user loopback listener on 8080 is eligible for SIGTERM, including
+a separately launched Homebrew server or the bundled Qwen server under
+`~/Documents/models`. Additional processes are read-only. Missing metrics are
+reported separately from an empty model list.
 
 **Графики** includes numerical tangent and integral estimates, a parameterized planar
 vector field and a geometric illustration of the SU(2) nonlinear term for unit vectors

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0 — 2026-12-26
+
+- Added a **Память** panel and `make memory`, `make unload MODEL=…` and `make unload-all` for local Ollama models and a verified, idle llama.cpp listener on macOS. Other llama-server processes are shown for reference only. Process RSS, weight size and Ollama's estimate are identified separately.
+- Chat checks for another resident model before loading by default. The user can explicitly allow multiple models in the current tab. The panel rechecks state before release and verifies disappearance afterwards.
+- Fixed dark diagram backgrounds, spacing around tables and cancellation of notes awaiting a streaming answer.
+
 ## 0.28.0 — 2026-12-26
 
 - Select a passage in local chat to branch from that turn or leave private, threaded notes. History supports renaming, deleting a subtree and permanently removing the conversation file. Previous flat chat files remain readable.

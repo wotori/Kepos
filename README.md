@@ -21,8 +21,9 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 From the checkout, run `make chat` for conversation, `make math` for interactive
 graphs, or `make plasma` for the agent dashboard. Keep the terminal open and press
-Ctrl+C to stop the chat server. Use `make models` to list active server models and
-`make help` for all targets. Chat and graphs use Node.js 22+. Plasma also needs
+Ctrl+C to stop the chat server. Use `make models` for available models and
+`make memory` for loaded ones. Open **Память** to unload a model. Select text in a
+message to start a branch or make a private note. Run `make help` for all targets. Chat and graphs use Node.js 22+. Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
 
 ## Start here

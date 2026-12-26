@@ -11,6 +11,9 @@ if ! command -v node >/dev/null; then
   echo "Требуется Node.js 22 или новее."
   exit 1
 fi
+if [[ "$1" == "--memory" || "$1" == "--unload" || "$1" == "--unload-all" ]]; then
+  exec node memory.mjs "$1"
+fi
 if [[ "$1" == "--models" ]]; then
   exec node --input-type=module -e 'import {available} from "./local.mjs"; console.log(JSON.stringify(await available()))'
 fi
