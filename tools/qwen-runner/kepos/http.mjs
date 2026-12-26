@@ -1,0 +1,34 @@
+// The two listeners share wire formats, never credentials or routing tables.
+export function json(res,status,body={}){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'})
+  res.end(JSON.stringify(body))
+}
+export function stream(res){
+  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
+  res.flushHeaders()
+  return event=>res.write(JSON.stringify(event)+'\n')
+}
+export async function readBody(req,limit){
+  let raw=''
+  req.setEncoding('utf8')
+  for await(const part of req){
+    raw+=part
+    if(raw.length>limit)throw new RangeError('body')
+  }
+  const data=JSON.parse(raw)
+  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('body')
+  return data
+}
+
+export function failure(res,error){
+  if(res.destroyed||res.writableEnded)return
+  if(!res.headersSent){
+    const tooLarge=error instanceof RangeError&&error.message==='body'
+    return json(res,tooLarge?413:error.message==='context'?422:400)
+  }
+  const message=['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
+    error.message==='context'?'Сократите вопрос или начните новую беседу.':
+    error.message==='compute'?'Ошибка вычисления. Перезапустите локальный сервер модели.':
+    'Модель не ответила. Проверьте сервер и доступность модели.'
+  res.end(JSON.stringify({error:message})+'\n')
+}

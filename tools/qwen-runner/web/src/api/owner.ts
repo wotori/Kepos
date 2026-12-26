@@ -1,0 +1,93 @@
+import { transport } from './transport'
+export type Target = { id: string; branch: string }
+export type Turn = Target & { question: string; answer: string; model: string }
+export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
+export type Note = Anchor & { id: string; parent: string; text: string }
+export type Branch = { id: string; parent: string; title: string; originalTitle?: string }
+export type Summary = { id: string; label: string; branches: Branch[] }
+export type Conversation = Target & {
+  turns: Turn[]
+  branches: (Branch & Anchor)[]
+  notes: Note[]
+  title?: string
+}
+export type Model = { id: string; name: string }
+export type Settings = {
+  defaults: string[]
+  roots: string[]
+  missing: string[]
+  limited: boolean
+  ollama: string
+  models: (Model & { path: string })[]
+}
+export type Resident = Model & {
+  key: string
+  bytes: number
+  engine: string
+  basis: string
+  weights?: number
+  reason?: string
+}
+type Service = 'online' | 'offline' | 'unknown'
+export type Memory = {
+  total: number
+  rows: Resident[]
+  processes: boolean
+  ollama: Service
+  llama: Service
+  busy: boolean
+}
+export type Invitation = { expires?: number; label?: string; used?: boolean; url?: string; code?: string }
+export const themes = {
+  oled: 'OLED · чёрная',
+  green: 'Зелёная · классика',
+  graphite: 'Графит',
+  light: 'Светлая',
+}
+export type Theme = keyof typeof themes
+type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
+type Policy = { allowMultiple: boolean }
+type Routes = {
+  '/catalog': [undefined, Catalog]
+  '/sessions': [undefined, { chats: Summary[] }]
+  '/read': [Target, Conversation]
+  '/branch': [Target & Anchor & { question: string }, Conversation]
+  '/rename': [Target & { title: string }, Conversation]
+  '/note': [Target & Anchor & { note?: string; parent?: string; text: string }, Conversation]
+  '/delete': [Target & { confirm: true; note?: string }, Conversation | { deleted: true }]
+  '/title': [Target & { turn: string }, { title?: string }]
+  '/theme': [{ theme: Theme }, { theme: Theme }]
+  '/settings': [{ roots?: string[] }, Settings]
+  '/memory': [undefined, Memory]
+  '/load': [Policy & { id: string }, unknown]
+  '/start': [Policy, unknown]
+  '/release': [{ id: string; key: string; confirm: true }, unknown]
+  '/guest': [{ action: 'status' | 'open' | 'close'; model?: string }, Invitation]
+}
+const reopen = 'Снова откройте Kepos через Plasma или командой make kepos.'
+const request = transport(
+  'X-Session',
+  {
+    400: 'Проверьте данные и обновите историю.',
+    403: reopen,
+    409: 'Модель занята в другой вкладке или в гостевом чате.',
+    412: 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
+    422: 'Беседа заполнена. Начните новую.',
+  },
+  reopen,
+)
+export function ownerApi(token: string) {
+  return {
+    async call<K extends keyof Routes>(
+      path: K,
+      ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
+    ): Promise<Routes[K][1]> {
+      const result = await (await request(path, token, args[0])).json()
+      if (result.error) throw Error(result.error)
+      return result
+    },
+    send: (data: Target & Policy & { question: string; model: string }, signal: AbortSignal) =>
+      request('/send', token, data, signal),
+  }
+}
+export type OwnerApi = ReturnType<typeof ownerApi>

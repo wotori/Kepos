@@ -1,0 +1,205 @@
+import { memo, useMemo, useState, useLayoutEffect } from 'react'
+import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
+import { byParent } from '../state/tree'
+import type { Actions } from './Editor'
+
+type TreeProps = {
+  summary: Summary
+  active?: string
+  busy: boolean
+  actions: Actions
+  open: (target: Target) => void
+}
+
+const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreeProps) {
+  const [collapsed, set] = useState(new Set<string>())
+  const { id, branches, label } = summary
+  const children = useMemo(() => byParent(branches), [branches])
+  useLayoutEffect(() => {
+    if (!active || active === 'root') return
+    const parents = new Map(branches.map((b) => [b.id, b.parent]))
+    set((old) => {
+      const next = new Set(old)
+      let current = parents.get(active)
+      for (let i = 0; current && i <= branches.length; i++) {
+        next.delete(current)
+        current = parents.get(current)
+      }
+      return next.size === old.size ? old : next
+    })
+  }, [active, branches])
+  function toggle(branch: string) {
+    set((old) => {
+      const next = new Set(old)
+      if (!next.delete(branch)) next.add(branch)
+      return next
+    })
+  }
+  function row({ id: branch, title, originalTitle }: Branch, depth: number) {
+    const target = { id, branch },
+      items = children.get(branch)
+    const expanded = !collapsed.has(branch)
+    const menu = 'Переименовать или удалить · ' + title
+    return (
+      <div key={branch}>
+        <div className={'tree' + (active === branch ? ' active' : '')}>
+          {items ? (
+            <button
+              className="toggle"
+              aria-label="Свернуть или раскрыть ветки"
+              aria-expanded={expanded}
+              onClick={() => toggle(branch)}
+            >
+              {expanded ? '⌄' : '›'}
+            </button>
+          ) : depth > 0 ? (
+            <small>↳</small>
+          ) : null}
+          <button
+            className="title"
+            title={originalTitle || title}
+            aria-current={active === branch || undefined}
+            disabled={busy}
+            onClick={() => open(target)}
+          >
+            {title}
+          </button>
+          <button
+            className="menu"
+            title={menu}
+            aria-label={menu}
+            disabled={busy}
+            onClick={() => actions.manage(target, originalTitle || title)}
+          >
+            …
+          </button>
+        </div>
+        {items && expanded && (
+          <div className={depth < 5 ? 'children' : ''}>{items.map((item) => row(item, depth + 1))}</div>
+        )}
+      </div>
+    )
+  }
+  return row({ id: 'root', parent: '', title: label }, 0)
+})
+
+const batch = 60
+type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
+  Target & {
+    chats: Summary[]
+    theme: Theme
+    choose: (theme: Theme) => void
+    hide: () => void
+    fresh: () => void
+    guest: boolean
+    invite: () => void
+  }
+export const History = memo(function History({
+  chats,
+  id,
+  branch,
+  theme,
+  choose,
+  hide,
+  fresh,
+  guest,
+  invite,
+  ...tree
+}: Props) {
+  const [limit, setLimit] = useState(batch)
+  const [query, search] = useState('')
+  const filtered = useMemo(() => {
+    const pattern = query.trim().toLowerCase()
+    if (!pattern) return chats
+    return chats.filter(
+      (c) =>
+        c.label.toLowerCase().includes(pattern) ||
+        c.branches.some((b) => b.title.toLowerCase().includes(pattern)),
+    )
+  }, [chats, query])
+  // A search may open an old thread. Pin just that row when the filter
+  // clears instead of mounting the entire intervening history.
+  const shown = filtered.slice(0, limit)
+  const selected = filtered.find((c) => c.id === id)
+  if (selected && !shown.includes(selected)) shown.unshift(selected)
+  const remaining = filtered.length - shown.length
+  return (
+    <aside id="history">
+      <div className="brand">
+        <span className="kepos-mark" aria-hidden />
+        <span className="wordmark">Kepos</span>
+        <button className="icon" id="hideHistory" aria-label="Скрыть историю" onClick={hide}>
+          ‹
+        </button>
+      </div>
+      <button
+        id="fresh"
+        disabled={tree.busy}
+        onClick={() => {
+          search('')
+          fresh()
+        }}
+      >
+        ＋ Новая беседа
+      </button>
+      {chats.length > 12 || query ? (
+        <input
+          id="search"
+          aria-label="Поиск по названиям"
+          placeholder="Поиск по названиям"
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setLimit(batch)
+            search(e.target.value)
+          }}
+        />
+      ) : (
+        <div className="tag">ИСТОРИЯ</div>
+      )}
+      <nav id="sessions" aria-label="Беседы">
+        {shown.map((summary) => (
+          <Tree
+            key={summary.id}
+            summary={summary}
+            active={summary.id === id ? branch : undefined}
+            {...tree}
+          />
+        ))}
+        {remaining > 0 && (
+          <button className="more" onClick={() => setLimit(limit + batch)}>
+            Ещё беседы · {remaining}
+          </button>
+        )}
+        {!filtered.length && <p>{chats.length ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>}
+      </nav>
+      <footer>
+        <label htmlFor="theme">Тема</label>
+        <select id="theme" value={theme} onChange={(e) => choose(e.target.value as Theme)}>
+          {Object.entries(themes).map(([key, name]) => (
+            <option key={key} value={key}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <div id="swatches" role="group" aria-label="Быстрый выбор темы">
+          {Object.entries(themes).map(([key, name]) => (
+            <button
+              key={key}
+              className="swatch"
+              data-theme={key}
+              title={name}
+              aria-label={name}
+              aria-pressed={theme === key}
+              onClick={() => choose(key as Theme)}
+            />
+          ))}
+        </div>
+        <button id="invite" className={guest ? 'active' : ''} aria-haspopup="dialog" onClick={invite}>
+          {guest ? 'Гостевой чат активен' : 'Гостевой доступ'}
+        </button>
+        <p>На этом Mac · контекст до 12 последних пар сообщений</p>
+      </footer>
+    </aside>
+  )
+})

@@ -1,5 +1,5 @@
 # The default action is intentionally read-only.
-.PHONY: help kepos chat guest math plasma models memory unload unload-all test kepos-bench
+.PHONY: help kepos chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
@@ -11,8 +11,12 @@ help:
 	  '  make memory   Показать модели в памяти и команды выгрузки' \
 	  '  make unload MODEL=llama   Выгрузить одну модель по идентификатору' \
 	  '  make unload-all           Выгрузить все доступные для остановки модели' \
+	  '  make kepos-build    Собрать интерфейсы с проверкой TypeScript' \
+	  '  make kepos-test     Проверить Kepos и локальный сервер' \
+	  '  make kepos-browser  Проверить Kepos в Chrome на тестовых данных' \
+	  '  make kepos-bench-ui  Замерить открытие длинной беседы в Chrome' \
 	  '  make kepos-bench  Проверить скорость обновления истории на тестовых данных' \
-	  '  make test     Проверить Python, Node.js и Rust' \
+	  '  make test     Проверить Kepos, Node.js, Python и Rust' \
 	  '  make help     Показать эту справку' '' \
 	  'В Kepos нажмите «Настройки» для выбора папок GGUF.' \
 	  'Завершить локальный чат в этом терминале — Ctrl+C. Подробности в README.ru.md.'
@@ -44,7 +48,19 @@ unload-all:
 kepos-bench:
 	@node tools/qwen-runner/kepos/benchmark.mjs
 
-test:
-	@python3 -m unittest discover -s tests
+kepos-bench-ui: kepos-build
+	@node tools/qwen-runner/web/tests/benchmark.mjs
+
+kepos-build:
+	@node tools/qwen-runner/web/build.mjs
+
+kepos-test: kepos-build
+	@npm --prefix tools/qwen-runner/web test
 	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/kepos/*.test.mjs
+
+kepos-browser: kepos-build
+	@npm --prefix tools/qwen-runner/web run test:browser
+
+test: kepos-test
+	@python3 -m unittest discover -s tests
 	@cargo test --locked -p plasma-reactor

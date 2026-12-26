@@ -1,0 +1,246 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { createRoot } from 'react-dom/client'
+import { ownerApi, type Theme, type Target } from '../api/owner'
+import { RequestError, describe } from '../api/transport'
+import { Threads } from '../state/threads'
+import { Visuals } from '../markdown/Markdown'
+import { Composer } from '../components/Composer'
+import { Graph, type GraphRequest } from '../math/Graph'
+import { Diagram } from './Diagram'
+import { History } from './History'
+import { Feed, type Navigation } from './Feed'
+import { Notebook } from './Notebook'
+import { Editor, useActions, type Edit } from './Editor'
+import { useModels } from './useModels'
+import { MemoryPanel, loaded } from './MemoryPanel'
+import { Sharing } from './Sharing'
+import { Preferences } from './Preferences'
+import '../style.css'
+import './style.css'
+
+const start = new URLSearchParams(location.search).get('view')
+const token = location.hash.slice(1) || sessionStorage.getItem('token') || ''
+if (token) sessionStorage.setItem('token', token)
+history.replaceState(null, '', '/')
+const api = ownerApi(token)
+const mobile = matchMedia('(max-width:920px)')
+
+function useAppearance(threads: Threads) {
+  const [theme, set] = useState(document.documentElement.dataset.theme as Theme)
+  const [visible, show] = useState(!mobile.matches)
+  const writes = useRef(Promise.resolve())
+  useEffect(() => {
+    const resize = () => show(!mobile.matches)
+    mobile.addEventListener('change', resize)
+    return () => mobile.removeEventListener('change', resize)
+  }, [])
+  useLayoutEffect(() => {
+    document.body.classList.toggle('collapsed', !visible)
+  }, [visible])
+  const choose = useCallback(
+    (theme: Theme) => {
+      set(theme)
+      document.documentElement.dataset.theme = theme
+      writes.current = writes.current
+        .then(async () => {
+          await api.call('/theme', { theme })
+        })
+        .catch(() => threads.notice('Тема изменена в этой вкладке. Не удалось сохранить выбор на диске.'))
+    },
+    [threads],
+  )
+  return { theme, choose, visible, show }
+}
+
+type Panel = 'preferences' | 'sharing' | 'memory' | GraphRequest
+function Kepos() {
+  const [panel, setPanel] = useState<Panel | undefined>(
+    start === 'guest' ? 'sharing' : start === 'math' ? { mode: 'yang', expression: 'sin(x)' } : undefined,
+  )
+  const [guard, warn] = useState('')
+  const memory = useCallback((message = '') => {
+    warn(message)
+    setPanel('memory')
+  }, [])
+  const [threads] = useState(
+    () =>
+      new Threads(api, (error) => {
+        if (error instanceof RequestError && error.status === 412) memory(error.message)
+      }),
+  )
+  const { chat, chats, notice, busy, draft, pending, temporary, revision, focus } = useSyncExternalStore(
+    threads.subscribe,
+    threads.snapshot,
+  )
+  const [guest, badge] = useState(false)
+  const [notes, notebook] = useState(false)
+  const [edit, editor] = useState<Edit>()
+  const navigation = useRef<Navigation>(null)
+  const { theme, choose, visible, show } = useAppearance(threads)
+  const hub = useModels(api, threads.notice, panel === 'memory', badge, memory)
+  const { model, select, models, allowMultiple } = hub
+  const actions = useActions(threads, editor, notebook, model, allowMultiple)
+  const visuals = useMemo(
+    () => ({
+      plot: (expression: string) => setPanel({ mode: 'slope', expression }),
+      diagram: (source: string) => <Diagram source={source} key={theme} />,
+    }),
+    [theme],
+  )
+
+  useEffect(() => {
+    void threads.refresh()
+  }, [threads])
+  useEffect(() => {
+    notebook(false)
+    if (mobile.matches) show(false)
+  }, [revision, show])
+  useEffect(() => {
+    if (!guest || panel === 'sharing') return
+    const timer = setInterval(() => {
+      void api
+        .call('/guest', { action: 'status' })
+        .then((info) => badge(!!info.expires))
+        .catch(() => {})
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [guest, panel])
+  useEffect(() => {
+    if (!busy && chat.id) void hub.scan()
+  }, [busy, chat.id, hub.scan])
+  const open = useCallback(
+    async (target: Target) => {
+      const result = await threads.open(target)
+      const previous = result?.turns.at(-1)?.model
+      if (!previous) return
+      if (models.some((m) => m.id === previous)) select(previous)
+      else threads.notice('Предыдущая модель недоступна. Выберите другую.')
+    },
+    [models, threads, select],
+  )
+  const fresh = useCallback(() => {
+    threads.fresh()
+  }, [threads])
+  const close = () => setPanel(undefined)
+  const hide = useCallback(() => show(false), [show])
+  const invite = useCallback(() => setPanel('sharing'), [])
+  const refresh = () => {
+    threads.notice('')
+    void threads.refresh()
+    void hub.refresh()
+    void hub.scan()
+  }
+  const missing = !model ? 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.' : ''
+  return (
+    <Visuals.Provider value={visuals}>
+      <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
+      <History
+        {...{ chats, theme, choose, hide, fresh, guest, invite, busy, actions, open }}
+        id={chat.id}
+        branch={chat.branch}
+      />
+      <main>
+        <header>
+          <button
+            id="showHistory"
+            className="icon"
+            aria-label="Открыть историю Kepos"
+            title="Открыть историю Kepos"
+            onClick={() => show(true)}
+          >
+            ☰<span className="kepos-mark" aria-hidden />
+          </button>
+          <select
+            id="model"
+            aria-label="Локальная модель"
+            value={model}
+            disabled={busy}
+            onChange={(e) => select(e.target.value)}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <button
+            id="refresh"
+            className="icon"
+            title="Обновить список моделей"
+            aria-label="Обновить список моделей"
+            disabled={busy}
+            onClick={refresh}
+          >
+            ↻
+          </button>
+          {hub.canLaunch && (
+            <button
+              id="start"
+              disabled={busy || hub.loading}
+              onClick={() => hub.load().catch((e) => threads.notice(describe(e)))}
+            >
+              Запустить Qwen
+            </button>
+          )}
+          <div className="spacer" />
+          <button id="memory" onClick={() => memory()}>
+            Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
+          </button>
+          <button id="graphs" onClick={() => visuals.plot('sin(x)')}>
+            Графики
+          </button>
+          <button
+            id="settings"
+            disabled={busy}
+            aria-label="Настройки моделей"
+            onClick={() => setPanel('preferences')}
+          >
+            Настройки
+          </button>
+          <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
+            Заметки <span id="count">{chat.notes.length + temporary.length}</span>
+          </button>
+        </header>
+        <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+        <Composer
+          value={draft}
+          change={threads.type}
+          send={() => {
+            void threads.send({ model, allowMultiple })
+          }}
+          stop={threads.stop}
+          notice={notice || missing}
+          busy={busy}
+          focus={focus}
+        />
+        {notes && (
+          <Notebook
+            notes={chat.notes}
+            temporary={temporary}
+            discard={threads.discard}
+            actions={actions}
+            close={() => notebook(false)}
+            jump={(anchor) => {
+              if (innerWidth <= 1100) notebook(false)
+              navigation.current?.jump(anchor)
+            }}
+          />
+        )}
+      </main>
+      {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
+      {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}
+      {panel === 'preferences' && <Preferences {...{ api, hub, close, memory }} />}
+      {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}
+      {edit && <Editor key={edit.title} edit={edit} close={() => editor(undefined)} />}
+    </Visuals.Provider>
+  )
+}
+createRoot(document.getElementById('root')!).render(<Kepos />)

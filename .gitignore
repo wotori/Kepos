@@ -7,3 +7,6 @@ dist/
 .DS_Store
 /target/
 
+/tools/qwen-runner/web/node_modules/
+/tools/qwen-runner/web/test-results/
+/tools/qwen-runner/web/playwright-report/

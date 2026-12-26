@@ -19,6 +19,7 @@ if [[ "$1" == "--models" ]]; then
 fi
 if [[ "$1" == "--talk" ]]; then
   shift
+  node web/build.mjs --ensure || exit 1
   exec node talk.mjs "$@"
 fi
 exec node run.mjs --start "$@"

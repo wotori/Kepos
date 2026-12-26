@@ -345,7 +345,7 @@ class Chats:
             self.selected = 'default'
         if self.talk and self.talk.poll() is not None:
             if self.talk.returncode:
-                self.note('Для Kepos нужен Node.js 22+')
+                self.note('Kepos не запустился. Проверьте сборку через make kepos-build')
             self.talk.stdin.close()
             self.talk = None
         for key, child in list(self.jobs.items()):

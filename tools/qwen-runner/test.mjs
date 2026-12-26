@@ -1084,7 +1084,17 @@ test('Kepos exposes a local SVG mark in both views without exposing the session 
   assert.match(svg,/<path d="/)
   assert.ok(!svg.includes(hash.slice(1)))
   assert.equal((await fetch(origin+'/unrelated.svg')).status,403)
-  assert.match(await (await fetch(origin+'/talk.css')).text(),/mask:url\("\/kepos\.svg"\)/)
+  const page=await (await fetch(origin+'/')).text()
+  const assets=[...page.matchAll(/"(\/assets\/[\w.-]+\.(?:js|css))"/g)].map(match=>match[1])
+  assert.ok(assets.some(file=>file.endsWith('.js')))
+  assert.ok(assets.some(file=>file.endsWith('.css')))
+  for(const file of assets){
+    const response=await fetch(origin+file)
+    assert.equal(response.status,200)
+    const content=await response.text()
+    assert.ok(!content.includes(hash.slice(1)))
+    if(file.endsWith('.css'))assert.match(content,/mask:url\(["']?\/kepos\.svg/)
+  }
 })
 
 test('conversation server binds to loopback, requires origin and token, remembers turns across model changes',async t=>{
@@ -1099,7 +1109,7 @@ test('conversation server binds to loopback, requires origin and token, remember
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   t.after(()=>{server.close();server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
   const {origin,hash}=new URL(url())
-  for(const route of ['/','/?view=math','/math.js']){
+  for(const route of ['/','/?view=math','/?view=guest','/katex.js','/diagram.js']){
     const response=await fetch(origin+route)
     assert.equal(response.status,200)
     assert.ok(!(await response.text()).includes(hash.slice(1)))
@@ -1127,19 +1137,6 @@ test('conversation server binds to loopback, requires origin and token, remember
 })
 
 import {catalog,folders,library} from './library.mjs'
-import {createRequire} from 'node:module'
-const {curve}=createRequire(import.meta.url)('./math.js')
-
-test('graph expressions are bounded arithmetic, never interpreted as JavaScript',()=>{
-  assert.equal(curve('y = x² + 2 * x')(3),15)
-  assert.equal(curve('2^3^2')(0),512)
-  assert.equal(curve('-x^2')(2),-4)
-  assert.equal(curve('sin(π/2)')(0),1)
-  assert.equal(curve('sqrt(abs(x)) + ln(e)')(-4),3)
-  for(const bad of ['window.alert(1)','constructor(x)','x;exit()','x+','2x','x)','','('.repeat(1000)])
-    assert.throws(()=>curve(bad))
-})
-
 test('model folders persist and GGUF discovery ignores shards, links, adapters and partial files',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-library-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
@@ -1163,43 +1160,6 @@ test('model folders persist and GGUF discovery ignores shards, links, adapters a
 import {history as conversations,prompt as systemPrompt} from './history.mjs'
 import {randomUUID} from 'node:crypto'
 import {readdirSync} from 'node:fs'
-const {tableAt,cells,markdownParts,inline}=createRequire(import.meta.url)('./markdown.js')
-
-test('live Markdown previews split bold delimiters and leaves literal code alone',t=>{
-  const node=tag=>({tag,children:[],append(value){this.children.push(value)}})
-  const original=globalThis.document
-  globalThis.document={createElement:node}
-  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document})
-  for(const [source,label] of [
-    ['между **внешним','внешним'],['между **внешним порядком*','внешним порядком'],
-    ['между **внешним порядком**','внешним порядком'],['между \\*\\*внешним\\*\\*','внешним']
-  ]){
-    const host=node('div')
-    inline(host,source,true)
-    assert.equal(host.children[0],'между ')
-    assert.equal(host.children[1].tag,'strong')
-    assert.deepEqual(host.children[1].children,[label])
-  }
-  const host=node('div')
-  inline(host,'`**literal**` и **без пары',false)
-  assert.equal(host.children[1].textContent,'**literal**')
-  assert.equal(host.children.at(-1),' и **без пары')
-})
-
-test('stream only seals completed paragraphs and fences, leaving partial tables and math editable',()=>{
-  const prefix='## Заголовок\n\n',code='```mermaid\ngraph LR\n\nA-->B\n'
-  for(const tail of [code,code+'``','$$x\n\n+1','\\[x','| A | B |\n|---|---|']){
-    const parts=[...markdownParts(prefix+tail,true)]
-    assert.deepEqual(parts.filter(p=>p.end).map(p=>p.end),[prefix.length])
-    assert.equal(parts.at(-1).type,tail.startsWith('|')?'prose':'pre')
-  }
-  const done=prefix+code+'```'+'$$x+1$$\\[a\\]'
-  const parts=[...markdownParts(done,true)]
-  assert.deepEqual(parts.map(p=>p.type),['prose','mermaid','math','math'])
-  assert.equal(parts.at(-1).end,done.length)
-  assert.deepEqual(parts,[...markdownParts(done,false)])
-})
-
 test('only relevant questions opt into formatting hints',()=>{
   for(const q of ['Привет','Какая разница между RS-232 и RS-485?', 'Расскажи про график работы']){
     assert.doesNotMatch(systemPrompt(q),/матем|формул|график|plot|mermaid|sin\(/i)
@@ -1207,13 +1167,6 @@ test('only relevant questions opt into formatting hints',()=>{
   assert.match(systemPrompt('Построй график y=x^2'),/plot/)
   assert.match(systemPrompt('Нарисуй диаграмму обмена Modbus'),/mermaid/)
   assert.match(systemPrompt('Реши уравнение'),/LaTeX/)
-})
-
-test('Markdown tables keep escaped pipes, code and alignment',()=>{
-  assert.deepEqual(cells('| A \\| B | `c|d` |'),['A | B','`c|d`'])
-  assert.deepEqual(tableAt(['| Тип | RS-232 | RS-485 |',':--- | :----: | ---:','Сеть | 1 | 2','','prose'],0),
-    {head:['Тип','RS-232','RS-485'],align:['left','center','right'],rows:[['Сеть','1','2']]})
-  assert.equal(tableAt(['a | b','--|oops'],0),undefined)
 })
 
 test('legacy conversations branch at a quote, keep annotations private and delete a whole subtree',t=>{
@@ -1277,7 +1230,6 @@ test('diagram documents are sandboxed, edits require the session and theme survi
       for(const view of ['/','/?view=math']){
         const page=await (await fetch(origin+view)).text()
         assert.ok(page.includes('data-theme="'+theme+'"'))
-        for(const name of themes)assert.ok(page.includes('option value="'+name+'"'))
       }
       const next=themes[(i+1)%themes.length]
       assert.deepEqual(await (await post('/theme',{theme:next})).json(),{theme:next})
@@ -1424,6 +1376,16 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
   assert.match(page,/Гостевой чат/)
   for(const secret of [link.slice(1),hash.slice(1),'owner private',saved.id,'talk.js'])
     assert.ok(!page.includes(secret))
+  const ownerHTML=await (await fetch(owner+'/')).text()
+  const assets=html=>[...html.matchAll(/"(\/assets\/[\w.-]+\.(?:js|css))"/g)].map(match=>match[1])
+  assert.ok(assets(page).some(file=>file.endsWith('.js')))
+  for(const file of assets(page)){
+    const asset=await fetch(origin+file)
+    assert.equal(asset.status,200)
+    if(file.endsWith('.js'))assert.doesNotMatch(await asset.text(),/X-Session|\/sessions|\/settings|\/release|\/branch/)
+  }
+  for(const file of [...assets(ownerHTML),'/diagram','/diagram.js','/katex.js','/assets/nope.js'])
+    assert.equal((await fetch(origin+file)).status,403)
   const joinGuest=(key,source)=>guestRequest(origin,'/join',key,{},source)
   assert.equal((await joinGuest(hash.slice(1))).status,403)
   assert.equal((await joinGuest(link.slice(1),owner)).status,403)
@@ -1437,7 +1399,7 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
   assert.equal(status.used,true)
   assert.equal(status.url,undefined)
   assert.equal((await guestRequest(origin,'/state',link.slice(1))).status,403)
-  for(const route of ['/guest','/list','/read','/delete','/theme','/load','/start','/release','/memory','/settings','/note','/branch','/rename','/talk.js','/api/chat']){
+  for(const route of ['/guest','/list','/catalog','/sessions','/read','/delete','/theme','/load','/start','/release','/memory','/settings','/note','/branch','/rename','/talk.js','/api/chat']){
     assert.equal((await post(route,{id:saved.id})).status,403,route)
     assert.equal((await fetch(origin+route)).status,403,route)
   }

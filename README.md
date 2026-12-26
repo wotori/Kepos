@@ -25,7 +25,12 @@ notes and preferences. Use `make math` for interactive graphs or `make plasma` f
 Ctrl+C to stop the chat server. Use `make models` for available models and
 `make memory` for loaded ones. Open **Память** to unload a model. Select text in a
 message to make a private note or ask a follow-up in a new branch.
-Kepos sends the question immediately and suggests a short title automatically. Run `make help` for all targets. Chat and graphs use Node.js 22+. Plasma also needs
+Kepos sends the question immediately and suggests a short title automatically. Run `make help` for all targets.
+Chat and graphs use Node.js 22.12+ and npm. First launch builds the two
+React and TypeScript pages using the lockfile and an npm cache. Later launches
+reuse the local build. Search by chat or branch title and use the question map
+to jump beyond the 24 initially rendered pairs. See the [Kepos architecture
+and checks](tools/qwen-runner/web/README.md). Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
 
 Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a

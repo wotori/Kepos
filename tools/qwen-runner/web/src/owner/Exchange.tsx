@@ -1,0 +1,62 @@
+import { memo, useRef } from 'react'
+import type { Anchor } from '../api/owner'
+import type { Pending } from '../state/threads'
+import { Markdown, Streaming } from '../markdown/Markdown'
+import type { Actions } from './Editor'
+
+type Props = { turn: Pending; index: number; actions: Actions }
+function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] }) {
+  const host = useRef<HTMLDivElement>(null)
+  const user = side === 'question'
+  const label = user
+    ? 'ВЫ  /  ' + String(index + 1).padStart(2, '0')
+    : turn.model === 'llama'
+      ? 'LLAMA.CPP'
+      : turn.model?.replace('ollama:', 'OLLAMA · ')
+  function anchor(): Anchor {
+    const text = host.current!.textContent
+    return {
+      at: turn.id,
+      side,
+      start: text.length - text.trimStart().length,
+      quote: text.trim().slice(0, 500),
+    }
+  }
+  return (
+    <article className={user ? 'user' : 'answer'} data-index={index} data-at-branch={turn.branch}>
+      <div className="wrap">
+        <div className="meta">
+          <small>{label}</small>
+          <button
+            className="minor"
+            disabled={turn.id === 'unsaved'}
+            onClick={() => actions.annotate(anchor())}
+          >
+            ＋ Заметка
+          </button>
+          <button className="minor" disabled={turn.id === 'unsaved'} onClick={() => actions.fork(anchor())}>
+            ⑂ Ветка
+          </button>
+        </div>
+        <div ref={host} className="content" data-at={turn.id} data-side={side}>
+          {user ? (
+            turn.question
+          ) : turn.stream ? (
+            <Streaming answer={turn.stream} />
+          ) : (
+            <Markdown text={turn.answer} />
+          )}
+        </div>
+      </div>
+    </article>
+  )
+}
+
+export const Exchange = memo(function Exchange(props: Props) {
+  return (
+    <>
+      <Message {...props} side="question" />
+      <Message {...props} side="answer" />
+    </>
+  )
+})

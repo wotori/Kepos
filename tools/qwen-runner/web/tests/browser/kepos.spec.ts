@@ -1,0 +1,337 @@
+import { expect, test as base, type Page } from '@playwright/test'
+import { readdirSync } from 'node:fs'
+import { start } from './server.mjs'
+
+const test = base.extend<{ app: Awaited<ReturnType<typeof start>> }>({
+  app: async ({ page }, use) => {
+    const app = await start()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.stack ?? error.message))
+    try {
+      await use(app)
+    } finally {
+      app.stop()
+      expect(errors).toEqual([])
+    }
+  },
+})
+
+async function enter(page: Page, url: string) {
+  await page.goto(url)
+  await expect(page.locator('#model option')).toHaveCount(2)
+  await expect(page.locator('#model')).toHaveValue('llama')
+  expect(new URL(page.url()).hash).toBe('')
+}
+async function ask(page: Page, value: string) {
+  await page.locator('#input').fill(value)
+  await page.locator('#input').press('Enter')
+}
+async function select(page: Page, selector: string) {
+  await page
+    .locator(selector)
+    .last()
+    .evaluate((node) => {
+      const range = new Range()
+      range.selectNodeContents(node.firstChild!)
+      getSelection()!.removeAllRanges()
+      getSelection()!.addRange(range)
+    })
+  await expect(page.locator('#selection')).toBeVisible()
+}
+async function saved(page: Page) {
+  await expect(page.locator('#send')).toContainText('Отправить')
+  await expect(page.locator('.answer .content').last()).not.toHaveAttribute('data-at', 'pending')
+}
+
+test('four persistent palettes, models, chart controls and settings', async ({ page, app }) => {
+  await enter(page, app.url)
+  await expect(page.locator('#theme option')).toHaveCount(4)
+  for (const name of ['green', 'oled', 'light', 'graphite']) {
+    await page.locator('#swatches [data-theme="' + name + '"]').click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', name)
+    await expect(page.locator('#theme')).toHaveValue(name)
+  }
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        async () =>
+          (
+            await (
+              await fetch('/theme', {
+                method: 'POST',
+                headers: { 'X-Session': sessionStorage.token },
+                body: '{}',
+              })
+            ).json()
+          ).theme,
+      ),
+    )
+    .toBe('graphite')
+  await page.reload()
+  await expect(page.locator('#theme')).toHaveValue('graphite')
+  await page.route('**/settings', (route) =>
+    route.fulfill({
+      json: {
+        roots: ['~/models'],
+        defaults: ['~/Documents/models'],
+        missing: [],
+        models: [],
+        ollama: '~/.ollama/models',
+      },
+    }),
+  )
+  await page.click('#settings')
+  await expect(page.locator('#roots')).toHaveValue('~/models')
+  await page.click('#defaults')
+  await expect(page.locator('#roots')).toHaveValue('~/Documents/models')
+  await page.keyboard.press('Escape')
+  await page.click('#graphs')
+  await page.locator('[data-fn="x^2"]').click()
+  await expect(page.locator('#readout')).toContainText('1.3')
+  await page.selectOption('#mode', 'integral')
+  await expect(page.locator('#readout')).toContainText('∫')
+  await page.selectOption('#mode', 'field')
+  await expect(page.locator('#readout')).toContainText('div')
+  await page.selectOption('#mode', 'yang')
+  await expect(page.locator('#readout')).toContainText('0.866')
+  await page.click('#askGraph')
+  await expect(page.locator('#input')).toHaveValue(/SU\(2\)/)
+  expect(app.calls).toHaveLength(0)
+})
+
+test('select a quote, send a fork once, retain drafts, rename and remove', async ({ page, app }) => {
+  await enter(page, app.url)
+  await ask(page, 'Как работает Modbus?')
+  await expect(page.locator('table td')).toHaveCount(2)
+  await saved(page)
+  await expect(page.locator('.answer .content')).toContainText('-12 В')
+  await page.click('.plot-button')
+  await expect(page.locator('#expression')).toHaveValue('x^2')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('details')).toHaveCount(1)
+  await page.fill('#input', 'Мой черновик')
+  await page.selectOption('#model', 'ollama:local')
+  await select(page, '.answer strong')
+  await page.click('#forkHere')
+  await page.fill('#value', 'Чем отличаются RS-232 и RS-485?')
+  await page.press('#value', 'Enter')
+  await expect(page.locator('.tree')).toHaveCount(2)
+  await saved(page)
+  expect(app.calls).toHaveLength(2)
+  expect(app.calls[1].request).toContain('«Интерфейс»')
+  expect(app.calls[1].model).toBe('ollama:local')
+  await expect(page.locator('.origin strong')).not.toBeEmpty()
+  await page.locator('.tree.active .menu').click()
+  await page.fill('#value', 'Линии связи')
+  await page.click('#apply')
+  await expect(page.locator('.origin strong')).toHaveText('Линии связи')
+  await page.locator('.tree .title').first().click()
+  await expect(page.locator('#input')).toHaveValue('Мой черновик')
+  await expect(page.locator('article.answer')).toHaveCount(1)
+  await page.locator('.tree.active .menu').click()
+  await page.click('#remove')
+  await page.click('#apply')
+  await expect(page.locator('.tree')).toHaveCount(0)
+  await expect(page.locator('article')).toHaveCount(0)
+  expect(readdirSync(app.dir).filter((name) => name.endsWith('.json'))).toEqual([])
+})
+
+test('streaming selection, queued private annotations and nested replies', async ({ page, app }) => {
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('Между **внешним')
+  await expect(page.locator('.answer strong')).toHaveText('внешним')
+  await select(page, '.answer strong')
+  app.chunk(' порядком*')
+  await expect(page.locator('.answer strong')).toHaveText('внешним порядком')
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('внешним')
+  app.chunk('* и **хаосом**')
+  await expect(page.locator('.answer strong')).toHaveCount(2)
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('внешним')
+  await page.click('#annotate')
+  await page.fill('#value', 'Личное')
+  await page.click('#apply')
+  await expect(page.locator('.draft')).toContainText('ПОСЛЕ ОТВЕТА')
+  app.chunk('\n\n| A | B |\n|---|---|\n| 3 | 4 |\n\n<img src=x>')
+  await expect(page.locator('td')).toHaveCount(2)
+  await expect(page.locator('.answer img')).toHaveCount(0)
+  app.end()
+  await saved(page)
+  await expect(page.locator('.draft')).toHaveCount(0)
+  await page.getByText('Ответить', { exact: true }).click()
+  await page.fill('#value', 'Первый ответ')
+  await page.click('#apply')
+  await expect(page.locator('.note .note')).toHaveCount(1)
+  await page.reload()
+  await page.click('.tree .title')
+  await expect(page.locator('#count')).toHaveText('2')
+  await ask(page, 'Проверка')
+  await expect(page.locator('article.answer')).toHaveCount(2)
+  expect(JSON.stringify(app.calls)).not.toContain('Личное')
+})
+
+test('abort restores the question and marks unsaved notes', async ({ page, app }) => {
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('Незаконченная мысль')
+  await expect(page.locator('.answer .content')).toHaveText('Незаконченная мысль')
+  await page.locator('.answer .minor').first().click()
+  await page.fill('#value', 'Не терять')
+  await page.click('#apply')
+  await expect(page.locator('.draft')).toBeVisible()
+  await page.click('#send')
+  await expect(page.locator('.draft')).toContainText('НЕ СОХРАНЕНО')
+  await expect(page.locator('#input')).toHaveValue('Поток')
+  await expect(page.locator('#notice')).toContainText('остановлена')
+  await expect(page.locator('.tree')).toHaveCount(0)
+})
+
+test('memory refusal preserves the prompt, release requires confirmation', async ({ page, app }) => {
+  app.resident()
+  await enter(page, app.url)
+  await page.selectOption('#model', 'ollama:local')
+  await ask(page, 'Без второй модели')
+  await expect(page.locator('#memoryStatus')).toContainText('другая модель')
+  await expect(page.locator('#input')).toHaveValue('Без второй модели')
+  await page.click('#releaseAll')
+  expect(app.releases).toHaveLength(0)
+  await page.click('#cancel')
+  await page.click('#releaseAll')
+  await page.click('#apply')
+  await expect(page.locator('#memoryStatus')).toContainText('выгружена')
+  expect(app.releases).toEqual(['llama'])
+  expect(app.calls).toHaveLength(0)
+})
+
+test('200 questions, arbitrary jumps, highlights and history search', async ({ page, app }) => {
+  for (let i = 0; i < 86; i++) app.seed(1, 'Проверка ' + i)
+  app.seed(200)
+  await enter(page, app.url)
+  await expect(page.locator('.tree')).toHaveCount(60)
+  await page.fill('#search', 'длинная')
+  await expect(page.locator('.tree')).toHaveCount(1)
+  await page.click('.title')
+  await expect(page.locator('#map button')).toHaveCount(200)
+  await expect(page.locator('article.answer')).toHaveCount(24)
+  await expect(page.locator('article.user .content').last()).toContainText('199?')
+  await page.locator('#map button').nth(83).hover()
+  await expect(page.locator('#preview')).toContainText('83?')
+  await page.locator('#map button').nth(83).click()
+  await expect(page.locator('article.user[data-index="83"]')).toBeInViewport()
+  await expect(page.locator('article.answer')).toHaveCount(24)
+  await page.click('#notes')
+  await page.click('.quote')
+  await expect(page.locator('article.user[data-index="0"]')).toBeInViewport()
+  expect(await page.evaluate(() => CSS.highlights.get('notes')?.size)).toBe(1)
+  await page.click('#bottom')
+  await expect(page.locator('article.answer').last()).toBeInViewport()
+  await expect(page.locator('article.user .content').last()).toContainText('199?')
+  await page.click('#earlier')
+  await expect(page.locator('article.answer')).toHaveCount(48)
+  expect(app.calls).toHaveLength(0)
+})
+
+test('streaming never chases scrolling, fork waits for its source and can be cancelled', async ({
+  page,
+  app,
+}) => {
+  app.seed(34)
+  await enter(page, app.url)
+  await page.click('.title')
+  await expect(page.locator('#map button')).toHaveCount(34)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('**Интерфейсы**')
+  await expect(page.locator('.answer strong').last()).toHaveText('Интерфейсы')
+  const feed = page.locator('#feed')
+  await feed.evaluate((node) => {
+    node.scrollTop = 123
+  })
+  app.chunk('\n\n' + 'Длинное сообщение. '.repeat(200))
+  await expect(page.locator('.answer .content').last()).toContainText('Длинное сообщение')
+  expect(await feed.evaluate((node) => node.scrollTop)).toBe(123)
+  await page.locator('.answer .minor').last().click()
+  await page.fill('#value', 'Не отправлять')
+  await page.click('#apply')
+  await expect(page.locator('#feedback')).toContainText('после окончания')
+  await page.click('#cancel')
+  await page.locator('.answer .minor').last().click()
+  await page.fill('#value', 'Что значит интерфейс?')
+  await page.click('#apply')
+  await expect(page.locator('#feedback')).toContainText('после окончания')
+  expect(app.calls).toHaveLength(1)
+  app.end()
+  await expect(page.locator('.tree')).toHaveCount(2)
+  await saved(page)
+  expect(app.calls).toHaveLength(2)
+  expect(app.calls[1].request).toContain('Что значит интерфейс?')
+  expect(JSON.stringify(app.calls)).not.toContain('Не отправлять')
+})
+
+test('guest joins deliberately, has an isolated mobile chat and can clear it', async ({
+  page,
+  app,
+  browser,
+}) => {
+  app.seed(1, 'Личное владельца')
+  await enter(page, app.url)
+  await page.click('#invite')
+  await page.selectOption('#shareModel', 'ollama:local')
+  await page.click('#issue')
+  await expect(page.locator('#inviteURL')).toBeVisible()
+  const url = await page.inputValue('#inviteURL')
+  const guest = await browser.newPage({ viewport: { width: 375, height: 770 } })
+  try {
+    await guest.goto(url)
+    await expect(guest.locator('#join')).toBeVisible()
+    expect(new URL(guest.url()).hash).toBe('')
+    await expect(guest.locator('#history,#settings,#model,#notes,#graphs')).toHaveCount(0)
+    await expect(guest.locator('body')).not.toContainText('Личное владельца')
+    await guest.click('#join')
+    await ask(guest, 'Гостевой вопрос')
+    await expect(guest.locator('.answer strong')).toHaveText('Интерфейс')
+    await expect(guest.locator('iframe,.plot-button')).toHaveCount(0)
+    await guest.reload()
+    await expect(guest.locator('.user .content')).toHaveText('Гостевой вопрос')
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    guest.once('dialog', (dialog) => dialog.accept())
+    await guest.click('#reset')
+    await expect(guest.locator('.user')).toHaveCount(0)
+    await guest.reload()
+    await expect(guest.locator('h1')).toHaveText('Что обсудим?')
+    await page.click('#revoke')
+    await expect(page.locator('#inviteURL')).toHaveCount(0)
+    await expect(page.locator('.tree')).toHaveCount(1)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('mobile navigation, model errors, compatibility with a second tab', async ({ page, app }) => {
+  app.seed(1)
+  await page.setViewportSize({ width: 360, height: 740 })
+  await enter(page, app.url)
+  await expect(page.locator('#history')).not.toBeVisible()
+  await page.click('#showHistory')
+  await page.click('.title')
+  await expect(page.locator('#history')).not.toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await ask(page, 'Ошибка')
+  await expect(page.locator('#notice')).toContainText('не ответила')
+  await expect(page.locator('#input')).toHaveValue('Ошибка')
+  const second = await page.context().newPage()
+  try {
+    await enter(second, app.url)
+    await second.click('.menu')
+    await second.click('#remove')
+    await second.click('#apply')
+    await expect(second.locator('.tree')).toHaveCount(0)
+    await page.click('#refresh')
+    await expect(page.locator('#notice')).toContainText('удалена')
+    await expect(page.locator('.content')).toHaveCount(0)
+  } finally {
+    await second.close()
+  }
+})

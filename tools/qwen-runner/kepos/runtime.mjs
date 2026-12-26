@@ -1,0 +1,123 @@
+// Coordinate use of a local model for this server. The guest receives only a
+// model, its memory probe, generation and a read-only owner occupancy check.
+import {isAbsolute} from 'node:path'
+import {lstatSync} from 'node:fs'
+import {spawn} from 'node:child_process'
+import {needsConfirmation} from '../memory.mjs'
+import {titleMessages} from '../titles.mjs'
+
+export function modelRuntime({chats,models,memory,generate,invite,discover,launcher}){
+  let opened=0,busy=false,guest,naming,recentTurn,stopped=false
+  const shutdown=new AbortController()
+  const occupied=()=>busy||!!guest?.busy
+  const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
+
+  async function share(model){
+    if(stopped||occupied()||guest?.active||typeof model!=='string')throw Error('Проверьте выбор модели и дождитесь завершения ответа.')
+    naming?.abort()
+    busy=true
+    try{
+      guest=await invite({model,generate,memory,ownerBusy:()=>busy})
+      if(stopped)guest.close()
+      return guest.status()
+    }finally{busy=false}
+  }
+
+  // Only the last completed turn may request a title. Foreground work always
+  // wins. An unavailable title leaves the immediately usable local label.
+  async function title(data,disconnected){
+    if(!recentTurn||data.turn!==recentTurn||occupied()||guest?.active)return {}
+    recentTurn=undefined
+    const cancel=naming=new AbortController()
+    const signal=AbortSignal.any([disconnected,cancel.signal,AbortSignal.timeout(12000)])
+    try{
+      const job=chats.titleRequest(data)
+      if(!job||!(await memory.snapshot()).rows.some(r=>r.id===job.model)||signal.aborted)return {}
+      let raw=''
+      await generate(job.model,titleMessages(job),signal,chunk=>{
+        raw+=chunk
+        if(raw.length>200)cancel.abort()
+      },32)
+      return signal.aborted?{}:{title:job.apply(raw)}
+    }catch{return {}}
+    finally{if(naming===cancel)naming=undefined}
+  }
+
+  async function answer(data,disconnected,openStream){
+    const {model,question}=data
+    if(typeof question!=='string'||!question.trim()||question.length>8000||
+       typeof model!=='string'||model.length>170)return {status:400}
+    const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
+    signal.throwIfAborted()
+    const {messages,finish}=chats.begin(data)
+    const emit=openStream()
+    let text=''
+    await generate(model,messages,signal,chunk=>{
+      signal.throwIfAborted()
+      text+=chunk
+      if(text.length>64000)throw Error('context')
+      emit({text:chunk})
+    })
+    if(!text.trim()||signal.aborted)throw Error('aborted')
+    const saved=finish(text)
+    recentTurn=saved.turn
+    emit(saved)
+    return {streamed:true}
+  }
+
+  async function release(data){
+    const {id,key,confirm}=data
+    if(confirm!==true||typeof key!=='string'||typeof id!=='string')return {status:400}
+    try{
+      await memory.release(data)
+      if(guest?.model===id)guest.close()
+      if(id==='llama')opened=0
+      return {status:200}
+    }catch(error){return {status:200,error:error.message}}
+  }
+
+  async function load(data){
+    try{await models.start(data.id);return {status:202}}
+    catch(e){return {status:200,error:e.message==='occupied'?
+      'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':
+      'Проверьте файл и установку llama-server.'}}
+  }
+
+  async function foreground(route,data,disconnected,openStream){
+    if(!['/release','/load','/start','/send'].includes(route))return {status:400}
+    if(occupied()||stopped)return {status:409}
+    naming?.abort()
+    recentTurn=undefined
+    busy=true
+    try{
+      if(route==='/release')return await release(data)
+      const loading=route!=='/send'
+      const switching=loading||typeof data.model==='string'&&data.model.startsWith('ollama:')
+      if(switching&&data.allowMultiple!==true&&needsConfirmation(await memory.snapshot(),loading?'llama':data.model))
+        return {status:412}
+      if(disconnected.aborted||stopped)return {status:400}
+      if(route==='/send')return await answer(data,disconnected,openStream)
+      if(route==='/load')return await load(data)
+      if(!canLaunch()||Date.now()-opened<=120000)return {status:400}
+      if((await discover()).some(m=>m.id==='llama'))return {status:200}
+      opened=Date.now()
+      spawn('/usr/bin/open',[launcher],{stdio:'ignore'})
+      return {status:202}
+    }finally{busy=false}
+  }
+
+  function stop(){
+    if(stopped)return
+    stopped=true
+    shutdown.abort()
+    naming?.abort()
+    guest?.close()
+    models.stop()
+  }
+  return {
+    share,stop,occupied,title,foreground,
+    guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
+    catalog:async()=>({models:await discover(),canLaunch:canLaunch(),guest:!!guest?.active}),
+    snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
+  }
+}

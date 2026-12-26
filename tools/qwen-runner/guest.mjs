@@ -4,15 +4,13 @@ import {createServer} from 'node:http'
 import {randomBytes} from 'node:crypto'
 import {networkInterfaces} from 'node:os'
 import {isIPv4} from 'node:net'
-import {readFileSync} from 'node:fs'
+import {json,readBody,stream} from './kepos/http.mjs'
+import {webAssets} from './kepos/assets.mjs'
 import {execFile} from 'node:child_process'
 import {prompt} from './kepos/prompt.mjs'
 import {available} from './local.mjs'
 
 const token=()=>randomBytes(24).toString('base64url')
-const files=new Map(['guest.html','guest.js','talk.css','guest.css','kepos.svg','markdown.js','math.js'].map(name=>
-  [name==='guest.html'?'/':'/'+name,readFileSync(new URL('./'+name,import.meta.url))]))
-const types={js:'text/javascript',css:'text/css',svg:'image/svg+xml'}
 const privateIP=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
 export function localNetwork(interfaces=networkInterfaces()){
   // Only physical Mac LAN interfaces. Never listen on a wildcard, VPN or public IP.
@@ -60,11 +58,9 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
 
   let invitation=token(),session='',peer='',busy=false,closed=false,origin,expires,timer,code=''
   const turns=[],cancel=new AbortController()
+  const assets=webAssets('guest')
   const server=createServer({headersTimeout:10000,requestTimeout:15000,maxHeaderSize:8192},async(req,res)=>{
-    const send=(status,body={})=>{
-      res.writeHead(status,{'Content-Type':'application/json'})
-      res.end(JSON.stringify(body))
-    }
+    const send=(status,body)=>json(res,status,body)
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -72,11 +68,7 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     const ip=req.socket.remoteAddress
     if(closed||Date.now()>=expires||!onNetwork(ip,network)||'http://'+req.headers.host!==origin)return send(403)
-    if(req.method==='GET'&&files.has(req.url)){
-      const type=req.url==='/'?'text/html':types[req.url.split('.').pop()]
-      res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
-      return res.end(files.get(req.url))
-    }
+    if(req.method==='GET'&&assets(req.url,res))return
     if(req.method!=='POST'||req.headers.origin!==origin)return send(403)
     const key=req.headers['x-guest']
     if(req.url==='/join'&&invitation&&key===invitation){
@@ -91,14 +83,8 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
     if(req.url!=='/send'&&req.url!=='/clear')return send(403)
     if(busy||ownerBusy())return send(409)
     if(req.url==='/clear'){turns.length=0;return send(200)}
-    let raw=''
     try{
-      req.setEncoding('utf8')
-      for await(const chunk of req){
-        raw+=chunk
-        if(raw.length>16000)return send(413)
-      }
-      const data=JSON.parse(raw)
+      const data=await readBody(req,16000)
       if(typeof data?.question!=='string'||!data.question.trim()||data.question.length>4000||
          Object.keys(data).length!==1)return send(400)
       if(busy||ownerBusy())return send(409)
@@ -114,10 +100,8 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
         const messages=[{role:'system',content:prompt(question)}]
         for(const t of turns)messages.push({role:'user',content:t.question},{role:'assistant',content:t.answer})
         messages.push({role:'user',content:question})
-        res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
-        res.flushHeaders()
+        const emit=stream(res)
         let answer=''
-        const emit=event=>res.write(JSON.stringify(event)+'\n')
         await generate(model,messages,signal,text=>{
           if(signal.aborted||answer.length+text.length>64000)throw Error('stopped')
           answer+=text
@@ -129,9 +113,9 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
         emit({id:'guest'})
         res.end()
       }finally{busy=false}
-    }catch{
+    }catch(error){
       if(res.destroyed)return
-      if(!res.headersSent)return send(400)
+      if(!res.headersSent)return send(error instanceof RangeError&&error.message==='body'?413:400)
       res.end(JSON.stringify({error:'Модель не смогла завершить ответ.'})+'\n')
     }
   })

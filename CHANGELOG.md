@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0 — 2026-12-26
+
+- Moved both Kepos pages to strict TypeScript and React. Vite builds isolated owner and guest assets. `make kepos` and the macOS launchers prepare the locked build automatically. First use requires Node.js 22.12+, npm and access to the packages or a populated cache.
+- Added title search and paged rendering for long conversations. Open the last 24 pairs, jump to any question or note, and select text during generation. Existing JSON files and the four themes remain compatible.
+- Separated model discovery, history summaries, HTTP handling and local model coordination. Added `make kepos-test`, `make kepos-browser` and `make kepos-bench-ui` for reproducible checks on synthetic data.
+
 ## 0.32.1 — 2026-12-26
 
 - Kepos keeps a per-process index of conversation titles and branches. Refreshing rechecks file identities and reads only changed conversations. Opening a conversation still reads its current contents. No history migration or separate index file is needed.

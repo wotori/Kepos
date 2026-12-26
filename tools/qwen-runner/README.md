@@ -20,7 +20,7 @@ Use Node.js 22+ and a compatible Qwen model served by llama.cpp at
 `/v1/models` and JSON-schema chat completions. Browser actions need Google Chrome
 and an existing installation of playwright-core with WebSocket routing.
 The worker tries Node resolution, then the optional local Codex runtime cache.
-No packages are installed by the viewer or the runner. The dialogs and double-click
+The task runner uses the existing browser tooling. Kepos has its own locked web build. The dialogs and double-click
 launchers require an interactive macOS desktop.
 
 **Run-Qwen.command** opens the dashboard and explicitly starts or resumes the
@@ -36,7 +36,7 @@ node tools/qwen-runner/run.mjs --offline /absolute/path/to/request.txt
 node tools/qwen-runner/run.mjs --require-files /absolute/path/to/request.txt
 node tools/qwen-runner/run.mjs --status /absolute/path/to/request.txt
 node tools/qwen-runner/run.mjs --validate /absolute/path/to/request.txt
-node --test tools/qwen-runner/test.mjs
+make kepos-test
 ```
 
 Ctrl+C in the **runner** pauses it. Restart with the same file to resume from
@@ -55,7 +55,12 @@ retries an access denial or a failed certificate check automatically.
 
 ## Conversations
 
-**Kepos** is the local conversation app. Run `make kepos` or `make chat` from the
+**Kepos** is the local conversation app. It requires Node.js 22.12+ and npm.
+The first launch prepares a locked React and TypeScript build. Later starts
+reuse the local assets. See [web development and architecture](web/README.md)
+for the test commands, storage contract and performance measurements.
+
+Run `make kepos` or `make chat` from the
 checkout, or double-click [Kepos.command](../../Kepos.command). From the Agent
 tab in Plasma press **T** or click **Kepos**. You can also run
 `./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
@@ -160,7 +165,7 @@ Numerical estimates assume smooth functions. A model may offer a single expressi
 in a fenced plot block. The parser never evaluates arbitrary code.
 LaTeX is rendered as MathML if a local KaTeX browser build is present in the
 supported local application bundle or global npm prefix (/opt/homebrew or /usr/local).
-No CDN, package installation or model call is needed to operate the plots.
+After the initial UI build, the plots work offline without a running model.
 
 ## Projects
 

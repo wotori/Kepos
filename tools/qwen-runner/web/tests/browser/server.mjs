@@ -1,0 +1,108 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { conversationServer } from '../../../talk.mjs'
+import { inviteGuest } from '../../../guest.mjs'
+
+const models = async () => [
+  { id: 'llama', name: 'llama.cpp · Тестовая модель' },
+  { id: 'ollama:local', name: 'Ollama · Локальная модель' },
+]
+const network = { address: '127.0.0.1', netmask: '255.0.0.0' }
+const base =
+  'Разберём **пример** обмена. Контроллер посылает запрос устройству с адресом `17`. В ответ устройство возвращает значение регистра. Для проверки сравним два случая и разберём условия.\n\n'
+const answer = base.repeat(5) + '| Режим | Данные |\n|---|---|\n| A | 12 |\n| B | 25 |'
+
+export async function start() {
+  const dir = mkdtempSync(join(tmpdir(), 'kepos-ui-'))
+  const calls = [],
+    releases = []
+  const rows = []
+  const memory = {
+    snapshot: async () => ({
+      rows,
+      processes: true,
+      llama: rows.length ? 'online' : 'offline',
+      ollama: 'online',
+      total: 16 * 2 ** 30,
+    }),
+    release: async ({ id }) => {
+      releases.push(id)
+      rows.length = 0
+    },
+  }
+  let stream
+  async function generate(model, messages, signal, emit, limit) {
+    if (limit === 32) {
+      emit('Обмен данными')
+      return
+    }
+    const request = messages.at(-1).content
+    calls.push({ model, messages, request })
+    if (request === 'Поток') {
+      return new Promise((resolve) => {
+        stream = { emit, finish: () => resolve(undefined) }
+        signal.addEventListener('abort', stream.finish, { once: true })
+      })
+    }
+    if (request === 'Ошибка') throw Error('offline')
+    emit(
+      '**Интерфейс** RS-485 и RS-232. Напряжение $-12В$.\n\n| Тип | Число |\n|---|---:|\n| Узел | 17 |\n\n',
+    )
+    emit('```plot\nx^2\n```\n\n```mermaid\ngraph LR\nA-->B\n```')
+  }
+  const app = conversationServer(
+    dir,
+    generate,
+    '',
+    memory,
+    (args) => inviteGuest({ ...args, models, network, qr: async () => '' }),
+    models,
+  )
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  return {
+    dir,
+    calls,
+    releases,
+    url: app.url(),
+    chunk(text) {
+      stream.emit(text)
+    },
+    end() {
+      stream.finish()
+    },
+    resident() {
+      rows.push({
+        id: 'llama',
+        key: 'test',
+        name: 'Модель в памяти',
+        engine: 'llama.cpp',
+        basis: 'RSS',
+        bytes: 2 ** 30,
+      })
+    },
+    seed(count, title = 'Длинная ветка') {
+      const id = randomUUID()
+      const turns = Array.from({ length: count }, (_, i) => ({
+        id: 't' + i,
+        branch: 'root',
+        question: 'Как проверить показание датчика ' + i + '?',
+        answer,
+        model: 'llama',
+      }))
+      const notes = [
+        { id: 'first', parent: '', at: 't0', side: 'answer', start: 0, quote: 'Разберём', text: 'К началу' },
+      ]
+      writeFileSync(join(dir, id + '.json'), JSON.stringify({ id, turns, title, notes, branches: [] }))
+      return id
+    },
+    stop() {
+      stream?.finish()
+      app.stop()
+      app.server.close()
+      app.server.closeAllConnections()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}

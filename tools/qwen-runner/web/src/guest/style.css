@@ -1,0 +1,76 @@
+body.guest,
+body.guest main {
+  grid-template-columns: minmax(0, 1fr);
+}
+.guest header {
+  gap: 16px;
+  padding: 12px max(12px, env(safe-area-inset-left));
+}
+.guest .brand {
+  gap: 8px;
+  margin: 0;
+}
+.guest .kepos-mark {
+  width: 30px;
+}
+.guest .wordmark {
+  font-size: 18px;
+}
+#reset {
+  margin-left: auto;
+}
+#until {
+  letter-spacing: 0.4px;
+}
+#join {
+  padding: 11px 23px;
+  margin-top: 24px;
+  font-size: 16px;
+}
+.guest #empty p {
+  max-width: 410px;
+}
+.guest #feed {
+  padding-bottom: 8px;
+}
+.guest form {
+  padding: 0 0 max(12px, env(safe-area-inset-bottom));
+}
+.guest #label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.guest #send {
+  flex: none;
+}
+.guest .content {
+  overflow-wrap: anywhere;
+}
+.guest article.user .content {
+  font-size: 16px;
+}
+@media (max-width: 480px) {
+  .guest header {
+    gap: 8px;
+  }
+  .guest #reset {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .guest .wordmark {
+    font-size: 16px;
+  }
+  .guest .brand {
+    gap: 5px;
+  }
+  .guest #box {
+    padding: 10px;
+  }
+  .guest #empty p {
+    font-size: 14px;
+  }
+  .guest #until {
+    font-size: 10px;
+  }
+}

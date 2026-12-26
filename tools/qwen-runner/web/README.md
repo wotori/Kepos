@@ -1,0 +1,110 @@
+# Kepos web application
+
+Kepos is a local React and TypeScript application with two Vite entries.
+The existing Node HTTP listeners own the local model and filesystem APIs.
+They serve the built pages directly. There is no additional web service,
+server-side rendering, client-side router or CDN.
+
+## Development loop
+
+From the repository root on macOS with Node.js 22.12+ and npm, run
+`make kepos`. Keep the terminal open. Stop with Ctrl+C and rerun after
+editing. A new process serves a consistent set of assets. An already open
+tab continues to use its original server. Save unfinished drafts before closing it.
+
+| Command from the repository root | What it checks |
+| --- | --- |
+| `make kepos-build` | Prepare locked dependencies, type-check the app and tests, build both pages and the diagram frame |
+| `make kepos-test` | Build and run TypeScript, HTTP, storage, runner and isolation tests |
+| `make kepos-browser` | Build and run Playwright in installed Google Chrome, headless |
+| `make kepos-bench` | Compare new and reused indexes after an edit from a second store |
+| `make kepos-bench-ui` | Time chat opening through the local HTTP server and layout in Chrome |
+| `make test` | Run `kepos-test` plus the Python and Rust suites |
+
+For individual checks after preparation, run `npm run check` or `npm test`
+in this directory. For a single browser case use
+`npm run test:browser -- -g 'guest joins'`. The browser checks use temporary
+conversations, an injected model, in-memory model controls and loopback listeners.
+They do not open an invitation on your LAN or require weights. To use an
+already installed Playwright Chromium instead of Chrome set `KEPOS_BROWSER=chromium`.
+
+The launcher runs `node web/build.mjs --ensure` before starting the owner
+server. A source, lockfile or generated-output change triggers a rebuild.
+With a matching `dist/build.json` the launcher needs neither npm nor a registry.
+The first build runs `npm ci` with lifecycle scripts disabled using
+`~/Library/Caches/Kepos/npm`. Have network access or a populated cache ready.
+The build artifacts, package install and browser test output are ignored by Git.
+Only React and React DOM are app dependencies. Vite, TypeScript, formatting,
+test runners and types are development tools.
+
+## Where to change things
+
+| Concern | Entry point |
+| --- | --- |
+| Owner composition, theme, dialogs and model selection | [owner/main.tsx](src/owner/main.tsx), [useModels.ts](src/owner/useModels.ts) |
+| Thread navigation, drafts, note queue and interrupted requests | [state/threads.ts](src/state/threads.ts) |
+| Question rail, selective rendering and range restoration | [Feed.tsx](src/owner/Feed.tsx), [selection.tsx](src/owner/selection.tsx) |
+| Typed owner operations and stream decoding | [api/owner.ts](src/api/owner.ts), [api/transport.ts](src/api/transport.ts) |
+| Guest UI and invitation exchange | [guest/main.tsx](src/guest/main.tsx), [guest/client.ts](src/guest/client.ts) |
+| Tables, inline notation and incremental parsing | [markdown](src/markdown) |
+| Expression grammar, canvas drawing and controls | [math](src/math) |
+| Owner HTTP, guest HTTP and shared wire formats | [talk.mjs](../talk.mjs), [guest.mjs](../guest.mjs), [http.mjs](../kepos/http.mjs) |
+| Foreground jobs, invitations and cancellable title generation | [runtime.mjs](../kepos/runtime.mjs) |
+| Paths, private annotations, prompt construction and files | [history.mjs](../history.mjs), [prompt.mjs](../kepos/prompt.mjs), [storage.mjs](../kepos/storage.mjs) |
+
+Add owner operations to the typed owner API and the authenticated owner
+handler. Guest routes have a separate allowlist and credential. A guest
+listener only serves the guest build and logo. Its one-time invitation is
+exchanged for a tab credential on explicit join. The original link, owner
+session and local file paths must stay out of prompts, client bundles and logs.
+Guest traffic is plain HTTP for trusted LANs only.
+
+The server emits one JSON object per line. Each `text` event is a delta.
+A final `id` with `turn` confirms owner persistence. A guest receipt only
+has `id`. A request that ends without a receipt remains unsaved. Use one
+foreground operation per server. An annotation on a pending answer waits for
+its permanent turn ID. Creating a branch reuses the normal send path, including
+the model memory guard. A rejected question stays in the input for retry.
+
+The owner store publishes immutable snapshots through `useSyncExternalStore`.
+Only the active answer subscribes to token updates, at most once per animation
+frame. Complete Markdown blocks are memoized. The open suffix may still become
+a table, emphasis or code block. Model text is passed as text nodes. Graphs use a
+bounded expression grammar. Mermaid runs inside an isolated sandbox with a
+separate classic script. The guest sees source for diagrams and plots.
+
+## Data and limits
+
+The existing per-conversation JSON stays in
+`~/Library/Application Support/QwenRunner/conversations`. Legacy turns
+without IDs or branch fields get stable defaults when read. Opening a file
+does not rewrite it. The summary cache is in memory and contains no message
+bodies or notes. `/sessions` reads summaries without discovering models.
+`/catalog` discovers models separately. `/list` retains the combined response
+for older clients. A refresh checks directory metadata, including replaced
+and removed files. The active conversation is read again when selected.
+Successful writes replace one file atomically. Completing an answer rechecks
+the current path. Two separate processes can still race simultaneous edits
+to the same file. There is no shared transaction manager.
+
+The existing caps are 200 turns, 200 branches and 1,000 notes per file,
+with a 4 MiB file limit. Model context uses at most 12 recent pairs.
+The UI initially mounts 24 pairs and 60 chat rows. The question map includes
+the whole path. Buttons extend the visible range, and jumps can open another
+window directly. Search matches titles, including branch titles. The complete
+selected path still travels over loopback. For larger limits, measure transfer,
+JSON parsing and layout separately before introducing storage pagination.
+
+## Reproducing the measurements
+
+On the development Mac, 500 synthetic files of 20 turns each took a median
+88.56 ms to index from scratch and 2.63 ms to refresh after one edit.
+The test compares the resulting summaries on each iteration.
+
+In headless Chrome 159, the 200-turn sample took 75.5 ms to open on
+`6610195` and 14.7 ms after the migration. The initial message area
+went from 7,400 elements to 888. The comparison uses the same generated
+answers, a warmed tab and seven timed iterations after three warmups.
+It measures a history click through the server response and forced layout,
+excluding model inference. Timings vary with the machine. Tests check data
+and mounted counts instead of imposing machine-specific speed limits.

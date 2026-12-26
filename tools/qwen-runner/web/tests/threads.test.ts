@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Threads, empty } from '../src/state/threads'
+import { ownerApi } from '../src/api/owner'
+
+function pendingRequests() {
+  const pending: Array<(data: object) => void> = []
+  const fetch: typeof globalThis.fetch = () =>
+    new Promise<Response>((resolve) => {
+      pending.push((data) => resolve(Response.json(data)))
+    })
+  return { fetch, pending }
+}
+
+test('late reads, including after New, cannot replace the active conversation', async (t) => {
+  const { fetch, pending } = pendingRequests()
+  t.mock.method(globalThis, 'fetch', fetch)
+  const state = new Threads(ownerApi('test'))
+  const a = { ...empty(), id: 'a' },
+    b = { ...empty(), id: 'b' }
+  const first = state.open(a)
+  const second = state.open(b)
+  pending[1](b)
+  await second
+  state.type('current')
+  pending[0](a)
+  await first
+  assert.equal(state.snapshot().chat.id, 'b')
+  assert.equal(state.snapshot().draft, 'current')
+  const third = state.open(a)
+  state.fresh()
+  pending[2](a)
+  await third
+  assert.equal(state.snapshot().chat.id, '')
+})
+
+test('stale sidebar results cannot resurrect deleted conversations or drafts', async (t) => {
+  const { fetch, pending } = pendingRequests()
+  t.mock.method(globalThis, 'fetch', fetch)
+  const state = new Threads(ownerApi('test'))
+  const chat = { ...empty(), id: 'a' }
+  const open = state.open(chat)
+  pending[0](chat)
+  await open
+  state.type('private')
+  const before = state.refresh()
+  const after = state.refresh()
+  pending[2]({ chats: [] })
+  await after
+  pending[1]({ chats: [{ id: 'a', label: 'old', branches: [] }] })
+  await before
+  assert.deepEqual(state.snapshot().chats, [])
+  assert.equal(state.snapshot().chat.id, '')
+  const restored = state.open(chat)
+  pending[3](chat)
+  await restored
+  assert.equal(state.snapshot().draft, '')
+})
+
+test('HTTP failure before a stream preserves a newer draft and suppresses double submit', async (t) => {
+  let fail!: (response: Response) => void
+  const post = t.mock.method(
+    globalThis,
+    'fetch',
+    () =>
+      new Promise<Response>((resolve) => {
+        fail = resolve
+      }),
+  )
+  const state = new Threads(ownerApi('test'))
+  state.type('first')
+  const options = { model: 'llama', allowMultiple: false }
+  const sending = state.send(options)
+  state.send(options)
+  state.type('next')
+  fail(Response.json({}, { status: 409 }))
+  await sending
+  assert.equal(post.mock.calls.length, 1)
+  assert.equal(state.snapshot().draft, 'next')
+  assert.match(state.snapshot().notice, /занята/)
+  assert.equal(state.snapshot().busy, false)
+})
