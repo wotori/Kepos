@@ -1499,3 +1499,119 @@ test('guest access expires without an open owner tab and rejects uninstalled mod
   assert.deepEqual(guest.status(),{})
   await assert.rejects(fetch(origin))
 })
+
+import {shortTitle,cleanTitle} from './titles.mjs'
+
+test('compact titles capture the topic of a follow-up, preserve technical names and reject prose',()=>{
+  assert.equal(shortTitle('а как работает протокол Modbus?'),'Протокол Modbus')
+  assert.equal(shortTitle('какие ещё есть аналоги?','протокол Modbus'),'Аналоги Modbus')
+  assert.equal(shortTitle('А какие ещё есть аналоги этого протокола?', 'протокол','Как работает Modbus?'),'Аналоги Modbus')
+  assert.equal(shortTitle('Чем отличается RS-232 от RS-485?'),'RS-232 и RS-485')
+  assert.equal(shortTitle('Чем отличается от RS-232?','RS-485'),'RS-232 и RS-485')
+  assert.equal(shortTitle('Что такое TCP/IP?'),'Основы TCP/IP')
+  assert.equal(cleanTitle(' «аналоги Modbus» '),'Аналоги Modbus')
+  assert.equal(cleanTitle('RS-232 и RS-485'),'RS-232 и RS-485')
+  for(const bad of ['','Modbus','Вот короткое название беседы','**Новая тема**','Две строки\nОбъяснение','<b>Плохое имя</b>'])
+    assert.equal(cleanTitle(bad),'')
+})
+
+test('legacy labels are shortened only for display and explicit renames win',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-legacy-titles-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const h=conversations(dir),id=randomUUID(),branch=randomUUID()
+  const title='какие ещё есть аналоги?',file=join(dir,id+'.json')
+  const raw=JSON.stringify({id,turns:[{question:'А как работает протокол Modbus?',answer:'Modbus'}],
+    branches:[{id:branch,parent:'root',at:'t0',quote:'Modbus',side:'answer',start:0,title}]})
+  writeFileSync(file,raw)
+  assert.equal(h.list()[0].label,'Протокол Modbus')
+  assert.equal(h.list()[0].branches[0].title,'Аналоги Modbus')
+  assert.equal(h.edit('/read',{id,branch}).branches[0].originalTitle,title)
+  assert.equal(readFileSync(file,'utf8'),raw)
+  h.edit('/rename',{id,branch,title})
+  assert.equal(h.list()[0].branches[0].title,title)
+})
+
+test('a branch uses the full prompt once, keeps its quote and respects a rename during titling',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-first-question-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const h=conversations(dir),model='llama'
+  const {id,turn}=h.begin({model,question:'Как работает протокол Modbus?'}).finish('Существуют Modbus и другие протоколы.')
+  const anchor={id,at:turn,side:'answer',start:11,quote:'Modbus'}
+  h.begin({id,model,question:'later'}).finish('unrelated')
+  h.edit('/note',{...anchor,text:'private'})
+  const question='Какие ещё есть аналоги?\n'+'Сравни варианты на примере промышленной сети. '.repeat(5).trim()
+  const fork=h.edit('/branch',{...anchor,question})
+  const branch=fork.branch
+  assert.equal(fork.turns.length,1)
+  assert.equal(fork.branches[0].title,'Аналоги Modbus')
+  const first=h.begin({id,branch,question,model})
+  assert.equal(first.messages.at(-1).content,'Цитата из беседы для уточнения: «Modbus»\n\n'+question)
+  assert.doesNotMatch(JSON.stringify(first.messages),/private|later|unrelated/)
+  const saved=first.finish('CANopen')
+  assert.equal(h.edit('/read',{id,branch}).turns.at(-1).question,question)
+  const job=h.titleRequest({...saved,branch})
+  assert.equal(job.question,question)
+  assert.equal(job.quote,'Modbus')
+  assert.equal(job.answer,'CANopen')
+  h.edit('/rename',{id,branch,title:'Свой вариант'})
+  assert.equal(job.apply('Другие протоколы'),undefined)
+  assert.equal(h.list()[0].branches[0].title,'Свой вариант')
+  assert.equal(h.titleRequest({...saved,branch}),undefined)
+  const then=h.begin({id,branch,question:'Следующий вопрос',model})
+  assert.equal(then.messages.at(-1).content,'Следующий вопрос')
+  assert.equal(then.messages.filter(m=>m.content.includes('Цитата из беседы')).length,1)
+  assert.throws(()=>h.edit('/branch',{...anchor,question:'x'.repeat(8001)}))
+})
+
+test('only a just-answered first turn can refine its title using the same resident model',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-titles-'))
+  const calls=[],model='ollama:local'
+  let loaded=true
+  const app=conversationServer(dir,async(id,messages,signal,emit,limit)=>{
+    calls.push({id,messages,limit})
+    emit(limit?'Сравнение протоколов':'Ответ')
+  },'',{snapshot:async()=>({rows:loaded?[{id:model}]:[]})})
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+  t.after(()=>{app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin,hash}=new URL(app.url())
+  const post=(path,data)=>fetch(origin+path,{method:'POST',headers:{Origin:origin,'X-Session':hash.slice(1)},body:JSON.stringify(data)})
+  const ask=async data=>JSON.parse((await (await post('/send',{model,question:'Что такое Modbus?',...data})).text()).trim().split('\n').at(-1))
+  const name=async saved=>(await post('/title',{...saved,model:'ollama:other'})).json()
+  const root=await ask({})
+  assert.deepEqual(await name(root),{title:'Сравнение протоколов'})
+  assert.equal(calls[1].id,model)
+  assert.equal(calls[1].limit,32)
+  assert.equal(conversations(dir).list()[0].label,'Сравнение протоколов')
+  assert.deepEqual(await name(root),{})
+  assert.deepEqual(await name(await ask({id:root.id})),{})
+  const next=await ask({})
+  loaded=false
+  assert.deepEqual(await name(next),{})
+  assert.equal(calls.length,4)
+})
+
+test('a follow-up cancels a pending title without changing the conversation',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-title-stop-'))
+  const model='llama'
+  let started,aborted=false
+  const ready=new Promise(r=>{started=r})
+  const app=conversationServer(dir,async(id,messages,signal,emit,limit)=>{
+    if(!limit){emit('Answer');return}
+    started()
+    await new Promise(r=>signal.addEventListener('abort',()=>{aborted=true;r()},{once:true}))
+    emit('Late label')
+  },'',{snapshot:async()=>({rows:[{id:model}]})})
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+  t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin,hash}=new URL(app.url())
+  const post=(path,data)=>fetch(origin+path,{method:'POST',headers:{Origin:origin,'X-Session':hash.slice(1)},body:JSON.stringify(data)})
+  const ask=async data=>JSON.parse((await (await post('/send',{model,...data})).text()).trim().split('\n').at(-1))
+  const root=await ask({question:'Как работает протокол Modbus?'})
+  const pending=post('/title',root)
+  await ready
+  await ask({id:root.id,question:'Ещё вопрос'})
+  assert.deepEqual(await (await pending).json(),{})
+  assert.ok(aborted)
+  assert.equal(conversations(dir).list()[0].label,'Протокол Modbus')
+  assert.equal(conversations(dir).edit('/read',root).turns.length,2)
+})

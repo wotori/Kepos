@@ -10,6 +10,7 @@ import {library} from './library.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {history} from './history.mjs'
+import {titleMessages} from './titles.mjs'
 import {diagramAssets} from './diagrams.mjs'
 import {memoryService,needsConfirmation} from './memory.mjs'
 import {inviteGuest} from './guest.mjs'
@@ -53,10 +54,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     return 'oled'
   }
   const address=()=> 'http://127.0.0.1:'+server.address().port
-  let last=Date.now(),busy=false,guest=null
+  let last=Date.now(),busy=false,guest=null,naming=null,recentTurn=null
   const occupied=()=>busy||!!guest?.busy
   async function share(model){
     if(occupied()||guest?.active||typeof model!=='string')throw Error('Проверьте выбор модели и дождитесь завершения ответа.')
+    naming?.abort()
     busy=true
     try{
       guest=await invite({model,generate,memory,ownerBusy:()=>busy})
@@ -107,8 +109,32 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/memory')return send(200,{...await memory.snapshot(),busy:occupied()})
       if(req.url==='/list')return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch(),guest:!!guest?.active})
+      if(req.url==='/title'){
+        // Only the just-answered turn may request a title. Never load a model
+        // for an old conversation, and give the next foreground request priority.
+        if(!recentTurn||data.turn!==recentTurn||occupied()||guest?.active)return send(200,{})
+        recentTurn=null
+        const cancel=new AbortController()
+        naming=cancel
+        res.once('close',()=>cancel.abort())
+        const signal=AbortSignal.any([cancel.signal,AbortSignal.timeout(12000)])
+        try{
+          const job=chats.titleRequest(data)
+          if(!job||!(await memory.snapshot()).rows.some(r=>r.id===job.model)||signal.aborted)return send(200,{})
+          let raw=''
+          await generate(job.model,titleMessages(job),signal,chunk=>{
+            raw+=chunk
+            if(raw.length>200)cancel.abort()
+          },32)
+          if(!res.destroyed)send(200,signal.aborted?{}:{title:job.apply(raw)})
+        }catch{if(!res.destroyed)send(200,{})}
+        finally{if(naming===cancel)naming=null}
+        return
+      }
       if(!['/release','/load','/start','/send'].includes(req.url))return send(400,{})
       if(occupied())return send(409,{})
+      naming?.abort()
+      recentTurn=null
       busy=true
       try{
         if(req.url==='/release'){
@@ -152,7 +178,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
           emit({text:chunk})
         })
         if(!answer.trim()||signal.aborted) throw Error('aborted')
-        emit(finish(answer))
+        const saved=finish(answer)
+        recentTurn=saved.turn
+        emit(saved)
         res.end()
       } finally {busy=false}
     } catch(e) {
@@ -165,7 +193,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       res.end(JSON.stringify({error})+'\n')
     }
   })
-  function stop(){guest?.close();models.stop()}
+  function stop(){naming?.abort();guest?.close();models.stop()}
   server.once('close',stop)
   return {server,stop,share,url:()=>address()+'/#'+token,idle:()=>!occupied()&&Date.now()-last>3600000}
 }

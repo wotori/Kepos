@@ -87,6 +87,7 @@ const json=async(path,data)=>await (await api(path,data)).json()
 const active=()=>({id:current,branch})
 const mobile=matchMedia('(max-width:920px)')
 const collapsed=new Set()
+const parentDrafts=new Map()
 const drafts=[]
 let sessions=[],selected=null,opening=0,stream=null
 function element(tag,style='',text=''){
@@ -139,7 +140,7 @@ function tree(){
  const list=el('sessions')
  list.replaceChildren()
  for(const {id,label,branches} of sessions){
-  function row(host,key,title,depth){
+  function row(host,key,title,depth,originalTitle){
    const children=branches.filter(b=>b.parent===key)
    const line=element('div','tree')
    if(id===current&&key===branch)line.classList.add('active')
@@ -153,14 +154,14 @@ function tree(){
     fold.setAttribute('aria-expanded',String(!collapsed.has(code)))
     line.append(fold)
    }else if(depth)line.append(element('small','','↳'))
-   const open=button(title,()=>select(id,key),'title',title)
-   const menu=button('…',()=>manage(id,key,title),'menu','Переименовать или удалить · '+title)
+   const open=button(title,()=>select(id,key),'title',originalTitle||title)
+   const menu=button('…',()=>manage(id,key,originalTitle||title),'menu','Переименовать или удалить · '+title)
    menu.disabled=open.disabled=!!controller
    line.append(open,menu)
    host.append(line)
    if(children.length&&!collapsed.has(code)){
     const nested=element('div',depth<5?'children':'')
-    for(const child of children)row(nested,child.id,child.title,depth+1)
+    for(const child of children)row(nested,child.id,child.title,depth+1,child.originalTitle)
     host.append(nested)
    }
   }
@@ -179,6 +180,10 @@ async function refresh(){
   if(data.models.some(m=>m.id===old))model.value=old
   if(!model.value)notice.textContent='Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   sessions=data.chats
+  for(const key of parentDrafts.keys()){
+   const [id,path]=key.split('/')
+   if(!sessions.some(s=>s.id===id&&(path==='root'||s.branches.some(b=>b.id===path))))parentDrafts.delete(key)
+  }
   const session=sessions.find(s=>s.id===current)
   if(current&&!controller&&(!session||branch!=='root'&&!session.branches.some(b=>b.id===branch))){
    clear()
@@ -212,6 +217,12 @@ function render(data){
  current=data.id
  branch=data.branch
  chat=data
+ const key=current+'/'+branch
+ if(parentDrafts.has(key)){
+  input.value=parentDrafts.get(key)
+  parentDrafts.delete(key)
+  input.oninput()
+ }
  const forks=new Map(data.branches.map(b=>[b.id,b]))
  for(const turn of data.turns){
   const parent=forks.get(turn.branch)
@@ -252,13 +263,16 @@ el('refresh').onclick=()=>{notice.textContent='';refresh()}
 // Sidebar actions share a keyboard-accessible editor and explicit removal step.
 const action=el('action'),value=el('value'),apply=el('apply')
 let editorId=0
-function editor({title,caption='',quote='',initial='',max=100,label,submit,remove}){
+function editor({title,caption='',quote='',initial='',max=100,label,submit,remove,question=false}){
  const serial=++editorId
  el('actionTitle').textContent=title
  el('snippet').textContent=quote
  el('snippet').hidden=!quote
  el('caption').textContent=caption
  value.value=initial
+ value.placeholder=question?'Что хотите уточнить?':''
+ el('questionHint').hidden=!question
+ value.enterKeyHint=question?'send':'enter'
  value.maxLength=max
  value.rows=max===100?1:4
  value.hidden=!max
@@ -281,7 +295,10 @@ function editor({title,caption='',quote='',initial='',max=100,label,submit,remov
  else el('cancel').focus()
 }
 value.onkeydown=e=>{
- if(e.key==='Enter'&&!e.isComposing&&(value.rows===1||e.metaKey||e.ctrlKey)){e.preventDefault();apply.click()}
+ if(e.key==='Enter'&&!e.isComposing&&(value.rows===1||e.metaKey||e.ctrlKey||value.enterKeyHint==='send'&&!e.shiftKey)){
+  e.preventDefault()
+  apply.click()
+ }
 }
 el('cancel').onclick=()=>action.close()
 action.onclose=()=>{
@@ -512,12 +529,12 @@ function fromSelection(n,config,submit,wait=false){
     return
    }
    if((wait||anchor.at==='pending')&&pending){
-    el('feedback').textContent='Сохраню после окончания ответа…'
+    el('feedback').textContent=wait?'Отправлю после окончания ответа…':'Сохраню после окончания ответа…'
     const serial=editorId
     const saved=await pending
     if(!action.open||editorId!==serial)return
     if(anchor.at==='pending'){
-     if(!saved)throw Error('Ответ не сохранён. Скопируйте заметку перед закрытием.')
+     if(!saved)throw Error('Ответ не сохранён. Скопируйте текст перед закрытием.')
      anchor.at=saved.turn
     }
    }
@@ -542,17 +559,47 @@ function annotate(n,mode){
  })
 }
 function forkHere(n){
- fromSelection(n,{title:'Начать ветку',caption:'Название ветки',initial:n.quote.slice(0,60),label:'Создать ветку'},
- async(anchor,title)=>{
-  const data=await json('/branch',{...anchor,title})
-  const draft=input.value
+ fromSelection(n,{title:'Новая ветка',caption:'Первый вопрос в ветке',max:8000,question:true,label:'Создать и отправить ↑'},
+ async(anchor,question)=>{
+  const serial=editorId,chosen=model.value
+  const data=await json('/branch',{...anchor,question})
+  if(!action.open||editorId!==serial){await refresh();return}
+  if(input.value)parentDrafts.set(current+'/'+branch,input.value)
+  const session=sessions.find(s=>s.id===data.id)
+  if(session)session.branches=data.branches
   for(const node of data.branches)collapsed.delete(data.id+node.parent)
   render(data)
-  input.value=draft
+  if(chosen)model.value=chosen
+  input.value=question
   input.oninput()
-  await refresh()
+  action.close()
+  // Reuse the normal submit path, including its memory guard and retry draft.
+  document.querySelector('form').requestSubmit()
   requestAnimationFrame(()=>input.focus({preventScroll:true}))
  },true)
+}
+
+async function suggestTitle(id,key,turn){
+ try{
+  const {title}=await json('/title',{id,branch:key,turn})
+  if(!title)return
+  const session=sessions.find(s=>s.id===id)
+  if(!session)return
+  if(key==='root')session.label=title
+  else{
+   const item=session.branches.find(b=>b.id===key)
+   if(!item)return
+   item.title=title
+   if(current===id){
+    const local=chat.branches.find(b=>b.id===key)
+    if(local)local.title=title
+    for(const marker of el('messages').querySelectorAll('.origin')){
+     if(marker.nextElementSibling?.dataset.atBranch===key)marker.querySelector('strong').textContent=title
+    }
+   }
+  }
+  tree()
+ }catch{ /* Keep the immediate title if the local model is unavailable. */ }
 }
 
 function sending(busy){
@@ -604,8 +651,10 @@ document.querySelector('form').onsubmit=async e=>{
   turn.answer=result.answer
   if(selected?.at==='pending')selected.at=saved.turn
   chat??={id:current,branches:[],turns:[],notes:[]}
+  const first=!chat.turns.some(t=>t.branch===branch)
   chat.turns.push(turn)
   await refresh()
+  if(first)suggestTitle(current,branch,saved.turn)
  }catch(err){
   out.append(' [не сохранено]')
   for(const node of [own,out]){

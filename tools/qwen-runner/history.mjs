@@ -2,6 +2,7 @@
 import {randomUUID} from 'node:crypto'
 import {lstatSync,readFileSync,readdirSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {shortTitle,cleanTitle} from './titles.mjs'
 
 const limit=4*1024*1024
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
@@ -51,6 +52,20 @@ function prune(rows,id){
   return rows.filter(row=>!removed.has(row.id))
 }
 
+// Older versions copied a quote or an entire follow-up into the title field.
+// Shorten those for display only. Explicit names and the original file survive.
+function displayBranches(chat){
+  const turns=new Map(chat.turns.map(t=>[t.id,t]))
+  return chat.branches.map(b=>{
+    if(b.titleMode)return b
+    const copied=b.title===b.quote.slice(0,60)
+    if(!copied&&!(b.title.split(/\s+/).length>3&&
+       /(\?$|^(?:а )?(?:как|какие|чем|почему|зачем|что|how|what|why) )/iu.test(b.title)))return b
+    const question=copied?chat.turns.find(t=>t.branch===b.id)?.question||b.quote:b.title
+    return {...b,title:shortTitle(question,b.quote,turns.get(b.at)?.question),originalTitle:b.title}
+  })
+}
+
 export function history(dir){
   const file=id=>join(dir,id+'.json')
   function load(id){
@@ -79,15 +94,15 @@ export function history(dir){
       .sort((a,b)=>b.time-a.time).flatMap(({id})=>{
         try{
           const chat=load(id)
-          const branches=chat.branches.map(({id,parent,title})=>({id,parent,title}))
-          return [{id,label:chat.title||chat.turns[0].question.slice(0,60),branches}]
+          const branches=displayBranches(chat).map(({id,parent,title,originalTitle})=>({id,parent,title,originalTitle}))
+          return [{id,label:chat.title||shortTitle(chat.turns[0].question),branches}]
         }catch{return []}
       })
   }
   function view(chat,branch){
     const turns=path(chat,branch)
     const notes=chat.notes.filter(n=>turns.some(t=>t.id===n.at))
-    return {...chat,turns,notes,branch}
+    return {...chat,branches:displayBranches(chat),turns,notes,branch}
   }
   function edit(route,data){
     const {id,branch='root',parent='',note}=data
@@ -98,14 +113,16 @@ export function history(dir){
     let target=branch
     if(route==='/rename'){
       const title=text(data.title,100)
-      if(item)item.title=title
+      if(item){item.title=title;item.titleMode='manual'}
       else chat.title=title
     }else if(route==='/branch'){
       if(chat.branches.length>=200)throw Error('context')
       const a=anchor(turns,data)
       target=randomUUID()
-      chat.branches.push({...a,id:target,parent:turns.find(t=>t.id===a.at).branch,
-        title:data.title?text(data.title,100):a.quote.slice(0,60)})
+      const origin=turns.find(t=>t.id===a.at)
+      const title=data.title?text(data.title,100):shortTitle(
+        data.question===undefined?a.quote:text(data.question,8000),a.quote,origin.question)
+      chat.branches.push({...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'})
     }else if(route==='/note'){
       const content=text(data.text,4000)
       if(note){
@@ -158,5 +175,28 @@ export function history(dir){
       return {id:latest.id,turn:turn.id}
     }}
   }
-  return {list,edit,begin}
+  function titleRequest({id,branch='root',turn}){
+    function pending(chat){
+      const target=branch==='root'?chat:chat.branches.find(b=>b.id===branch)
+      if(!target||(branch==='root'?target.title:target.titleMode!=='auto'))return
+      const first=chat.turns.find(t=>t.branch===branch)
+      if(first&&first.id===turn)return {first,target}
+    }
+    const request=pending(load(id))
+    if(!request)return
+    const {first,target}=request
+    return {model:first.model,question:first.question,answer:first.answer,quote:target.quote||'',
+      apply(raw){
+        const title=cleanTitle(raw)
+        if(!title)return
+        // A rename, deletion or new note can race the short background request.
+        const latest=load(id),entry=pending(latest)
+        if(!entry)return
+        entry.target.title=title
+        if(branch!=='root')entry.target.titleMode='summary'
+        save(latest)
+        return title
+      }}
+  }
+  return {list,edit,begin,titleRequest}
 }

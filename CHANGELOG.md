@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0 — 2026-12-26
+
+- Select a quote in Kepos and type the first question once. **Создать и отправить** opens the branch and sends the question with its quote using the selected model. Returning to the parent in the same tab restores its draft.
+- Conversations and branches get compact topic labels. After the first answer, the resident local model can refine the title to two or three words. Manual renames take priority, and the next question cancels a pending title request. Older question-like branch labels are shortened for display without rewriting saved files.
+
 ## 0.31.0 — 2026-12-26
 
 - Kepos can invite one guest on a trusted local network for 30 minutes. Open **Гостевой доступ** or run `make guest` to choose a model. Share the one-use link or the QR code generated on the Mac.

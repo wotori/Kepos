@@ -31,7 +31,7 @@ h2{font-size:20px;letter-spacing:-.4px;margin:0}
 .tree:hover{background:var(--card)}
 .tree.active{color:var(--ink);background:var(--hover)}
 .tree button,.minor,.note button,#fork button{background:transparent;border:0;color:var(--dim);padding:5px 4px;border-radius:5px;font-size:13px}
-.tree .title{color:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1;font-size:14px;padding:8px 3px}
+.tree .title{color:inherit;text-align:left;overflow:hidden;overflow-wrap:anywhere;flex:1;min-width:0;font-size:14px;line-height:1.35;padding:8px 3px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .tree button:hover,.minor:hover,.note button:hover,#fork button:hover{color:var(--accent);background:var(--hover)}
 .tree .toggle{font-size:16px;width:20px;flex:none}
 .tree .menu{font-size:17px;padding:2px 6px}
@@ -143,6 +143,7 @@ dialog textarea:focus{border-color:var(--soft)}
 #remove{margin-right:auto}
 blockquote{margin:10px 0 18px;padding:3px 12px;border-left:2px solid var(--soft);color:var(--dim);font-size:14px}
 #caption{font-size:14px}
+#questionHint{font-size:13px;margin-bottom:12px}
 #chart{display:block;width:100%;height:auto;border-radius:12px;background:var(--bg);touch-action:none}
 #yangFormula .interaction{color:var(--tangent)}
 :root[data-theme=green] #fresh{color:var(--accent);background:#102a2c;border-color:#24504d}

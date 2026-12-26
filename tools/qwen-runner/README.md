@@ -66,7 +66,18 @@ Conversations have no tool access. Only successful turns are saved as plain JSON
 `~/Library/Application Support/QwenRunner/conversations`. A conversation file holds up to
 200 turns, 200 branches and 1,000 notes within 4 MiB. The active path supplies up
 to 12 recent turns, subject to available context. Branches include their origin
-turn and send the selected quote with the first follow-up. Notes and replies are
+turn. Select **Ветка**, type the first question and press Enter to create the
+branch and send it together with the quote. Shift+Enter adds a line. The parent
+draft stays in the current tab until you return. If generation is in progress,
+Kepos waits for the source turn before sending the new question.
+
+New conversations and branches show an immediate topic label. After the first
+answer, Kepos can ask the same resident model for a two- or three-word title
+using excerpts of the question, quote and answer. This background request is
+limited to 32 tokens, skipped during guest sharing and cancelled on a new
+request. Manual names take precedence. Reopening history never runs inference.
+
+Notes and replies are
 private and shared wherever the annotated turn appears. Select text for either action.
 Notes on a streaming answer
 wait in the tab until the turn completes. If interrupted, copy the unsaved drafts
