@@ -46,6 +46,17 @@ footer select{flex:1;min-width:0;font-size:13px}
 #swatches button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
 #swatches button:hover,#swatches button:focus-visible{outline:2px dashed currentColor;outline-offset:2px}
 footer p{font-size:12px}
+#invite{width:100%;font-size:13px}
+#invite.active{color:var(--accent);border-color:var(--soft)}
+#invite.active::before{content:"● ";font-size:11px}
+#sharing{max-width:460px}
+#sharing section{display:grid;gap:14px;margin-top:18px}
+#sharing select{min-width:0;max-width:100%}
+#sharing #shareInfo{overflow-wrap:anywhere}
+#sharing #inviteURL{flex:1;min-width:0;width:0;font-size:13px}
+#sharing .hint{border-top:1px solid var(--line);margin-top:18px;padding-top:14px;font-size:12px}
+#shareError:not(:empty){color:var(--ink);margin-top:12px}
+#qr{display:block;margin:0 auto 18px;max-width:92%;height:auto;padding:20px;background:white;border-radius:12px;image-rendering:pixelated}
 #showHistory{display:none}
 body.collapsed{grid-template-columns:1fr}
 body.collapsed #history{display:none}

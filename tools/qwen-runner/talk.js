@@ -1,6 +1,7 @@
 const el=id=>document.getElementById(id)
 const model=el('model'),input=el('input'),notice=el('notice'),feed=el('feed'),send=el('send')
 const startMath=new URLSearchParams(location.search).get('view')==='math'
+const startGuest=new URLSearchParams(location.search).get('view')==='guest'
 const token=location.hash.slice(1)||sessionStorage.token
 sessionStorage.token=token
 history.replaceState(null,'','/')
@@ -14,7 +15,7 @@ async function api(path,data={},signal){
   openMemory(message)
   throw Error(message)
  }
- if(res.status===409) throw Error('Уже идёт генерация в другой вкладке.')
+ if(res.status===409) throw Error('Модель занята в другой вкладке или в гостевом чате.')
  if(res.status===422) throw Error('Беседа заполнена. Начните новую.')
  if(!res.ok) throw Error('Снова откройте Kepos через Plasma или командой make kepos.')
  return res
@@ -171,6 +172,7 @@ async function refresh(){
  try{
   pollMemory()
   const data=await json('/list')
+  guestBadge(data.guest)
   el('start').hidden=!data.canLaunch||data.models.some(m=>m.id==='llama')
   const old=model.value
   model.replaceChildren(...data.models.map(m=>new Option(m.name,m.id)))
@@ -700,6 +702,87 @@ el('rescan').onclick=pollMemory
 ram.onclose=()=>clearInterval(pulse)
 setInterval(()=>{if(!document.hidden&&!ram.open&&!controller)pollMemory()},30000)
 
-refresh()
-if(startMath)openMath('sin(x)','yang')
+const sharing=el('sharing'),shareModel=el('shareModel')
+let guestPoll,guestURL='',sharingRequest=0
+function guestBadge(active){
+  el('invite').classList.toggle('active',active)
+  el('invite').textContent=active?'Гостевой чат активен':'Гостевой доступ'
+  clearInterval(guestPoll)
+  if(active)guestPoll=setInterval(()=>guestAccess(),5000)
+}
+function forgetLink(){
+  guestURL=el('inviteURL').value=''
+  el('qr').hidden=true
+  el('qr').width=0
+  el('copyLink').textContent='Скопировать'
+}
+async function guestAccess(action='status'){
+  const request=++sharingRequest
+  clearInterval(guestPoll)
+  el('issue').disabled=el('revoke').disabled=true
+  try{
+    const info=await json('/guest',{action,model:shareModel.value})
+    if(request!==sharingRequest)return
+    if(info.error)throw Error(info.error)
+    guestBadge(!!info.expires)
+    if(!sharing.open)return
+    el('shareError').textContent=''
+    el('shareActive').hidden=!info.expires
+    el('shareSetup').hidden=!!info.expires
+    if(!info.url)forgetLink()
+    if(!info.expires){
+      shareModel.replaceChildren(...[...model.options].map(o=>new Option(o.text,o.value)))
+      shareModel.value=model.value
+      if(!shareModel.value)el('shareError').textContent='Сначала подключите локальную модель.'
+      return
+    }
+    const until=new Date(info.expires).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})
+    el('shareInfo').textContent=info.label+' · до '+until
+    el('shareState').textContent=info.used?'Гость вошёл. Ссылка больше не действует.':'Покажите QR-код гостю или передайте ему ссылку. Она сработает один раз.'
+    el('shareLink').hidden=!info.url
+    if(info.url&&info.url!==guestURL){
+      guestURL=el('inviteURL').value=info.url
+      if(!info.code)return
+      const png=Uint8Array.from(atob(info.code),c=>c.charCodeAt(0))
+      const image=await createImageBitmap(new Blob([png],{type:'image/png'}))
+      if(request===sharingRequest&&sharing.open){
+        const canvas=el('qr')
+        canvas.width=canvas.height=image.width*5
+        const ctx=canvas.getContext('2d')
+        ctx.imageSmoothingEnabled=false
+        ctx.drawImage(image,0,0,canvas.width,canvas.height)
+        canvas.hidden=false
+      }
+      image.close()
+    }
+  }catch(error){
+    el('shareError').textContent=error.message
+  }finally{
+    if(request===sharingRequest){
+      el('issue').disabled=!shareModel.value
+      el('revoke').disabled=false
+    }
+  }
+}
+el('invite').onclick=()=>{
+  el('shareActive').hidden=el('shareSetup').hidden=true
+  sharing.showModal()
+  guestAccess()
+}
+sharing.onclose=forgetLink
+el('issue').onclick=()=>guestAccess('open')
+el('revoke').onclick=()=>guestAccess('close')
+el('copyLink').onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText(guestURL)
+    el('copyLink').textContent='Скопировано'
+  }catch{
+    el('inviteURL').select()
+    el('shareError').textContent='Нажмите ⌘C, чтобы скопировать ссылку.'
+  }
+}
+
+const initialRefresh=refresh()
+if(startGuest)initialRefresh.then(()=>el('invite').click())
+else if(startMath)openMath('sin(x)','yang')
 else input.focus()

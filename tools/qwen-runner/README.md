@@ -93,6 +93,30 @@ may browse public websites. Model quality affects planning and verification. Use
 `--ollama=gemma3:4b` with a locally installed model to select it on the command line.
 Choosing an unavailable Ollama model does not fall back to llama.cpp.
 
+### Guest access
+
+In Kepos, open **Гостевой доступ**, choose a local model and create a 30-minute
+invitation. `make guest` opens the picker. `make guest MODEL=ollama:gemma4:26b`
+or `make guest MODEL=llama` explicitly starts an invitation for that model.
+The owner stays on loopback. A separate HTTP listener binds to a private IPv4
+address on a Mac LAN interface and checks the peer subnet. Use a trusted network.
+HTTP traffic including the messages is unencrypted.
+
+Share only the QR code or link from the invitation panel. The first person
+who taps **Начать беседу** exchanges the fragment for a guest session tied to
+that IP and browser tab. Subsequent use of the invitation fails. The guest
+server keeps up to 12 turns in memory. It has no routes for owner history,
+notes, settings, files, agent tools or model management. Ollama can load
+the selected local model on the first guest question if no other model is
+resident. An existing llama.cpp server must still be running with the same model.
+Plot and Mermaid blocks appear as source in this view.
+
+In the same owner session, use **Отключить гостевой доступ** to revoke access
+and stop any active guest generation. Closing the invitation dialog keeps
+the listener open. Access ends automatically after 30 minutes or when
+the server exits. Revocation leaves already displayed messages on the guest
+device and leaves the model loaded.
+
 ### Local model folders and math
 
 Use **Настройки** in conversation to list GGUF directories. One absolute path per line,

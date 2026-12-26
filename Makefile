@@ -1,9 +1,10 @@
 # The default action is intentionally read-only.
-.PHONY: help kepos chat math plasma models memory unload unload-all test
+.PHONY: help kepos chat guest math plasma models memory unload unload-all test
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
 	  '  make kepos    Открыть Kepos, локальный чат с выбором модели (также make chat)' \
+	  '  make guest    Выбрать модель и открыть гостевой чат на 30 минут в своей сети' \
 	  '  make math     Открыть интерактивную математику' \
 	  '  make plasma   Запустить Plasma Reactor на вкладке «Агент»' \
 	  '  make models   Показать доступные модели llama.cpp и Ollama' \
@@ -17,6 +18,9 @@ help:
 
 kepos chat:
 	@./Kepos.command
+
+guest:
+	@./Kepos.command --guest
 
 math:
 	@./Kepos.command --math

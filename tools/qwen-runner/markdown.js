@@ -165,7 +165,7 @@ function drawMarkdown(node,text,live=false){
     const {type,value}=part
     if(type==='prose')prose(node,value,part.live)
     else if(type==='math')formatMath(node,value.trim(),true)
-    else if(type==='plot'){
+    else if(type==='plot'&&!document.body.classList.contains('guest')){
       const expr=value.trim()
       const b=document.createElement('button')
       b.className='plot-button'
@@ -175,7 +175,7 @@ function drawMarkdown(node,text,live=false){
     }else{
       const pre=document.createElement('pre')
       pre.textContent=value.trimEnd()
-      if(type==='mermaid')diagram(node,pre)
+      if(type==='mermaid'&&!document.body.classList.contains('guest'))diagram(node,pre)
       else node.append(pre)
     }
     if(part.end){offset=part.end;count=node.childNodes.length}
@@ -234,7 +234,10 @@ async function readAnswer(response,node,onText){
   const renderer=markdownStream(node)
   let pending='',answer='',saved
   try{
-    for await(const chunk of response.body.pipeThrough(new TextDecoderStream())){
+    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+    while(true){
+      const {value:chunk,done}=await reader.read()
+      if(done)break
       const lines=(pending+chunk).split('\n')
       pending=lines.pop()
       for(const line of lines){

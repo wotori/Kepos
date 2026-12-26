@@ -27,6 +27,11 @@ Ctrl+C to stop the chat server. Use `make models` for available models and
 message to start a branch or make a private note. Run `make help` for all targets. Chat and graphs use Node.js 22+. Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
 
+Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a
+trusted LAN. The one-use QR code or link grants access to one model. The guest
+has no access to owner data or controls. Local HTTP traffic is unencrypted.
+See [guest access](tools/qwen-runner/README.md#guest-access).
+
 An existing chat server keeps its original interface in memory. After updating,
 run `make kepos` and switch to the new tab. Copy unsent drafts before closing the old tab.
 

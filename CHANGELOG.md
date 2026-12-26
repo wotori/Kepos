@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0 — 2026-12-26
+
+- Kepos can invite one guest on a trusted local network for 30 minutes. Open **Гостевой доступ** or run `make guest` to choose a model. Share the one-use link or the QR code generated on the Mac.
+- The guest has a separate in-memory conversation and no access to owner history, notes, model controls or agent tools. The owner can revoke the invitation and interrupt a guest response. The local HTTP link is unencrypted.
+
 ## 0.30.1 — 2026-12-26
 
 - Kepos now formats Markdown during generation. Bold text and inline code appear as they arrive. Tables, formulas and diagrams render once their structure is known. The original answer remains available for history and follow-up questions.

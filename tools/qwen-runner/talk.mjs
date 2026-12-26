@@ -12,6 +12,7 @@ import {available,streamChat} from './local.mjs'
 import {history} from './history.mjs'
 import {diagramAssets} from './diagrams.mjs'
 import {memoryService,needsConfirmation} from './memory.mjs'
+import {inviteGuest} from './guest.mjs'
 
 const types={js:'text/javascript',css:'text/css',svg:'image/svg+xml'}
 const assets=new Map(['math.js','talk.js','markdown.js','diagram.js','talk.css','kepos.svg'].map(name=>
@@ -28,7 +29,7 @@ function mathRenderer() {
 assets.set('/katex.js',mathRenderer())
 const page=readFileSync(new URL('./talk.html',import.meta.url),'utf8')
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService()) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest) {
   const canLaunch=()=>isAbsolute(launcher)&&lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
   let opened=0
   mkdirSync(dir,{mode:0o700,recursive:true})
@@ -52,7 +53,17 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     return 'oled'
   }
   const address=()=> 'http://127.0.0.1:'+server.address().port
-  let last=Date.now(),busy=false
+  let last=Date.now(),busy=false,guest=null
+  const occupied=()=>busy||!!guest?.busy
+  async function share(model){
+    if(occupied()||guest?.active||typeof model!=='string')throw Error('Проверьте выбор модели и дождитесь завершения ответа.')
+    busy=true
+    try{
+      guest=await invite({model,generate,memory,ownerBusy:()=>busy})
+      if(!server.listening)guest.close()
+      return guest.status()
+    }finally{busy=false}
+  }
   const server=createServer(async(req,res)=>{
     const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body))}
     res.setHeader('Cache-Control','no-store')
@@ -66,14 +77,14 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
       return res.end(assets.get(req.url))
     }
-    if(req.method==='GET'&&(req.url==='/'||req.url==='/?view=math')) {
+    if(req.method==='GET'&&['/','/?view=math','/?view=guest'].includes(req.url)) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
       // Use the validated preference on the first paint, even while model discovery runs.
       return res.end(page.replace('data-theme="oled"','data-theme="'+theme()+'"'))
     }
     if(req.method!=='POST'||req.headers.origin!==address()||req.headers['x-session']!==token)
       return send(403,{})
-    if(req.url!=='/memory')last=Date.now()
+    if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
       let raw=''
       req.setEncoding('utf8')
@@ -86,16 +97,25 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
       if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
-      if(req.url==='/memory')return send(200,{...await memory.snapshot(),busy})
-      if(req.url==='/list')return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch()})
+      if(req.url==='/guest'){
+        if(data.action==='status')return send(200,guest?.status()||{})
+        last=Date.now()
+        if(data.action==='close'){guest?.close();return send(200,{})}
+        if(data.action!=='open')return send(400,{})
+        try{return send(200,await share(model))}
+        catch(error){return send(200,{error:error.message})}
+      }
+      if(req.url==='/memory')return send(200,{...await memory.snapshot(),busy:occupied()})
+      if(req.url==='/list')return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch(),guest:!!guest?.active})
       if(!['/release','/load','/start','/send'].includes(req.url))return send(400,{})
-      if(busy)return send(409,{})
+      if(occupied())return send(409,{})
       busy=true
       try{
         if(req.url==='/release'){
           if(data.confirm!==true||typeof data.key!=='string'||typeof id!=='string')return send(400,{})
           try{
             await memory.release(data)
+            if(guest?.model===id)guest.close()
             if(id==='llama')opened=0
             return send(200,{})
           }catch(error){return send(200,{error:error.message})}
@@ -145,8 +165,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       res.end(JSON.stringify({error})+'\n')
     }
   })
-  server.once('close',models.stop)
-  return {server,stop:models.stop,url:()=>address()+'/#'+token,idle:()=>!busy&&Date.now()-last>3600000}
+  function stop(){guest?.close();models.stop()}
+  server.once('close',stop)
+  return {server,stop,share,url:()=>address()+'/#'+token,idle:()=>!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
@@ -155,10 +176,16 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const app=conversationServer(join(base,'conversations'),streamChat,
     process.env.QWEN_START_COMMAND||join(base,'start.command'))
   process.once('exit',app.stop)
-  const startURL=()=>process.argv.includes('--math')?app.url().replace('/#','/?view=math#'):app.url()
+  const guest=process.argv.includes('--guest')
+  const view=guest?'guest':process.argv.includes('--math')?'math':''
+  const startURL=()=>view?app.url().replace('/#','/?view='+view+'#'):app.url()
   const open=()=>spawn('/usr/bin/open',[startURL()],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
-  app.server.listen(0,'127.0.0.1',()=>{
+  app.server.listen(0,'127.0.0.1',async()=>{
+    if(guest&&process.env.MODEL){
+      try{await app.share(process.env.MODEL)}
+      catch(error){console.error(error.message)}
+    }
     console.log('Kepos · Открываю беседу в браузере. Оставьте терминал открытым. Для выхода нажмите Ctrl+C.')
     open()
     if(!process.stdin.isTTY) process.stdin.on('data',open)

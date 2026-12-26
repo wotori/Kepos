@@ -1378,3 +1378,124 @@ test('memory endpoint requires confirmation and blocks accidental second loads b
   assert.equal((await post('/load',{id:'unknown'})).status,412)
   assert.equal((await post('/start',{})).status,412)
 })
+
+import {inviteGuest,localNetwork,onNetwork} from './guest.mjs'
+const testNet={address:'127.0.0.1',netmask:'255.0.0.0'}
+const guestFixture={
+  network:testNet,qr:async()=>'',model:'ollama:local',models:async()=>[{id:'ollama:local'}],
+  memory:{snapshot:async()=>({rows:[],ollama:'online',llama:'offline',processes:true})},
+  ownerBusy:()=>false
+}
+function guestRequest(origin,path,key,data={},source=origin){
+  return fetch(origin+path,{method:'POST',headers:{Origin:source,'X-Guest':key,'Content-Type':'application/json'},
+    body:JSON.stringify(data)})
+}
+
+test('guest listener only selects private physical interfaces and checks the subnet',()=>{
+  const local={address:'192.168.101.22',netmask:'255.255.254.0'}
+  const skip={utun1:[local],en0:[{...local,address:'203.0.113.9'}],lo0:[testNet]}
+  assert.equal(localNetwork(skip),undefined)
+  assert.deepEqual(localNetwork({...skip,en2:[local]}),local)
+  assert.equal(onNetwork('192.168.100.2',local),true)
+  assert.equal(onNetwork('192.168.102.2',local),false)
+  assert.equal(onNetwork('::1',local),false)
+})
+
+test('guest invitation is opt-in, one-use, model-bound, and isolated from owner data and commands',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'guest-chat-'))
+  const calls=[]
+  const saved=conversations(dir).begin({question:'owner private question',model:'llama'}).finish('owner private answer')
+  const file=join(dir,saved.id+'.json'),original=readFileSync(file,'utf8')
+  const generate=async(model,messages,signal,emit)=>{calls.push({model,messages});emit('**Ответ**')}
+  const app=conversationServer(dir,generate,'',guestFixture.memory,args=>inviteGuest({...guestFixture,...args}))
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+  t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin:owner,hash}=new URL(app.url())
+  const control=async(action,key=hash.slice(1))=>fetch(owner+'/guest',{method:'POST',headers:{
+    Origin:owner,'X-Session':key},body:JSON.stringify({action,model:'ollama:local'})})
+  assert.deepEqual(await (await control('status')).json(),{})
+  assert.equal((await control('open','wrong')).status,403)
+  const invitation=await (await control('open')).json()
+  const {origin,hash:link}=new URL(invitation.url)
+  assert.notEqual(origin,owner)
+  assert.notEqual(hash,link)
+  assert.equal(calls.length,0)
+  const page=await (await fetch(origin+'/')).text()
+  assert.match(page,/Гостевой чат/)
+  for(const secret of [link.slice(1),hash.slice(1),'owner private',saved.id,'talk.js'])
+    assert.ok(!page.includes(secret))
+  const joinGuest=(key,source)=>guestRequest(origin,'/join',key,{},source)
+  assert.equal((await joinGuest(hash.slice(1))).status,403)
+  assert.equal((await joinGuest(link.slice(1),owner)).status,403)
+  const joined=await Promise.all([joinGuest(link.slice(1)),joinGuest(link.slice(1))])
+  assert.deepEqual(joined.map(r=>r.status).sort(),[200,403])
+  const {session}=await joined.find(r=>r.ok).json()
+  assert.ok(session&&session!==link.slice(1))
+  const post=(path,data)=>guestRequest(origin,path,session,data)
+  assert.equal((await control('status',session)).status,403)
+  const status=await (await control('status')).json()
+  assert.equal(status.used,true)
+  assert.equal(status.url,undefined)
+  assert.equal((await guestRequest(origin,'/state',link.slice(1))).status,403)
+  for(const route of ['/guest','/list','/read','/delete','/theme','/load','/start','/release','/memory','/settings','/note','/branch','/rename','/talk.js','/api/chat']){
+    assert.equal((await post(route,{id:saved.id})).status,403,route)
+    assert.equal((await fetch(origin+route)).status,403,route)
+  }
+  for(const field of ['model','messages','id','branch','roots','tools'])
+    assert.equal((await post('/send',{question:'hi',[field]:'other'})).status,400)
+  assert.equal((await post('/send',{question:'x'.repeat(4001)})).status,400)
+  assert.equal(calls.length,0)
+  for(const question of ['Привет','Продолжим']){
+    const response=await post('/send',{question})
+    assert.equal(response.status,200)
+    assert.match(await response.text(),/Ответ/)
+  }
+  assert.equal(calls[1].model,'ollama:local')
+  assert.deepEqual(calls[1].messages.slice(1).map(m=>m.content),['Привет','**Ответ**','Продолжим'])
+  assert.ok(!JSON.stringify(calls).includes('owner private'))
+  assert.equal((await (await post('/state')).json()).turns.length,2)
+  await post('/clear')
+  assert.deepEqual((await (await post('/state')).json()).turns,[])
+  assert.equal(readFileSync(file,'utf8'),original)
+  assert.deepEqual(readdirSync(dir),[saved.id+'.json'])
+  await control('close')
+  await assert.rejects(post('/state'))
+})
+
+test('guest cannot load a second model, run concurrently, or keep generating after revocation',async t=>{
+  let blocked=false,owner=false,stopped=false
+  const guest=await inviteGuest({...guestFixture,ownerBusy:()=>owner,
+    memory:{snapshot:async()=>({rows:blocked?[{id:'llama'}]:[],ollama:'online',llama:'offline',processes:true})},
+    generate:async(model,messages,signal,emit)=>{
+      emit('first')
+      await new Promise(r=>signal.addEventListener('abort',()=>{stopped=true;r()},{once:true}))
+    }})
+  t.after(guest.close)
+  const {origin,hash}=new URL(guest.status().url)
+  const {session}=await (await guestRequest(origin,'/join',hash.slice(1))).json()
+  const send=()=>guestRequest(origin,'/send',session,{question:'test'})
+  blocked=true
+  assert.equal((await send()).status,503)
+  blocked=false
+  owner=true
+  assert.equal((await send()).status,409)
+  owner=false
+  const first=await send()
+  assert.equal(first.status,200)
+  assert.equal(guest.busy,true)
+  assert.equal((await send()).status,409)
+  guest.close()
+  assert.ok(stopped)
+  await assert.rejects(first.text())
+  assert.equal(guest.active,false)
+})
+
+test('guest access expires without an open owner tab and rejects uninstalled models',async t=>{
+  await assert.rejects(inviteGuest({...guestFixture,model:'ollama:missing'}),/модель/)
+  const guest=await inviteGuest({...guestFixture,lifetime:20})
+  t.after(guest.close)
+  const {origin}=new URL(guest.status().url)
+  await new Promise(r=>setTimeout(r,50))
+  assert.deepEqual(guest.status(),{})
+  await assert.rejects(fetch(origin))
+})

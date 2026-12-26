@@ -25,6 +25,7 @@
   <option value="light">Светлая</option>
  </select>
  <div id="swatches" role="group" aria-label="Быстрый выбор темы"></div>
+ <button id="invite" aria-haspopup="dialog">Гостевой доступ</button>
  <p>На этом Mac · контекст до 12 последних пар сообщений</p>
  </footer>
 </aside>
@@ -68,6 +69,30 @@
 </section>
 </main>
 <div id="selection" hidden><button id="annotate">＋ Заметка</button><button id="forkHere">⑂ Ветка</button></div>
+<dialog id="sharing" aria-labelledby="shareTitle">
+ <div class="row"><h2 id="shareTitle">Гостевой доступ</h2><button class="close icon" aria-label="Закрыть">✕</button></div>
+ <p>Один человек в вашей сети получит отдельный чат на 30 минут. Ваша история, заметки и настройки останутся закрыты.</p>
+ <section id="shareSetup">
+  <label for="shareModel">Модель гостя</label>
+  <select id="shareModel"></select>
+  <p>Ollama может загрузить выбранную модель при первом вопросе. Гостевой диалог хранится в памяти до отключения.</p>
+  <button id="issue" class="primary">Создать приглашение</button>
+ </section>
+ <section id="shareActive" hidden>
+  <strong id="shareInfo"></strong>
+  <div id="shareLink">
+   <canvas id="qr" hidden aria-label="QR-код для входа в гостевой чат"></canvas>
+   <div class="row">
+    <input type="text" readonly id="inviteURL" aria-label="Одноразовая ссылка">
+    <button id="copyLink" class="primary">Скопировать</button>
+   </div>
+  </div>
+  <p id="shareState"></p>
+  <button id="revoke">Отключить гостевой доступ</button>
+ </section>
+ <p id="shareError" role="status"></p>
+ <p class="hint">Только для доверенной Wi-Fi сети. Сообщения передаются по HTTP без шифрования. Оставьте терминал открытым.</p>
+</dialog>
 <dialog id="action">
  <div class="row"><h2 id="actionTitle"></h2><button class="close icon" aria-label="Закрыть">✕</button></div>
  <blockquote id="snippet"></blockquote>
