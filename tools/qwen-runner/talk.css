@@ -170,3 +170,5 @@ progress::-moz-progress-bar{background:var(--accent);border-radius:5px}
  header button{padding:6px 7px;font-size:12px}
  #count,#loaded{margin-left:1px}
 }
+.draft small{display:block;margin-bottom:8px}
+.draft p{font-size:13px;margin:6px 0}

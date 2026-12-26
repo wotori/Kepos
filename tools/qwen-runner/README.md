@@ -66,6 +66,9 @@ Conversations have no tool access. Only successful turns are saved as plain JSON
 to 12 recent turns, subject to available context. Branches include their origin
 turn and send the selected quote with the first follow-up. Notes and replies are
 private and shared wherever the annotated turn appears. Select text for either action.
+Notes on a streaming answer
+wait in the tab until the turn completes. If interrupted, copy the unsaved drafts
+before switching conversations or reloading the tab.
 Use **…** to rename or delete a branch or an entire conversation. Deleting the
 root unlinks the file without a trash copy. This does not purge external backups,
 other open tabs or inference caches. Stop an unfinished response before deleting.

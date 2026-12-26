@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.1 — 2026-12-26
+
+- Notes on a streaming answer now close the editor immediately. You can keep reading and add more notes. Successful replies save the queued notes. Interrupted replies leave clearly marked unsaved drafts in the current view for copying.
+- A request cancelled during a memory check no longer starts generation once the client has disconnected.
+
 ## 0.29.0 — 2026-12-26
 
 - Added a **Память** panel and `make memory`, `make unload MODEL=…` and `make unload-all` for local Ollama models and a verified, idle llama.cpp listener on macOS. Other llama-server processes are shown for reference only. Process RSS, weight size and Ollama's estimate are identified separately.

@@ -86,6 +86,7 @@ const json=async(path,data)=>await (await api(path,data)).json()
 const active=()=>({id:current,branch})
 const mobile=matchMedia('(max-width:920px)')
 const collapsed=new Set()
+const drafts=[]
 let sessions=[],selected=null,opening=0,stream=null
 function element(tag,style='',text=''){
  const node=document.createElement(tag)
@@ -177,6 +178,7 @@ function clear(){
  chat=null
  selected=null
  stream=null
+ drafts.length=0
  input.value=''
  input.style.height=''
  notice.textContent=''
@@ -423,7 +425,7 @@ function jump(note){
 }
 function annotations(){
  const notes=chat?.notes||[],threads=el('threads')
- el('count').textContent=notes.length
+ el('count').textContent=notes.length+drafts.length
  threads.replaceChildren()
  const highlights=[]
  function draw(n,parent,depth){
@@ -446,10 +448,39 @@ function annotations(){
    parent.append(box)
  }
  for(const n of notes)if(!n.parent)draw(n,threads,0)
+ for(const draft of drafts){
+   const box=element('div','note draft')
+   box.append(element('small','',draft.pending?'ПОСЛЕ ОТВЕТА':'НЕ СОХРАНЕНО'),
+    element('p','quote',draft.quote),element('div','body',draft.text))
+   if(!draft.pending)box.append(element('p','','Скопируйте текст до выхода из беседы.'))
+   if(!draft.pending||draft.pending===stream)box.append(button('Убрать',()=>{
+    drafts.splice(drafts.indexOf(draft),1)
+    annotations()
+   }))
+   threads.append(box)
+ }
  if(CSS.highlights)CSS.highlights.set('notes',new Highlight(...highlights))
 }
 function fragmentData(n){
  return {at:n.at,side:n.side,start:n.start,quote:n.quote}
+}
+// A partial turn does not have a persistent ID. Keep notes in this tab until it does.
+async function settleNotes(pending,saved){
+ annotations()
+ for(const draft of drafts.filter(d=>d.pending===pending)){
+  if(!drafts.includes(draft))continue
+  if(saved){
+   try{
+    const data=await json('/note',{...active(),...fragmentData(draft),at:saved.turn,text:draft.text})
+    chat.notes=data.notes
+    const index=drafts.indexOf(draft)
+    if(index>=0)drafts.splice(index,1)
+    continue
+   }catch{notice.textContent='Не удалось сохранить заметку. Откройте «Заметки» и скопируйте текст.'}
+  }
+  draft.pending=null
+ }
+ annotations()
 }
 function fromSelection(n,config,submit,wait=false){
  el('selection').hidden=true
@@ -458,6 +489,12 @@ function fromSelection(n,config,submit,wait=false){
  const anchor=fragmentData(n)
  const pending=stream
  editor({...config,quote:n.quote,submit:async text=>{
+   if(!wait&&anchor.at==='pending'&&pending&&pending===stream){
+    drafts.push({...anchor,text,pending})
+    annotations()
+    notesVisible(true)
+    return
+   }
    if((wait||anchor.at==='pending')&&pending){
     el('feedback').textContent='Сохраню после окончания ответа…'
     const serial=editorId
@@ -573,8 +610,10 @@ document.querySelector('form').onsubmit=async e=>{
   if(!input.value)input.value=question
   showError(err)
  }finally{
-  controller=null
+  const pending=stream
   stream=null
+  if(drafts.some(d=>d.pending===pending))await settleNotes(pending,saved)
+  controller=null
   sending(false)
   resolveTurn(saved)
  }

@@ -112,6 +112,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         }
         if(req.url!=='/send'||typeof question!=='string'||!question.trim()||question.length>8000||
            typeof model!=='string'||model.length>170) return send(400,{})
+        if(res.destroyed)return
         const {messages,finish}=chats.begin(data)
         const cancel=new AbortController()
         res.once('close',()=>cancel.abort())
