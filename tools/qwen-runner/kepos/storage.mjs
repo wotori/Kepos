@@ -1,0 +1,71 @@
+// Local persistence only. The sidebar index contains summaries, never bodies or notes.
+import {randomUUID} from 'node:crypto'
+import {closeSync,constants,fstatSync,lstatSync,openSync,readFileSync,readdirSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+const limit=4*1024*1024
+const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
+
+export function conversationFiles(dir){
+  const index=new Map()
+  function file(id){
+    if(!valid(id))throw Error('id')
+    return join(dir,id+'.json')
+  }
+  function load(id){
+    const fd=openSync(file(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+    try{
+      const stat=fstatSync(fd)
+      if(!stat.isFile()||stat.size>limit)throw Error('invalid')
+      const chat=JSON.parse(readFileSync(fd,'utf8'))
+      if(chat.id!==id||!Array.isArray(chat.turns)||!chat.turns.length)throw Error('invalid')
+      chat.branches??=[]
+      chat.notes??=[]
+      if(!Array.isArray(chat.branches)||!Array.isArray(chat.notes))throw Error('invalid')
+      chat.turns.forEach((turn,i)=>{
+        if(typeof turn.question!=='string'||typeof turn.answer!=='string')throw Error('invalid')
+        turn.id??='t'+i
+        turn.branch??='root'
+      })
+      return chat
+    }finally{closeSync(fd)}
+  }
+  function save(chat){
+    const path=file(chat.id),json=JSON.stringify(chat)
+    if(Buffer.byteLength(json)>limit)throw Error('context')
+    const tmp=join(dir,'.'+randomUUID()+'.tmp')
+    try{
+      writeFileSync(tmp,json,{flag:'wx',mode:0o600})
+      renameSync(tmp,path)
+      index.delete(chat.id)
+    }finally{if(lstatSync(tmp,{throwIfNoEntry:false}))unlinkSync(tmp)}
+  }
+  function remove(id){
+    unlinkSync(file(id))
+    index.delete(id)
+  }
+  function list(summarize){
+    // Other Kepos processes can replace a file between calls, even with the
+    // same size and modification time. Revalidate every key, including inode.
+    const seen=new Set(),rows=[]
+    for(const name of readdirSync(dir)){
+      const id=name.slice(0,-5)
+      if(!name.endsWith('.json')||!valid(id))continue
+      try{
+        const stat=lstatSync(file(id),{throwIfNoEntry:false})
+        if(!stat?.isFile()||stat.size>limit)continue
+        const fingerprint=[stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join('/')
+        let entry=index.get(id)
+        if(entry?.fingerprint!==fingerprint){
+          entry={fingerprint,time:stat.mtimeMs,summary:summarize(load(id))}
+          index.set(id,entry)
+        }
+        rows.push(entry)
+        seen.add(id)
+      }catch{ /* A corrupt or concurrently removed file must not hide other chats. */ }
+    }
+    for(const id of index.keys())if(!seen.has(id))index.delete(id)
+    return rows.sort((a,b)=>b.time-a.time).map(entry=>entry.summary)
+  }
+  return {load,save,remove,list}
+}

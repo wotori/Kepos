@@ -6,7 +6,7 @@ import {networkInterfaces} from 'node:os'
 import {isIPv4} from 'node:net'
 import {readFileSync} from 'node:fs'
 import {execFile} from 'node:child_process'
-import {prompt} from './history.mjs'
+import {prompt} from './kepos/prompt.mjs'
 import {available} from './local.mjs'
 
 const token=()=>randomBytes(24).toString('base64url')

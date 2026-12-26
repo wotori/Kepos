@@ -1,5 +1,5 @@
 # The default action is intentionally read-only.
-.PHONY: help kepos chat guest math plasma models memory unload unload-all test
+.PHONY: help kepos chat guest math plasma models memory unload unload-all test kepos-bench
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
@@ -11,6 +11,7 @@ help:
 	  '  make memory   Показать модели в памяти и команды выгрузки' \
 	  '  make unload MODEL=llama   Выгрузить одну модель по идентификатору' \
 	  '  make unload-all           Выгрузить все доступные для остановки модели' \
+	  '  make kepos-bench  Проверить скорость обновления истории на тестовых данных' \
 	  '  make test     Проверить Python, Node.js и Rust' \
 	  '  make help     Показать эту справку' '' \
 	  'В Kepos нажмите «Настройки» для выбора папок GGUF.' \
@@ -40,7 +41,10 @@ unload:
 unload-all:
 	@./tools/qwen-runner/Start.command --unload-all
 
+kepos-bench:
+	@node tools/qwen-runner/kepos/benchmark.mjs
+
 test:
 	@python3 -m unittest discover -s tests
-	@node --test tools/qwen-runner/test.mjs
+	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/kepos/*.test.mjs
 	@cargo test --locked -p plasma-reactor

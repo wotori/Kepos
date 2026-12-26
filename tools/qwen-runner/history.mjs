@@ -1,40 +1,37 @@
 // One file per conversation, including all branches and private annotations.
 import {randomUUID} from 'node:crypto'
-import {lstatSync,readFileSync,readdirSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
-import {join} from 'node:path'
 import {shortTitle,cleanTitle} from './titles.mjs'
+import {conversationFiles} from './kepos/storage.mjs'
+import {prompt} from './kepos/prompt.mjs'
+export {prompt}
 
-const limit=4*1024*1024
-const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
   return value.trim()
 }
 
-export function prompt(question){
-  let system='Ты собеседник в Kepos без доступа к инструментам. Отвечай по существу на языке пользователя.'
-  if(/график[ауе]?\s+(?:функц|y\s*=|f\s*\(|[a-z]{1,5}\()|(?:постро|нарису|покаж|вывед|начерт)\S*\s+(?:\S+\s+){0,3}график|(?:plot|graph)\s+(?:the |a )?(?:function|[a-z]\s*[=(])/i.test(question))
-    system+=' Для запрошенного графика функции одной переменной дай блок кода plot с одной строкой выражения. Допустимы x, pi, e, числа, + - * / ^, скобки, sin, cos, tan, ln, exp, sqrt и abs.'
-  if(/(?:нарису|покаж|состав|постро|сдела|созда|изобраз)\S*\s+(?:\S+\s+){0,3}(?:диаграмм|(?:блок[- ])?схем)|(?:draw|show|create)\b.{0,50}(?:diagram|flowchart)|\bmermaid\b/i.test(question))
-    system+=' Если пользователь просит диаграмму, оформи её в блоке кода mermaid без ссылок, HTML и настроек.'
-  if(/формул|математ|уравнен|интеграл|производн|latex|\\\[/.test(question.toLowerCase()))
-    system+=' Формулы оформляй в LaTeX внутри \\( ... \\) или \\[ ... \\].'
-  return system
-}
-
 function path(chat,branch){
-  const chain=[]
+  const nodes=new Map(chat.branches.map(b=>[b.id,b]))
+  const groups=new Map(),seen=new Set(),chain=[]
+  for(const turn of chat.turns){
+    if(!groups.has(turn.branch))groups.set(turn.branch,[])
+    groups.get(turn.branch).push(turn)
+  }
   while(branch!=='root'){
-    const node=chat.branches.find(b=>b.id===branch)
-    if(!node||chain.includes(node))throw Error('branch')
-    chain.unshift(node)
+    const node=nodes.get(branch)
+    if(!node||seen.has(branch))throw Error('branch')
+    seen.add(branch)
+    chain.push(node)
     branch=node.parent
   }
-  let turns=chat.turns.filter(t=>t.branch==='root')
-  for(const b of chain){
-    const index=turns.findIndex(t=>t.id===b.at)
-    if(index<0)throw Error('anchor')
-    turns=turns.slice(0,index+1).concat(chat.turns.filter(t=>t.branch===b.id))
+  // Every fork points to the exact turn in its parent. Visit each layer once.
+  const turns=[]
+  for(let i=chain.length;i>=0;i--){
+    const layer=groups.get(chain[i]?.id??'root')||[]
+    if(i===0){turns.push(...layer);break}
+    const end=layer.findIndex(t=>t.id===chain[i-1].at)
+    if(end<0)throw Error('anchor')
+    turns.push(...layer.slice(0,end+1))
   }
   return turns
 }
@@ -66,42 +63,19 @@ function displayBranches(chat){
   })
 }
 
+function summary(chat){
+  const branches=displayBranches(chat).map(({id,parent,title,originalTitle})=>
+    Object.freeze({id,parent,title,originalTitle}))
+  return Object.freeze({id:chat.id,label:chat.title||shortTitle(chat.turns[0].question),branches:Object.freeze(branches)})
+}
+
 export function history(dir){
-  const file=id=>join(dir,id+'.json')
-  function load(id){
-    if(!valid(id))throw Error('id')
-    const stat=lstatSync(file(id))
-    if(!stat.isFile()||stat.size>limit)throw Error('invalid')
-    const chat=JSON.parse(readFileSync(file(id),'utf8'))
-    if(chat.id!==id||!Array.isArray(chat.turns))throw Error('invalid')
-    chat.branches??=[]
-    chat.notes??=[]
-    chat.turns.forEach((t,i)=>{t.id??='t'+i;t.branch??='root'})
-    return chat
-  }
-  function save(chat){
-    const json=JSON.stringify(chat)
-    if(Buffer.byteLength(json)>limit)throw Error('context')
-    const tmp=join(dir,'.'+randomUUID()+'.tmp')
-    try{
-      writeFileSync(tmp,json,{flag:'wx',mode:0o600})
-      renameSync(tmp,file(chat.id))
-    }finally{if(lstatSync(tmp,{throwIfNoEntry:false}))unlinkSync(tmp)}
-  }
-  function list(){
-    return readdirSync(dir).filter(n=>n.endsWith('.json')&&valid(n.slice(0,-5)))
-      .map(n=>({id:n.slice(0,-5),time:lstatSync(join(dir,n),{throwIfNoEntry:false})?.mtimeMs||0}))
-      .sort((a,b)=>b.time-a.time).flatMap(({id})=>{
-        try{
-          const chat=load(id)
-          const branches=displayBranches(chat).map(({id,parent,title,originalTitle})=>({id,parent,title,originalTitle}))
-          return [{id,label:chat.title||shortTitle(chat.turns[0].question),branches}]
-        }catch{return []}
-      })
-  }
+  const {load,save,remove,list:scan}=conversationFiles(dir)
+  const list=()=>scan(summary)
   function view(chat,branch){
     const turns=path(chat,branch)
-    const notes=chat.notes.filter(n=>turns.some(t=>t.id===n.at))
+    const visible=new Set(turns.map(t=>t.id))
+    const notes=chat.notes.filter(n=>visible.has(n.at))
     return {...chat,branches:displayBranches(chat),turns,notes,branch}
   }
   function edit(route,data){
@@ -144,9 +118,10 @@ export function history(dir){
         chat.branches=prune(chat.branches,branch)
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))
-        chat.notes=chat.notes.filter(n=>chat.turns.some(t=>t.id===n.at))
+        const visible=new Set(chat.turns.map(t=>t.id))
+        chat.notes=chat.notes.filter(n=>visible.has(n.at))
       }else{
-        unlinkSync(file(id))
+        remove(id)
         return {deleted:true}
       }
     }else throw Error('action')

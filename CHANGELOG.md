@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.1 — 2026-12-26
+
+- Kepos keeps a per-process index of conversation titles and branches. Refreshing rechecks file identities and reads only changed conversations. Opening a conversation still reads its current contents. No history migration or separate index file is needed.
+- Added a repeatable synthetic history benchmark and tests for external edits, invalid files and deeply nested branches.
+
 ## 0.32.0 — 2026-12-26
 
 - Select a quote in Kepos and type the first question once. **Создать и отправить** opens the branch and sends the question with its quote using the selected model. Returning to the parent in the same tab restores its draft.
