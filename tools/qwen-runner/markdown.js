@@ -1,0 +1,143 @@
+// The input is model output. Build DOM nodes, never interpret HTML.
+function inline(host,line){
+  const re=/\\\((.+?)\\\)|(?<![\\$])\$(?!\s)([^$\n]*?\S)\$(?![\d$])|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g
+  let i=0
+  for(const m of line.matchAll(re)){
+    host.append(line.slice(i,m.index))
+    if(m[1]||m[2]){
+      const source=m[1]||m[2]
+      const amount=source.match(/^([+−-]?\d+(?:[.,]\d+)?)\s*(°[СC]|[мкМГ]?(?:В|А|Ом|Гц|Вт|с|V|A|Hz|W|Ω)|мк[АВ]|[mkMG](?:V|A|Hz|W)|%)$/u)
+      if(amount)host.append(amount[1]+'\u00a0'+amount[2])
+      else if(m[2]&&/^[+−-]?\d+(?:[.,]\d+)?$/.test(source))host.append(source)
+      else formatMath(host,source,false)
+    }else{
+      const el=document.createElement(m[3]?'strong':'code')
+      if(m[3])inline(el,m[3])
+      else el.textContent=m[4]
+      host.append(el)
+    }
+    i=m.index+m[0].length
+  }
+  host.append(line.slice(i))
+}
+
+function cells(line){
+  if(!line?.includes('|'))return []
+  const row=['']
+  let code=false
+  line=line.trim()
+  for(let i=0;i<line.length;i++){
+    const c=line[i]
+    if(c==='\\'&&line[i+1]==='|'){row[row.length-1]+=line[++i];continue}
+    if(c==='`')code=!code
+    if(!code&&c==='|')row.push('')
+    else row[row.length-1]+=c
+  }
+  if(!row.at(-1))row.pop()
+  if(!row[0])row.shift()
+  return row.map(cell=>cell.trim())
+}
+function tableAt(lines,index){
+  const head=cells(lines[index]),sep=cells(lines[index+1])
+  if(!head.length||head.length!==sep.length||!sep.every(s=>/^:?-{3,}:?$/.test(s)))return
+  const rows=[]
+  for(let i=index+2;i<lines.length;i++){
+    const row=cells(lines[i])
+    if(!row.length||row.length>head.length)break
+    rows.push(row)
+  }
+  const align=sep.map(s=>s.endsWith(':')?s.startsWith(':')?'center':'right':'left')
+  return {head,rows,align}
+}
+function prose(node,s){
+  // Some models flatten the header, separator and rows into a single line.
+  const lines=s.split('\n').flatMap(line=>{
+    if(/^\s*\|.*\|\s+\|\s*:?-{3,}/.test(line)){
+      const parts=line.split(/(?<=\|)[ \t]+(?=\|)/)
+      if(tableAt(parts,0))return parts
+    }
+    return [line]
+  })
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i],data=tableAt(lines,i)
+    if(i)node.append('\n')
+    if(data){
+      const wrapper=document.createElement('div'),table=document.createElement('table')
+      wrapper.className='table'
+      const head=table.createTHead(),body=table.createTBody()
+      for(const row of [data.head,...data.rows]){
+        const header=row===data.head
+        const tr=(header?head:body).insertRow()
+        data.align.forEach((align,j)=>{
+          const cell=document.createElement(header?'th':'td')
+          if(header)cell.scope='col'
+          cell.style.textAlign=align
+          inline(cell,row[j]||'')
+          tr.append(cell)
+        })
+      }
+      wrapper.append(table)
+      node.append(wrapper)
+      i+=data.rows.length+1
+    }else if(/^#{1,6}\s+/.test(line)){
+      const title=document.createElement('strong')
+      title.className='heading'
+      inline(title,line.replace(/^#{1,6}\s+/,''))
+      node.append(title)
+    }else inline(node,line.replace(/^[-*] /,'• '))
+  }
+}
+
+function diagram(node,pre){
+  const frame=document.createElement('iframe'),details=document.createElement('details')
+  const summary=document.createElement('summary')
+  summary.textContent='Mermaid · исходный текст'
+  details.append(summary,pre)
+  frame.setAttribute('sandbox','allow-scripts')
+  frame.title='Диаграмма Mermaid'
+  frame.src='/diagram'
+  frame.loading='lazy'
+  frame.className='diagram'
+  node.append(frame,details)
+}
+if(typeof window!=='undefined')window.addEventListener('message',event=>{
+  if(event.origin!=='null')return
+  const frame=[...document.querySelectorAll('iframe.diagram')].find(f=>f.contentWindow===event.source)
+  if(!frame)return
+  const details=frame.nextElementSibling
+  if(event.data?.ready){
+    event.source.postMessage({code:details.querySelector('pre').textContent,dark:document.documentElement.dataset.theme!=='light'},'*')
+  }else if(event.data?.failed){
+    frame.remove()
+    details.open=true
+    details.firstChild.textContent='Mermaid · показан исходный текст'
+  }else if(Number.isFinite(event.data?.height))frame.height=Math.min(1600,Math.max(36,event.data.height))
+})
+
+function formatted(node,text){
+  node.replaceChildren()
+  let offset=0
+  const blocks=/```([^\n]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]/g
+  for(const match of text.replace(/\r\n/g,'\n').matchAll(blocks)){
+    prose(node,match.input.slice(offset,match.index))
+    offset=match.index+match[0].length
+    const lang=(match[1]||'').trim().toLowerCase()
+    if(match[2]===undefined||['tex','math','latex'].includes(lang)){
+      formatMath(node,(match[2]||match[3]||match[4]||'').trim(),true)
+    }else if(lang==='plot'){
+      const expr=match[2].trim()
+      const b=document.createElement('button')
+      b.className='plot-button'
+      b.textContent='↗  Построить график   ·   '+expr.slice(0,100)
+      b.onclick=()=>openMath(expr)
+      node.append(b)
+    }else{
+      const pre=document.createElement('pre')
+      pre.textContent=match[2].trimEnd()
+      if(lang==='mermaid')diagram(node,pre)
+      else node.append(pre)
+    }
+  }
+  prose(node,text.replace(/\r\n/g,'\n').slice(offset))
+}
+if(typeof module!=='undefined')module.exports={cells,tableAt}

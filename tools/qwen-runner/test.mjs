@@ -1132,3 +1132,85 @@ test('model folders persist and GGUF discovery ignores shards, links, adapters a
   assert.deepEqual((await library(dir).settings()).roots,roots)
   await assert.rejects(lib.start('unknown'),/model/)
 })
+
+import {history as conversations,prompt as systemPrompt} from './history.mjs'
+import {randomUUID} from 'node:crypto'
+import {readdirSync} from 'node:fs'
+const {tableAt,cells}=createRequire(import.meta.url)('./markdown.js')
+
+test('only relevant questions opt into formatting hints',()=>{
+  for(const q of ['Привет','Какая разница между RS-232 и RS-485?', 'Расскажи про график работы']){
+    assert.doesNotMatch(systemPrompt(q),/матем|формул|график|plot|mermaid|sin\(/i)
+  }
+  assert.match(systemPrompt('Построй график y=x^2'),/plot/)
+  assert.match(systemPrompt('Нарисуй диаграмму обмена Modbus'),/mermaid/)
+  assert.match(systemPrompt('Реши уравнение'),/LaTeX/)
+})
+
+test('Markdown tables keep escaped pipes, code and alignment',()=>{
+  assert.deepEqual(cells('| A \\| B | `c|d` |'),['A | B','`c|d`'])
+  assert.deepEqual(tableAt(['| Тип | RS-232 | RS-485 |',':--- | :----: | ---:','Сеть | 1 | 2','','prose'],0),
+    {head:['Тип','RS-232','RS-485'],align:['left','center','right'],rows:[['Сеть','1','2']]})
+  assert.equal(tableAt(['a | b','--|oops'],0),undefined)
+})
+
+test('legacy conversations branch at a quote, keep annotations private and delete a whole subtree',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-tree-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const store=conversations(dir),id=randomUUID(),model='llama'
+  writeFileSync(join(dir,id+'.json'),JSON.stringify({id,turns:[
+    {model,question:'Modbus?',answer:'RS-485'},{model,question:'unrelated',answer:'later'}]}))
+  const root={id,at:'t0',side:'answer',start:0,quote:'RS-485'}
+  const note=store.edit('/note',{...root,text:'private'}).notes[0]
+  store.edit('/note',{...root,parent:note.id,text:'child'})
+  const fork=store.edit('/branch',{...root,title:'interface'})
+  const branch=fork.branch
+  assert.equal(fork.turns.length,1)
+  assert.equal(fork.notes.length,2)
+  const send=store.begin({id,branch,model,question:'Чем отличается RS-232?'})
+  assert.match(send.messages.at(-1).content,/RS-485/)
+  assert.doesNotMatch(JSON.stringify(send.messages),/unrelated|later|private|child/)
+  store.edit('/rename',{id,title:'new'})
+  store.edit('/rename',{id,branch,title:'renamed'})
+  const {turn}=send.finish('branch answer')
+  assert.equal(store.list()[0].label,'new')
+  assert.equal(store.list()[0].branches[0].title,'renamed')
+  assert.equal(store.edit('/read',{id}).turns.length,2)
+  assert.throws(()=>store.edit('/branch',{...root,at:turn}))
+  const child=store.edit('/branch',{...root,at:turn,branch,quote:'answer'})
+  const inFlight=store.begin({id,branch:child.branch,model,question:'more?'})
+  store.edit('/note',{...root,branch,at:turn,text:'fork note'})
+  store.edit('/delete',{id,branch,confirm:true})
+  assert.throws(()=>inFlight.finish('stale'))
+  assert.equal(store.list()[0].branches.length,0)
+  assert.doesNotMatch(readFileSync(join(dir,id+'.json'),'utf8'),/branch answer|fork note/)
+  assert.equal(store.edit('/delete',{id,note:note.id,confirm:true}).notes.length,0)
+  const pending=store.begin({id,model,question:'another'})
+  assert.throws(()=>store.edit('/delete',{id}))
+  assert.equal(store.edit('/delete',{id,confirm:true}).deleted,true)
+  assert.throws(()=>pending.finish('must not return'))
+  assert.deepEqual(readdirSync(dir),[])
+})
+
+test('diagram documents are sandboxed, edits require the session and theme survives restarts',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-theme-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(let i=0;i<2;i++){
+    const app=conversationServer(dir)
+    await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+    try{
+      const {origin,hash}=new URL(app.url())
+      const response=await fetch(origin+'/diagram')
+      const policy=response.headers.get('content-security-policy')
+      assert.match(policy,/sandbox allow-scripts/)
+      assert.doesNotMatch(policy,/allow-same-origin/)
+      assert.equal((await fetch(origin+'/mermaid/talk.js')).status,403)
+      const post=(route,body,token=hash.slice(1))=>fetch(origin+route,{method:'POST',
+        headers:{Origin:origin,'X-Session':token},body:JSON.stringify(body)})
+      for(const route of ['/delete','/branch','/note','/rename','/theme'])
+        assert.equal((await post(route,{},'bad')).status,403)
+      assert.equal((await post('/theme',{theme:'untrusted'})).status,400)
+      assert.deepEqual(await (await post('/theme',i?{}:{theme:'light'})).json(),{theme:'light'})
+    }finally{app.server.close();app.server.closeAllConnections()}
+  }
+})

@@ -1,17 +1,19 @@
 // Separate loopback UI for conversation only. No agent, browser or file tools.
 import {createServer} from 'node:http'
-import {randomBytes,randomUUID} from 'node:crypto'
+import {randomBytes} from 'node:crypto'
 import {homedir} from 'node:os'
 import {join,isAbsolute} from 'node:path'
-import {lstatSync,mkdirSync,readFileSync,writeFileSync,renameSync,readdirSync} from 'node:fs'
+import {lstatSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {library} from './library.mjs'
 import {available,streamChat} from './local.mjs'
 
-const system='Отвечай на языке пользователя. Ты собеседник в DevOS без доступа к инструментам. Объясняй математику понятно, по шагам. Пиши формулы в LaTeX: \\( ... \\) внутри текста, \\[ ... \\] на отдельной строке. Не рисуй формулы символами или рамками. Для графика явной функции одной переменной добавь блок кода с языком plot и единственной строкой выражения, например ```plot\nsin(x)+x^2/5\n```. Допустимы x, pi, e, числа, + - * / ^, скобки, sin, cos, tan, ln, exp, sqrt и abs. Не создавай plot для уравнений поля.'
-const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
-const math=readFileSync(new URL('./math.js',import.meta.url))
+import {history} from './history.mjs'
+import {diagramAssets} from './diagrams.mjs'
+
+const assets=new Map(['math.js','talk.js','markdown.js','diagram.js','talk.css'].map(name=>
+  ['/'+name,readFileSync(new URL('./'+name,import.meta.url))]))
 // Optional local installation. No CDN requests or automatic downloads.
 function mathRenderer() {
   const candidates=['/Applications/ChatGPT Classic.app/Contents/Frameworks/ChatGPT.framework/Versions/A/Resources/OAIMarkdown_OAIMarkdown.bundle/katex/katex.min.js',
@@ -21,7 +23,7 @@ function mathRenderer() {
   }
   return ''
 }
-const katex=mathRenderer()
+assets.set('/katex.js',mathRenderer())
 const page=readFileSync(new URL('./talk.html',import.meta.url))
 
 export function conversationServer(dir,generate=streamChat,launcher='') {
@@ -31,19 +33,18 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir)
   const token=randomBytes(32).toString('hex')
-  const file=id=>join(dir,id+'.json')
-  function load(id) {
-    if(!valid(id)) throw Error('id')
-    const stat=lstatSync(file(id))
-    if(!stat.isFile()||stat.size>4*1024*1024) throw Error('invalid')
-    return JSON.parse(readFileSync(file(id),'utf8'))
-  }
-  function list() {
-    return readdirSync(dir).filter(n=>n.endsWith('.json')&&valid(n.slice(0,-5)))
-      .map(n=>({id:n.slice(0,-5),time:lstatSync(join(dir,n)).mtimeMs}))
-      .sort((a,b)=>b.time-a.time).slice(0,100).flatMap(({id})=>{
-        try {return [{id,label:load(id).turns[0].question.slice(0,60)}]} catch {return []}
-      })
+  const chats=history(dir),diagram=diagramAssets()
+  const themeFile=join(dir,'theme')
+  function theme(value){
+    const choices=['oled','graphite','light']
+    if(value!==undefined){
+      if(!choices.includes(value))throw Error('theme')
+      if(lstatSync(themeFile,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('theme')
+      writeFileSync(themeFile,value,{mode:0o600})
+    }
+    const stat=lstatSync(themeFile,{throwIfNoEntry:false})
+    const saved=stat?.isFile()&&stat.size<32?readFileSync(themeFile,'utf8'):''
+    return choices.includes(saved)?saved:'oled'
   }
   const address=()=> 'http://127.0.0.1:'+server.address().port
   let last=Date.now(),busy=false
@@ -52,11 +53,13 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     if('http://'+req.headers.host!==address()) return send(403,{})
-    if(req.method==='GET'&&['/math.js','/katex.js'].includes(req.url)) {
-      res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'})
-      return res.end(req.url==='/math.js'?math:katex)
+    if(req.method==='GET'&&diagram(req.url,address(),res))return
+    if(req.method==='GET'&&assets.has(req.url)) {
+      const type=req.url.endsWith('.css')?'text/css':'text/javascript'
+      res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
+      return res.end(assets.get(req.url))
     }
     if(req.method==='GET'&&(req.url==='/'||req.url==='/?view=math')) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
@@ -72,35 +75,32 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
         raw+=part
         if(raw.length>32000) return send(413,{})
       }
-      const {id,model,question,roots}=JSON.parse(raw)
+      const data=JSON.parse(raw)
+      const {id,model,question,roots}=data
+      if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
+      if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
       if(req.url==='/unload'&&!busy) {models.stop();return send(200,{})}
       if(req.url==='/load'&&!busy) {
         try {await models.start(id);return send(202,{})}
         catch(e) {return send(200,{error:e.message==='occupied'?'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':'Проверьте файл и установку llama-server.'})}
       }
-      if(req.url==='/list') return send(200,{chats:list(),models:await available(),canLaunch:!!canLaunch()})
+      if(req.url==='/list') return send(200,{chats:chats.list(),theme:theme(),models:await available(),canLaunch:!!canLaunch()})
       if(req.url==='/start'&&canLaunch()&&Date.now()-opened>120000) {
         if((await available()).some(m=>m.id==='llama')) return send(200,{})
         opened=Date.now()
         spawn('/usr/bin/open',[launcher],{stdio:'ignore'})
         return send(202,{})
       }
-      if(req.url==='/read') return send(200,load(id))
       if(req.url!=='/send'||typeof question!=='string'||!question.trim()||question.length>8000||
          typeof model!=='string'||model.length>170) return send(400,{})
-      const chat=id?load(id):{id:randomUUID(),turns:[]}
       if(busy) return send(409,{})
-      if(chat.turns.length>=200) return send(422,{})
+      const {messages,finish}=chats.begin(data)
       busy=true
       try {
         const cancel=new AbortController()
         res.once('close',()=>cancel.abort())
         const signal=AbortSignal.any([cancel.signal,AbortSignal.timeout(300000)])
-        const messages=[{role:'system',content:system}]
-        for(const turn of chat.turns.slice(-12))
-          messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer})
-        messages.push({role:'user',content:question})
         res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
         res.flushHeaders()
         const emit=event=>res.write(JSON.stringify(event)+'\n')
@@ -111,19 +111,14 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
           emit({text:chunk})
         })
         if(!answer.trim()||signal.aborted) throw Error('aborted')
-        chat.turns.push({model,question,answer})
-        const json=JSON.stringify(chat)
-        if(Buffer.byteLength(json)>4*1024*1024) throw Error('context')
-        const tmp=join(dir,'.'+randomUUID())
-        writeFileSync(tmp,json,{flag:'wx',mode:0o600})
-        renameSync(tmp,file(chat.id))
-        emit({id:chat.id})
+        emit(finish(answer))
         res.end()
       } finally {busy=false}
     } catch(e) {
       if(res.destroyed) return
-      if(!res.headersSent) return send(400,{})
-      const error=e.message==='context'?'Сократите вопрос или начните новую беседу.':
+      if(!res.headersSent) return send(e.message==='context'?422:400,{})
+      const error=['ENOENT','branch','stale'].includes(e.code||e.message)?'Беседа была изменена или удалена. Обновите историю.':
+        e.message==='context'?'Сократите вопрос или начните новую беседу.':
         e.message==='compute'?'Ошибка вычисления. Перезапустите локальный сервер модели.':
           'Модель не ответила. Проверьте сервер и доступность модели.'
       res.end(JSON.stringify({error})+'\n')

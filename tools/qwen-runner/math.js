@@ -46,67 +46,6 @@ function formatMath(node,source,block){
   node.append(box)
 }
 
-function formatted(node,text){
-  node.replaceChildren()
-  function inline(host,line){
-    const re=/\\\(([\s\S]*?)\\\)|\$([^$\n]+)\$|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g
-    let i=0
-    for(const m of line.matchAll(re)){
-      host.append(line.slice(i,m.index))
-      if(m[1]||m[2])formatMath(host,m[1]||m[2],false)
-      else{
-        const el=document.createElement(m[3]?'strong':'code')
-        el.textContent=m[3]||m[4]
-        host.append(el)
-      }
-      i=m.index+m[0].length
-    }
-    host.append(line.slice(i))
-  }
-  function prose(s){
-    const lines=s.split('\n')
-    lines.forEach((line,i)=>{
-      if(i)node.append('\n')
-      const h=line.match(/^#{1,6}\s+(.+)/)
-      if(h){
-        const b=document.createElement('strong')
-        b.className='heading'
-        inline(b,h[1])
-        node.append(b)
-      }else inline(node,line.replace(/^[-*] /,'• '))
-    })
-  }
-  let offset=0
-  const blocks=/```([^\n]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]/g
-  for(const match of text.matchAll(blocks)){
-    prose(text.slice(offset,match.index))
-    offset=match.index+match[0].length
-    const lang=(match[1]||'').trim().toLowerCase()
-    if(match[2]===undefined||['tex','math','latex'].includes(lang)){
-      formatMath(node,(match[2]||match[3]||match[4]||'').trim(),true)
-    }else if(lang==='plot'){
-      const expr=match[2].trim()
-      const b=document.createElement('button')
-      b.className='plot-button'
-      b.textContent='↗  Построить график   ·   '+expr.slice(0,100)
-      b.onclick=()=>openMath(expr)
-      node.append(b)
-    }else{
-      const pre=document.createElement('pre')
-      pre.textContent=match[2].trimEnd()
-      node.append(pre)
-    }
-  }
-  prose(text.slice(offset))
-  if(/янг[а]?\s*[—–-]?\s*миллс|yang\s*[—–-]?\s*mills/i.test(text)){
-    const button=document.createElement('button')
-    button.className='plot-button'
-    button.textContent='↗  Янг — Миллс · показать взаимодействие'
-    button.onclick=()=>openMath('sin(x)','yang')
-    node.append(document.createElement('br'),button)
-  }
-}
-
 function drawInteraction(c,angle,g){
   const a=angle*Math.PI/180,x=197,y=276,len=145
   const dx=len*Math.cos(a),dy=-len*Math.sin(a)

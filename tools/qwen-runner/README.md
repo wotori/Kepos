@@ -61,9 +61,21 @@ responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.
 The session URL grants access to local history. Keep it private. The server uses a
 random port and stops after one hour of inactivity. Reopen the UI from Plasma.
 Conversations have no tool access. Only successful turns are saved as plain JSON in
-`~/Library/Application Support/QwenRunner/conversations`. The sidebar lists the last
-100 threads. A thread holds up to 200 turns. A model change shares up to 12 recent
-turns with the new local model, subject to available context.
+`~/Library/Application Support/QwenRunner/conversations`. A conversation file holds up to
+200 turns, 200 branches and 1,000 notes within 4 MiB. The active path supplies up
+to 12 recent turns, subject to available context. Branches include their origin
+turn and send the selected quote with the first follow-up. Notes and replies are
+private and shared wherever the annotated turn appears. Select text for either action.
+Use **…** to rename or delete a branch or an entire conversation. Deleting the
+root unlinks the file without a trash copy. This does not purge external backups,
+other open tabs or inference caches. Stop an unfinished response before deleting.
+
+Hover the question rail on the right to preview and click to jump. Streaming does
+not follow the bottom. Select OLED, graphite or light below the history tree.
+Markdown tables and plain measurements are supported. Fenced Mermaid diagrams use
+a sandboxed frame, strict mode and an existing local runtime from a global npm
+installation or the VS Code Mermaid extension bundle. Source remains available
+when rendering fails. Ordinary chat prompts contain no graph or diagram examples.
 
 In the **Задание** or **Проект** form, choose a model before creating a draft.
 The runner checks Ollama's installed list and model metadata, skips cloud entries

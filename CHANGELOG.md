@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0 — 2026-12-26
+
+- Select a passage in local chat to branch from that turn or leave private, threaded notes. History supports renaming, deleting a subtree and permanently removing the conversation file. Previous flat chat files remain readable.
+- Added a question rail with previews, full-width question separators, manual scrolling during streaming and persistent OLED, graphite and light themes.
+- Removed the default math and plot instructions. Added Markdown tables, plain units and sandboxed diagrams using an optional existing local Mermaid runtime. Unsupported diagrams retain their source.
+
 ## 0.27.0 — 2026-12-26
 
 - A root Makefile adds chat, math, plasma, models, test and help targets. The default target only prints help.
