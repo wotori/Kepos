@@ -1,14 +1,7 @@
 import {choicesFor} from './policy.mjs'
-// All inference, including token counting, stays on loopback. Never follow redirects.
-const base='http://127.0.0.1:8080'
-async function request(path,body,timeout=15000) {
-  const options={redirect:'error',signal:AbortSignal.timeout(timeout)}
-  if(body) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-  const res=await fetch(base+path,options)
-  if(!res.ok) throw Error('api_'+res.status)
-  return res.json()
-}
-export async function ready(){
+import {localRequest as request, localModel, ollamaCompletion} from './local.mjs'
+export async function ready(name){
+  if(name) return true // Explicit Ollama choices fail closed without launching llama.cpp.
   try {return (await request('/health',null,3000)).status==='ok'} catch {return false}
 }
 
@@ -29,7 +22,19 @@ function format(choices) {
     required:['memory','action','arg'],additionalProperties:false}}}
 }
 export class Model {
+  constructor(ollama='') {
+    this.ollama=ollama
+  }
+  async completion(body,timeout) {
+    return this.ollama ? ollamaCompletion(body,this.features,timeout) : request('/v1/chat/completions',body,timeout)
+  }
   async initialize() {
+    if(this.ollama) {
+      this.features=await localModel(this.ollama)
+      this.id=this.ollama
+      this.ctx=8192
+      return
+    }
     const models=await request('/v1/models')
     this.id=models.data[0].id
     if(!/qwen/i.test(this.id)) throw Error('wrong_model')
@@ -37,6 +42,8 @@ export class Model {
     if(!Number.isInteger(this.ctx)||this.ctx<2048) throw Error('context')
   }
   async count(text) {
+    // Ollama does not expose the llama.cpp tokenizer. Reserve one token per UTF-8 byte.
+    if(this.ollama) return Buffer.byteLength(text)
     return (await request('/tokenize',{content:text})).tokens.length
   }
   async fit(text,limit) {
@@ -62,7 +69,7 @@ export class Model {
   async generateFile(system,task) {
     const budget=this.ctx-180-await this.count(system+'\n'+task)
     if(budget<900) throw Error('context')
-    const reply=await request('/v1/chat/completions',{model:this.id,
+    const reply=await this.completion({model:this.id,
       messages:[{role:'system',content:system},{role:'user',content:task}],
       temperature:.22,max_tokens:Math.min(7000,budget),
       chat_template_kwargs:{enable_thinking:false},stream:false},300000)
@@ -85,7 +92,7 @@ export class Model {
     const properties=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v?{type:'string',enum:v}:{type:'string'}]))
     const format={type:'json_schema',json_schema:{name:'decision',strict:true,schema:{
       type:'object',properties,required:Object.keys(fields),additionalProperties:false}}}
-    const response=await request('/v1/chat/completions',{model:this.id,
+    const response=await this.completion({model:this.id,
       messages:[{role:'system',content:system},{role:'user',content}],
       temperature,max_tokens:maxTokens,chat_template_kwargs:{enable_thinking:false},response_format:format,stream:false},240000)
     const choice=response.choices[0]
@@ -129,7 +136,7 @@ export class Model {
     let excerpt=await this.fit(view,room)
     if(review && excerpt.length<view.length) excerpt=await this.fit(view,Math.floor(room/2))+'\n...\n'+await this.fit(view.slice(-room),Math.floor(room/2)-10)
     messages[1].content+='\n\n'+state+'\n\n'+excerpt
-    const response=await request('/v1/chat/completions',{model:this.id,messages,
+    const response=await this.completion({model:this.id,messages,
       temperature:s.recovery||s.stuck>1 ? .5 : .18,max_tokens:limit,chat_template_kwargs:{enable_thinking:false},
       response_format:format(choices),stream:false},240000)
     const choice=response.choices[0]

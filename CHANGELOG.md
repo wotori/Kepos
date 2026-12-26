@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.26.0 — 2026-12-26
+
+- Plasma Reactor 0.9.0 separates conversation (T), agent jobs (N) and single-file projects (P). Conversation opens a loopback chat UI with streaming responses, stop, local history and model switching.
+- The two job forms support selecting local Ollama models alongside the existing Qwen server. Agent tasks require structured output. Local inference does not prevent browser tasks from visiting public sites.
+
 ## 0.25.0 — 2026-12-26
 
-- Plasma Reactor 0.8.0 adds **+ Проект** (P) on macOS. Choose an output path and explicitly start local generation of a single HTML application or JS, JSON, Markdown or text file. Open the result or reveal it in Finder from the selected job.
+- Plasma Reactor 0.8.0 adds **Проект** (P) on macOS. Choose an output path and explicitly start local generation of a single HTML application or JS, JSON, Markdown or text file. Open the result or reveal it in Finder from the selected job.
 - Projects check structure, syntax where applicable and saved bytes. They never overwrite files, browse the web or run generated scripts during generation. Actual behavior requires testing.
 
 ## 0.24.1 — 2026-12-15

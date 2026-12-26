@@ -1051,3 +1051,45 @@ test('project retries broken syntax without executing scripts or revealing the s
   assert.equal(checkSource('hello', '.txt'),'hello\n')
   await assert.rejects(generate({async generateFile(){throw Error('too_long')}},'task','/a.js',()=>{}),/invalid/)
 })
+
+import {conversationServer} from './talk.mjs'
+import {installed} from './local.mjs'
+
+test('local model list skips cloud, embedding-only and unavailable weights',()=>{
+  assert.deepEqual(installed([
+    {name:'gemma3:4b',size:100},{name:'fake:cloud',size:100},{name:'x',size:20,remote_host:'host'},
+    {name:'missing'},{name:'embed',size:1,capabilities:['embedding']}
+  ]),['gemma3:4b'])
+})
+
+test('conversation server binds to loopback, requires origin and token, remembers turns across model changes',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-chat-'))
+  const calls=[]
+  const {server,url}=conversationServer(dir,async(model,messages,signal,emit)=>{
+    calls.push({model,messages})
+    if(model==='broken') throw Error('offline')
+    emit('one')
+    emit(' two')
+  })
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>{server.close();server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin,hash}=new URL(url())
+  const post=(route,body,token=hash.slice(1),from=origin)=>fetch(origin+route,{
+    method:'POST',headers:{Origin:from,'X-Session':token},body:JSON.stringify(body)})
+  assert.equal((await post('/read',{},'')).status,403)
+  assert.equal((await post('/send',{},hash.slice(1),'http://untrusted.invalid')).status,403)
+  assert.equal((await post('/read',{id:'../../file'})).status,400)
+  assert.equal((await post('/start',{})).status,400)
+  assert.equal(calls.length,0)
+  const send=async body=>(await (await post('/send',body)).text()).trim().split('\n').map(line=>JSON.parse(line))
+  const first=await send({question:'x = 17',model:'llama'})
+  const id=first.at(-1).id
+  assert.equal(first[1].text,' two')
+  await send({id,question:'2x?',model:'ollama:gemma3:4b'})
+  assert.equal(calls[1].messages[1].content,'x = 17')
+  assert.equal(calls[1].messages[2].content,'one two')
+  assert.ok((await send({id,question:'bad',model:'broken'}))[0].error)
+  const saved=await (await post('/read',{id})).json()
+  assert.equal(saved.turns.length,2)
+  assert.equal(saved.turns[1].model,'ollama:gemma3:4b')
+})

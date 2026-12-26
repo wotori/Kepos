@@ -192,7 +192,12 @@ worker directly. Each new step lights up a tracer. See [controls and privacy](ex
 Click **Имитатор** (1) to watch the original code animation or **Агент** (2)
 to return to Qwen. Switching views leaves running and paused jobs alone.
 
-In the macOS Plasma window click **+ Новый чат** (N) for a new task. The native
+In Plasma on macOS, **Беседа** (T) opens a private, local conversation in your browser.
+Choose a local model above the messages. You can switch mid-conversation, stop generation
+or reopen a thread. **Проект** (P) creates one new file in a location you choose.
+The task and project forms also support installed Ollama models.
+
+In the macOS Plasma window click **Задание** (N) for a new task. The native
 sheet opens separately. Create a draft, select it and press **Старт** to run.
 **Стоп** pauses the current agent and **Идея** (H) offers a private suggestion.
 

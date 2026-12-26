@@ -53,9 +53,28 @@ A temporary connection failure, DNS failure or timeout can trigger up to three
 retries with increasing delays. They belong to the same step. The runner never
 retries an access denial or a failed certificate check automatically.
 
+## Conversations
+
+From the Agent tab in Plasma press **T** or click **Беседа**. You can also run
+`./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
+responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.0.0.1:11434.
+The session URL grants access to local history. Keep it private. The server uses a
+random port and stops after one hour of inactivity. Reopen the UI from Plasma.
+Conversations have no tool access. Only successful turns are saved as plain JSON in
+`~/Library/Application Support/QwenRunner/conversations`. The sidebar lists the last
+100 threads. A thread holds up to 200 turns. A model change shares up to 12 recent
+turns with the new local model, subject to available context.
+
+In the **Задание** or **Проект** form, choose a model before creating a draft.
+The runner checks Ollama's installed list and model metadata, skips cloud entries
+and uses the local chat endpoint. Agent tasks need structured output support and
+may browse public websites. Model quality affects planning and verification. Use
+`--ollama=gemma3:4b` with a locally installed model to select it on the command line.
+Choosing an unavailable Ollama model does not fall back to llama.cpp.
+
 ## Projects
 
-In Plasma on macOS, select **+ Проект** or press **P**. Write a task, use **Куда сохранить…**
+In Plasma on macOS, select **Проект** or press **P**. Write a task, use **Куда сохранить…**
 to choose a new .html, .js, .json, .md or .txt file and press **Старт**. For a game or interactive
 page, choose HTML. The runner uses local inference only. The destination comes from the
 native picker and stays separate from the prompt. Include no private paths in your description.

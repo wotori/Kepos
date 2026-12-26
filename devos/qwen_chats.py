@@ -22,15 +22,21 @@ _NEW_CHAT = """
 ObjC.import('AppKit')
 function run(argv) {
   const project = argv[0] === 'project'
+  const models = argv.slice(1)
   const app = $.NSApplication.sharedApplication
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
   app.activateIgnoringOtherApps(true)
   const alert = $.NSAlert.alloc.init
-  alert.messageText = project ? 'Проект · локальная Qwen' : 'Новый чат с Qwen'
+  alert.messageText = project ? 'Новый проект' : 'Задание для агента'
   alert.informativeText = project ?
     'Напишите задание или включите диктовку macOS в поле ниже. Например, «Создай игру Змейка со счётом и управлением стрелками». Затем выберите имя и папку нового файла.' :
-    'Что поручить агенту? Введите задание в большое поле. Название под ним можно пропустить.'
-  const box = $.NSView.alloc.initWithFrame($.NSMakeRect(0,0,480,284))
+    'Что поручить агенту? Задание может обращаться к общедоступным сайтам. Для разговора без инструментов откройте «Беседу».'
+  const box = $.NSView.alloc.initWithFrame($.NSMakeRect(0,0,480,324))
+  const model = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(0,288,480,28),false)
+  model.addItemWithTitle('llama.cpp · Qwen (порт 8080)')
+  for (const item of models) model.addItemWithTitle('Ollama · ' + item)
+  box.addSubview(model)
+  const selected = () => models[Number(model.indexOfSelectedItem)-1] || ''
   const title = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0,32,480,26))
   title.placeholderString = 'Название в боковой панели (необязательно)'
   const scroll = $.NSScrollView.alloc.initWithFrame($.NSMakeRect(0,66,480,216))
@@ -55,7 +61,7 @@ function run(argv) {
   paste.frame = $.NSMakeRect(374,0,106,28)
   box.addSubview(paste)
   alert.accessoryView = box
-  const submit = alert.addButtonWithTitle(project ? 'Куда сохранить…' : 'Создать чат')
+  const submit = alert.addButtonWithTitle(project ? 'Куда сохранить…' : 'Создать задачу')
   const cancel = alert.addButtonWithTitle('Отмена')
   const sheet = project ? null : alert.addButtonWithTitle('Из XLSX…')
   cancel.keyEquivalent = String.fromCharCode(27)
@@ -113,7 +119,7 @@ function run(argv) {
     save.nameFieldStringValue = 'index.html'
     if (Number(save.runModal) !== 1) return ''
     const pair = fields()
-    return JSON.stringify({path:ObjC.unwrap(save.URL.path),name:pair[0],task:pair[1]})
+    return JSON.stringify({model:selected(),path:ObjC.unwrap(save.URL.path),name:pair[0],task:pair[1]})
   }
   if (result === 1002) {
     const picker = $.NSOpenPanel.openPanel
@@ -122,9 +128,9 @@ function run(argv) {
     picker.canChooseDirectories = false
     picker.message = 'Создать черновик из публичных ссылок HTTPS. Перед запуском проверьте список в разделе «Задача».'
     if (Number(picker.runModal) !== 1) return ''
-    return JSON.stringify({sheet:ObjC.unwrap(picker.URL.path), name:ObjC.unwrap(title.stringValue)})
+    return JSON.stringify({model:selected(),sheet:ObjC.unwrap(picker.URL.path), name:ObjC.unwrap(title.stringValue)})
   }
-  return result === 1000 ? JSON.stringify(fields()) : ''
+  return result === 1000 ? JSON.stringify([...fields(),selected()]) : ''
 }
 """
 
@@ -143,7 +149,24 @@ def _target(path):
     return path.parent.resolve(strict=True) / path.name
 
 
-def create_chat(base, name, prompt, target=None):
+def _model_name(name):
+    if not isinstance(name, str) or '://' in name or not re.fullmatch(r'[a-zA-Z0-9_./:-]{1,160}', name) or 'cloud' in name.lower():
+        raise ValueError('invalid local model')
+    return name
+
+
+def _models(runner):
+    if runner:
+        try:
+            reply = subprocess.run([str(runner), '--models'], capture_output=True, check=True, timeout=6)
+            return [_model_name(row['id'][7:]) for row in json.loads(reply.stdout)
+                    if row['id'].startswith('ollama:')][:100]
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+            pass
+    return []
+
+
+def create_chat(base, name, prompt, target=None, model=''):
     if not prompt.strip() or len(prompt) > 48000:
         raise ValueError("empty or oversized request")
     files = {"title.txt": _title(name), "request.txt": prompt}
@@ -153,6 +176,8 @@ def create_chat(base, name, prompt, target=None):
             raise FileExistsError()
         files = {"title.txt": _title(name or 'Проект'), "project.txt": prompt,
                  "project.json": json.dumps(dict(path=str(target)), ensure_ascii=False)}
+    if model:
+        files['model.txt'] = _model_name(model)
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     if base.is_symlink():
         raise ValueError("invalid storage")
@@ -240,15 +265,16 @@ def workbook_task(path):
     return '@download-list\n' + '\n'.join(links)
 
 
-def _compose(base, result, project=False):
+def _compose(base, result, project=False, runner=None):
     try:
-        reply = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', _NEW_CHAT, 'project' if project else 'chat'],
+        reply = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', _NEW_CHAT,
+                                'project' if project else 'chat', *_models(runner)],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
         if reply.stdout.strip():
             value = json.loads(reply.stdout)
             if project:
                 try:
-                    result.put(create_chat(base, value['name'], value['task'], Path(value['path'])))
+                    result.put(create_chat(base, value['name'], value['task'], Path(value['path']), value.get('model', '')))
                 except FileExistsError:
                     _notice('Файл уже существует. Выберите свободное имя для проекта.')
                 except (ValueError, OSError):
@@ -261,9 +287,11 @@ def _compose(base, result, project=False):
                     _notice('Проверьте XLSX. Нужны от 1 до 128 уникальных публичных ссылок HTTPS.')
                     return
                 name = value['name'].strip() or 'XLSX · ' + str(task.count('\n'))
+                model = value.get('model', '')
             else:
-                name, task = value
-            result.put(create_chat(base, name, task))
+                name, task, *choice = value
+                model = choice[0] if choice else ''
+            result.put(create_chat(base, name, task, model=model))
     except (ValueError, OSError, subprocess.SubprocessError):
         _notice("Не удалось создать чат. Проверьте доступ к папке QwenRunner.")
 
@@ -293,6 +321,7 @@ class Chats:
         self.created = SimpleQueue()
         self.composer = self.dialog = None
         self.jobs = {}
+        self.talk = None
         self.message = ''
         self.until = 0
         self.refresh()
@@ -314,6 +343,11 @@ class Chats:
         self.entries = {key: (file, title, run_directory(str(file))) for key, file, title in rows}
         if self.selected not in self.entries:
             self.selected = 'default'
+        if self.talk and self.talk.poll() is not None:
+            if self.talk.returncode:
+                self.note('Для беседы нужен Node.js 22+')
+            self.talk.stdin.close()
+            self.talk = None
         for key, child in list(self.jobs.items()):
             if child.poll() is not None:
                 del self.jobs[key]
@@ -330,9 +364,17 @@ class Chats:
         key = self.selected
         file, _, folder = self.entries[key]
         project = key != 'default' and file.name == 'project.txt'
-        if verb in ('new', 'project'):
+        if verb == 'talk':
+            if self.talk and self.talk.poll() is None:
+                self.talk.stdin.write(b'open\n')
+                self.talk.stdin.flush()
+            else:
+                self.talk = subprocess.Popen([str(self.runner), '--talk'], stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.note('Открываю локальную беседу…')
+        elif verb in ('new', 'project'):
             if not self.composer or not self.composer.is_alive():
-                self.composer = Thread(target=_compose, args=(self.base, self.created, verb == 'project'), daemon=True)
+                self.composer = Thread(target=_compose, args=(self.base, self.created, verb == 'project', self.runner), daemon=True)
                 self.composer.start()
         elif verb == 'pause':
             self.note('Остановка…' if request_pause(folder) else 'Обновите запуск QwenRunner')
@@ -345,9 +387,12 @@ class Chats:
                 args = [str(self.runner), str(file)]
                 if project:
                     args.append('--project')
+                selector = file.parent / 'model.txt'
+                if key != 'default' and (selector.is_symlink() or selector.exists()):
+                    args.append('--ollama=' + _model_name(_read(selector, 160)[0].decode('ascii')))
                 self.jobs[key] = subprocess.Popen(args, stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                self.note('Запуск Qwen…')
+                self.note('Запуск агента…')
         elif project and verb in ('launch', 'files'):
             if folder.is_symlink() or sample(folder).state != 'completed':
                 self.note('Проект ещё не готов')
@@ -391,7 +436,7 @@ class Chats:
                 self.refresh()
             if new in self.entries:
                 self.selected = new
-                self.note('Чат создан. Остановите активную задачу' if any(self.active(k) for k in self.entries) else 'Чат создан. Нажмите Старт')
+                self.note('Остановите активную задачу' if any(self.active(k) for k in self.entries) else 'Задание готово. Нажмите Старт')
         except Empty:
             pass
         verb, _, key = command.partition(':')
@@ -425,7 +470,15 @@ class Chats:
                     label = 'Ждёт вас'
                 items.append(dict(id=key, name=title, active=running, label=label))
         project = self.selected != 'default' and self.entries[self.selected][0].name == 'project.txt'
-        return dict(chats=items, selected=self.selected, total=len(keys), position=index+1, project=project,
+        model = ''
+        if self.selected != 'default':
+            raw = _read(self.entries[self.selected][0].parent / 'model.txt', 160)[0]
+            if raw:
+                try:
+                    model = _model_name(raw.decode('ascii'))
+                except ValueError:
+                    model = '?'
+        return dict(chats=items, selected=self.selected, total=len(keys), position=index+1, project=project, model=model,
                     prev=keys[index-1] if index else '', next=keys[index+1] if index+1<len(keys) else '',
                     active=live[0] if live else '', busy=self.selected in live,
                     message=self.message if time.monotonic() < self.until else '')
@@ -437,7 +490,7 @@ def chat_pipe(task, runner, commands, output):
     for line in commands:
         verb = line.strip()
         if verb != 'poll' and not re.fullmatch(
-                '(select|start|pause|toggle|hint|new|project|launch|files|result|request):(default|[a-f0-9]{32})', verb):
+                '(select|start|pause|toggle|hint|new|talk|project|launch|files|result|request):(default|[a-f0-9]{32})', verb):
             return
         previous = chats.selected
         frame = chats.update(verb)

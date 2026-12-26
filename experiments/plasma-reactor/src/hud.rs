@@ -309,22 +309,35 @@ impl Paint<'_> {
 
     fn chats(&mut self, frame: &crate::qwen::Snapshot, area: [f32; 4]) -> f32 {
         let [x, y, w, h] = area;
-        if frame.chats().is_empty() || h < 137.0 || w < 218.0 {
+        if frame.chats().is_empty() || h < 169.0 || w < 218.0 {
             return 0.0;
         }
+        let cell = (w - 8.0) / 3.0;
+        for (i, (label, verb, color)) in [
+            ("Беседа", "talk", MINT),
+            ("Задание", "new", BLUE),
+            ("Проект", "project", LEMON),
+        ]
+        .iter()
+        .enumerate()
+        {
+            self.button(
+                [x + (cell + 4.0) * i as f32, y, cell, 28.0],
+                label,
+                frame.target(verb),
+                *color,
+            );
+        }
         let title = format!(
-            "ЧАТЫ  {} / {}",
+            "ЗАДАНИЯ  {} / {}",
             frame.count("position"),
             frame.count("total")
         );
-        let controls = if w >= 345.0 { 249.0 } else { 218.0 };
-        if w > controls + 64.0 {
-            self.text(x, y + 7.0, 12.0, &title, TEXT, w - controls - 4.0);
-        }
+        self.text(x, y + 43.0, 12.0, &title, TEXT, w - 65.0);
         for (i, (label, key)) in [("<", "prev"), (">", "next")].iter().enumerate() {
             let id = frame.label(key);
             self.button(
-                [x + w - controls + i as f32 * 29.0, y, 26.0, 26.0],
+                [x + w - 55.0 + i as f32 * 29.0, y + 35.0, 26.0, 26.0],
                 label,
                 if id.is_empty() {
                     String::new()
@@ -334,23 +347,7 @@ impl Paint<'_> {
                 BLUE,
             );
         }
-        self.button(
-            [x + w - controls + 58.0, y, controls - 147.0, 26.0],
-            if w >= 345.0 {
-                "+ Новый чат"
-            } else {
-                "+ Чат"
-            },
-            frame.target("new"),
-            MINT,
-        );
-        self.button(
-            [x + w - 85.0, y, 85.0, 26.0],
-            "+ Проект",
-            frame.target("project"),
-            LEMON,
-        );
-        let mut top = y + 36.0;
+        let mut top = y + 66.0;
         let compact = h < 305.0;
         for item in frame.chats() {
             let id = item["id"].as_str().unwrap_or("");
@@ -464,7 +461,11 @@ impl Paint<'_> {
         } else {
             "LOCAL"
         };
-        let badge = format!("QWEN / {kind}    •    {}", frame.quality());
+        let model = match frame.label("model") {
+            "" => "Qwen",
+            name => name,
+        };
+        let badge = format!("{model} / {kind}    •    {}", frame.quality());
         self.text(x, y, 12.0, &badge, accent, w);
         let state = frame.label("state");
         let title = match (frame.label("activity"), frame.quality()) {
@@ -659,7 +660,7 @@ impl Paint<'_> {
                 self.text(sx + sw - pad - width, sy + pad, 11.5, style, MINT, width);
             }
             let unit = if info.qwen.is_some() {
-                "QWEN TRACERS"
+                "AGENT TRACERS"
             } else if info.active == 1 {
                 "API TRACER"
             } else {
@@ -1087,6 +1088,7 @@ mod tests {
         for op in [
             "new:default",
             "project:default",
+            "talk:default",
             "pause:default",
             "hint:default",
             "select:other",

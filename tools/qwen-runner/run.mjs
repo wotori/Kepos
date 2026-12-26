@@ -43,7 +43,8 @@ reader.transferProgress=(pos,total)=>{
 reader.download=(state,url,parts)=>download(downloads,state,url,reader,parts,model)
 reader.downloadForm=(state,url,button,parts)=>downloadForm(downloads,state,url,reader,button,parts)
 reader.checkFiles=state=>intact(downloads,state.files)
-const model=new Model()
+const ollama=args.find(x=>x.startsWith('--ollama='))?.slice(9)
+const model=new Model(ollama)
 let locked=false, s, key, stopWatching
 const statuses=['starting','planning','verifying','confirming','revising','running','review','rethinking','checking','waiting_site','captcha','incomplete','question','paused','completed','waiting_model','model_retry','dialog_error','failed','already_running','input_error','not_started']
 function report(name) {
@@ -143,7 +144,7 @@ async function project(text,saved) {
     if(existsSync(path)) throw Error('EEXIST')
     s.path=path
     checkpoint('starting')
-    for(let n=0;!await ready();n++) {
+    for(let n=0;!await ready(ollama);n++) {
       if(n>=36) throw Error('unavailable')
       await waitForModel(n>0)
     }
@@ -167,6 +168,7 @@ async function project(text,saved) {
       context:'Сократите задание или увеличьте контекст модели.',
       unavailable:'Запустите локальную Qwen на порту 8080 и нажмите Продолжить.',
       wrong_model:'На порту 8080 нужна локальная Qwen.',
+      not_installed:'Проверьте, что Ollama запущена и выбранная модель установлена.',
       changed:'Задание или путь изменились. Начните проект заново.',
       invalid:'Не удалось получить полный файл. Упростите задание и повторите попытку.'
     })[error.code||error.message]||'Проверьте доступ к папке и локальной модели. Нужен диск с поддержкой жёстких ссылок.'
@@ -307,7 +309,7 @@ async function main() {
       checkpoint('running')
     }
     if(!parts) {
-      if(!await ready()){
+      if(!await ready(ollama)){
         await waitForModel(started)
         started=true
         continue
@@ -342,6 +344,11 @@ async function main() {
       reader.activity=null
       errors=0
     } catch(e) {
+      if(ollama&&(!parts||errors>=3)) {
+        atomic(partial,'Проверьте Ollama и поддержку структурированных ответов выбранной моделью.\n')
+        checkpoint('incomplete')
+        return
+      }
       errors++
       s.toolError=['too_long','invalid','audit_context','wrong_model','context','api_400','api_500','api_503'].includes(e.message)?e.message:'runtime'
       if(e.message==='too_long') {
@@ -352,7 +359,7 @@ async function main() {
       }
       if(errors%4===0) {
         recover(s,'Technical failure. Use short JSON, a concise memory and smaller steps. Reassess the last obstacle.')
-        if(!await ready()) started=false
+        if(!await ready(ollama)) started=false
       }
       checkpoint('model_retry')
       await delay(1000*Math.min(60,2**Math.min(6,errors-1)))

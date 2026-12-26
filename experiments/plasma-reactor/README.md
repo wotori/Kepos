@@ -48,11 +48,14 @@ The Rust sidebar includes the default job and chats created here. Use the arrow
 buttons or Up and Down to switch. A green dot marks a running job. Selection
 changes what the reactor watches. Switching clears the previous tracers.
 
-- **+ Проект** or **P** opens the [single-file project dialog](../../tools/qwen-runner/README.md#projects).
+- **Беседа** or **T** opens the [local conversation UI](../../tools/qwen-runner/README.md#conversations).
+  A conversation has no job controls or agent tools. The model picker in the other two
+  forms applies to a specific job and stays with it on resume.
+- **Проект** or **P** opens the [single-file project dialog](../../tools/qwen-runner/README.md#projects).
   Type or use macOS Dictation, select an unused name, then press **Старт**.
   **Открыть** opens the saved HTML or displays other source as text. **Файлы** reveals the file in Finder.
-- **+ Новый чат** or **N** opens a separate native macOS form. Enter the task in
-  the large field and an optional short title underneath. **Создать чат** saves
+- **Задание** or **N** opens a separate native macOS form. Enter the task in
+  the large field and an optional short title underneath. **Создать задачу** saves
   a draft. If only the lower field is filled, it becomes the private request.
   Paste into the large field with **⌘V** (including Russian layout) or **Вставить**.
   With the task field empty, **Из XLSX…** creates a local draft from supported

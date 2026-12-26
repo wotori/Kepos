@@ -179,3 +179,29 @@ class ChatTests(unittest.TestCase):
         for path in (link, self.file):
             with self.assertRaises(FileExistsError):
                 create_chat(self.base, '', 'test', path)
+
+    def test_selected_local_model_follows_only_its_own_job(self):
+        self.status.write_text(json.dumps(dict(status='paused', step=7)))
+        key = create_chat(self.base, 'Math', 'private', model='gemma3:4b')
+        chats = Chats('', '/fixture')
+        with patch('subprocess.Popen') as launch:
+            self.assertEqual(chats.panel(chats.update('select:' + key))['model'], 'gemma3:4b')
+            launch.assert_not_called()
+            chats.update('start:' + key)
+            self.assertEqual(launch.call_args.args[0][-1], '--ollama=gemma3:4b')
+            self.assertEqual(chats.panel(chats.update('select:' + self.key))['model'], '')
+        for name in ('gemma:cloud', 'https://remote/', 'x\nrun'):
+            with self.assertRaises(ValueError):
+                create_chat(self.base, 'bad', 'task', model=name)
+
+    def test_conversations_are_separate_from_job_controls(self):
+        chats = Chats('', '/fixture')
+        with patch('subprocess.Popen') as start:
+            start.return_value.poll.return_value = None
+            chats.update('talk:default')
+            self.assertEqual(start.call_args.args[0], ['/fixture', '--talk'])
+            chats.update('talk:default')
+            start.assert_called_once()
+            start.return_value.stdin.write.assert_called_once_with(b'open\n')
+        self.assertFalse(chats.jobs)
+        self.assertEqual(json.loads(self.status.read_text())['status'], 'running')

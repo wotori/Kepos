@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Беседы · DEV/OS</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#70ead1;--dim:#94abae;--edge:#243439;--bg:#091014;--mono:ui-monospace,Menlo,monospace}
+body{margin:0;background:var(--bg);color:#e1efef;font:15px/1.52 -apple-system,BlinkMacSystemFont,Arial,sans-serif;display:grid;grid-template-columns:258px 1fr;height:100dvh}
+button,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer;background:#121f25;border:1px solid var(--edge);border-radius:9px;padding:9px 14px}
+button:hover,select:hover{background:#1c3036;border-color:#527277}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+aside{padding:24px 17px 18px;background:#0c161b;border-right:1px solid var(--edge);display:flex;flex-direction:column;min-height:0;gap:20px}
+.brand{display:flex;gap:11px;align-items:center;font:700 18px var(--mono);letter-spacing:2px;margin-left:6px}
+svg{color:var(--mint)}
+#fresh{color:var(--mint);background:#102a2c;border-color:#24504d;text-align:left}
+#fresh:hover{background:#183e40}
+.tag,small{font:11px/1.5 var(--mono);letter-spacing:1.2px;color:var(--dim)}
+.tag{margin:8px 8px -10px}
+nav{overflow:auto;flex:1}
+nav button{display:block;border:0;background:none;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:10px;font-size:14px;color:#a6babe}
+nav button.active{background:#1a3037;color:white}
+aside footer{border-top:1px solid var(--edge);padding:15px 8px 0;color:var(--dim);font-size:13px}
+main{display:grid;grid-template-rows:auto 1fr auto;min-height:0;min-width:0}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:16px 24px;border-bottom:1px solid var(--edge)}
+header small{margin-left:auto;color:var(--mint)}
+select{max-width:min(57vw,470px);text-overflow:ellipsis;font-size:14px}
+#refresh{font-size:20px;padding:5px 12px}
+#feed{min-height:0;overflow:auto;padding:28px 24px;scrollbar-color:#3c575c transparent}
+.wrap{width:min(770px,100%);margin:auto}
+#empty{text-align:center;max-width:630px;margin:auto;min-height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column}
+#empty[hidden]{display:none}
+#orb{margin:10px 0 17px;filter:drop-shadow(0 0 18px #46efd65c)}
+h1{font-size:clamp(26px,3vw,36px);letter-spacing:-1px;line-height:1.2;margin:0 0 10px}
+p{margin:0;color:var(--dim)}
+#ideas{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:26px 0 12px}
+#ideas button{font-size:14px;background:transparent;color:#bfdbdc;border-radius:20px}
+#ideas button:hover{color:var(--mint);background:#102322}
+article{margin:0 0 28px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:16px}
+article.user{background:#15252c;padding:13px 19px;border-radius:18px 18px 4px 18px;max-width:85%;margin-left:auto;width:fit-content}
+article small{color:var(--mint);display:block;margin-bottom:8px}
+form{padding:0 24px 18px}
+#box{border:1px solid #344950;background:#101e24;border-radius:18px;padding:16px 17px 11px}
+#box:focus-within{border-color:#4c998c;box-shadow:0 0 0 3px #49d9bd0d}
+textarea{display:block;outline:none!important;resize:none;background:none;border:none;width:100%;font-size:16px;min-height:54px;max-height:170px}
+#bar{display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--dim);font-size:12px}
+#send{font-weight:600;color:#092c27;background:var(--mint);border:0;padding:9px 18px;font-size:14px}
+#send.stop{background:#ffc782;color:#2c1f09}
+#notice{min-height:24px;font-size:13px;color:#ffc782;margin:0 4px 4px}
+@media(max-width:760px){
+ body{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+ aside{padding:12px;gap:10px;flex-direction:row;align-items:center;border-bottom:1px solid var(--edge);min-width:0}
+ .brand{font-size:0;gap:0}.tag,aside footer,header small{display:none}
+ nav{display:flex;overflow-x:auto}nav button{min-width:130px;max-width:160px}
+ #fresh{white-space:nowrap;font-size:13px}header{padding:10px 14px}select{max-width:calc(100vw - 90px)}
+ #feed{padding:16px}form{padding:0 12px 14px}#bar{font-size:11px}}
+</style>
+<aside>
+ <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="6" ry="15" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>DEV/OS</div>
+ <button id="fresh">＋ Новая беседа</button>
+ <div class="tag">ИСТОРИЯ</div>
+ <nav id="sessions" aria-label="Беседы"></nav>
+ <footer>История хранится на этом Mac. Модель видит последние сообщения беседы.</footer>
+</aside>
+<main>
+<header><select id="model" aria-label="Локальная модель"></select>
+ <button id="refresh" title="Обновить список моделей" aria-label="Обновить список моделей">↻</button>
+ <button id="start" hidden>Запустить Qwen</button>
+ <small>● ЛОКАЛЬНО</small>
+</header>
+<section id="feed">
+ <div id="empty">
+ <svg id="orb" width="96" height="96" viewBox="-50 -50 100 100" fill="none" stroke="currentColor">
+  <g opacity=".7"><ellipse rx="42" ry="22"/><ellipse rx="42" ry="22" transform="rotate(60)"/><ellipse rx="42" ry="22" transform="rotate(120)"/></g>
+  <circle r="31" stroke-dasharray="1 4"/><circle r="6" fill="currentColor"/><circle cx="42" r="3" fill="currentColor"/>
+ </svg>
+ <h1>Что обсудим?</h1>
+ <p>Здесь можно просто поговорить. У модели нет доступа к инструментам агента.</p>
+ <div id="ideas"><button>Почему √2 иррационально?</button><button>Объясни интеграл на примере</button><button>Придумай задачу по геометрии</button></div>
+ </div>
+ <div id="messages" class="wrap"></div>
+</section>
+<form><div class="wrap">
+ <div id="notice" role="status"></div>
+ <div id="box">
+ <textarea rows="2" maxlength="8000" id="input" placeholder="Напишите или продиктуйте сообщение…" aria-label="Сообщение"></textarea>
+ <div id="bar"><span>Enter отправляет · Shift + Enter переносит строку</span><button id="send">Отправить ↑</button></div>
+ </div>
+</div></form>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const model=el('model'),input=el('input'),notice=el('notice'),feed=el('feed'),send=el('send')
+const token=location.hash.slice(1)||sessionStorage.token
+sessionStorage.token=token
+history.replaceState(null,'','/')
+let current='',controller=null
+async function api(path,data={},signal){
+ const res=await fetch(path,{method:'POST',headers:{'X-Session':token,'Content-Type':'application/json'},body:JSON.stringify(data),signal})
+ if(res.status===409) throw Error('Уже идёт генерация в другой вкладке.')
+ if(res.status===422) throw Error('Беседа заполнена. Начните новую.')
+ if(!res.ok) throw Error('Снова откройте «Беседу» из DevOS.')
+ return res
+}
+function showError(e){
+ notice.textContent=e.name==='AbortError'?'Генерация остановлена.':e instanceof TypeError?'Снова откройте «Беседу» из DevOS.':e.message
+}
+function message(text,name){
+ el('empty').hidden=true
+ const box=document.createElement('article')
+ if(name){
+  const label=document.createElement('small')
+  label.textContent=name==='llama'?'LLAMA.CPP':name.replace('ollama:','OLLAMA · ')
+  box.append(label)
+ }else box.className='user'
+ const content=document.createElement('span')
+ content.textContent=text
+ box.append(content)
+ el('messages').append(box)
+ feed.scrollTop=feed.scrollHeight
+ return content
+}
+function clear(){
+ current=''
+ input.value=''
+ input.style.height=''
+ notice.textContent=''
+ el('messages').replaceChildren()
+ el('empty').hidden=false
+ for(const b of el('sessions').children)b.classList.remove('active')
+ input.focus()
+}
+async function select(id){
+ if(controller)return
+ try{
+  const chat=await (await api('/read',{id})).json()
+  clear()
+  current=id
+  for(const turn of chat.turns){message(turn.question);message(turn.answer,turn.model)}
+  const name=chat.turns.at(-1).model
+  if([...model.options].some(o=>o.value===name))model.value=name
+  else notice.textContent='Предыдущая модель недоступна. Выберите другую.'
+  for(const b of el('sessions').children)b.classList.toggle('active',b.dataset.id===id)
+ }catch(e){showError(e)}
+}
+async function refresh(){
+ try{
+  const data=await (await api('/list')).json()
+  el('start').hidden=!data.canLaunch||data.models.some(m=>m.id==='llama')
+  const old=model.value
+  model.replaceChildren(...data.models.map(m=>new Option(m.name,m.id)))
+  if(data.models.some(m=>m.id===old))model.value=old
+  if(!model.value)notice.textContent='Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
+  el('sessions').replaceChildren(...data.chats.map(({id,label})=>{
+    const b=document.createElement('button')
+    b.dataset.id=id
+    b.textContent=label
+    b.title=label
+    b.classList.toggle('active',id===current)
+    b.onclick=()=>select(id)
+    return b
+  }))
+ }catch(e){showError(e)}
+}
+el('start').onclick=async()=>{
+ el('start').disabled=true
+ try{
+  await api('/start')
+  notice.textContent='Запускаю Qwen. Подождите загрузки модели…'
+  for(let i=0;i<40;i++){
+   await new Promise(resolve=>setTimeout(resolve,3000))
+   if(controller)continue
+   await refresh()
+   if([...model.options].some(o=>o.value==='llama')){
+    model.value='llama'
+    notice.textContent='Qwen готова.'
+    return
+   }
+  }
+  notice.textContent='Проверьте окно запуска Qwen и обновите список.'
+ }catch(e){showError(e)}
+ finally{el('start').disabled=false}
+}
+el('fresh').onclick=clear
+el('refresh').onclick=()=>{notice.textContent='';refresh()}
+for(const b of el('ideas').children)b.onclick=()=>{input.value=b.textContent;input.focus()}
+input.oninput=()=>{input.style.height='auto';input.style.height=input.scrollHeight+'px'}
+input.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+  e.preventDefault()
+  if(!controller)document.querySelector('form').requestSubmit()
+ }
+}
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(controller){controller.abort();return}
+ const question=input.value.trim()
+ if(!question)return
+ if(!model.value){notice.textContent='Сначала выберите локальную модель.';return}
+ const data={question,model:model.value,id:current}
+ controller=new AbortController()
+ model.disabled=el('fresh').disabled=el('refresh').disabled=true
+ send.textContent='Стоп'
+ send.classList.add('stop')
+ input.value=''
+ input.style.height=''
+ message(question)
+ const out=message('',model.value)
+ notice.textContent='Модель готовит ответ…'
+ try{
+  const res=await api('/send',data,controller.signal)
+  let pending='',done=false
+  for await(const chunk of res.body.pipeThrough(new TextDecoderStream())){
+   const lines=(pending+chunk).split('\n')
+   pending=lines.pop()
+   for(const line of lines){
+    const event=JSON.parse(line)
+    if(event.error)throw Error(event.error)
+    if(event.id){current=event.id;done=true}
+    if(event.text){
+     const stick=feed.scrollHeight-feed.clientHeight-feed.scrollTop<90
+     out.append(event.text)
+     if(stick)feed.scrollTop=feed.scrollHeight
+     notice.textContent=''
+    }
+   }
+  }
+  if(!done)throw Error('Ответ прерван.')
+  await refresh()
+ }catch(err){
+  out.append(' [не сохранено]')
+  if(!input.value)input.value=question
+  showError(err)
+ }finally{
+  controller=null
+  model.disabled=el('fresh').disabled=el('refresh').disabled=false
+  send.textContent='Отправить ↑'
+  send.classList.remove('stop')
+  input.focus()
+ }
+}
+refresh()
+input.focus()
+</script>
+</html>
