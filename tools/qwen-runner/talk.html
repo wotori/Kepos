@@ -56,6 +56,34 @@ textarea{display:block;outline:none!important;resize:none;background:none;border
  nav{display:flex;overflow-x:auto}nav button{min-width:130px;max-width:160px}
  #fresh{white-space:nowrap;font-size:13px}header{padding:10px 14px}select{max-width:calc(100vw - 90px)}
  #feed{padding:16px}form{padding:0 12px 14px}#bar{font-size:11px}}
+[hidden]{display:none!important}
+article strong{color:#ecf7fa}article strong.heading{font-size:1.18em}
+article pre,article code,.formula{background:#0e1c22;border-radius:8px}
+article pre,.formula{padding:15px 18px;overflow-x:auto;border:1px solid #243c43;line-height:1.4;margin:6px 0}
+article pre{font:14px/1.35 Menlo,monospace}
+article code{font:14px Menlo,monospace;padding:2px 5px}
+article math,dialog math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math",math;font-size:1.25em}
+.formula math{color:#c7fbf2;font-size:1.48em}
+.plot-button,#graphs{color:var(--mint);border-color:#22534e}
+dialog{color:inherit;background:#0e191f;max-width:min(900px,95vw);width:100%;border:1px solid #344d53;border-radius:20px;padding:22px;max-height:94vh;overflow:auto}
+dialog::backdrop{background:#03090cca;backdrop-filter:blur(5px)}
+dialog h2{margin:0;font-size:22px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.row label{display:flex;flex:1;align-items:center;gap:8px}
+.row button{padding:7px 13px}.row .close{margin-left:auto}
+dialog input{font:15px var(--mono);color:inherit;accent-color:var(--mint);flex:1;min-width:90px}
+input[type=text]{padding:10px;background:#091318;border:1px solid var(--edge);border-radius:7px}
+#chart{display:block;width:100%;height:auto;border-radius:12px;background:#071116;touch-action:none}
+#readout{padding:15px 0;font:16px/1.55 var(--mono);color:var(--mint);white-space:pre-wrap}
+#guide{font-size:14px;margin-bottom:15px}
+#askGraph{background:var(--mint);color:#082624;font-weight:600}
+#model{max-width:min(42vw,395px)}
+@media(max-width:760px){#model{max-width:calc(100vw - 95px)}dialog{padding:14px}.row{gap:6px}header{gap:6px}.row button{font-size:13px}.row select{max-width:90%}}
+#preferences{max-width:670px}#preferences p{font-size:14px;margin:8px 0 14px}
+#roots{font:14px/1.6 var(--mono);background:#081216;border:1px solid var(--edge);border-radius:9px;padding:12px;resize:vertical;margin:10px 0}
+#save{background:var(--mint);color:#0d302b}#folderStatus{color:#ffc782}
+#files button{text-align:left;display:block;width:100%;margin:6px 0;overflow-wrap:anywhere}
+#files small{display:block;letter-spacing:0}#preferences code{overflow-wrap:anywhere}
 </style>
 <aside>
  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="6" ry="15" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>DEV/OS</div>
@@ -68,6 +96,8 @@ textarea{display:block;outline:none!important;resize:none;background:none;border
 <header><select id="model" aria-label="Локальная модель"></select>
  <button id="refresh" title="Обновить список моделей" aria-label="Обновить список моделей">↻</button>
  <button id="start" hidden>Запустить Qwen</button>
+ <button id="graphs">Графики</button>
+ <button id="settings" aria-label="Настройки моделей">Настройки</button>
  <small>● ЛОКАЛЬНО</small>
 </header>
 <section id="feed">
@@ -90,13 +120,46 @@ textarea{display:block;outline:none!important;resize:none;background:none;border
  </div>
 </div></form>
 </main>
+<dialog id="preferences">
+ <div class="row"><h2>Локальные модели</h2><button class="close" aria-label="Закрыть">✕</button></div>
+ <strong>Ollama</strong>
+ <p>Модели берутся из запущенной Ollama на порту 11434. Стандартный каталог весов — <code id="ollamaRoot"></code>.</p>
+ <label for="roots"><strong>Папки llama.cpp · GGUF</strong></label>
+ <p>Укажите по одному пути на строке. Принимаются также пути, начинающиеся с ~/.</p>
+ <textarea rows="4" id="roots" spellcheck="false"></textarea>
+ <div class="row"><button id="save">Сохранить и обновить</button><button id="defaults">По умолчанию</button></div>
+ <p id="folderStatus" role="status"></p>
+ <div class="row"><strong id="fileCount"></strong><button id="unload" hidden>Выгрузить модель</button></div>
+ <div id="files"></div>
+ <p>Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Другие серверы DevOS не останавливает. Для моделей с адаптером используйте их штатный запуск.</p>
+</dialog>
+<dialog id="math">
+ <div class="row"><h2>Математика</h2>
+ <select id="mode" aria-label="Визуализация"><option value="slope">Касательная</option><option value="integral">Интеграл</option><option value="field">Векторное поле</option><option value="yang">Янг — Миллс · SU(2)</option></select>
+ <button class="close" aria-label="Закрыть">✕</button></div>
+ <div class="row" id="functionRow"><label>f(x) = <input id="expression" type="text" maxlength="200"></label>
+ <button data-fn="sin(x)">sin x</button><button data-fn="x^2">x²</button><button data-fn="exp(-x^2)">e⁻ˣ²</button><button data-fn="cos(x)*x">x cos x</button></div>
+ <div id="yangFormula" class="formula" hidden><math display="block"><msubsup><mi>F</mi><mn>12</mn><mi>a</mi></msubsup><mo>=</mo><msub><mo>∂</mo><mn>1</mn></msub><msubsup><mi>A</mi><mn>2</mn><mi>a</mi></msubsup><mo>−</mo><msub><mo>∂</mo><mn>2</mn></msub><msubsup><mi>A</mi><mn>1</mn><mi>a</mi></msubsup><mo>+</mo><mrow mathcolor="#ffcb77"><mi>g</mi><msup><mi>ε</mi><mrow><mi>a</mi><mi>b</mi><mi>c</mi></mrow></msup><msubsup><mi>A</mi><mn>1</mn><mi>b</mi></msubsup><msubsup><mi>A</mi><mn>2</mn><mi>c</mi></msubsup></mrow></math></div>
+ <canvas width="840" height="400" id="chart" aria-label="График"></canvas>
+ <div id="readout"></div>
+ <div class="row" id="pointRow"><label>Точка x <input type="range" id="point" value="0.65" min="-5" max="5" step=".01"></label></div>
+ <div class="row" id="areaRow"><label>a <input type="range" id="low" value="0" min="-5" max="5" step=".01"></label><label>b <input type="range" id="high" value="3.14" min="-5" max="5" step=".01"></label></div>
+ <div class="row" id="fieldRow"><label>Параметр k <input type="range" id="flow" value="0" min="-2" max="2" step=".05"></label></div>
+ <div class="row" id="yangRow" hidden><label>Угол θ <input type="range" id="angle" min="0" max="180" value="60"></label><label>Связь g <input type="range" id="coupling" min="0" max="2" value="1" step=".05"></label></div>
+ <p id="guide"></p><button id="askGraph">Обсудить с моделью</button>
+</dialog>
+<script src="/katex.js"></script>
+<script src="/math.js"></script>
 <script>
 const el=id=>document.getElementById(id)
 const model=el('model'),input=el('input'),notice=el('notice'),feed=el('feed'),send=el('send')
+const startMath=new URLSearchParams(location.search).get('view')==='math'
 const token=location.hash.slice(1)||sessionStorage.token
 sessionStorage.token=token
 history.replaceState(null,'','/')
 let current='',controller=null
+el('graphs').onclick=()=>openMath()
+for(const btn of document.querySelectorAll('dialog .close'))btn.onclick=()=>btn.closest('dialog').close()
 async function api(path,data={},signal){
  const res=await fetch(path,{method:'POST',headers:{'X-Session':token,'Content-Type':'application/json'},body:JSON.stringify(data),signal})
  if(res.status===409) throw Error('Уже идёт генерация в другой вкладке.')
@@ -116,7 +179,8 @@ function message(text,name){
   box.append(label)
  }else box.className='user'
  const content=document.createElement('span')
- content.textContent=text
+ if(name&&text)formatted(content,text)
+ else content.textContent=text
  box.append(content)
  el('messages').append(box)
  feed.scrollTop=feed.scrollHeight
@@ -164,18 +228,60 @@ async function refresh(){
   }))
  }catch(e){showError(e)}
 }
-el('start').onclick=async()=>{
+let defaultRoots=[]
+async function settings(roots){
+ const line=el('folderStatus')
+ try{
+  line.textContent='Проверяю папки…'
+  const s=await (await api('/settings',{roots})).json()
+  defaultRoots=s.defaults
+  el('ollamaRoot').textContent=s.ollama
+  el('roots').value=s.roots.join('\n')
+  el('unload').hidden=!s.owned
+  el('fileCount').textContent='Найдено моделей GGUF · '+s.models.length
+  el('files').replaceChildren(...s.models.map(m=>{
+    const button=document.createElement('button')
+    const name=document.createElement('small')
+    name.textContent=m.path
+    const active=[...model.options].some(o=>o.value==='llama'&&o.textContent.endsWith(' · '+m.name))
+    button.append(m.name+(active?'  •  загружена':''),name)
+    button.onclick=async()=>{
+      if(active){model.value='llama';el('preferences').close();return}
+      try{
+        const result=await (await api('/load',{id:m.id})).json()
+        if(result.error){line.textContent=result.error;return}
+        el('preferences').close()
+        await waitForModel()
+      }catch(err){line.textContent='Дождитесь окончания генерации.'}
+    }
+    return button
+  }))
+  line.textContent=[roots?'Настройки сохранены.':'',s.missing.length?'Недоступно папок: '+s.missing.length+'. Они пропущены.':'',s.limited?'Достигнут лимит сканирования.':''].join(' ')
+ }catch{line.textContent='Проверьте пути. До 16 папок, по одной на строке.'}
+}
+el('settings').onclick=()=>{el('preferences').showModal();settings()}
+el('save').onclick=()=>settings(el('roots').value.split('\n').map(s=>s.trim()).filter(Boolean))
+el('defaults').onclick=()=>{el('roots').value=defaultRoots.join('\n')}
+el('unload').onclick=async()=>{
+ try{
+  await api('/unload')
+  await new Promise(r=>setTimeout(r,1200))
+  await refresh()
+  await settings()
+ }catch{el('folderStatus').textContent='Дождитесь окончания генерации.'}
+}
+el('start').onclick=async()=>{try{await api('/start');await waitForModel()}catch(e){showError(e)}}
+async function waitForModel(){
  el('start').disabled=true
  try{
-  await api('/start')
-  notice.textContent='Запускаю Qwen. Подождите загрузки модели…'
+  notice.textContent='Запускаю llama.cpp. Подождите загрузки модели…'
   for(let i=0;i<40;i++){
    await new Promise(resolve=>setTimeout(resolve,3000))
    if(controller)continue
    await refresh()
    if([...model.options].some(o=>o.value==='llama')){
     model.value='llama'
-    notice.textContent='Qwen готова.'
+    notice.textContent='Модель готова.'
     return
    }
   }
@@ -201,7 +307,7 @@ document.querySelector('form').onsubmit=async e=>{
  if(!model.value){notice.textContent='Сначала выберите локальную модель.';return}
  const data={question,model:model.value,id:current}
  controller=new AbortController()
- model.disabled=el('fresh').disabled=el('refresh').disabled=true
+ el('settings').disabled=model.disabled=el('fresh').disabled=el('refresh').disabled=true
  send.textContent='Стоп'
  send.classList.add('stop')
  input.value=''
@@ -228,6 +334,9 @@ document.querySelector('form').onsubmit=async e=>{
    }
   }
   if(!done)throw Error('Ответ прерван.')
+  const stick=feed.scrollHeight-feed.clientHeight-feed.scrollTop<100
+  formatted(out,out.textContent)
+  if(stick)feed.scrollTop=feed.scrollHeight
   await refresh()
  }catch(err){
   out.append(' [не сохранено]')
@@ -235,13 +344,14 @@ document.querySelector('form').onsubmit=async e=>{
   showError(err)
  }finally{
   controller=null
-  model.disabled=el('fresh').disabled=el('refresh').disabled=false
+  el('settings').disabled=model.disabled=el('fresh').disabled=el('refresh').disabled=false
   send.textContent='Отправить ↑'
   send.classList.remove('stop')
   input.focus()
  }
 }
 refresh()
-input.focus()
+if(startMath)openMath('sin(x)','yang')
+else input.focus()
 </script>
 </html>

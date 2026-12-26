@@ -15,6 +15,7 @@ if [[ "$1" == "--models" ]]; then
   exec node --input-type=module -e 'import {available} from "./local.mjs"; console.log(JSON.stringify(await available()))'
 fi
 if [[ "$1" == "--talk" ]]; then
-  exec node talk.mjs
+  shift
+  exec node talk.mjs "$@"
 fi
 exec node run.mjs --start "$@"

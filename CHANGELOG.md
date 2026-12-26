@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0 — 2026-12-26
+
+- A root Makefile adds chat, math, plasma, models, test and help targets. The default target only prints help.
+- Local conversations display formatted text and optional offline KaTeX formulas, with an interactive graph panel for derivatives, integrals, vector fields and an SU(2) example. Graphs can feed questions back into the composer.
+- Model settings discover local GGUF files in user-selected folders. Loading uses the existing Homebrew llama-server on a free port 8080. External servers stay under their owner's control.
+
 ## 0.26.0 — 2026-12-26
 
 - Plasma Reactor 0.9.0 separates conversation (T), agent jobs (N) and single-file projects (P). Conversation opens a loopback chat UI with streaming responses, stop, local history and model switching.

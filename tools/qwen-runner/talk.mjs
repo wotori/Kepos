@@ -6,10 +6,22 @@ import {join,isAbsolute} from 'node:path'
 import {lstatSync,mkdirSync,readFileSync,writeFileSync,renameSync,readdirSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
+import {library} from './library.mjs'
 import {available,streamChat} from './local.mjs'
 
-const system='Отвечай на языке пользователя. Ты собеседник в DevOS без доступа к инструментам. Объясняй математику понятно, по шагам. Используй обычный текст и читаемые символы Unicode вместо LaTeX.'
+const system='Отвечай на языке пользователя. Ты собеседник в DevOS без доступа к инструментам. Объясняй математику понятно, по шагам. Пиши формулы в LaTeX: \\( ... \\) внутри текста, \\[ ... \\] на отдельной строке. Не рисуй формулы символами или рамками. Для графика явной функции одной переменной добавь блок кода с языком plot и единственной строкой выражения, например ```plot\nsin(x)+x^2/5\n```. Допустимы x, pi, e, числа, + - * / ^, скобки, sin, cos, tan, ln, exp, sqrt и abs. Не создавай plot для уравнений поля.'
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
+const math=readFileSync(new URL('./math.js',import.meta.url))
+// Optional local installation. No CDN requests or automatic downloads.
+function mathRenderer() {
+  const candidates=['/Applications/ChatGPT Classic.app/Contents/Frameworks/ChatGPT.framework/Versions/A/Resources/OAIMarkdown_OAIMarkdown.bundle/katex/katex.min.js',
+    '/opt/homebrew/lib/node_modules/katex/dist/katex.min.js','/usr/local/lib/node_modules/katex/dist/katex.min.js']
+  for(const path of candidates) {
+    try {return readFileSync(path)} catch {}
+  }
+  return ''
+}
+const katex=mathRenderer()
 const page=readFileSync(new URL('./talk.html',import.meta.url))
 
 export function conversationServer(dir,generate=streamChat,launcher='') {
@@ -17,6 +29,7 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
   let opened=0
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
+  const models=library(dir)
   const token=randomBytes(32).toString('hex')
   const file=id=>join(dir,id+'.json')
   function load(id) {
@@ -39,9 +52,13 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     if('http://'+req.headers.host!==address()) return send(403,{})
-    if(req.method==='GET'&&req.url==='/') {
+    if(req.method==='GET'&&['/math.js','/katex.js'].includes(req.url)) {
+      res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'})
+      return res.end(req.url==='/math.js'?math:katex)
+    }
+    if(req.method==='GET'&&(req.url==='/'||req.url==='/?view=math')) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
       return res.end(page)
     }
@@ -55,7 +72,13 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
         raw+=part
         if(raw.length>32000) return send(413,{})
       }
-      const {id,model,question}=JSON.parse(raw)
+      const {id,model,question,roots}=JSON.parse(raw)
+      if(req.url==='/settings') return send(200,await models.settings(roots))
+      if(req.url==='/unload'&&!busy) {models.stop();return send(200,{})}
+      if(req.url==='/load'&&!busy) {
+        try {await models.start(id);return send(202,{})}
+        catch(e) {return send(200,{error:e.message==='occupied'?'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':'Проверьте файл и установку llama-server.'})}
+      }
       if(req.url==='/list') return send(200,{chats:list(),models:await available(),canLaunch:!!canLaunch()})
       if(req.url==='/start'&&canLaunch()&&Date.now()-opened>120000) {
         if((await available()).some(m=>m.id==='llama')) return send(200,{})
@@ -100,19 +123,27 @@ export function conversationServer(dir,generate=streamChat,launcher='') {
     } catch(e) {
       if(res.destroyed) return
       if(!res.headersSent) return send(400,{})
-      res.end(JSON.stringify({error:e.message==='context'?'Сократите вопрос или начните новую беседу.':'Модель не ответила. Проверьте сервер и доступность модели.'})+'\n')
+      const error=e.message==='context'?'Сократите вопрос или начните новую беседу.':
+        e.message==='compute'?'Ошибка вычисления. Перезапустите локальный сервер модели.':
+          'Модель не ответила. Проверьте сервер и доступность модели.'
+      res.end(JSON.stringify({error})+'\n')
     }
   })
-  return {server,url:()=>address()+'/#'+token,idle:()=>!busy&&Date.now()-last>3600000}
+  server.once('close',models.stop)
+  return {server,stop:models.stop,url:()=>address()+'/#'+token,idle:()=>!busy&&Date.now()-last>3600000}
 }
 
-if(import.meta.url===pathToFileURL(process.argv[1]).href) {
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077)
   const base=join(homedir(),'Library/Application Support/QwenRunner')
   const app=conversationServer(join(base,'conversations'),streamChat,
     process.env.QWEN_START_COMMAND||join(base,'start.command'))
-  const open=()=>spawn('/usr/bin/open',[app.url()],{stdio:'ignore'})
+  process.once('exit',app.stop)
+  const startURL=()=>process.argv.includes('--math')?app.url().replace('/#','/?view=math#'):app.url()
+  const open=()=>spawn('/usr/bin/open',[startURL()],{stdio:'ignore'})
+  for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   app.server.listen(0,'127.0.0.1',()=>{
+    console.log('DEV/OS · Открываю беседу в браузере. Оставьте терминал открытым. Для выхода нажмите Ctrl+C.')
     open()
     if(!process.stdin.isTTY) process.stdin.on('data',open)
     setInterval(()=>{if(app.idle()) process.exit(0)},60000).unref()

@@ -72,6 +72,28 @@ may browse public websites. Model quality affects planning and verification. Use
 `--ollama=gemma3:4b` with a locally installed model to select it on the command line.
 Choosing an unavailable Ollama model does not fall back to llama.cpp.
 
+### Local model folders and math
+
+Use **Настройки** in conversation to list GGUF directories. One absolute path per line,
+up to 16 directories. Home-relative paths with `~/` are accepted. The scan is bounded
+to five levels, 6,000 entries and 150 models. It skips symlink entries, named adapters,
+auxiliary files and noninitial split shards. Folder preferences are stored in
+`conversations/folders.json`. Ollama supplies its own installed list through the local API.
+Loading a GGUF uses an existing Homebrew llama-server, offline on port 8080. Only the
+server launched from this UI can be stopped from its settings. Use a model's own
+launcher when it needs a special build or adapter.
+
+**Графики** includes numerical tangent and integral estimates, a parameterized planar
+vector field and a geometric illustration of the SU(2) nonlinear term for unit vectors
+([field strength, equation 29](https://edu.itp.phys.ethz.ch/fs09/pert/QCD_Lagrangian1.pdf#page=28)).
+No field equation is solved. The plot grammar accepts numbers, x, pi, e, parentheses,
+explicit arithmetic (+, -, *, /, ^), sin, cos, tan, ln, log, abs, exp and sqrt.
+Numerical estimates assume smooth functions. A model may offer a single expression
+in a fenced plot block. The parser never evaluates arbitrary code.
+LaTeX is rendered as MathML if a local KaTeX browser build is present in the
+supported local application bundle or global npm prefix (/opt/homebrew or /usr/local).
+No CDN, package installation or model call is needed to operate the plots.
+
 ## Projects
 
 In Plasma on macOS, select **Проект** or press **P**. Write a task, use **Куда сохранить…**

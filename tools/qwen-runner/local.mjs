@@ -74,7 +74,7 @@ export async function streamChat(id,messages,signal,emit) {
       if(!line) continue
       if(line==='[DONE]') return
       const data=JSON.parse(line)
-      if(data.error) throw Error('generation')
+      if(data.error) throw Error(data.error.message==='Compute error.'?'compute':'generation')
       const choice=data.choices?.[0]
       const text=isOllama?data.message?.content:choice?.delta?.content
       if(text) emit(text)

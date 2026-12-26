@@ -1074,6 +1074,11 @@ test('conversation server binds to loopback, requires origin and token, remember
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   t.after(()=>{server.close();server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
   const {origin,hash}=new URL(url())
+  for(const route of ['/','/?view=math','/math.js']){
+    const response=await fetch(origin+route)
+    assert.equal(response.status,200)
+    assert.ok(!(await response.text()).includes(hash.slice(1)))
+  }
   const post=(route,body,token=hash.slice(1),from=origin)=>fetch(origin+route,{
     method:'POST',headers:{Origin:from,'X-Session':token},body:JSON.stringify(body)})
   assert.equal((await post('/read',{},'')).status,403)
@@ -1092,4 +1097,38 @@ test('conversation server binds to loopback, requires origin and token, remember
   const saved=await (await post('/read',{id})).json()
   assert.equal(saved.turns.length,2)
   assert.equal(saved.turns[1].model,'ollama:gemma3:4b')
+})
+
+import {catalog,folders,library} from './library.mjs'
+import {createRequire} from 'node:module'
+const {curve}=createRequire(import.meta.url)('./math.js')
+
+test('graph expressions are bounded arithmetic, never interpreted as JavaScript',()=>{
+  assert.equal(curve('y = x² + 2 * x')(3),15)
+  assert.equal(curve('2^3^2')(0),512)
+  assert.equal(curve('-x^2')(2),-4)
+  assert.equal(curve('sin(π/2)')(0),1)
+  assert.equal(curve('sqrt(abs(x)) + ln(e)')(-4),3)
+  for(const bad of ['window.alert(1)','constructor(x)','x;exit()','x+','2x','x)','','('.repeat(1000)])
+    assert.throws(()=>curve(bad))
+})
+
+test('model folders persist and GGUF discovery ignores shards, links, adapters and partial files',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-library-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const first=join(dir,'a-00001-of-00002.gguf')
+  for(const f of [first,join(dir,'a-00002-of-00002.gguf'),join(dir,'model-LoRA.gguf'),
+    join(dir,'mmproj-x.gguf'),join(dir,'b.gguf.part')]) writeFileSync(f,'GGUF')
+  symlinkSync(first,join(dir,'linked.gguf'))
+  writeFileSync(join(dir,'bad.gguf'),'text')
+  const roots=folders([dir,dir])
+  assert.deepEqual(roots,[dir])
+  assert.throws(()=>folders(['/']))
+  assert.throws(()=>folders(['relative']))
+  assert.equal((await catalog(roots)).models.length,1)
+  const lib=library(dir)
+  const result=await lib.settings(roots)
+  assert.equal(result.models[0].path,first)
+  assert.deepEqual((await library(dir).settings()).roots,roots)
+  await assert.rejects(lib.start('unknown'),/model/)
 })
