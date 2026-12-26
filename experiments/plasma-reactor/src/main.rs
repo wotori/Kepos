@@ -283,12 +283,16 @@ impl ApplicationHandler for App {
                     .is_some_and(|feed| !feed.frame.chats().is_empty())
                     && matches!(
                         physical_key,
-                        PhysicalKey::Code(KeyCode::KeyN | KeyCode::ArrowUp | KeyCode::ArrowDown)
+                        PhysicalKey::Code(
+                            KeyCode::KeyN | KeyCode::KeyP | KeyCode::ArrowUp | KeyCode::ArrowDown
+                        )
                     ) =>
                 {
                     let feed = reactor.agent().unwrap();
                     if physical_key == PhysicalKey::Code(KeyCode::KeyN) {
                         feed.send(&feed.frame.target("new"));
+                    } else if physical_key == PhysicalKey::Code(KeyCode::KeyP) {
+                        feed.send(&feed.frame.target("project"));
                     } else {
                         let key = if physical_key == PhysicalKey::Code(KeyCode::ArrowUp) {
                             "prev"

@@ -317,11 +317,14 @@ impl Paint<'_> {
             frame.count("position"),
             frame.count("total")
         );
-        self.text(x, y + 7.0, 12.0, &title, TEXT, w - 164.0);
+        let controls = if w >= 345.0 { 249.0 } else { 218.0 };
+        if w > controls + 64.0 {
+            self.text(x, y + 7.0, 12.0, &title, TEXT, w - controls - 4.0);
+        }
         for (i, (label, key)) in [("<", "prev"), (">", "next")].iter().enumerate() {
             let id = frame.label(key);
             self.button(
-                [x + w - 163.0 + i as f32 * 29.0, y, 26.0, 26.0],
+                [x + w - controls + i as f32 * 29.0, y, 26.0, 26.0],
                 label,
                 if id.is_empty() {
                     String::new()
@@ -332,10 +335,20 @@ impl Paint<'_> {
             );
         }
         self.button(
-            [x + w - 102.0, y, 102.0, 26.0],
-            "+ Новый чат",
+            [x + w - controls + 58.0, y, controls - 147.0, 26.0],
+            if w >= 345.0 {
+                "+ Новый чат"
+            } else {
+                "+ Чат"
+            },
             frame.target("new"),
             MINT,
+        );
+        self.button(
+            [x + w - 85.0, y, 85.0, 26.0],
+            "+ Проект",
+            frame.target("project"),
+            LEMON,
         );
         let mut top = y + 36.0;
         let compact = h < 305.0;
@@ -391,11 +404,16 @@ impl Paint<'_> {
         } else {
             ("Продолжить", frame.target("start"), MINT)
         };
+        let project = frame.flag("project");
         let first = (w * 0.26).max(77.0);
         self.button([x, top, first, 27.0], label, action, color);
         let cell = (w - first) / 4.0;
         for (i, (label, cmd)) in [
-            ("Идея", "hint"),
+            if project {
+                ("Открыть", "launch")
+            } else {
+                ("Идея", "hint")
+            },
             ("Задача", "request"),
             ("Файлы", "files"),
             ("Итог", "result"),
@@ -403,7 +421,11 @@ impl Paint<'_> {
         .iter()
         .enumerate()
         {
-            let enabled = *cmd != "hint" || frame.flag("can_hint");
+            let enabled = match *cmd {
+                "hint" => frame.flag("can_hint"),
+                "launch" | "files" if project => frame.flag("confirmed"),
+                _ => true,
+            };
             self.button(
                 [x + first + cell * i as f32 + 4.0, top, cell - 4.0, 27.0],
                 label,
@@ -412,7 +434,11 @@ impl Paint<'_> {
                 } else {
                     String::new()
                 },
-                if *cmd == "hint" { LEMON } else { TEXT },
+                if matches!(*cmd, "hint" | "launch") {
+                    LEMON
+                } else {
+                    TEXT
+                },
             );
         }
         top += 39.0;
@@ -433,11 +459,19 @@ impl Paint<'_> {
             "NO SIGNAL" | "OFFLINE" => MUTED,
             _ => AMBER,
         };
-        let badge = format!("QWEN / LOCAL    •    {}", frame.quality());
+        let kind = if frame.flag("project") {
+            "ПРОЕКТ"
+        } else {
+            "LOCAL"
+        };
+        let badge = format!("QWEN / {kind}    •    {}", frame.quality());
         self.text(x, y, 12.0, &badge, accent, w);
         let state = frame.label("state");
         let title = match (frame.label("activity"), frame.quality()) {
             (_, "NO SIGNAL") => "Ожидает запуска",
+            _ if frame.flag("project") && frame.flag("confirmed") => "Файл создан",
+            _ if frame.flag("project") && state == "Incomplete" => "Ошибка · см. Итог",
+            _ if frame.flag("project") && state == "Working" => "Создаю файл…",
             (action, "LIVE") if !action.is_empty() && state == "Working" => action,
             _ => state,
         };
@@ -500,7 +534,9 @@ impl Paint<'_> {
         if h < 200.0 {
             return;
         }
-        let footer = if frame.connected() {
+        let footer = if frame.flag("project") {
+            "[P] Новый проект"
+        } else if frame.connected() {
             if frame.flag("attention") {
                 "Check the Qwen dialog"
             } else if frame.flag("visible") {
@@ -1050,6 +1086,7 @@ mod tests {
         assert!(height > 100. && height < 250.);
         for op in [
             "new:default",
+            "project:default",
             "pause:default",
             "hint:default",
             "select:other",

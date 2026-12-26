@@ -1006,3 +1006,48 @@ test('one fresh page after a broken ZIP stream still needs a new model selection
     await assert.rejects(listStep(s,urls,{structured:async()=>({action:'reopen'})},b),/invalid/)
   }
 })
+
+import {checkSource,destination,generate,matches,publish} from './project.mjs'
+import {realpathSync} from 'node:fs'
+import {digest} from './engine.mjs'
+
+test('project destination is explicit and exclusive, including dangling links',t=>{
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'devos-test-')))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'project.txt'), meta=join(dir,'project.json')
+  const target=join(dir,'Змейка.html')
+  for(const path of ['test.html',join(dir,'.file.txt'),join(dir,'run.command'),dir+'/../x.txt']) {
+    writeFileSync(meta,JSON.stringify({path}))
+    assert.throws(()=>destination(file))
+  }
+  writeFileSync(meta,JSON.stringify({path:target}))
+  assert.equal(destination(file),target)
+  publish(target,'original')
+  assert.throws(()=>publish(target,'another'),{code:'EEXIST'})
+  assert.ok(matches(target,digest('original')))
+  assert.ok(!matches(target,digest('changed')))
+  const link=join(dir,'link.html')
+  symlinkSync(join(dir,'missing'),link)
+  assert.throws(()=>publish(link,'another'))
+  assert.ok(!existsSync(join(dir,'missing')))
+})
+
+test('project retries broken syntax without executing scripts or revealing the save path',async()=>{
+  const html=script=>`<!doctype html><html><head></head><body><canvas></canvas><script>${script}</script></body></html>`
+  const log=[]
+  const fake={async generateFile(system,task){
+    assert.equal(task,'user prompt')
+    assert.ok(!system.includes('private_path'))
+    return log.length===1?html('const = ;'):html('throw Error("must not run")')
+  }}
+  const code=await generate(fake,'user prompt','/private_path/snake.html',action=>log.push(action))
+  assert.deepEqual(log,['write','verify','revise','verify'])
+  assert.match(code,/Content-Security-Policy/)
+  assert.match(code,/must not run/)
+  assert.throws(()=>checkSource(html(''),'.html'))
+  assert.throws(()=>checkSource(html('x').replace('<script>', '<script src="x">'),'.html'))
+  assert.throws(()=>checkSource('{"bad":}', '.json'))
+  assert.throws(()=>checkSource('return 3', '.js'))
+  assert.equal(checkSource('hello', '.txt'),'hello\n')
+  await assert.rejects(generate({async generateFile(){throw Error('too_long')}},'task','/a.js',()=>{}),/invalid/)
+})

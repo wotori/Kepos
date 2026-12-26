@@ -59,6 +59,18 @@ export class Model {
     }
     return parts
   }
+  async generateFile(system,task) {
+    const budget=this.ctx-180-await this.count(system+'\n'+task)
+    if(budget<900) throw Error('context')
+    const reply=await request('/v1/chat/completions',{model:this.id,
+      messages:[{role:'system',content:system},{role:'user',content:task}],
+      temperature:.22,max_tokens:Math.min(7000,budget),
+      chat_template_kwargs:{enable_thinking:false},stream:false},300000)
+    const choice=reply.choices[0]
+    if(choice.finish_reason==='length') throw Error('too_long')
+    if(choice.finish_reason!=='stop'||!choice.message.content?.trim()) throw Error('invalid')
+    return choice.message.content
+  }
   async structured(system,inputs,fields,maxTokens=500,temperature=.1) {
     // Inputs are [label, value, optional token budget]. Never silently truncate required data.
     const sections=[]

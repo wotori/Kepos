@@ -7,6 +7,7 @@ import {homedir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
+import {destination,generate,matches,publish} from './project.mjs'
 import {Model,ready} from './model.mjs'
 import {Reader} from './browser.mjs'
 import {ask} from './dialog.mjs'
@@ -64,7 +65,7 @@ function atomic(path,text) {
 function checkpoint(name) {
   atomic(state,JSON.stringify({key,s}))
   if(s.lastTool==='hint') clearDelivered(root,s.hints)
-  if(s.workflow===version){
+  if(s.workflow===version||s.project){
     const row={time:new Date().toISOString(),step:s.step,status:name,action:s.lastTool||'',error:s.toolError||'',
       sources:s.sourceIndex||0,files:s.files?.length||0,criteria:s.plans?.length||0,checks:s.confirmations?.length||0,changes:s.metrics?.changes||0}
     appendFileSync(journal,JSON.stringify(row)+'\n',{mode:0o600})
@@ -109,6 +110,74 @@ function pause() {
 for(const sig of ['SIGINT','SIGTERM','SIGHUP']) process.once(sig,pause)
 process.on('uncaughtException',()=>{report('failed');process.exit(1)})
 process.on('unhandledRejection',()=>{report('failed');process.exit(1)})
+async function waitForModel(started) {
+  if(!started&&args.includes('--start')) {
+    const start=process.env.QWEN_START_COMMAND||join(homedir(),'Library/Application Support/QwenRunner/start.command')
+    if(start&&existsSync(start)) spawnSync('/usr/bin/open',[start],{stdio:'ignore'})
+  }
+  report('waiting_model')
+  await delay(5000)
+}
+
+function projectValid(saved) {
+  try {
+    const path=destination(file)
+    return saved?.s?.project && saved.s.finished && saved.s.path===path &&
+      saved.key===digest(readFileSync(file,'utf8').trim()) && matches(path,saved.s.hash)
+  } catch {return false}
+}
+
+async function project(text,saved) {
+  s={project:true,step:saved?.s?.step||0,plans:['file'],confirmations:[],files:[]}
+  const progress=action=>{
+    s.step++
+    s.lastTool=action
+    checkpoint(action==='verify'?'verifying':action==='revise'?'revising':'running')
+  }
+  try {
+    const path=destination(file)
+    if(projectValid(saved)) {
+      s=saved.s
+      return report('completed')
+    }
+    if(existsSync(path)) throw Error('EEXIST')
+    s.path=path
+    checkpoint('starting')
+    for(let n=0;!await ready();n++) {
+      if(n>=36) throw Error('unavailable')
+      await waitForModel(n>0)
+    }
+    await model.initialize()
+    const code=await generate(model,text,path,progress)
+    if(destination(file)!==path||digest(readFileSync(file,'utf8').trim())!==key) throw Error('changed')
+    s.hash=digest(code)
+    publish(path,code)
+    if(!matches(path,s.hash)) throw Error('verify')
+    atomic(proof,s.hash)
+    atomic(result,'Файл создан: '+path+'\n\nСодержимое сверено после записи. Программа не запускалась.\n')
+    s.files=[{hash:s.hash}]
+    s.confirmations=['bytes']
+    s.finished=true
+    s.step++
+    s.lastTool='files'
+    checkpoint('completed')
+  } catch(error) {
+    const reason=({
+      EEXIST:'Файл уже существует. Создайте проект с новым именем.',
+      context:'Сократите задание или увеличьте контекст модели.',
+      unavailable:'Запустите локальную Qwen на порту 8080 и нажмите Продолжить.',
+      wrong_model:'На порту 8080 нужна локальная Qwen.',
+      changed:'Задание или путь изменились. Начните проект заново.',
+      invalid:'Не удалось получить полный файл. Упростите задание и повторите попытку.'
+    })[error.code||error.message]||'Проверьте доступ к папке и локальной модели. Нужен диск с поддержкой жёстких ссылок.'
+    atomic(partial,reason+'\n')
+    s.toolError='invalid'
+    s.step++
+    s.lastTool='verify'
+    checkpoint('incomplete')
+  }
+}
+
 async function main() {
   if(args.includes('--watch')) return watch(root,running)
   if(args.includes('--hide')) {show(root,false);console.log('Наблюдение выключено. Задача продолжает работать.');return}
@@ -135,6 +204,10 @@ async function main() {
     return
   }
   if(args.includes('--validate')){
+    if(args.includes('--project')) {
+      const saved=existsSync(state)&&JSON.parse(readFileSync(state,'utf8'))
+      return report(projectValid(saved)?'completed':'incomplete')
+    }
     if(!existsSync(state)||!existsSync(proof)||!existsSync(result)) return report('incomplete')
     const saved=JSON.parse(readFileSync(state,'utf8'))
     s=saved.s
@@ -161,11 +234,13 @@ async function main() {
   try {
     if(!statSync(file).isFile()) throw Error()
     text=readFileSync(file,'utf8').trim()
-    urls=downloadList(text)
+    if(!args.includes('--project')) urls=downloadList(text)
     if(!text||urls&&args.includes('--offline')) throw Error()
   }catch {report('input_error'); return 1}
   key=digest(text)
   const saved=existsSync(state)?JSON.parse(readFileSync(state,'utf8')):null
+  if(args.includes('--project')) return project(text,saved)
+  if(saved?.s?.project) return report('input_error')
   if(saved?.key===key&&!args.includes('--new')) {
     s=saved.s
     if(s.finished && urls && (!covered(urls,s.files)||!reader.checkFiles(s))) {
@@ -233,13 +308,8 @@ async function main() {
     }
     if(!parts) {
       if(!await ready()){
-        const start=process.env.QWEN_START_COMMAND||join(homedir(),'Library/Application Support/QwenRunner/start.command')
-        if(!started&&args.includes('--start')&&start&&existsSync(start)) {
-          started=true
-          spawnSync('/usr/bin/open',[start],{stdio:'ignore'})
-        }
-        report('waiting_model')
-        await delay(5000)
+        await waitForModel(started)
+        started=true
         continue
       }
     }

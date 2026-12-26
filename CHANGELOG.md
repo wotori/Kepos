@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0 — 2026-12-26
+
+- Plasma Reactor 0.8.0 adds **+ Проект** (P) on macOS. Choose an output path and explicitly start local generation of a single HTML application or JS, JSON, Markdown or text file. Open the result or reveal it in Finder from the selected job.
+- Projects check structure, syntax where applicable and saved bytes. They never overwrite files, browse the web or run generated scripts during generation. Actual behavior requires testing.
+
 ## 0.24.1 — 2026-12-15
 
 - In a download list, if a ZIP form transfer loses its connection after bytes arrive, Qwen can reopen the original page once and choose a newly observed button. No form is resubmitted automatically. A denial, failed certificate check or timeout before data arrives does not offer this recovery.

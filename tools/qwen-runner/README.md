@@ -53,6 +53,23 @@ A temporary connection failure, DNS failure or timeout can trigger up to three
 retries with increasing delays. They belong to the same step. The runner never
 retries an access denial or a failed certificate check automatically.
 
+## Projects
+
+In Plasma on macOS, select **+ Проект** or press **P**. Write a task, use **Куда сохранить…**
+to choose a new .html, .js, .json, .md or .txt file and press **Старт**. For a game or interactive
+page, choose HTML. The runner uses local inference only. The destination comes from the
+native picker and stays separate from the prompt. Include no private paths in your description.
+The worker checks document structure and classic JavaScript or JSON syntax where applicable,
+retries invalid generations up to twice and verifies saved bytes. It never evaluates generated scripts.
+A pause interrupts generation. Continuing restarts the interrupted generation.
+The destination must support hard links for exclusive publication. Existing files are never replaced.
+
+**Итог** shows a receipt or an error. Only **Открыть** launches the HTML. Review generated
+code before using it. Syntax checks and a restrictive resource policy cannot establish safety
+or correct behavior. The **Файлы** button reveals the output in Finder. Both buttons check
+the recorded digest first. Use `node tools/qwen-runner/run.mjs --project --validate /absolute/path/to/project.txt`
+to check a saved project from its private request file.
+
 ## Download lists
 
 In Plasma press **N**. Use **⌘V** or **Вставить** to paste the task. **Из XLSX…**

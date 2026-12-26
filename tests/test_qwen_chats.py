@@ -133,3 +133,49 @@ class ChatTests(unittest.TestCase):
             book.writestr("xl/worksheets/sheet1.xml", "<worksheet/>")
         with self.assertRaises(ValueError):
             workbook_task(path)
+
+    def test_project_is_private_until_start_and_launch_is_explicit(self):
+        from devos.qwen_chats import _compose
+        import hashlib
+        self.status.write_text(json.dumps(dict(status='paused', step=7)))
+        chats = Chats('', '/fixture')
+        target = self.root.resolve() / 'private-name.html'
+        with patch('devos.qwen_chats.subprocess.run') as dialog, patch('subprocess.Popen') as launch:
+            dialog.return_value.stdout = json.dumps(dict(path=str(target), name='', task='PRIVATE TASK')).encode()
+            _compose(self.base, chats.created, project=True)
+            panel = chats.panel(chats.update('poll'))
+            launch.assert_not_called()
+            self.assertTrue(panel['project'])
+            self.assertNotIn('private-name', repr(panel))
+            self.assertNotIn('PRIVATE', repr(panel))
+            key = chats.selected
+            file, _, folder = chats.entries[key]
+            self.assertEqual(file.read_text(), 'PRIVATE TASK')
+            self.assertEqual((file.parent / 'project.json').stat().st_mode & 0o777, 0o600)
+            self.assertFalse(target.exists())
+            chats.update('start:' + key)
+            self.assertEqual(launch.call_args.args[0], ['/fixture', str(file), '--project'])
+        folder.mkdir()
+        (folder / "status.json").write_text(json.dumps(dict(status="completed", step=3)))
+        target.write_text("example")
+        (folder / "verification.txt").write_text(hashlib.sha256(b'example').hexdigest())
+        with patch('devos.qwen_chats.subprocess.run') as op:
+            chats.update('launch:default')
+            op.assert_not_called()
+            chats.update('launch:' + key)
+            self.assertEqual(op.call_args.args[0], ['/usr/bin/open', str(target)])
+            chats.update('files:' + key)
+            self.assertEqual(op.call_args.args[0], ['/usr/bin/open', '-R', str(target)])
+            target.write_text('changed')
+            chats.update('launch:' + key)
+            self.assertEqual(op.call_count, 2)
+
+    def test_project_refuses_unsafe_or_existing_targets(self):
+        for path in (Path('relative.html'), self.root / '.hidden.js', self.root / 'file.command'):
+            with self.assertRaises(ValueError):
+                create_chat(self.base, '', 'test', path)
+        link = self.root / 'game.html'
+        link.symlink_to(self.root / 'missing')
+        for path in (link, self.file):
+            with self.assertRaises(FileExistsError):
+                create_chat(self.base, '', 'test', path)

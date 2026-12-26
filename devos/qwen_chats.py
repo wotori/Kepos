@@ -1,5 +1,6 @@
 """Local job controls for Plasma. Only explicit titles are sent to the HUD."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,13 +20,16 @@ if __name__ != "__main__":
 
 _NEW_CHAT = """
 ObjC.import('AppKit')
-function run() {
+function run(argv) {
+  const project = argv[0] === 'project'
   const app = $.NSApplication.sharedApplication
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
   app.activateIgnoringOtherApps(true)
   const alert = $.NSAlert.alloc.init
-  alert.messageText = 'Новый чат с Qwen'
-  alert.informativeText = 'Что поручить агенту? Введите задание в большое поле. Название под ним можно пропустить.'
+  alert.messageText = project ? 'Проект · локальная Qwen' : 'Новый чат с Qwen'
+  alert.informativeText = project ?
+    'Напишите задание или включите диктовку macOS в поле ниже. Например, «Создай игру Змейка со счётом и управлением стрелками». Затем выберите имя и папку нового файла.' :
+    'Что поручить агенту? Введите задание в большое поле. Название под ним можно пропустить.'
   const box = $.NSView.alloc.initWithFrame($.NSMakeRect(0,0,480,284))
   const title = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0,32,480,26))
   title.placeholderString = 'Название в боковой панели (необязательно)'
@@ -51,9 +55,9 @@ function run() {
   paste.frame = $.NSMakeRect(374,0,106,28)
   box.addSubview(paste)
   alert.accessoryView = box
-  const submit = alert.addButtonWithTitle('Создать чат')
+  const submit = alert.addButtonWithTitle(project ? 'Куда сохранить…' : 'Создать чат')
   const cancel = alert.addButtonWithTitle('Отмена')
-  const sheet = alert.addButtonWithTitle('Из XLSX…')
+  const sheet = project ? null : alert.addButtonWithTitle('Из XLSX…')
   cancel.keyEquivalent = String.fromCharCode(27)
   alert.window.initialFirstResponder = body
   body.nextKeyView = title
@@ -82,7 +86,7 @@ function run() {
   function validate() {
     const pair = fields()
     const count = pair[1].length
-    sheet.enabled = !ObjC.unwrap(body.textStorage.string).trim()
+    if (sheet) sheet.enabled = !ObjC.unwrap(body.textStorage.string).trim()
     submit.enabled = count > 0 && count <= 48000
     info.stringValue = !count ? 'Введите текст задания' :
       count > 48000 ? 'Слишком длинное задание — ' + count + ' из 48 000 знаков' :
@@ -99,6 +103,18 @@ function run() {
   const result = Number(alert.runModal)
   center.removeObserver(observer)
   center.removeObserver(titleObserver)
+  if (result === 1000 && project) {
+    const save = $.NSSavePanel.savePanel
+    save.title = 'Новый проект'
+    save.prompt = 'Выбрать'
+    save.message = 'Для игры или сайта выберите .html. Также доступны .js, .json, .md и .txt. Существующие файлы не заменяются. Нажмите «Старт» в Агенте для создания файла.'
+    save.canCreateDirectories = true
+    save.extensionHidden = false
+    save.nameFieldStringValue = 'index.html'
+    if (Number(save.runModal) !== 1) return ''
+    const pair = fields()
+    return JSON.stringify({path:ObjC.unwrap(save.URL.path),name:pair[0],task:pair[1]})
+  }
   if (result === 1002) {
     const picker = $.NSOpenPanel.openPanel
     picker.allowedFileTypes = $(['xlsx'])
@@ -117,16 +133,33 @@ def _title(text):
     return " ".join(''.join(c for c in text if c.isprintable()).split())[:48] or 'Новый чат'
 
 
-def create_chat(base, name, prompt):
+_EXTENSIONS = ('.html', '.js', '.json', '.md', '.txt')
+
+
+def _target(path):
+    if (not path.is_absolute() or path.suffix.lower() not in _EXTENSIONS or
+            path.name.startswith('.') or not str(path).isprintable()):
+        raise ValueError("invalid destination")
+    return path.parent.resolve(strict=True) / path.name
+
+
+def create_chat(base, name, prompt, target=None):
     if not prompt.strip() or len(prompt) > 48000:
         raise ValueError("empty or oversized request")
+    files = {"title.txt": _title(name), "request.txt": prompt}
+    if target is not None:
+        target = _target(target)
+        if target.is_symlink() or target.exists():
+            raise FileExistsError()
+        files = {"title.txt": _title(name or 'Проект'), "project.txt": prompt,
+                 "project.json": json.dumps(dict(path=str(target)), ensure_ascii=False)}
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     if base.is_symlink():
         raise ValueError("invalid storage")
     key = uuid.uuid4().hex
     temp = base / ('.' + key)
     temp.mkdir(mode=0o700)
-    for file, value in (("title.txt", _title(name)), ("request.txt", prompt)):
+    for file, value in files.items():
         with os.fdopen(os.open(temp / file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
             out.write(value.encode('utf-8'))
     temp.rename(base / key)
@@ -207,12 +240,20 @@ def workbook_task(path):
     return '@download-list\n' + '\n'.join(links)
 
 
-def _compose(base, result):
+def _compose(base, result, project=False):
     try:
-        reply = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', _NEW_CHAT],
+        reply = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', _NEW_CHAT, 'project' if project else 'chat'],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
         if reply.stdout.strip():
             value = json.loads(reply.stdout)
+            if project:
+                try:
+                    result.put(create_chat(base, value['name'], value['task'], Path(value['path'])))
+                except FileExistsError:
+                    _notice('Файл уже существует. Выберите свободное имя для проекта.')
+                except (ValueError, OSError):
+                    _notice('Выберите новый файл .html, .js, .json, .md или .txt в доступной папке.')
+                return
             if isinstance(value, dict):
                 try:
                     task = workbook_task(Path(value['sheet']))
@@ -265,7 +306,7 @@ class Chats:
             for path in self.base.iterdir():
                 if not re.fullmatch('[a-f0-9]{32}', path.name) or path.is_symlink() or not path.is_dir():
                     continue
-                file = path / 'request.txt'
+                file = path / ('project.txt' if (path / 'project.txt').is_file() else 'request.txt')
                 if not file.is_symlink() and file.is_file():
                     title = _read(path / 'title.txt', 256)[0].decode('utf-8', 'replace')
                     chats.append((path.stat().st_mtime_ns, path.name, file, _title(title)))
@@ -288,9 +329,10 @@ class Chats:
     def act(self, verb):
         key = self.selected
         file, _, folder = self.entries[key]
-        if verb == 'new':
+        project = key != 'default' and file.name == 'project.txt'
+        if verb in ('new', 'project'):
             if not self.composer or not self.composer.is_alive():
-                self.composer = Thread(target=_compose, args=(self.base, self.created), daemon=True)
+                self.composer = Thread(target=_compose, args=(self.base, self.created, verb == 'project'), daemon=True)
                 self.composer.start()
         elif verb == 'pause':
             self.note('Остановка…' if request_pause(folder) else 'Обновите запуск QwenRunner')
@@ -300,10 +342,27 @@ class Chats:
             elif any(self.active(k) for k in self.entries):
                 self.note('Сначала остановите активную задачу')
             elif sample(folder).state != 'completed':
-                self.jobs[key] = subprocess.Popen([str(self.runner), str(file)], stdin=subprocess.DEVNULL,
+                args = [str(self.runner), str(file)]
+                if project:
+                    args.append('--project')
+                self.jobs[key] = subprocess.Popen(args, stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 self.note('Запуск Qwen…')
-        elif verb == 'hint':
+        elif project and verb in ('launch', 'files'):
+            if folder.is_symlink() or sample(folder).state != 'completed':
+                self.note('Проект ещё не готов')
+                return
+            data = _object(_read(file.parent / 'project.json', 8192)[0])
+            path = _target(Path(data.get('path', '')))
+            content = _read(path, 128 << 10)[0]
+            signature = _read(folder / 'verification.txt', 128)[0]
+            if not content or signature != hashlib.sha256(content).hexdigest().encode():
+                self.note('Файл изменён или недоступен')
+                return
+            options = ['-R'] if verb == 'files' else ([] if path.suffix.lower() == '.html' else ['-t'])
+            subprocess.run(['/usr/bin/open', *options, str(path)], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif verb == 'hint' and not project:
             if not self.dialog or not self.dialog.thread or not self.dialog.thread.is_alive():
                 self.dialog = HintDialog(folder)
                 self.dialog.open()
@@ -344,7 +403,8 @@ class Chats:
                 self.act(verb)
             except (ValueError, OSError, subprocess.SubprocessError):
                 self.note('Не удалось выполнить действие')
-        return read_frame(self.entries[self.selected][2], verb == 'toggle' and key == self.selected)
+        file, _, folder = self.entries[self.selected]
+        return read_frame(folder, verb == 'toggle' and key == self.selected and file.name != 'project.txt')
 
     def panel(self, current):
         keys = list(self.entries)
@@ -364,7 +424,8 @@ class Chats:
                 if running and snap.state in ('captcha', 'question'):
                     label = 'Ждёт вас'
                 items.append(dict(id=key, name=title, active=running, label=label))
-        return dict(chats=items, selected=self.selected, total=len(keys), position=index+1,
+        project = self.selected != 'default' and self.entries[self.selected][0].name == 'project.txt'
+        return dict(chats=items, selected=self.selected, total=len(keys), position=index+1, project=project,
                     prev=keys[index-1] if index else '', next=keys[index+1] if index+1<len(keys) else '',
                     active=live[0] if live else '', busy=self.selected in live,
                     message=self.message if time.monotonic() < self.until else '')
@@ -376,7 +437,7 @@ def chat_pipe(task, runner, commands, output):
     for line in commands:
         verb = line.strip()
         if verb != 'poll' and not re.fullmatch(
-                '(select|start|pause|toggle|hint|new|files|result|request):(default|[a-f0-9]{32})', verb):
+                '(select|start|pause|toggle|hint|new|project|launch|files|result|request):(default|[a-f0-9]{32})', verb):
             return
         previous = chats.selected
         frame = chats.update(verb)
