@@ -1195,7 +1195,8 @@ test('legacy conversations branch at a quote, keep annotations private and delet
 test('diagram documents are sandboxed, edits require the session and theme survives restarts',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-theme-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  for(let i=0;i<2;i++){
+  const themes=['oled','green','graphite','light']
+  for(const [i,theme] of themes.entries()){
     const app=conversationServer(dir)
     await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
     try{
@@ -1210,7 +1211,14 @@ test('diagram documents are sandboxed, edits require the session and theme survi
       for(const route of ['/delete','/branch','/note','/rename','/theme'])
         assert.equal((await post(route,{},'bad')).status,403)
       assert.equal((await post('/theme',{theme:'untrusted'})).status,400)
-      assert.deepEqual(await (await post('/theme',i?{}:{theme:'light'})).json(),{theme:'light'})
+      assert.deepEqual(await (await post('/theme',{})).json(),{theme})
+      for(const view of ['/','/?view=math']){
+        const page=await (await fetch(origin+view)).text()
+        assert.ok(page.includes('data-theme="'+theme+'"'))
+        for(const name of themes)assert.ok(page.includes('option value="'+name+'"'))
+      }
+      const next=themes[(i+1)%themes.length]
+      assert.deepEqual(await (await post('/theme',{theme:next})).json(),{theme:next})
     }finally{app.server.close();app.server.closeAllConnections()}
   }
 })

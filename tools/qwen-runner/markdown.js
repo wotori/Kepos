@@ -108,7 +108,9 @@ if(typeof window!=='undefined')window.addEventListener('message',event=>{
   if(!frame)return
   const details=frame.nextElementSibling
   if(event.data?.ready){
-    event.source.postMessage({code:details.querySelector('pre').textContent,dark:document.documentElement.dataset.theme!=='light'},'*')
+    const colors=getComputedStyle(document.body)
+    event.source.postMessage({code:details.querySelector('pre').textContent,
+      dark:colors.colorScheme!=='light',background:colors.backgroundColor},'*')
   }else if(event.data?.failed){
     frame.remove()
     details.open=true

@@ -109,15 +109,30 @@ el('hideHistory').onclick=el('shade').onclick=()=>historyVisible(false)
 el('showHistory').onclick=()=>historyVisible(true)
 mobile.onchange=()=>historyVisible(!mobile.matches)
 historyVisible(!mobile.matches)
-function theme(value){
- if(document.documentElement.dataset.theme===value)return
- document.documentElement.dataset.theme=value
+function applyTheme(value){
+ const root=document.documentElement
  el('theme').value=value
+ for(const swatch of el('swatches').children)
+  swatch.setAttribute('aria-pressed',String(swatch.dataset.theme===value))
+ if(root.dataset.theme===value)return
+ root.dataset.theme=value
  for(const frame of document.querySelectorAll('.diagram'))frame.src='/diagram'
 }
-el('theme').onchange=async()=>{
- try{theme((await json('/theme',{theme:el('theme').value})).theme)}catch(e){showError(e)}
+// Apply immediately. Serialize preference writes when comparing palettes quickly.
+let themeSave=Promise.resolve()
+function chooseTheme(value){
+ applyTheme(value)
+ themeSave=themeSave.then(()=>json('/theme',{theme:value})).catch(()=>{
+  notice.textContent='Тема изменена в этой вкладке. Не удалось сохранить выбор на диске.'
+ })
 }
+for(const option of el('theme').options){
+ const swatch=button('',()=>chooseTheme(option.value),'swatch',option.textContent)
+ swatch.dataset.theme=option.value
+ el('swatches').append(swatch)
+}
+el('theme').onchange=()=>chooseTheme(el('theme').value)
+applyTheme(document.documentElement.dataset.theme)
 
 function tree(){
  const list=el('sessions')
@@ -167,7 +182,6 @@ async function refresh(){
    clear()
    notice.textContent='Эта беседа или ветка удалена.'
   }
-  theme(data.theme)
   tree()
  }catch(e){showError(e)}
 }

@@ -74,7 +74,9 @@ root unlinks the file without a trash copy. This does not purge external backups
 other open tabs or inference caches. Stop an unfinished response before deleting.
 
 Hover the question rail on the right to preview and click to jump. Streaming does
-not follow the bottom. Select OLED, graphite or light below the history tree.
+not follow the bottom. Use the swatches or the **Тема** menu below the history
+tree to switch between OLED, classic green, graphite and light. The selection
+persists across launches and applies to the graphs and diagram backgrounds.
 Markdown tables and plain measurements are supported. Fenced Mermaid diagrams use
 a sandboxed frame, strict mode and an existing local runtime from a global npm
 installation or the VS Code Mermaid extension bundle. Source remains available

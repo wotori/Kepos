@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="oled">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Беседы · DEV/OS</title>
@@ -12,7 +12,14 @@
  <div class="tag">ИСТОРИЯ</div>
  <nav id="sessions" aria-label="Беседы"></nav>
  <footer>
- <label for="theme">Тема</label><select id="theme"><option value="oled">OLED · чёрная</option><option value="graphite">Графит</option><option value="light">Светлая</option></select>
+ <label for="theme">Тема</label>
+ <select id="theme">
+  <option value="oled">OLED · чёрная</option>
+  <option value="green">Зелёная · классика</option>
+  <option value="graphite">Графит</option>
+  <option value="light">Светлая</option>
+ </select>
+ <div id="swatches" role="group" aria-label="Быстрый выбор темы"></div>
  <p>На этом Mac · контекст до 12 последних пар сообщений</p>
  </footer>
 </aside>
@@ -96,7 +103,7 @@
  <button class="close" aria-label="Закрыть">✕</button></div>
  <div class="row" id="functionRow"><label>f(x) = <input id="expression" type="text" maxlength="200"></label>
  <button data-fn="sin(x)">sin x</button><button data-fn="x^2">x²</button><button data-fn="exp(-x^2)">e⁻ˣ²</button><button data-fn="cos(x)*x">x cos x</button></div>
- <div id="yangFormula" class="formula" hidden><math display="block"><msubsup><mi>F</mi><mn>12</mn><mi>a</mi></msubsup><mo>=</mo><msub><mo>∂</mo><mn>1</mn></msub><msubsup><mi>A</mi><mn>2</mn><mi>a</mi></msubsup><mo>−</mo><msub><mo>∂</mo><mn>2</mn></msub><msubsup><mi>A</mi><mn>1</mn><mi>a</mi></msubsup><mo>+</mo><mrow mathcolor="#ffcb77"><mi>g</mi><msup><mi>ε</mi><mrow><mi>a</mi><mi>b</mi><mi>c</mi></mrow></msup><msubsup><mi>A</mi><mn>1</mn><mi>b</mi></msubsup><msubsup><mi>A</mi><mn>2</mn><mi>c</mi></msubsup></mrow></math></div>
+ <div id="yangFormula" class="formula" hidden><math display="block"><msubsup><mi>F</mi><mn>12</mn><mi>a</mi></msubsup><mo>=</mo><msub><mo>∂</mo><mn>1</mn></msub><msubsup><mi>A</mi><mn>2</mn><mi>a</mi></msubsup><mo>−</mo><msub><mo>∂</mo><mn>2</mn></msub><msubsup><mi>A</mi><mn>1</mn><mi>a</mi></msubsup><mo>+</mo><mrow class="interaction"><mi>g</mi><msup><mi>ε</mi><mrow><mi>a</mi><mi>b</mi><mi>c</mi></mrow></msup><msubsup><mi>A</mi><mn>1</mn><mi>b</mi></msubsup><msubsup><mi>A</mi><mn>2</mn><mi>c</mi></msubsup></mrow></math></div>
  <canvas width="840" height="400" id="chart" aria-label="График"></canvas>
  <div id="readout"></div>
  <div class="row" id="pointRow"><label>Точка x <input type="range" id="point" value="0.65" min="-5" max="5" step=".01"></label></div>

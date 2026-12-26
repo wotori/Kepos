@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.2 — 2026-12-26
+
+- Restored the original mint-green chat palette as **Зелёная · классика**. Graphite now has a distinct charcoal background. OLED retains pure black.
+- Added one-click palette previews below chat history. The saved theme is applied before local model discovery. Light mode now covers graphs, formula accents and embedded Mermaid diagrams.
+
 ## 0.29.1 — 2026-12-26
 
 - Notes on a streaming answer now close the editor immediately. You can keep reading and add more notes. Successful replies save the queued notes. Interrupted replies leave clearly marked unsaved drafts in the current view for copying.

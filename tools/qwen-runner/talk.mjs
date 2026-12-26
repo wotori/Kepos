@@ -25,7 +25,7 @@ function mathRenderer() {
   return ''
 }
 assets.set('/katex.js',mathRenderer())
-const page=readFileSync(new URL('./talk.html',import.meta.url))
+const page=readFileSync(new URL('./talk.html',import.meta.url),'utf8')
 
 export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService()) {
   const canLaunch=()=>isAbsolute(launcher)&&lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
@@ -37,15 +37,18 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const chats=history(dir),diagram=diagramAssets()
   const themeFile=join(dir,'theme')
   function theme(value){
-    const choices=['oled','graphite','light']
+    const choices=['oled','green','graphite','light']
     if(value!==undefined){
       if(!choices.includes(value))throw Error('theme')
       if(lstatSync(themeFile,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('theme')
       writeFileSync(themeFile,value,{mode:0o600})
     }
-    const stat=lstatSync(themeFile,{throwIfNoEntry:false})
-    const saved=stat?.isFile()&&stat.size<32?readFileSync(themeFile,'utf8'):''
-    return choices.includes(saved)?saved:'oled'
+    try{
+      const stat=lstatSync(themeFile,{throwIfNoEntry:false})
+      const saved=stat?.isFile()&&stat.size<32?readFileSync(themeFile,'utf8'):''
+      if(choices.includes(saved))return saved
+    }catch{}
+    return 'oled'
   }
   const address=()=> 'http://127.0.0.1:'+server.address().port
   let last=Date.now(),busy=false
@@ -64,7 +67,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     }
     if(req.method==='GET'&&(req.url==='/'||req.url==='/?view=math')) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
-      return res.end(page)
+      // Use the validated preference on the first paint, even while model discovery runs.
+      return res.end(page.replace('data-theme="oled"','data-theme="'+theme()+'"'))
     }
     if(req.method!=='POST'||req.headers.origin!==address()||req.headers['x-session']!==token)
       return send(403,{})
