@@ -1,7 +1,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 /* The picker uses the same palette variables as the conversation. */
-:root{--mono:ui-monospace,Menlo,monospace;--curve:#65e7c8;--tangent:#ffc97a}
+:root{--serif:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif;--mono:ui-monospace,Menlo,monospace;--curve:#65e7c8;--tangent:#ffc97a}
 [data-theme=oled]{color-scheme:dark;--bg:#000;--panel:#000;--card:#0e0e0e;--ink:#f4f4f4;--dim:#a2a2a2;--line:#272727;--hover:#1b1b1b;--accent:#fff;--soft:#555}
 [data-theme=green]{color-scheme:dark;--bg:#091014;--panel:#0c161b;--card:#121f25;--ink:#e1efef;--dim:#94abae;--line:#243439;--hover:#1a3037;--accent:#70ead1;--soft:#40656b}
 [data-theme=graphite]{color-scheme:dark;--bg:#202125;--panel:#191a1e;--card:#292b30;--ink:#f0f0f3;--dim:#afb3bc;--line:#393c42;--hover:#35383f;--accent:#c8d4ef;--soft:#616571}
@@ -20,7 +20,9 @@ p{margin:0;color:var(--dim);font-size:14px}
 h2{font-size:20px;letter-spacing:-.4px;margin:0}
 .tag,small{font:11px/1.55 var(--mono);letter-spacing:1px;color:var(--dim)}
 #history{padding:19px 14px 16px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;gap:17px;min-width:0}
-.brand{display:flex;gap:10px;align-items:center;font:700 17px var(--mono);letter-spacing:2px;margin-left:6px;color:var(--accent)}
+.kepos-mark{display:block;flex:none;width:37px;aspect-ratio:1;background:var(--accent);-webkit-mask:url("/kepos.svg") center/contain no-repeat;mask:url("/kepos.svg") center/contain no-repeat}
+.brand{display:flex;gap:12px;align-items:center;margin-left:6px}
+.wordmark{font:700 22px/1.1 var(--serif);letter-spacing:.105em;text-transform:uppercase;margin-top:4px}
 .brand button{margin-left:auto}
 #fresh{text-align:left;padding:10px 14px}
 .tag{margin:13px 10px -9px}
@@ -47,7 +49,8 @@ footer p{font-size:12px}
 #showHistory{display:none}
 body.collapsed{grid-template-columns:1fr}
 body.collapsed #history{display:none}
-body.collapsed #showHistory{display:block}
+body.collapsed #showHistory{display:flex;align-items:center;gap:8px}
+#showHistory .kepos-mark{width:25px}
 main{display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:minmax(0,1fr) auto;min-height:0;min-width:0}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:15px 20px;border-bottom:1px solid var(--line);grid-column:1/-1}
 .spacer{flex:1}
@@ -57,9 +60,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:15px 20px;
 #feed{min-height:0;overflow:auto;overflow-anchor:none;scrollbar-color:var(--soft) transparent;scrollbar-width:thin;flex:1;min-width:0;padding-bottom:24px}
 .wrap{width:min(780px,100% - 54px);margin:auto}
 #empty{text-align:center;max-width:630px;margin:auto;min-height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:20px}
-#orb{margin:10px 0 17px;color:var(--accent)}
-h1{font-size:clamp(26px,3vw,36px);letter-spacing:-1px;line-height:1.2;margin:0 0 10px}
-#empty p{font-size:15px}
+#empty .kepos-mark{width:clamp(77px,9.5vh,110px)}
+#empty h1{font:500 clamp(28px,3.15vw,50px)/1.2 var(--serif);letter-spacing:-.04em;text-wrap:balance;margin:18px 0 8px}
+#empty p{max-width:350px;font-size:15px;text-wrap:balance}
 article{overflow-wrap:anywhere;font-size:16px;line-height:1.65;padding:20px 0 28px}
 .content{white-space:pre-wrap}
 article.user{background:var(--card);padding:14px 0 16px;border-bottom:1px solid var(--line);border-top:1px solid var(--soft)}
@@ -73,6 +76,8 @@ article .minor:hover{color:var(--ink)}
 #fork strong,.origin strong{display:block;margin:4px 0}
 #fork p,.origin p,blockquote{white-space:pre-wrap;overflow:auto;max-height:130px;overflow-wrap:anywhere}
 #map{width:42px;flex:none;align-self:center;display:flex;flex-direction:column;max-height:90%;overflow:auto;scrollbar-width:none;padding:4px}
+#map:empty{display:none}
+#workspace:has(#map:empty) + form{padding-right:0}
 #map button{position:relative;display:flex;align-items:center;justify-content:end;min-height:9px;flex:1 1 23px;padding:0 5px;background:none;border:0}
 #map button::after{content:"";width:13px;height:2px;border-radius:2px;background:var(--soft);transition:width .12s}
 #map button.active::after,#map button:hover::after,#map button:focus-visible::after{width:25px;background:var(--accent);height:3px}
@@ -132,7 +137,6 @@ blockquote{margin:10px 0 18px;padding:3px 12px;border-left:2px solid var(--soft)
 :root[data-theme=green] #fresh{color:var(--accent);background:#102a2c;border-color:#24504d}
 :root[data-theme=green] #fresh:hover{background:#183e40}
 :root[data-theme=green] #graphs,:root[data-theme=green] .plot-button{color:var(--accent);border-color:#22534e}
-:root[data-theme=green] #orb{filter:drop-shadow(0 0 18px #46efd65c)}
 :root[data-theme=green] article.user{background:#15252c}
 :root[data-theme=green] #box{background:#101e24;border-color:#344950}
 :root[data-theme=green] #box:focus-within{border-color:#4c998c;box-shadow:0 0 0 3px #49d9bd0d}
@@ -157,13 +161,17 @@ blockquote{margin:10px 0 18px;padding:3px 12px;border-left:2px solid var(--soft)
  body{grid-template-columns:1fr}
  #history{position:absolute;inset:0 auto 0 0;z-index:5;width:min(296px,88vw)}
  #shade{position:fixed;inset:0;background:#0009;z-index:4;border:0}
- #model{max-width:calc(100vw - 125px)}
+ #model{max-width:calc(100vw - 160px)}
 }
 @media(max-width:640px){
  header{padding:9px 10px;gap:5px}
  header button,header select,.row button{font-size:13px;padding:6px 8px}
  .spacer{display:none}
- #model{flex:1 1 64%}
+ #model{flex:1 1 57%;max-width:calc(100vw - 140px)}
+ #empty{padding:16px 10px}
+ #empty .kepos-mark{width:62px}
+ #empty h1{font-size:27px;margin-top:14px}
+ #empty p{font-size:13px;max-width:270px}
  .wrap{width:calc(100% - 30px)}
  #map{width:25px;padding:0}
  #map button.active::after,#map button:hover::after{width:19px}
@@ -195,6 +203,9 @@ progress::-moz-progress-bar{background:var(--accent);border-radius:5px}
  header{gap:4px;padding:8px}
  header button{padding:6px 7px;font-size:12px}
  #count,#loaded{margin-left:1px}
+}
+@media(max-width:350px){
+ header button{padding-inline:5px}
 }
 .draft small{display:block;margin-bottom:8px}
 .draft p{font-size:13px;margin:6px 0}

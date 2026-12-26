@@ -199,6 +199,7 @@ class ChatTests(unittest.TestCase):
         with patch('subprocess.Popen') as start:
             start.return_value.poll.return_value = None
             chats.update('talk:default')
+            self.assertIn('Kepos', chats.message)
             self.assertEqual(start.call_args.args[0], ['/fixture', '--talk'])
             chats.update('talk:default')
             start.assert_called_once()

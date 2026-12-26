@@ -126,7 +126,7 @@ export function needsConfirmation(state,model){
 export function describeMemory(state){
   const amount=bytes=>bytes?(bytes/2**30).toFixed(1)+' ГиБ':'нет данных'
   const status={online:'доступен',offline:'выключен',unknown:'нет данных'}
-  const lines=['DEV/OS · ОЗУ '+amount(state.total)+' · Сервер llama.cpp '+status[state.llama]+' · Сервер Ollama '+status[state.ollama]]
+  const lines=['Kepos · ОЗУ '+amount(state.total)+' · Сервер llama.cpp '+status[state.llama]+' · Сервер Ollama '+status[state.ollama]]
   if(!state.processes)lines.push('Список процессов недоступен.')
   if(!state.rows.length)lines.push('Загруженных моделей не обнаружено.')
   for(const r of state.rows){

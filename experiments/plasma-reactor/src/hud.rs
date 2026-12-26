@@ -314,7 +314,7 @@ impl Paint<'_> {
         }
         let cell = (w - 8.0) / 3.0;
         for (i, (label, verb, color)) in [
-            ("Беседа", "talk", MINT),
+            ("Kepos", "talk", MINT),
             ("Задание", "new", BLUE),
             ("Проект", "project", LEMON),
         ]

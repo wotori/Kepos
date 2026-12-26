@@ -30,7 +30,7 @@ function run(argv) {
   alert.messageText = project ? 'Новый проект' : 'Задание для агента'
   alert.informativeText = project ?
     'Напишите задание или включите диктовку macOS в поле ниже. Например, «Создай игру Змейка со счётом и управлением стрелками». Затем выберите имя и папку нового файла.' :
-    'Что поручить агенту? Задание может обращаться к общедоступным сайтам. Для разговора без инструментов откройте «Беседу».'
+    'Что поручить агенту? Задание может обращаться к общедоступным сайтам. Для разговора без инструментов откройте Kepos.'
   const box = $.NSView.alloc.initWithFrame($.NSMakeRect(0,0,480,324))
   const model = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(0,288,480,28),false)
   model.addItemWithTitle('llama.cpp · Qwen (порт 8080)')
@@ -345,7 +345,7 @@ class Chats:
             self.selected = 'default'
         if self.talk and self.talk.poll() is not None:
             if self.talk.returncode:
-                self.note('Для беседы нужен Node.js 22+')
+                self.note('Для Kepos нужен Node.js 22+')
             self.talk.stdin.close()
             self.talk = None
         for key, child in list(self.jobs.items()):
@@ -371,7 +371,7 @@ class Chats:
             else:
                 self.talk = subprocess.Popen([str(self.runner), '--talk'], stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self.note('Открываю локальную беседу…')
+            self.note('Открываю Kepos…')
         elif verb in ('new', 'project'):
             if not self.composer or not self.composer.is_alive():
                 self.composer = Thread(target=_compose, args=(self.base, self.created, verb == 'project', self.runner), daemon=True)

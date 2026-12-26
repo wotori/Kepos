@@ -16,11 +16,11 @@ async function api(path,data={},signal){
  }
  if(res.status===409) throw Error('Уже идёт генерация в другой вкладке.')
  if(res.status===422) throw Error('Беседа заполнена. Начните новую.')
- if(!res.ok) throw Error('Снова откройте «Беседу» из DevOS.')
+ if(!res.ok) throw Error('Снова откройте Kepos через Plasma или командой make kepos.')
  return res
 }
 function showError(e){
- notice.textContent=e.name==='AbortError'?'Генерация остановлена.':e instanceof TypeError?'Снова откройте «Беседу» из DevOS.':e.message
+ notice.textContent=e.name==='AbortError'?'Генерация остановлена.':e instanceof TypeError?'Снова откройте Kepos через Plasma или командой make kepos.':e.message
 }
 let defaultRoots=[]
 async function settings(roots){

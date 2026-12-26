@@ -17,14 +17,18 @@ The default session is **DEMO**. Real commands, data connections, recordings and
 managed agent missions start through explicit actions or launch arguments.
 The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
 
-## Local chat on macOS
+## Kepos · local chat on macOS
 
-From the checkout, run `make chat` for conversation, `make math` for interactive
-graphs, or `make plasma` for the agent dashboard. Keep the terminal open and press
+Double-click [Kepos.command](Kepos.command) in Finder or run `make kepos` from the checkout.
+The earlier `make chat` command opens the same app with your existing conversations,
+notes and preferences. Use `make math` for interactive graphs or `make plasma` for the agent dashboard. Keep the terminal open and press
 Ctrl+C to stop the chat server. Use `make models` for available models and
 `make memory` for loaded ones. Open **Память** to unload a model. Select text in a
 message to start a branch or make a private note. Run `make help` for all targets. Chat and graphs use Node.js 22+. Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
+
+An existing chat server keeps its original interface in memory. After updating,
+run `make kepos` and switch to the new tab. Copy unsent drafts before closing the old tab.
 
 ## Start here
 
@@ -201,7 +205,7 @@ worker directly. Each new step lights up a tracer. See [controls and privacy](ex
 Click **Имитатор** (1) to watch the original code animation or **Агент** (2)
 to return to Qwen. Switching views leaves running and paused jobs alone.
 
-In Plasma on macOS, **Беседа** (T) opens a private, local conversation in your browser.
+In Plasma on macOS, **Kepos** (T) opens a private, local conversation in your browser.
 Choose a local model above the messages. You can switch mid-conversation, stop generation
 or reopen a thread. **Проект** (P) creates one new file in a location you choose.
 The task and project forms also support installed Ollama models.

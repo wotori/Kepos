@@ -13,7 +13,8 @@ import {history} from './history.mjs'
 import {diagramAssets} from './diagrams.mjs'
 import {memoryService,needsConfirmation} from './memory.mjs'
 
-const assets=new Map(['math.js','talk.js','markdown.js','diagram.js','talk.css'].map(name=>
+const types={js:'text/javascript',css:'text/css',svg:'image/svg+xml'}
+const assets=new Map(['math.js','talk.js','markdown.js','diagram.js','talk.css','kepos.svg'].map(name=>
   ['/'+name,readFileSync(new URL('./'+name,import.meta.url))]))
 // Optional local installation. No CDN requests or automatic downloads.
 function mathRenderer() {
@@ -57,11 +58,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     if('http://'+req.headers.host!==address()) return send(403,{})
     if(req.method==='GET'&&diagram(req.url,address(),res))return
     if(req.method==='GET'&&assets.has(req.url)) {
-      const type=req.url.endsWith('.css')?'text/css':'text/javascript'
+      const type=types[req.url.split('.').pop()]
       res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
       return res.end(assets.get(req.url))
     }
@@ -158,7 +159,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const open=()=>spawn('/usr/bin/open',[startURL()],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   app.server.listen(0,'127.0.0.1',()=>{
-    console.log('DEV/OS · Открываю беседу в браузере. Оставьте терминал открытым. Для выхода нажмите Ctrl+C.')
+    console.log('Kepos · Открываю беседу в браузере. Оставьте терминал открытым. Для выхода нажмите Ctrl+C.')
     open()
     if(!process.stdin.isTTY) process.stdin.on('data',open)
     setInterval(()=>{if(app.idle()) process.exit(0)},60000).unref()

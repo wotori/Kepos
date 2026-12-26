@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.0 — 2026-12-26
+
+- The local conversation app is now **Kepos**, with an olive-branch K, a new welcome screen and a local SVG tab icon. The mark adapts to all four themes.
+- Launch it with `make kepos`, `Kepos.command`, or the **Kepos** button in Plasma. The previous `make chat`, `make math`, **T** shortcut, saved conversations, model folders and preferences continue to work.
+
 ## 0.29.2 — 2026-12-26
 
 - Restored the original mint-green chat palette as **Зелёная · классика**. Graphite now has a distinct charcoal background. OLED retains pure black.

@@ -1062,6 +1062,31 @@ test('local model list skips cloud, embedding-only and unavailable weights',()=>
   ]),['gemma3:4b'])
 })
 
+test('Kepos exposes a local SVG mark in both views without exposing the session or arbitrary files',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-brand-'))
+  const app=conversationServer(dir)
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+  t.after(()=>{app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  const {origin,hash}=new URL(app.url())
+  for(const view of ['/','/?view=math']){
+    const page=await fetch(origin+view)
+    assert.match(page.headers.get('content-security-policy'),/img-src 'self';/)
+    const html=await page.text()
+    assert.match(html,/<title>Kepos/)
+    assert.match(html,/rel="icon" href="\/kepos\.svg"/)
+    assert.match(html,/class="wordmark">Kepos</)
+    assert.doesNotMatch(html,/DEV\/OS|id="orb"/)
+  }
+  const icon=await fetch(origin+'/kepos.svg')
+  assert.equal(icon.status,200)
+  assert.match(icon.headers.get('content-type'),/^image\/svg\+xml/)
+  const svg=await icon.text()
+  assert.match(svg,/<path d="/)
+  assert.ok(!svg.includes(hash.slice(1)))
+  assert.equal((await fetch(origin+'/unrelated.svg')).status,403)
+  assert.match(await (await fetch(origin+'/talk.css')).text(),/mask:url\("\/kepos\.svg"\)/)
+})
+
 test('conversation server binds to loopback, requires origin and token, remembers turns across model changes',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-chat-'))
   const calls=[]
@@ -1090,6 +1115,8 @@ test('conversation server binds to loopback, requires origin and token, remember
   const first=await send({question:'x = 17',model:'llama'})
   const id=first.at(-1).id
   assert.equal(first[1].text,' two')
+  assert.match(calls[0].messages[0].content,/Kepos/)
+  assert.doesNotMatch(calls[0].messages[0].content,/DevOS|DEV\/OS/)
   await send({id,question:'2x?',model:'ollama:gemma3:4b'})
   assert.equal(calls[1].messages[1].content,'x = 17')
   assert.equal(calls[1].messages[2].content,'one two')

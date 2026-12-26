@@ -48,7 +48,7 @@ The Rust sidebar includes the default job and chats created here. Use the arrow
 buttons or Up and Down to switch. A green dot marks a running job. Selection
 changes what the reactor watches. Switching clears the previous tracers.
 
-- **Беседа** or **T** opens the [local conversation UI](../../tools/qwen-runner/README.md#conversations).
+- **Kepos** or **T** opens the [local conversation UI](../../tools/qwen-runner/README.md#conversations).
   A conversation has no job controls or agent tools. The model picker in the other two
   forms applies to a specific job and stays with it on resume.
 - **Проект** or **P** opens the [single-file project dialog](../../tools/qwen-runner/README.md#projects).

@@ -1,9 +1,9 @@
 # The default action is intentionally read-only.
-.PHONY: help chat math plasma models memory unload unload-all test
+.PHONY: help kepos chat math plasma models memory unload unload-all test
 
 help:
-	@printf '%s\n' 'DEV/OS · быстрый запуск на macOS' '' \
-	  '  make chat     Открыть локальную беседу и выбор модели' \
+	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
+	  '  make kepos    Открыть Kepos, локальный чат с выбором модели (также make chat)' \
 	  '  make math     Открыть интерактивную математику' \
 	  '  make plasma   Запустить Plasma Reactor на вкладке «Агент»' \
 	  '  make models   Показать доступные модели llama.cpp и Ollama' \
@@ -12,20 +12,20 @@ help:
 	  '  make unload-all           Выгрузить все доступные для остановки модели' \
 	  '  make test     Проверить Python, Node.js и Rust' \
 	  '  make help     Показать эту справку' '' \
-	  'В беседе нажмите «Настройки» для выбора папок GGUF.' \
+	  'В Kepos нажмите «Настройки» для выбора папок GGUF.' \
 	  'Завершить локальный чат в этом терминале — Ctrl+C. Подробности в README.ru.md.'
 
-chat:
-	@./tools/qwen-runner/Start.command --talk
+kepos chat:
+	@./Kepos.command
 
 math:
-	@./tools/qwen-runner/Start.command --talk --math
+	@./Kepos.command --math
 
 plasma:
 	@./Qwen-Plasma.command
 
 models:
-	@./tools/qwen-runner/Start.command --models | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("\n".join(m["name"] for m in rows) or "Серверы не предоставили моделей. Откройте make chat → Настройки.")'
+	@./tools/qwen-runner/Start.command --models | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("\n".join(m["name"] for m in rows) or "Серверы не предоставили моделей. Откройте Kepos → Настройки.")'
 
 memory:
 	@./tools/qwen-runner/Start.command --memory

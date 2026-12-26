@@ -55,7 +55,9 @@ retries an access denial or a failed certificate check automatically.
 
 ## Conversations
 
-From the Agent tab in Plasma press **T** or click **Беседа**. You can also run
+**Kepos** is the local conversation app. Run `make kepos` or `make chat` from the
+checkout, or double-click [Kepos.command](../../Kepos.command). From the Agent
+tab in Plasma press **T** or click **Kepos**. You can also run
 `./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
 responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.0.0.1:11434.
 The session URL grants access to local history. Keep it private. The server uses a
