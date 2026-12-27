@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { reflectionStatus } from './ChatReflection'
 import type { Summary } from '../api/owner'
 import { directions, fold, type Option } from './directions'
 import './library-filter.css'
@@ -33,9 +34,7 @@ function library(chats: Summary[]) {
   const pending = new Set(chats.filter((c) => !c.topicSizes?.length))
   if (pending.size && pending.size < chats.length)
     options.set('pending', { key: 'pending', label: 'Без рефлексии', matches: pending })
-  const updates = new Set(
-    chats.filter((c) => c.topicSizes?.length && c.topicSizes.reduce((n, size) => n + size, 0) < c.questions),
-  )
+  const updates = new Set(chats.filter((c) => reflectionStatus(c).partial))
   if (updates.size) options.set('updates', { key: 'updates', label: 'Есть новые вопросы', matches: updates })
   return { options, sections, axes }
 }

@@ -3,6 +3,7 @@ import type { Anchor, Note, Project, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
 import { describe } from '../api/transport'
 import { subtreeIds } from '../../../kepos/subtree.mjs'
+import { ChatReflection, type ReflectionTarget } from './ChatReflection'
 import { Modal } from '../components/Modal'
 
 export type Edit = {
@@ -12,6 +13,7 @@ export type Edit = {
   caption?: string
   projects?: Project[]
   move?: () => void
+  reflection?: ReflectionTarget
   descendants?: string[]
   initial?: string
   max?: number
@@ -25,7 +27,9 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   const [value, set] = useState(edit.initial ?? '')
   const singleLine = !!edit.max && edit.max <= 100
   const [error, show] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [saving, setBusy] = useState(false)
+  const [reflecting, setReflecting] = useState(false)
+  const busy = saving || reflecting
   const [controller] = useState(() => new AbortController())
   useEffect(() => () => controller.abort(), [controller])
   async function submit() {
@@ -92,6 +96,14 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
       )}
       {edit.question && (
         <p id="questionHint">Название появится автоматически. Shift+Enter переносит строку.</p>
+      )}
+      {edit.reflection && (
+        <ChatReflection
+          {...edit.reflection}
+          saving={saving}
+          running={reflecting}
+          setRunning={setReflecting}
+        />
       )}
       <p id="feedback" role="status">
         {error || (busy && edit.waiting ? 'Отправлю после окончания ответа…' : '')}
@@ -196,7 +208,8 @@ export function useActions(
       const { projects, chats } = threads.snapshot()
       const folder = chats.find((c) => c.id === target.id)?.project
       show({
-        title: root ? 'Название беседы' : 'Название ветки',
+        title: root ? 'Настройки беседы' : 'Название ветки',
+        reflection: root ? { id: target.id, threads, model, allowMultiple } : undefined,
         move:
           root && projects.length
             ? () =>

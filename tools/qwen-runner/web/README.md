@@ -140,6 +140,12 @@ entries in total. These settings stay outside prompts and portable trees.
 
 ## Reflection
 
+[Chat reflection](src/owner/ChatReflection.tsx) runs from a root conversation’s
+history menu using the selected model. The request targets the menu’s chat ID
+and leaves the active conversation and draft alone. The history indicator and
+updates filter use saved topic sizes. A filled circle means full coverage, a ring
+means some questions remain. Trees without saved topics show no marker.
+
 [Reflection](../kepos/reflection.mjs) sends bounded, numbered questions to the
 selected model only after a manual request. The owner route `/reflect` shares
 the extraction lock, abort handling and memory checks with `/ideas`. The static

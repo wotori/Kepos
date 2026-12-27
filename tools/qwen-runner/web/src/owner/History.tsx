@@ -2,6 +2,7 @@ import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
 import { LibraryFilter, useLibraryFilter } from './LibraryFilter'
+import { ReflectionMark } from './ChatReflection'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
@@ -44,7 +45,7 @@ const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open 
     const target = { id, branch },
       items = children.get(branch)
     const expanded = !collapsed.has(branch)
-    const menu = 'Переименовать или удалить · ' + title
+    const menu = (depth === 0 ? 'Настройки беседы · ' : 'Переименовать или удалить · ') + title
     return (
       <div key={branch}>
         <div className={'tree' + (active === branch ? ' active' : '')}>
@@ -71,6 +72,7 @@ const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open 
           >
             {title}
           </button>
+          {depth === 0 && <ReflectionMark chat={summary} />}
           <button
             className="menu"
             title={menu}

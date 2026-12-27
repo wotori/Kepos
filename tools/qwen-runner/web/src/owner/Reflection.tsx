@@ -15,7 +15,48 @@ type Props = {
   lane?: number
   show: (value: boolean) => void
   jump: (id: string) => void
-  save: (topics: Topic[]) => void
+  save: (topics: Topic[]) => void | Promise<void>
+}
+
+export function useReflectionTask({
+  api,
+  id,
+  model,
+  allowMultiple,
+  busy,
+  setRunning,
+  save,
+}: Pick<Props, 'api' | 'id' | 'model' | 'allowMultiple' | 'busy' | 'setRunning' | 'save'>) {
+  const [error, report] = useState('')
+  const task = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      task.current?.abort()
+      task.current = null
+    },
+    [],
+  )
+  async function run() {
+    if (task.current || !model || busy) return
+    const controller = new AbortController()
+    task.current = controller
+    setRunning(true)
+    report('')
+    try {
+      const result = await api.reflect({ id, model, allowMultiple }, controller.signal)
+      if (controller.signal.aborted) return
+      await save(result.topics)
+    } catch (e) {
+      if (task.current && !controller.signal.aborted) report(describe(e))
+    } finally {
+      if (task.current === controller) {
+        task.current = null
+        setRunning(false)
+      }
+    }
+  }
+
+  return { error, report, run, stop: () => task.current?.abort() }
 }
 
 export function Reflection({
@@ -35,36 +76,18 @@ export function Reflection({
 }: Props) {
   const complete = !!topics && !remaining
   const [setup, configure] = useState(false)
-  const [error, report] = useState('')
-  const task = useRef<AbortController | null>(null)
-  useEffect(
-    () => () => {
-      task.current?.abort()
-      task.current = null
-    },
-    [],
-  )
-  async function run() {
-    if (task.current || !model || busy || complete) return
-    const controller = new AbortController()
-    task.current = controller
-    setRunning(true)
-    report('')
-    try {
-      const result = await api.reflect({ id, model, allowMultiple }, controller.signal)
-      if (controller.signal.aborted) return
-      save(result.topics)
+  const { error, report, run, stop } = useReflectionTask({
+    api,
+    id,
+    model,
+    allowMultiple,
+    busy: busy || complete,
+    setRunning,
+    save: (topics) => {
+      save(topics)
       configure(false)
-    } catch (e) {
-      if (task.current && !controller.signal.aborted) report(describe(e))
-    } finally {
-      if (task.current === controller) {
-        task.current = null
-        setRunning(false)
-      }
-    }
-  }
-
+    },
+  })
   return (
     <div className="reflection">
       {topics && (
@@ -122,7 +145,7 @@ export function Reflection({
                         'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.')}
           </span>
           {running ? (
-            <button onClick={() => task.current?.abort()}>Стоп</button>
+            <button onClick={stop}>Стоп</button>
           ) : (
             <button className="primary" disabled={!model || busy} onClick={() => void run()}>
               {topics ? 'Разобрать новые' : 'Разобрать по темам'}

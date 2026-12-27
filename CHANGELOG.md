@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.60.0 — 2026-12-27
+
+- Start reflection from a conversation’s **…** menu in history. The current conversation and its draft stay open. A filled circle marks a complete tree, a ring indicates new questions, and unprocessed trees have no marker. The menu uses the same incremental reflection and cancellation as the map.
+
 ## 0.59.1 — 2026-12-27
 
 - Fixed the Kepos pairing page returning 403 when Tailscale Serve omits the forwarded protocol on HTTP. This case requires both host headers to match the configured address. Owner identity, loopback proxy checks, Funnel rejection and pairing are unchanged. HTTPS still requires an explicit matching protocol.

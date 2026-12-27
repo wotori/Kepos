@@ -2334,3 +2334,105 @@ test('garden wind bends crowns only, respects reduced motion and toggles without
   await expect(tree).toHaveAttribute('transform', base!)
   expect(app.calls).toHaveLength(0)
 })
+
+test('history reflects an inactive tree without opening it, keeps drafts and marks complete and new questions', async ({
+  page,
+  app,
+}) => {
+  const current = app.seed(1, 'Черновик')
+  const id = app.seed(9, 'Другой чат')
+  const chat = app.read(id)
+  const branch = randomUUID()
+  chat.branches.push({
+    id: branch,
+    parent: 'root',
+    at: 't0',
+    title: 'Ветка',
+    side: 'answer',
+    start: 0,
+    quote: 'Разберём',
+  })
+  chat.turns[8].branch = branch
+  app.save(chat)
+  const ids: string[] = []
+  page.on('request', (req) => {
+    if (req.url().endsWith('/reflect')) ids.push(req.postDataJSON().id)
+  })
+  await enter(page, app.url)
+  const row = (name: string) => page.locator('#sessions .tree').filter({ hasText: name })
+  const menu = (name: string) => row(name).locator('.menu').click()
+  const mark = row('Другой чат').locator('.reflection-mark')
+  await row('Черновик').locator('.title').click()
+  await expect(page.locator('.tree.active .title')).toHaveText('Черновик')
+  await page.fill('#input', 'Сохранить мысль')
+  await menu('Черновик')
+  await expect(page.locator('.chat-reflection button')).toBeDisabled()
+  await page.click('#cancel')
+  await menu('Ветка')
+  await expect(page.locator('.chat-reflection')).toHaveCount(0)
+  await page.click('#cancel')
+  await expect(mark).toHaveCount(0)
+  await expect(page.locator('#input')).toHaveValue('Сохранить мысль')
+  await menu('Другой чат')
+  expect(ids).toEqual([])
+  await page.fill('#value', 'Ещё не сохранено')
+  await page.getByRole('button', { name: 'Рефлексия', exact: true }).click()
+  const done = page.getByRole('button', { name: 'Всё разобрано' })
+  await expect(done).toBeDisabled()
+  await expect(page.locator('#value')).toHaveValue('Ещё не сохранено')
+  await page.click('#cancel')
+  await expect(mark).toHaveAttribute('aria-label', 'Рефлексия завершена · тем 3')
+  await expect(page.locator('#sessions .reflection-mark')).toHaveCount(1)
+  await expect(page.locator('#input')).toHaveValue('Сохранить мысль')
+  await expect(page.locator('.tree.active .title')).toHaveText('Черновик')
+  expect(app.read(current).topics).toBeUndefined()
+  expect(app.read(id).topics).toHaveLength(3)
+  expect(ids).toEqual([id])
+  const updated = app.read(id)
+  updated.turns.push({ ...updated.turns[8], id: 't9', question: 'Ещё один вопрос' })
+  app.save(updated)
+  await page.click('#refresh')
+  await expect(mark).toHaveAttribute('data-partial', 'true')
+  await expect(mark).toHaveAttribute('title', 'Рефлексия · новых вопросов 1')
+  await menu('Другой чат')
+  await page.setViewportSize({ width: 375, height: 810 })
+  expect(await page.locator('#action').evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Дополнить · +1' }).click()
+  await expect(done).toBeDisabled()
+  await expect(mark).not.toHaveAttribute('data-partial', 'true')
+  expect(ids).toEqual([id, id])
+  expect(app.read(id).topics[0].turns).toContain('t9')
+})
+
+test('history reflection can be stopped and retried without leaving a false indicator', async ({
+  page,
+  app,
+}) => {
+  app.seed(9, 'Проверка')
+  await enter(page, app.url)
+  await page.click('.menu')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    '**/reflect',
+    async (route) => {
+      await held
+      await route.abort()
+    },
+    { times: 1 },
+  )
+  const run = page.getByRole('button', { name: 'Рефлексия', exact: true })
+  const request = page.waitForRequest('**/reflect')
+  await run.click()
+  await request
+  await expect(page.locator('#remove')).toBeDisabled()
+  await expect(page.locator('#apply')).toBeDisabled()
+  await page.locator('.chat-reflection button').click()
+  await expect(run).toBeEnabled()
+  release()
+  await expect(page.locator('.reflection-mark')).toHaveCount(0)
+  await run.click()
+  await expect(page.locator('.tree .reflection-mark')).toHaveCount(1)
+})
