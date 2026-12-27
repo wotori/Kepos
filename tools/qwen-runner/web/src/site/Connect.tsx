@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react'
+import { type Model } from '../api/owner'
+import { describe } from '../api/transport'
+import { providers, discover, type Provider, type Config } from './local'
+
+export function Connect({
+  initial,
+  connected,
+}: {
+  initial?: Provider
+  connected: (config: Config, models: Model[]) => void
+}) {
+  const [provider, setProvider] = useState<Provider>(initial ?? 'ollama')
+  const [port, setPort] = useState(String(providers[provider].port))
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  async function connect() {
+    if (busy) return
+    const config = { provider, port: Number(port), key: key.trim() }
+    const request = new AbortController()
+    pending.current = request
+    setBusy(true)
+    setError('')
+    try {
+      const models = await discover(config, AbortSignal.any([request.signal, AbortSignal.timeout(30000)]))
+      if (!request.signal.aborted) connected(config, models)
+    } catch (e) {
+      if (!request.signal.aborted) setError(describe(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const ollama = provider === 'ollama'
+  const local = location.hostname === '127.0.0.1'
+  return (
+    <form
+      className="connect"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void connect()
+      }}
+    >
+      <fieldset disabled={busy}>
+        <label>
+          Сервер
+          <select
+            value={provider}
+            onChange={(e) => {
+              const next = e.target.value as Provider
+              setProvider(next)
+              setPort(String(providers[next].port))
+              setKey('')
+              setError('')
+            }}
+          >
+            {Object.entries(providers).map(([value, p]) => (
+              <option key={value} value={value}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Порт
+          <input
+            type="number"
+            required
+            min="1024"
+            max="65535"
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+          />
+        </label>
+        {!ollama && (
+          <label className="local-key">
+            Ключ локального сервера, если нужен
+            <input
+              type="password"
+              autoComplete="off"
+              value={key}
+              placeholder="Только для 127.0.0.1"
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </label>
+        )}
+        <button className="primary" type="submit">
+          {busy ? 'Ищу модели…' : 'Подключить модели →'}
+        </button>
+      </fieldset>
+      <div role="status">{error}</div>
+      <details open={error ? true : undefined}>
+        <summary>Как настроить {providers[provider].name}</summary>
+        {ollama ? (
+          <>
+            <p>
+              Установите{' '}
+              <a href="https://ollama.com/download" target="_blank" rel="noreferrer">
+                Ollama
+              </a>{' '}
+              и скачайте модель, например <code>ollama pull gemma3:1b</code>.
+            </p>
+            {!local && (
+              <>
+                <p>
+                  Если доверяете всем страницам на <code>{location.origin}</code>, разрешите этот источник для
+                  Ollama. Закройте уже запущенную Ollama и запустите сервер в терминале.
+                </p>
+                <pre>{'OLLAMA_ORIGINS=' + location.origin + ' ollama serve'}</pre>
+                <p>В PowerShell</p>
+                <pre>{'$env:OLLAMA_ORIGINS="' + location.origin + '"\nollama serve'}</pre>
+                <a href="https://docs.ollama.com/faq" target="_blank" rel="noreferrer">
+                  Настройка Ollama и CORS ↗
+                </a>
+              </>
+            )}
+          </>
+        ) : (
+          <p>
+            Запустите {provider === 'studio' ? 'локальный сервер LM Studio' : 'llama-server'} с моделью и API,
+            совместимым с OpenAI. Нужны <code>/v1/models</code> и <code>/v1/chat/completions</code>. Разрешите
+            CORS для <code>{location.origin}</code>. Если сервер разрешает все сайты, защитите его ключом
+            доступа.
+          </p>
+        )}
+        <p>
+          Оставьте адрес сервера <code>127.0.0.1</code>. Разрешите браузеру доступ к локальной сети, если он
+          спросит. Не вводите ключи облачных сервисов.
+        </p>
+      </details>
+    </form>
+  )
+}

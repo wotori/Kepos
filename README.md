@@ -17,6 +17,10 @@ The default session is **DEMO**. Real commands, data connections, recordings and
 managed agent missions start through explicit actions or launch arguments.
 The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
 
+## [Kepos Web](https://wotori.github.io/vibe-reactor-console/)
+
+Connect to Ollama, LM Studio or llama.cpp on the visitor's computer. Chat and key material stay in tab memory and reset on reload. The browser may ask for local network permission. See [connection instructions](README.ru.md) or run `make kepos-web` and open [the static site locally](http://127.0.0.1:4173/).
+
 ## Kepos · local chat on macOS
 
 Double-click [Kepos.command](Kepos.command) in Finder or run `make kepos` from the checkout.
@@ -27,7 +31,7 @@ Ctrl+C to stop the chat server. Use `make models` for available models and
 message to make a private note or ask a follow-up in a new branch.
 Kepos sends the question immediately and suggests a short title automatically.
 Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate a tree of the same conversation and replay its growth. Run `make help` for all targets.
-Chat and graphs use Node.js 22.12+ and npm. First launch builds the two
+Chat and graphs use Node.js 22.12+ and npm. First launch builds the three
 React and TypeScript pages using the lockfile and an npm cache. Later launches
 reuse the local build. Search by chat or branch title and use the question map
 to jump beyond the 24 initially rendered pairs. See the [Kepos architecture

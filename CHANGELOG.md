@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0 — 2026-12-27
+
+- Added a static Kepos Web application for connecting directly to a visitor's own Ollama, LM Studio or llama.cpp server. It includes a sample tree, streaming chat, notes, branches, React Flow and the 3D map.
+- The site only contacts loopback after an explicit connection request. History and the optional local key are held in tab memory. Browser local-network permissions and server CORS settings apply. Added `make kepos-web` to serve the same files on loopback.
+- Shared conversation logic with the desktop app while keeping filesystem storage, owner sessions, guest invitations and model administration out of the static build.
+
 ## 0.36.0 — 2026-12-27
 
 - Added **Карта → Дерево 3D** in Kepos. Each question has one circular leaf. Curves split at the source of each fork. Rotate, zoom, replay the growth or choose a question to read or branch from it.

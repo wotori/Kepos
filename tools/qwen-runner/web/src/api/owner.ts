@@ -52,7 +52,7 @@ export const themes = {
 export type Theme = keyof typeof themes
 type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
 type Policy = { allowMultiple: boolean }
-type Routes = {
+export type Routes = {
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[] }]
   '/graph': [{ id: string }, GraphData]

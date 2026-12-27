@@ -1,9 +1,15 @@
 # Kepos web application
 
-Kepos is a local React and TypeScript application with two Vite entries.
+Kepos has three React and TypeScript entries. The static site runs independently of the owner and guest servers.
 The existing Node HTTP listeners own the local model and filesystem APIs.
 They serve the built pages directly. There is no additional web service,
 server-side rendering, client-side router or CDN.
+
+## Public site
+
+`make kepos-web` serves only `dist/site` at http://127.0.0.1:4173/. The public [GitHub Pages site](https://wotori.github.io/vibe-reactor-console/) uses that directory as the root of the separate `gh-pages` branch. A push to main alone does not redeploy it. Only the static HTML, hashed assets, icon and .nojekyll belong on that branch.
+
+The [browser adapter](src/site/client.ts) shares [conversation operations](../kepos/conversations.mjs) with the local server. A per-tab in-memory map replaces the filesystem. The [transport](src/site/local.ts) restricts requests to 127.0.0.1, omits cookies and refuses redirects. No local model requests occur before connection. The API server must allow the exact page origin. Trust all projects on that origin before granting access. Browser local network rules may also require a permission prompt. Use a local server you trust, since a proxy can forward prompts elsewhere. The desktop-only KaTeX and Mermaid runtimes are absent from this bundle.
 
 ## Development loop
 
@@ -14,7 +20,7 @@ tab continues to use its original server. Save unfinished drafts before closing 
 
 | Command from the repository root | What it checks |
 | --- | --- |
-| `make kepos-build` | Prepare locked dependencies, type-check the app and tests, build both pages and the diagram frame |
+| `make kepos-build` | Prepare locked dependencies, type-check the app and tests, build three pages and the diagram frame |
 | `make kepos-test` | Build and run TypeScript, HTTP, storage, runner and isolation tests |
 | `make kepos-browser` | Build and run Playwright in installed Google Chrome, headless |
 | `make kepos-bench` | Compare new and reused indexes after an edit from a second store |

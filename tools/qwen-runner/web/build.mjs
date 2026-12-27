@@ -1,7 +1,7 @@
 // Called by both the double-click launcher and make. Reuse a complete build
 // offline. A changed lockfile always gets the matching tools before compilation.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,12 +28,16 @@ const sources = digest([
   ...files('public'),
   'index.html',
   'guest.html',
+  'site.html',
+  '../kepos/conversations.mjs',
+  '../kepos/prompt.mjs',
+  '../titles.mjs',
   'build.mjs',
   'tsconfig.json',
 ])
 const stamp = 'dist/build.json'
 const packages = 'node_modules/.kepos-deps'
-const apps = ['owner', 'guest']
+const apps = ['owner', 'guest', 'site']
 function current() {
   try {
     const info = JSON.parse(readFileSync(stamp, 'utf8'))
@@ -76,18 +80,20 @@ console.log('Kepos · Проверяю TypeScript и собираю интерф
 execFileSync('node_modules/.bin/tsc', ['--noEmit'], { stdio: 'inherit' })
 const { build } = await import('vite')
 for (const app of apps) {
+  const site = app === 'site'
   await build({
+    base: site ? './' : '/',
     root,
     configFile: false,
     envDir: false,
     logLevel: 'warn',
     build: {
-      copyPublicDir: false,
+      copyPublicDir: site,
       target: 'es2022',
       modulePreload: false,
       outDir: 'dist/' + app,
       rolldownOptions: {
-        input: join(root, app === 'owner' ? 'index.html' : 'guest.html'),
+        input: join(root, app === 'owner' ? 'index.html' : app + '.html'),
         onLog(level, log, report) {
           // These directives apply before bundling. Both entry points run entirely in the browser.
           if (
@@ -102,6 +108,8 @@ for (const app of apps) {
     },
   })
 }
+renameSync('dist/site/site.html', 'dist/site/index.html')
+writeFileSync('dist/site/.nojekyll', '')
 // The sandbox has an opaque origin and uses a classic script with no app imports.
 await build({
   root,

@@ -1,0 +1,150 @@
+.welcome {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: minmax(340px, 500px) minmax(0, 1fr);
+  align-items: center;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(24px, 6vw, 100px);
+  gap: clamp(32px, 7vw, 136px);
+}
+.intro {
+  max-width: 470px;
+  width: 100%;
+  margin: auto;
+}
+.intro .brand {
+  margin: 0 0 clamp(28px, 6vh, 82px);
+  padding: 0;
+}
+.intro .brand small {
+  font-size: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+}
+.intro h1 {
+  font: normal clamp(43px, 4.5vw, 80px)/1.04 var(--serif);
+  letter-spacing: -1.8px;
+  margin: 0 0 20px;
+}
+.intro p,
+.connect details,
+#serverSettings p {
+  color: var(--dim);
+  font-size: 16px;
+  line-height: 1.55;
+  margin: 0;
+}
+.intro .privacy {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+form.connect {
+  padding: 0;
+  margin: 28px 0 24px;
+  border: 0;
+  background: none;
+  display: block;
+}
+.connect fieldset {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.connect label {
+  font-size: 13px;
+  color: var(--dim);
+}
+.connect input,
+.connect select,
+#serverSettings .connect input {
+  color: var(--ink);
+  background: var(--card);
+  font-size: 15px;
+  width: 100%;
+  margin: 6px 0 0;
+  border: 1px solid var(--soft);
+  padding: 10px 12px;
+  border-radius: 9px;
+  height: 46px;
+}
+.connect .local-key,
+.connect .primary {
+  grid-column: 1/-1;
+}
+.connect .primary {
+  font-size: 15px;
+  padding: 12px;
+}
+.connect [role='status']:not(:empty) {
+  color: var(--ink);
+  margin-top: 12px;
+  font-size: 14px;
+}
+.connect details {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.connect summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.connect details p,
+#serverSettings .connect details p {
+  margin: 10px 0;
+  font-size: 14px;
+}
+.connect pre {
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--card);
+  padding: 12px;
+  border-radius: 6px;
+}
+.connect a {
+  color: var(--accent);
+}
+.example {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  min-width: 0;
+}
+.example .tree-view {
+  height: clamp(305px, 61vh, 720px);
+}
+.example-caption {
+  padding: 20px 28px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.example-caption p {
+  font: 21px/1.35 var(--serif);
+  margin: 6px 0 0;
+}
+#serverSettings {
+  max-width: min(95vw, 530px);
+}
+#serverSettings > p {
+  margin-top: 12px;
+  font-size: 13px;
+}
+@media (max-width: 800px) {
+  .welcome {
+    display: block;
+    padding: 25px 20px;
+  }
+  .example {
+    margin: 32px auto 0;
+    max-width: 470px;
+  }
+  .example .tree-view {
+    height: 320px;
+  }
+}
