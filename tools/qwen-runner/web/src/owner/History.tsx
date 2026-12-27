@@ -80,7 +80,9 @@ const Tree = memo(function Tree({
           ) : null}
           <div className="chat-name">
             <button
-              className="title"
+              className="chat-open"
+              aria-label={title}
+              aria-description={depth === 0 ? date.title : undefined}
               draggable={canDrag && depth === 0}
               data-chat={canDrag && depth === 0 ? id : undefined}
               title={originalTitle || title}
@@ -88,25 +90,23 @@ const Tree = memo(function Tree({
               disabled={busy && active === undefined}
               onClick={() => open(target)}
             >
-              {title}
-            </button>
-            {depth === 0 && (date.time || project) && (
-              <div className="chat-info">
-                {date.time && (
-                  <time dateTime={date.iso} title={date.title} aria-label={date.title}>
+              <span className="title">{title}</span>
+              {depth === 0 && date.time && (
+                <span className="chat-info">
+                  <time dateTime={date.iso} title={date.title}>
                     {date.time}
                   </time>
-                )}
-                {project && (
-                  <button
-                    className="chat-project"
-                    title={'Только проект «' + project + '»'}
-                    onClick={() => choose(summary.project!)}
-                  >
-                    {project}
-                  </button>
-                )}
-              </div>
+                </span>
+              )}
+            </button>
+            {depth === 0 && project && (
+              <button
+                className="chat-project"
+                title={'Только проект «' + project + '»'}
+                onClick={() => choose(summary.project!)}
+              >
+                {project}
+              </button>
             )}
           </div>
           {depth === 0 && <ReflectionMark chat={summary} />}

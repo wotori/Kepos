@@ -82,10 +82,14 @@
   flex: 1;
   min-width: 0;
 }
-.tree .title {
+.tree .chat-open {
   width: 100%;
+  min-width: 0;
   color: inherit;
   text-align: left;
+  padding: 0;
+}
+.tree .title {
   overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 14px;

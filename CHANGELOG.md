@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.2 — 2026-12-27
+
+- The chat title and start time share one hover, click and drag target in history. Project labels and the menu keep their own actions.
+
 ## 0.79.1 — 2026-12-27
 
 - The duration under an answer expands into a compact monospace readout for generation, energy and CPU measurements. A segmented bar shows reported CPU load. Expand the source line for measurement details and accuracy notes.

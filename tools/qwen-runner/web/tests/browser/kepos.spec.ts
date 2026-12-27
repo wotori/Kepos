@@ -3272,6 +3272,44 @@ test('streaming on a phone keeps the last color on a single leaf', async ({ page
   expect(app.read(chat).notes.map((n: { marker: string }) => n.marker)).toEqual(['mint'])
 })
 
+test('history time shares the title hit area without stealing project or menu clicks', async ({
+  page,
+  app,
+}) => {
+  const name = 'Механика получения инсайта'
+  const id = app.seed(1, name)
+  const other = app.seed(1, 'Другой чат')
+  const project = randomUUID()
+  app.projects([{ id: project, name: 'Лаборатория' }])
+  await enter(page, app.url)
+  const row = page.locator('#sessions .tree').filter({ hasText: name })
+  const button = row.getByRole('button', { name, exact: true })
+  const time = row.locator('time')
+  const background = () => button.evaluate((el) => getComputedStyle(el).backgroundColor)
+  await row.locator('.title').hover()
+  const hover = await background()
+  await expect(button).toBeVisible()
+  await time.hover()
+  expect(await button.evaluate((el) => el.matches(':hover'))).toBe(true)
+  expect(await background()).toBe(hover)
+  await time.click()
+  await expect(button).toHaveAttribute('aria-current', 'true')
+  await expect(page).toHaveURL(new RegExp('chat=' + id))
+  await page.locator('#sessions .tree').filter({ hasText: 'Другой чат' }).locator('time').click()
+  await expect(page).toHaveURL(new RegExp('chat=' + other))
+  await time.dragTo(page.locator('.folder-name'))
+  await expect(row.locator('.chat-project')).toHaveText('Лаборатория')
+  await row.locator('.menu').click()
+  await expect(page.locator('#action')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await row.locator('.chat-project').click()
+  await expect(page.locator('#sessions .tree')).toHaveCount(1)
+  await expect(page).toHaveURL(new RegExp('chat=' + other))
+  await time.click()
+  await expect(button).toHaveAttribute('aria-current', 'true')
+  await expect(page).toHaveURL(new RegExp('chat=' + id))
+})
+
 test('one chronological history keeps labeled chats visible on their start day', async ({ page, app }) => {
   const project = randomUUID()
   app.projects([{ id: project, name: 'Лаборатория' }])
