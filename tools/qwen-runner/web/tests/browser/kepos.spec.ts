@@ -1265,3 +1265,61 @@ test('copy the completed answer as exact Markdown, including in focus mode', asy
   await expect(field).toHaveCount(0)
   await expect(page.locator('#focusMode')).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('3D garden rotates, filters by local day and opens a matching branch on mobile', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(5, 'Первое дерево')
+  const file = join(app.dir, id + '.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  data.createdAt = +new Date(2022, 0, 5, 12)
+  const branch = randomUUID()
+  data.branches.push({
+    id: branch,
+    parent: 'root',
+    at: 't1',
+    title: 'Цветение',
+    side: 'answer',
+    start: 0,
+    quote: 'Разберём',
+  })
+  data.turns.push({ ...data.turns[0], branch, id: 'tip', answer: 'Новая ветка' })
+  writeFileSync(file, JSON.stringify(data))
+  app.seed(8, 'Второе дерево')
+  await enter(page, app.url)
+  await page.click('#openGarden')
+  await page.getByRole('button', { name: '3D · по дням' }).click()
+  const days = page.getByLabel('День беседы')
+  await expect(days.locator('option')).toHaveCount(3)
+  const trees = page.locator('.space-tree')
+  await expect(trees).toHaveCount(2)
+  await trees.first().click()
+  await expect(page.locator('.garden-details')).toContainText('≈')
+  const stem = trees.first().locator('.stem')
+  const initial = await stem.getAttribute('d')
+  const box = (await page.locator('.garden-space').boundingBox())!
+  await page.mouse.move(box.x + 40, box.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 120, box.y + 55, { steps: 5 })
+  await page.mouse.up()
+  await expect(stem).not.toHaveAttribute('d', initial!)
+  await page.getByLabel('Сбросить вид сада').click()
+  await expect(stem).toHaveAttribute('d', initial!)
+  await page.getByLabel('Приблизить сад').click()
+  await expect(stem).not.toHaveAttribute('d', initial!)
+  await days.selectOption({ index: 2 })
+  await expect(trees).toHaveCount(1)
+  await expect(page.locator('.garden-details')).toContainText('2022')
+  await days.selectOption('')
+  await trees.last().click()
+  await expect(page.locator('.garden-details')).toContainText('Первое дерево')
+  await page.setViewportSize({ width: 375, height: 810 })
+  await page.getByLabel('Поиск в саду').fill('цветение')
+  await expect(trees).toHaveCount(1)
+  await expect(page.getByLabel('Ветка беседы', { exact: true })).toHaveValue(branch)
+  expect(await page.locator('#garden').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  await page.locator('.garden-details .primary').click()
+  await expect(page.locator('.answer .content').last()).toHaveText('Новая ветка')
+  expect(app.calls).toHaveLength(0)
+})

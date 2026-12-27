@@ -127,6 +127,13 @@ the topology and projects the map's crown geometry without fetching individual
 messages, graphs or notes. The optional sidebar folder never changes a fork position.
 Only nearby rows draw SVGs at normal zoom. **Весь сад** fits the whole collection.
 
+[3D garden](src/owner/GardenScene.tsx) reuses the tree orbit camera. Its
+[layout](src/owner/gardenSpace.ts) groups summaries by browser-local day, newest
+nearest the camera. `createdAt` is the time of the first question or import in
+Unix milliseconds. For legacy chats the owner uses file mtime and sets
+`estimatedDate` in memory. The next ordinary save preserves that estimate.
+Neither field is exported.
+
 ## Data and limits
 
 The existing per-conversation JSON stays in

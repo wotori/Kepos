@@ -10,6 +10,8 @@ export type Anchor = { at: string; side: 'question' | 'answer'; start: number; q
 export type Note = Anchor & { id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
 export type Summary = {
+  createdAt?: number
+  estimatedDate?: boolean
   id: string
   label: string
   questions: number

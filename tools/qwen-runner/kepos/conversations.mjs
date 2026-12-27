@@ -48,7 +48,8 @@ function summary(chat){
   }
   const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle,at})=>
     Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at)}))
-  return Object.freeze({id:chat.id,label:chat.title||shortTitle(chat.turns[0].question),
+  return Object.freeze({id:chat.id,createdAt:chat.createdAt,
+    ...(chat.estimatedDate?{estimatedDate:true}:{}),label:chat.title||shortTitle(chat.turns[0].question),
     questions:chat.turns.length,branches:Object.freeze(branches)})
 }
 
@@ -137,7 +138,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     return view(chat,target)
   }
   function begin({id,branch='root',model,question,replyLength='auto'}){
-    const chat=id?load(id):{id:randomUUID(),turns:[],branches:[],notes:[]}
+    const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
@@ -179,6 +180,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     exportTree:id=>exportTree(load(id)),
     importTree:input=>{
       const chat=importTree(input,randomUUID)
+      chat.createdAt=Date.now()
       save(chat)
       return {id:chat.id,branch:'root'}
     },

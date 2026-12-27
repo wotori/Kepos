@@ -10,9 +10,10 @@ export function orbit(
   center: Point3,
   draw: Draw,
   prior?: Position,
+  frame?: { yaw: number; tilt: number; fit: (width: number, height: number) => number },
 ) {
-  let yaw = 0.21,
-    tilt = 0.24,
+  let yaw = frame?.yaw ?? 0.21,
+    tilt = frame?.tilt ?? 0.24,
     zoom = 1,
     x = 0,
     y = 0
@@ -49,8 +50,8 @@ export function orbit(
     render()
   }
   function reset() {
-    yaw = 0.21
-    tilt = 0.24
+    yaw = frame?.yaw ?? 0.21
+    tilt = frame?.tilt ?? 0.24
     zoom = 1
     x = y = 0
     render()
@@ -58,7 +59,9 @@ export function orbit(
   function resize() {
     w = svg.clientWidth
     h = svg.clientHeight
-    scale = Math.max(1, Math.min((w - Math.max(60, w * 0.13)) / (2 * radius), (h - 109) / (height * 1.1)))
+    scale =
+      frame?.fit(w, h) ??
+      Math.max(1, Math.min((w - Math.max(60, w * 0.13)) / (2 * radius), (h - 109) / (height * 1.1)))
     render()
   }
   const size = new ResizeObserver(resize)
@@ -74,7 +77,7 @@ export function orbit(
   svg.addEventListener(
     'pointerdown',
     (e) => {
-      if (!(e.target as Element).closest('.tree-leaves > g, .tree-idea, .tree-segment'))
+      if (!(e.target as Element).closest('.tree-leaves > g, .tree-idea, .tree-segment, [role="button"]'))
         svg.setPointerCapture(e.pointerId)
       active.set(e.pointerId, { x: e.clientX, y: e.clientY })
     },

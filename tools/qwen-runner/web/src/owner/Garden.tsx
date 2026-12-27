@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import type { Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
 import { arrangement, seed, silhouette } from './gardenLayout'
+import GardenScene from './GardenScene'
+import { calendar, dayLabel, type Plant } from './gardenSpace'
+import type { orbit } from './treeCamera'
 import './garden.css'
 
 type Props = {
@@ -87,7 +90,10 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
   const [picked, pick] = useState(current)
   const [zoom, scale] = useState<number | 'fit'>(0)
   const pattern = query.toLowerCase().trim()
-  const results = useMemo(
+  const [space, setSpace] = useState(false)
+  const [day, setDay] = useState('')
+  const camera = useRef<ReturnType<typeof orbit> | null>(null)
+  const matches = useMemo(
     () =>
       chats.flatMap((chat) => {
         if (chat.label.toLowerCase().includes(pattern)) return [{ chat, branch: 'root' }]
@@ -96,6 +102,10 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
       }),
     [chats, pattern],
   )
+  const days = useMemo(() => calendar(matches), [matches])
+  const filter = space && days.has(day) ? day : ''
+  const visibleDays = useMemo(() => (filter ? new Map([[filter, days.get(filter)!]]) : days), [filter, days])
+  const results = filter ? days.get(filter)! : matches
   const selected = results.find(({ chat }) => chat.id === picked.id) ?? results[0]
   const active = selected?.chat
   const branch =
@@ -106,6 +116,13 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
   const { columns, rows, spacing, rise } = arrangement(results.length, size.width, size.height, zoom)
   const fit = zoom === 'fit'
   const level = fit ? 0 : zoom
+  function chooseTree({ chat, branch: target }: Plant) {
+    if (chat.id !== active.id) pick({ id: chat.id, branch: target })
+  }
+  function openTree({ chat, branch: target }: Plant) {
+    if (!busy || current.id === chat.id)
+      visit({ id: chat.id, branch: active.id === chat.id ? branch : target })
+  }
   const blocked = busy && active?.id !== current.id
   useLayoutEffect(() => {
     const node = viewport.current!
@@ -116,8 +133,8 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    viewport.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [columns, rise, pattern, active?.id])
+    if (!space) viewport.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [columns, rise, pattern, active?.id, space])
 
   return createPortal(
     <Modal
@@ -127,7 +144,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
       tools={
         <>
           <span className="garden-count">
-            {pattern ? results.length + ' / ' : ''}
+            {pattern || filter ? results.length + ' / ' : ''}
             {chats.length}
             <span>
               {' '}
@@ -142,6 +159,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
             value={query}
             onChange={(e) => {
               search(e.target.value)
+              setDay('')
               pick({ id: '', branch: 'root' })
             }}
           />
@@ -149,25 +167,66 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
       }
     >
       <div className="garden-tools">
-        <span>
-          Дерево — беседа · точка — вопрос<span> · кольцо — развилка</span>
-        </span>
-        <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
-          Весь сад
-        </button>
-        <button aria-label="Уменьшить деревья" disabled={fit || level <= -2} onClick={() => scale(level - 1)}>
-          −
-        </button>
-        <button aria-label="Исходный масштаб" onClick={() => scale(0)}>
-          {fit ? '1:1' : Math.round(100 * 1.4 ** level) + '%'}
-        </button>
-        <button
-          aria-label="Увеличить деревья"
-          disabled={level >= 2}
-          onClick={() => scale(fit ? 0 : level + 1)}
-        >
-          ＋
-        </button>
+        <div className="garden-mode" role="group" aria-label="Вид сада">
+          <button aria-pressed={!space} onClick={() => setSpace(false)}>
+            2D
+          </button>
+          <button aria-pressed={space} onClick={() => setSpace(true)}>
+            3D · по дням
+          </button>
+        </div>
+        {space ? (
+          <>
+            <select aria-label="День беседы" value={filter} onChange={(e) => setDay(e.target.value)}>
+              <option value="">Все дни · {days.size}</option>
+              {[...days].map(([date, plants]) => (
+                <option key={date} value={date}>
+                  {date} · {plants.length}
+                </option>
+              ))}
+            </select>
+            <span className="garden-help">Вращайте мышью · Shift для сдвига · колесо для масштаба</span>
+            <button aria-label="Отдалить сад" onClick={() => camera.current?.zoomBy(1 / 1.3)}>
+              −
+            </button>
+            <button
+              aria-label="Сбросить вид сада"
+              title="Сбросить вид"
+              onClick={() => camera.current?.reset()}
+            >
+              ↺
+            </button>
+            <button aria-label="Приблизить сад" onClick={() => camera.current?.zoomBy(1.3)}>
+              ＋
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="garden-legend">
+              Дерево — беседа · точка — вопрос<span> · кольцо — развилка</span>
+            </span>
+            <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
+              Весь сад
+            </button>
+            <button
+              aria-label="Уменьшить деревья"
+              disabled={fit || level <= -2}
+              onClick={() => scale(level - 1)}
+            >
+              −
+            </button>
+            <button aria-label="Исходный масштаб" onClick={() => scale(0)}>
+              {fit ? '1:1' : Math.round(100 * 1.4 ** level) + '%'}
+            </button>
+            <button
+              aria-label="Увеличить деревья"
+              disabled={level >= 2}
+              onClick={() => scale(fit ? 0 : level + 1)}
+            >
+              ＋
+            </button>
+          </>
+        )}
       </div>
       <div
         className="garden-view"
@@ -181,11 +240,23 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
         {!active && (
           <p>{chats.length ? 'Нет совпадений.' : 'После первого ответа здесь вырастет дерево беседы.'}</p>
         )}
-        {size.width > 0 &&
+        {space && active && size.width > 0 && (
+          <GardenScene
+            days={visibleDays}
+            aspect={size.width / Math.max(1, size.height)}
+            camera={camera}
+            active={active.id}
+            select={chooseTree}
+            open={openTree}
+          />
+        )}
+        {!space &&
+          size.width > 0 &&
           Array.from({ length: rows }, (_, i) => (
             <Grove key={i} index={i} height={rise} width={columns === 1 ? 0 : spacing}>
               {(visible) =>
-                results.slice(i * columns, (i + 1) * columns).map(({ chat, branch: target }) => {
+                results.slice(i * columns, (i + 1) * columns).map((plant) => {
+                  const { chat } = plant
                   const chosen = active.id === chat.id
                   const sway = seed(chat.id + 'soil') - 0.5
                   return (
@@ -198,13 +269,8 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
                         chat.label + ' · вопросов ' + chat.questions + ' · веток ' + chat.branches.length
                       }
                       style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
-                      onClick={() => {
-                        if (!chosen) pick({ id: chat.id, branch: target })
-                      }}
-                      onDoubleClick={() => {
-                        if (!busy || current.id === chat.id)
-                          visit({ id: chat.id, branch: chosen ? branch : target })
-                      }}
+                      onClick={() => chooseTree(plant)}
+                      onDoubleClick={() => openTree(plant)}
                     >
                       {visible && <Crown chat={chat} />}
                       <span>{chat.label}</span>
@@ -220,6 +286,18 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
           <div>
             <strong title={active.label}>{active.label}</strong>
             <p>
+              {space && !blocked && (
+                <span
+                  title={
+                    active.estimatedDate
+                      ? 'Приблизительно по дате изменения старого файла'
+                      : 'День начала беседы или импорта'
+                  }
+                >
+                  {active.estimatedDate ? '≈ ' : ''}
+                  {dayLabel(active)} ·{' '}
+                </span>
+              )}
               {blocked
                 ? 'Дождитесь завершения ответа в открытой беседе.'
                 : 'Вопросов ' + active.questions + ' · Ответвлений ' + active.branches.length}

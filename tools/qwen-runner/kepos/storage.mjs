@@ -19,6 +19,12 @@ export function conversationFiles(dir){
       if(!stat.isFile()||stat.size>limit)throw Error('invalid')
       const chat=JSON.parse(readFileSync(fd,'utf8'))
       if(chat.id!==id||!Array.isArray(chat.turns)||!chat.turns.length)throw Error('invalid')
+      // Atomic replacements lose the original birth time. Keep the last known
+      // date as an estimate, pinned only on the next ordinary save.
+      if(!Number.isFinite(chat.createdAt)||!Number.isFinite(new Date(chat.createdAt).getTime())){
+        chat.createdAt=Math.floor(stat.mtimeMs)
+        chat.estimatedDate=true
+      }
       chat.branches??=[]
       chat.notes??=[]
       if(!Array.isArray(chat.branches)||!Array.isArray(chat.notes))throw Error('invalid')

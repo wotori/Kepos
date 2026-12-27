@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,unlinkSync,symlinkSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,unlinkSync,symlinkSync,utimesSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {history} from '../history.mjs'
@@ -66,4 +66,31 @@ test('deep branch views keep only the repeated path to the selected anchors',t=>
   const view=a.edit('/read',{id,branch})
   assert.equal(view.turns.length,26)
   assert.ok(view.turns.every(t=>t.question!=='discard'))
+})
+
+test('garden dates survive edits and legacy dates are marked without rewriting files on read',t=>{
+  const {a,b,create,dir}=setup(t)
+  const start=Date.now()
+  const {id}=create('First')
+  const [{createdAt,estimatedDate}]=b.list()
+  assert.ok(createdAt>=start&&createdAt<=Date.now())
+  assert.equal(estimatedDate,undefined)
+  a.begin({id,model:'llama',question:'More'}).finish('Second')
+  assert.equal(b.list()[0].createdAt,createdAt)
+  const file=join(dir,id+'.json')
+  const chat=JSON.parse(readFileSync(file))
+  delete chat.createdAt
+  const raw=JSON.stringify(chat)
+  writeFileSync(file,raw)
+  utimesSync(file,1600000000,1600000000)
+  assert.equal(b.list()[0].createdAt,1600000000000)
+  assert.equal(b.list()[0].estimatedDate,true)
+  assert.equal(readFileSync(file,'utf8'),raw)
+  a.edit('/rename',{id,title:'New name'})
+  assert.equal(b.list()[0].createdAt,1600000000000)
+  assert.equal(b.list()[0].estimatedDate,true)
+  const exported=a.exportTree(id)
+  assert.doesNotMatch(JSON.stringify(exported),/createdAt|estimatedDate/)
+  const imported=a.importTree(exported)
+  assert.ok(b.list().find(c=>c.id===imported.id).createdAt>=start)
 })

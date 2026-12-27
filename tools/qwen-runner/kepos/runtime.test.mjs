@@ -25,7 +25,7 @@ test('summaries, model discovery and legacy clients have independent authenticat
   }
   const {chats}=await (await post('/sessions')).json()
   assert.equal(chats[0].id,id)
-  assert.deepEqual(Object.keys(chats[0]).sort(),['branches','id','label','questions'])
+  assert.deepEqual(Object.keys(chats[0]).sort(),['branches','createdAt','id','label','questions'])
   assert.equal(chats[0].questions,1)
   assert.doesNotMatch(JSON.stringify(chats),/Private answer/)
   assert.equal(probes,0)

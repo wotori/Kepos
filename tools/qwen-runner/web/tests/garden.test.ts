@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { arrangement, gardenTopology, silhouette } from '../src/owner/gardenLayout'
+import { calendar, gardenSpace, type Plant } from '../src/owner/gardenSpace'
 
 test('garden trees preserve branch-local fork positions, including inherited and empty forks', () => {
   const chat = {
@@ -34,5 +35,41 @@ test('the garden overview fits large collections without dropping a partial last
       assert.ok(columns * spacing <= width)
       assert.equal(rows, Math.ceil(count / columns))
     }
+  }
+})
+
+test('3D day lanes follow local midnight, wrap long days, retain forks and keep undated trees', () => {
+  const make = (id: string, createdAt?: number): Plant => ({
+    chat: {
+      id,
+      label: id,
+      createdAt,
+      questions: 3,
+      branches: [{ id: 'b', title: 'Fork', parent: 'root', forkAt: 1, questions: 1 }],
+    },
+    branch: 'b',
+  })
+  const midnight = new Date(2026, 0, 1).getTime()
+  const plants = [
+    make('unknown'),
+    make('old', midnight - 1),
+    ...Array.from({ length: 9 }, (_, i) => make('t' + i, midnight + i)),
+  ]
+  const days = calendar(plants)
+  assert.equal(days.size, 3)
+  assert.equal([...days.values()][0][0].chat.id, 't8')
+  for (const aspect of [0.4, 2]) {
+    const scene = gardenSpace(days, aspect)
+    const trees = scene.lanes.flatMap((row) => row.trees)
+    assert.equal(trees.length, 11)
+    assert.equal(trees.at(-1)?.chat.id, 'unknown')
+    assert.equal(trees[0].shoots.filter((s) => s.fork).length, 1)
+    assert.ok(trees[0].base[2] > trees[9].base[2])
+    assert.deepEqual(
+      scene.lanes.filter((row) => row.label).map((row) => row.year),
+      [2026, 2025, undefined],
+    )
+    assert.equal(new Set(trees.map((t) => String(t.base))).size, plants.length)
+    assert.ok(scene.frame.fit(320, 500) > 0)
   }
 })

@@ -263,3 +263,135 @@
     max-width: 115px;
   }
 }
+
+.garden-mode {
+  display: flex;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  padding: 2px;
+  border-radius: 9px;
+  margin-right: 14px;
+}
+.garden-mode button {
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.garden-mode [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--hover);
+}
+.garden-tools select {
+  font: 12px var(--mono);
+  padding: 7px;
+  margin-right: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.garden-tools .garden-help {
+  margin-left: 1em;
+}
+.garden-space {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  color: var(--ink);
+}
+.garden-space:active {
+  cursor: grabbing;
+}
+.day-line {
+  pointer-events: none;
+  fill: var(--dim);
+  font: 11px var(--mono);
+}
+.day-line path,
+.space-tree .soil {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--soft);
+  stroke-dasharray: 2 5;
+}
+.space-tree {
+  opacity: var(--distance);
+  cursor: pointer;
+  stroke: currentColor;
+  fill: none;
+  color: var(--ink);
+}
+.space-tree rect {
+  stroke: none;
+}
+.space-tree .soil {
+  stroke: currentColor;
+  stroke-dasharray: 1 3;
+  opacity: 0.48;
+}
+.space-tree .stem {
+  stroke-width: 1.35;
+}
+.space-tree .sprout {
+  opacity: 0.8;
+}
+.space-tree .fruit,
+.space-tree text {
+  stroke: none;
+  fill: currentColor;
+}
+.space-tree text {
+  font-size: 12px;
+  fill: var(--dim);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+.space-tree:is(:hover, :focus-visible, [aria-pressed='true']) {
+  color: var(--accent);
+  opacity: 1;
+}
+.space-tree:is(:hover, :focus-visible, [aria-pressed='true']) .soil {
+  opacity: 1;
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+  stroke-dasharray: none;
+}
+.space-tree:is(:hover, :focus-visible, [aria-pressed='true']) text {
+  fill: currentColor;
+  font-weight: 600;
+}
+.space-tree[aria-pressed='true'] .stem {
+  stroke-width: 2;
+}
+@media (max-width: 900px) {
+  .garden-tools .garden-help,
+  .garden-tools .garden-legend {
+    display: none;
+  }
+  .garden-mode {
+    margin-right: 6px;
+  }
+  .garden-fit {
+    margin-left: auto;
+  }
+}
+@media (max-width: 540px) {
+  .garden-tools button {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+  .garden-tools select {
+    font-size: 11px;
+    max-width: 145px;
+    padding-inline: 4px;
+  }
+  .garden-tools {
+    padding-inline: 6px;
+  }
+}
+
+.day-line tspan {
+  fill: var(--dim);
+  opacity: 0.72;
+  font-size: 10px;
+}

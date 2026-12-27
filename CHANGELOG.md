@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.46.0 — 2026-12-27
+
+- Add a rotatable 3D garden grouped by local calendar day. Filter by day, search conversations and forks, and open the selected branch. The original 2D garden remains the default.
+- Track when a conversation starts or is imported. Older conversations use an approximate file date marked ≈. Opening the garden leaves history files unchanged.
+
 ## 0.45.0 — 2026-12-27
 
 - Copy an entire completed reply as Markdown from the owner, guest and standalone chats. Focus mode keeps the copy icon. If the browser blocks clipboard access, Kepos selects the source text for manual copying.
