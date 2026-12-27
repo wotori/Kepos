@@ -1,6 +1,7 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
 import { createRoot } from 'react-dom/client'
+import { CopyAnswer } from '../components/CopyAnswer'
 import { Composer } from '../components/Composer'
 import { describe, readAnswer } from '../api/transport'
 import { Markdown, Streaming } from '../markdown/Markdown'
@@ -10,7 +11,15 @@ import '../style.css'
 import './style.css'
 
 const client = guestClient()
-const Exchange = memo(function Exchange({ pair, live }: { pair: Pair; live?: Answer }) {
+const Exchange = memo(function Exchange({
+  pair,
+  live,
+  pending,
+}: {
+  pair: Pair
+  live?: Answer
+  pending?: boolean
+}) {
   return (
     <>
       <article className="user">
@@ -23,6 +32,7 @@ const Exchange = memo(function Exchange({ pair, live }: { pair: Pair; live?: Ans
           <div className="content">
             {live ? <Streaming answer={live} /> : <Markdown text={pair.answer} />}
           </div>
+          {!pending && <CopyAnswer text={pair.answer} />}
         </div>
       </article>
     </>
@@ -157,7 +167,7 @@ function Guest() {
           {session?.turns.map((pair, i) => (
             <Exchange key={i} pair={pair} />
           ))}
-          {pending && <Exchange pair={pending.pair} live={pending.answer} />}
+          {pending && <Exchange pending pair={pending.pair} live={pending.answer} />}
         </div>
       </section>
       {session && (

@@ -159,6 +159,7 @@ test('static viewer opens an imported branch offline and continues on the chosen
     await page.keyboard.press('Escape')
     await page.locator('.branch-bar > div button').first().click()
     await expect(page.locator('.answer .content').last()).toHaveText('RS-485')
+    await expect(page.getByRole('button', { name: 'Скопировать весь ответ' })).toHaveCount(2)
     expect(app.calls).toHaveLength(0)
     await page.click('#connection')
     await page.getByLabel('Порт').fill(String(app.model.port))

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.45.0 — 2026-12-27
+
+- Copy an entire completed reply as Markdown from the owner, guest and standalone chats. Focus mode keeps the copy icon. If the browser blocks clipboard access, Kepos selects the source text for manual copying.
+
 ## 0.44.0 — 2026-12-27
 
 - Soften OLED text to gray by default while retaining the pure black background. Adjust text brightness below the sidebar theme swatches. Set OLED to 100% for the original look.

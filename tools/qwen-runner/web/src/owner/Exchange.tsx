@@ -1,6 +1,7 @@
 import { memo, useRef } from 'react'
 import type { Anchor } from '../api/owner'
 import type { Pending } from '../state/threads'
+import { CopyAnswer } from '../components/CopyAnswer'
 import { CopyLink } from './Bookmarks'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
@@ -49,6 +50,7 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
             <Markdown text={turn.answer} />
           )}
         </div>
+        {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>
     </article>
   )

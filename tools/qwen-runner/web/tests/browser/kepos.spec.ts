@@ -302,6 +302,10 @@ test('guest joins deliberately, has an isolated mobile chat and can clear it', a
     await ask(guest, 'Гостевой вопрос')
     await expect(guest.locator('.answer strong')).toHaveText('Интерфейс')
     await expect(guest.locator('iframe,.plot-button')).toHaveCount(0)
+    await guest.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+    await guest.getByRole('button', { name: 'Скопировать весь ответ' }).click()
+    await expect(guest.getByLabel('Весь ответ в Markdown')).toHaveValue(/^\*\*Интерфейс\*\*/)
+    await guest.keyboard.press('Escape')
     await guest.reload()
     await expect(guest.getByLabel('Длина ответа')).toHaveValue('auto')
     await expect(guest.locator('.user .content')).toHaveText('Гостевой вопрос')
@@ -1215,4 +1219,49 @@ test('OLED brightness changes live, follows the reader and persists separately p
   await expect(slider).toBeInViewport()
   await expect(page.locator('#sessions .tree')).toBeVisible()
   expect(app.calls).toHaveLength(0)
+})
+
+test('copy the completed answer as exact Markdown, including in focus mode', async ({ page, app }) => {
+  await enter(page, app.url)
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text
+        },
+      },
+    }),
+  )
+  await ask(page, 'Поток')
+  await expect(page.locator('.answer [data-at=pending]')).toHaveCount(1)
+  const copy = page.getByRole('button', { name: 'Скопировать весь ответ' })
+  const start = '**Итог** $-12В$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n'
+  const end = '```ts\nconst x = 42\n```\n\nПоследняя строка.'
+  app.chunk(start)
+  await expect(page.locator('.answer strong')).toHaveText('Итог')
+  await expect(copy).toHaveCount(0)
+  app.chunk(end)
+  app.end()
+  await saved(page)
+  await expect(copy).toHaveCount(1)
+  const url = page.url()
+  await copy.click()
+  await expect(copy).toHaveText('Скопировано')
+  await expect(page.locator('body')).toHaveAttribute('data-copied', start + end)
+  expect(page.url()).toBe(url)
+  await ask(page, 'Второй вопрос')
+  await saved(page)
+  await page.click('#focusMode')
+  await expect(copy).toHaveCount(2)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await copy.first().click()
+  const field = page.getByLabel('Весь ответ в Markdown')
+  await expect(field).toHaveValue(start + end)
+  expect(
+    await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  ).toBe(start + end)
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(page.locator('#focusMode')).toHaveAttribute('aria-pressed', 'true')
 })

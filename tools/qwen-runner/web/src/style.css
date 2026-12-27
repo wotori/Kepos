@@ -442,3 +442,45 @@ th {
     min-width: 84px;
   }
 }
+
+.copy-answer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  margin: 10px 0 -12px -8px;
+  color: var(--dim);
+  background: transparent;
+  border: 0;
+  font-size: 13px;
+  user-select: none;
+}
+.copy-answer:hover,
+.copy-answer[data-copied] {
+  color: var(--accent);
+}
+.reading .copy-answer:not([data-copied]) span {
+  display: none;
+}
+#manualAnswer {
+  width: min(92vw, 620px);
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--soft);
+  color: var(--ink);
+  background: var(--panel);
+}
+#manualAnswer .row {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+#manualAnswer textarea {
+  height: min(45dvh, 360px);
+  max-height: none;
+  padding: 10px;
+  margin-top: 12px;
+  font-family: var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--soft);
+  border-radius: 8px;
+}
