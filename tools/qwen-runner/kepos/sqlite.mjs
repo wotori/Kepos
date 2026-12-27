@@ -195,7 +195,18 @@ export function sqliteRepository(dir) {
     const store = transaction(true, () => {
       const app = db.prepare('PRAGMA application_id').get().application_id
       const current = db.prepare('PRAGMA user_version').get().user_version
-      if (app === application && current === version) return records(db)
+      if (app === application && current === version) {
+        const store = records(db)
+        // Fill only missing projections on upgrade. Leave conversation data
+        // and updated times intact, including on installations with no JSON.
+        const refresh = db.prepare('UPDATE chats SET summary=? WHERE id=?')
+        for (const { id } of db
+          .prepare("SELECT id FROM chats WHERE json_type(summary,'$.directions') IS NULL")
+          .all()) {
+          refresh.run(JSON.stringify(indexChat(store.load(id))), id)
+        }
+        return store
+      }
       if (app || current || db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())
         throw Error('Неизвестная версия базы Kepos')
       if (stat(marker)) throw Error(missing)

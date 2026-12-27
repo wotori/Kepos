@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.58.0 — 2026-12-27
+
+- **Сад → Направления** shows trees and their question counts by activity and subject, including conversations without reflection. Combine an activity, a subject and a reflection label across history and both garden views. Broader subjects include their subtopics.
+- Suggestions use local keyword rules and can overlap. Edit a tree to pin your own choices, add a custom subject or restore suggestions. Existing SQLite summaries gain the missing index at startup without changing message data or recency. Personal choices stay out of exports.
+
 ## 0.57.0 — 2026-12-27
 
 - The Kepos owner server now stores history and projects in SQLite. The first start imports legacy JSON in one verified transaction and leaves the originals as a private, unchanging backup. Stop older servers before migrating. A deletion in SQLite does not erase these old files. Tree exchange still uses JSON v1/v2.

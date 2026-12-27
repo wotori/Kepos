@@ -37,6 +37,7 @@ export function siteClient() {
         case '/read':
         case '/branch':
         case '/note':
+        case '/directions':
         case '/rename':
         case '/delete':
           return store.edit(path, data)

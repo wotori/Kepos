@@ -176,6 +176,7 @@ export const History = memo(function History({
           <Garden
             projects={projects}
             library={library}
+            refresh={threads.refresh}
             api={threads.api}
             prune={tree.actions.prune}
             chats={chats}
@@ -217,7 +218,7 @@ export const History = memo(function History({
       <ProjectList
         {...{ projects, fresh, query, clear }}
         chats={library.visible}
-        filter={library.active?.key}
+        filter={library.selected.length ? library.signature : undefined}
         branch={branch}
         active={id}
         busy={tree.busy}

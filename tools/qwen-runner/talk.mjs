@@ -62,7 +62,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/tree/export')return send(200,chats.exportTree(data.id,data.view))
       const {model,roots}=data
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
-      if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))
+      if(['/read','/branch','/note','/rename','/delete','/directions'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
       if(req.url==='/guest'){
         if(data.action==='status')return send(200,runtime.guestStatus())

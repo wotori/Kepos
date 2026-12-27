@@ -1464,8 +1464,11 @@ test('reflection is opt-in and preserves the original stem and selected question
   const choose = page.getByLabel('Перейти к теме')
   await expect(choose.locator('option')).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Всё разобрано' })).toBeDisabled()
-  await expect(page.locator('#history .library-filter option')).toHaveText([
-    'Все категории и теги',
+  await expect(
+    page.locator(
+      '#history .library-filter optgroup:is([label="Категории"],[label="Типы задач"],[label="Теги"]) option',
+    ),
+  ).toHaveText([
     'Философия · 1',
     'Электроника · 1',
     'Обсуждение · 1',
@@ -2235,5 +2238,58 @@ test('SQLite search jumps to a matching answer in a fork and excludes annotation
   await page.click('.search-hit')
   await expect(page).toHaveURL(/branch=b&turn=qb&side=answer/)
   await expect(page.getByText('Уникальная выдержка про Modbus', { exact: true })).toBeVisible()
+  expect(app.calls).toHaveLength(0)
+})
+
+test('directions combine activity, subject and tags across the garden and history without inference', async ({
+  page,
+  app,
+}) => {
+  const seed = (n: number, title: string, question: string, topics: unknown[] = []) => {
+    const chat = app.read(app.seed(n, title))
+    app.save({ ...chat, turns: chat.turns.map((t: { question: string }) => ({ ...t, question })), topics })
+  }
+  seed(3, 'Порты', 'Как работает Modbus?', [{ title: 'Интерфейс RS-485', turns: ['t0'] }])
+  seed(2, 'Код', 'Что такое Python?')
+  seed(4, 'Лаборатория', 'Сравни RS-485 и RS-232')
+  seed(1, 'Наука', 'Объясни интеграл')
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await enter(page, app.url)
+  await page.click('#openGarden')
+  const overview = page.locator('.directions')
+  const pick = (name: string) => overview.locator('button').filter({ hasText: name })
+  await expect(pick('Электроника').locator('small')).toHaveText('7')
+  await pick('Образование').click()
+  await expect(pick('Электроника').locator('small')).toHaveText('3')
+  await pick('Технологии').click()
+  await expect(page.locator('.garden-tree')).toHaveCount(2)
+  await pick('Электроника').click()
+  await expect(page.locator('.garden-count')).toContainText('1 / 4 · вопросов 3')
+  await page.getByLabel('Категории в саду').selectOption('tags/интерфейс rs-485')
+  await page.getByRole('button', { name: '3D · по дням' }).click()
+  await expect(page.locator('.space-tree')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#sessions .tree .title')).toHaveText(['Порты'])
+  await page.getByLabel('Сбросить фильтр').click()
+  await page.click('#openGarden')
+  await page.locator('.garden-tree[aria-label="Код"]').click()
+  await page.getByLabel('Изменить направления').click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#garden')).toBeVisible()
+  await page.getByLabel('Изменить направления').click()
+  await page.getByLabel('Своя область').fill('Робототехника')
+  await page.locator('#editDirections .primary').click()
+  await expect(pick('Робототехника')).toBeVisible()
+  await pick('Робототехника').click()
+  await expect(page.locator('.garden-tree')).toHaveAttribute('aria-label', 'Код')
+  await page.setViewportSize({ width: 375, height: 810 })
+  await expect(overview).toBeHidden()
+  await page.locator('.toggle-directions').click()
+  await pick('Робототехника').click()
+  await expect(overview).toBeHidden()
+  await page.getByLabel('Изменить направления').click()
+  await page.getByRole('button', { name: 'Вернуть автоопределение' }).click()
+  await expect(page.locator('#editDirections')).toHaveCount(0)
+  await expect(page.locator('#garden option[value="area/робототехника"]')).toHaveCount(0)
   expect(app.calls).toHaveLength(0)
 })

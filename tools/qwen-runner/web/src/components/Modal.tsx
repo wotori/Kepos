@@ -16,6 +16,8 @@ export function Modal({ id, title, close, children, tools }: Props) {
       aria-labelledby={id + 'Title'}
       onCancel={(event) => {
         event.preventDefault()
+        // A nested editor can be portaled from another dialog.
+        event.stopPropagation()
         close()
       }}
     >

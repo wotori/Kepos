@@ -259,6 +259,12 @@ test('IndexedDB is opt-in, restores projects and replies offline and never store
     await page.fill('#input', 'Сохранённый вопрос')
     await page.press('#input', 'Enter')
     await expect(page.locator('.project .tree')).toHaveCount(1)
+    await page.click('#openGarden')
+    await page.getByLabel('Изменить направления').click()
+    await page.getByLabel('Своя область').fill('Архитектура')
+    await page.locator('#editDirections .primary').click()
+    await expect(page.locator('.tree-directions')).toContainText('Архитектура')
+    await page.keyboard.press('Escape')
     const records = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
         const request = indexedDB.open('kepos-history')
@@ -283,6 +289,7 @@ test('IndexedDB is opt-in, restores projects and replies offline and never store
     await other.locator('.browser-library summary').click()
     await other.getByRole('button', { name: 'Открыть историю браузера' }).click()
     await expect(other.locator('.folder-name')).toBeVisible()
+    await expect(other.locator('#history option[value="area/архитектура"]')).toHaveText('Архитектура · 1')
     await page.reload()
     await expect(page.locator('.connect')).toBeVisible()
     await library()

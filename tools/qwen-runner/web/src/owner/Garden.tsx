@@ -12,8 +12,10 @@ import GardenScene from './GardenScene'
 import { calendar, dayLabel, type Plant } from './gardenSpace'
 import type { orbit } from './treeCamera'
 import './garden.css'
+import { DirectionOverview, DirectionEditor, directionTitle } from './GardenDirections'
 
 type Props = {
+  refresh: () => Promise<void>
   prune: Actions['prune']
   api: OwnerApi
   projects: Project[]
@@ -92,7 +94,18 @@ function Grove({
   )
 }
 
-export default function Garden({ api, prune, projects, chats, library, current, busy, close, visit }: Props) {
+export default function Garden({
+  api,
+  refresh,
+  prune,
+  projects,
+  chats,
+  library,
+  current,
+  busy,
+  close,
+  visit,
+}: Props) {
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -103,6 +116,14 @@ export default function Garden({ api, prune, projects, chats, library, current, 
     showPreview('')
   }
   useShortcut('Escape', preview ? hidePreview : undefined, 'garden')
+  const [overview, setOverview] = useState(() => window.innerWidth >= 1000)
+  const [editing, edit] = useState<Summary>()
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1000px)')
+    const adjust = () => setOverview(desktop.matches)
+    desktop.addEventListener('change', adjust)
+    return () => desktop.removeEventListener('change', adjust)
+  }, [])
   const [query, search] = useState('')
   const [picked, pick] = useState(current)
   const [zoom, scale] = useState<number | 'fit'>(0)
@@ -113,18 +134,26 @@ export default function Garden({ api, prune, projects, chats, library, current, 
   const [project, setProject] = useState('')
   const hasTopics = chats.some((chat) => chat.topicSizes?.length)
   const camera = useRef<ReturnType<typeof orbit> | null>(null)
-  const matches = useMemo(
+  const scoped = useMemo(
     () =>
-      library.visible.flatMap((chat) => {
+      chats.flatMap((chat) => {
         if (project && (chat.project ?? 'none') !== project) return []
         if (chat.label.toLowerCase().includes(pattern)) return [{ chat, branch: 'root' }]
         const match = chat.branches.find((b) => b.title.toLowerCase().includes(pattern))
         return match ? [{ chat, branch: match.id }] : []
       }),
-    [library.visible, pattern, project],
+    [chats, pattern, project],
   )
+  const matches = useMemo(() => {
+    const accepted = new Set(library.visible)
+    return scoped.filter(({ chat }) => accepted.has(chat))
+  }, [scoped, library.visible])
   const days = useMemo(() => calendar(matches), [matches])
   const filter = space && days.has(day) ? day : ''
+  const scope = useMemo(
+    () => new Set(scoped.filter(({ chat }) => !filter || dayLabel(chat) === filter).map(({ chat }) => chat)),
+    [scoped, filter],
+  )
   const visibleDays = useMemo(() => (filter ? new Map([[filter, days.get(filter)!]]) : days), [filter, days])
   const results = filter ? days.get(filter)! : matches
   const selected = results.find(({ chat }) => chat.id === picked.id) ?? results[0]
@@ -157,7 +186,8 @@ export default function Garden({ api, prune, projects, chats, library, current, 
         height: entry.contentRect.height,
         // The orbit camera handles viewport resizing. Keep the same 3D scene
         // (and camera pose) when a preview takes part of the available space.
-        aspect: node.parentElement!.clientWidth / Math.max(1, node.parentElement!.clientHeight),
+        aspect:
+          (node.parentElement!.clientWidth - node.offsetLeft) / Math.max(1, node.parentElement!.clientHeight),
       }),
     )
     observer.observe(node)
@@ -175,12 +205,12 @@ export default function Garden({ api, prune, projects, chats, library, current, 
       tools={
         <>
           <span className="garden-count">
-            {pattern || filter || project || library.active ? results.length + ' / ' : ''}
+            {pattern || filter || project || library.selected.length ? results.length + ' / ' : ''}
             {chats.length}
             <span>
               {' '}
-              · вопросов {chats.reduce((n, c) => n + c.questions, 0)} · ответвлений{' '}
-              {chats.reduce((n, c) => n + c.branches.length, 0)}
+              · вопросов {results.reduce((n, { chat }) => n + chat.questions, 0)} · ответвлений{' '}
+              {results.reduce((n, { chat }) => n + chat.branches.length, 0)}
             </span>
           </span>
           <input
@@ -198,8 +228,15 @@ export default function Garden({ api, prune, projects, chats, library, current, 
         </>
       }
     >
-      {(hasTopics || projects.length > 0) && (
+      {chats.length > 0 && (
         <div className="garden-structure">
+          <button
+            className="toggle-directions"
+            aria-pressed={overview}
+            onClick={() => setOverview(!overview)}
+          >
+            Направления
+          </button>
           <LibraryFilter
             filter={library}
             garden
@@ -315,6 +352,16 @@ export default function Garden({ api, prune, projects, chats, library, current, 
         )}
       </div>
       <div className="garden-workspace">
+        {overview && chats.length > 0 && (
+          <DirectionOverview
+            library={library}
+            scope={scope}
+            changed={() => {
+              hidePreview()
+              if (window.innerWidth < 1000) setOverview(false)
+            }}
+          />
+        )}
         <div
           className="garden-view"
           role="group"
@@ -404,6 +451,15 @@ export default function Garden({ api, prune, projects, chats, library, current, 
                 ? 'Дождитесь завершения ответа в открытой беседе.'
                 : 'Вопросов ' + active.questions + ' · Ответвлений ' + active.branches.length}
             </p>
+            <button
+              className="tree-directions"
+              disabled={busy}
+              aria-label="Изменить направления"
+              title={directionTitle(active)}
+              onClick={() => edit(active)}
+            >
+              <span>{directionTitle(active)}</span>Изменить
+            </button>
           </div>
           {!!active.branches.length && (
             <select
@@ -424,6 +480,15 @@ export default function Garden({ api, prune, projects, chats, library, current, 
             {branch === 'root' ? 'Открыть беседу' : 'Открыть ветку'} ↗
           </button>
         </div>
+      )}
+      {editing && (
+        <DirectionEditor
+          chat={editing}
+          chats={chats}
+          api={api}
+          refresh={refresh}
+          close={() => edit(undefined)}
+        />
       )}
     </Modal>,
     document.body,

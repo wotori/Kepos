@@ -122,6 +122,22 @@ before saving `turn.ideas`. An empty array means processed. No generated
 summaries or note bodies enter chat prompts. The tree attaches separate
 leaf geometry to existing edges without changing question or fork counts.
 
+## Directions
+
+[Local keyword rules](../kepos/directions.mjs) suggest activities and subjects from
+questions, tree and fork titles and saved topic labels, including older trees.
+No model request is needed. The SQLite repository backfills missing summary
+projections on open. Both storage adapters return `directions: {goals, areas,
+manual?}` per tree in `/sessions`. The UI also counts project membership as
+**Проекты** for automatic assignments and expands subject parents once per tree.
+The garden shows matching trees and all their questions, including forks.
+Counts are conditional on other filters. Groups overlap.
+
+Owner `POST /directions` takes `{id, value: {goals, areas}}` for a whole-tree
+override or `{id, value: null}` to resume suggestions. Goals use the shared
+vocabulary. Areas may include custom labels of up to 48 characters, up to 32
+entries in total. These settings stay outside prompts and portable trees.
+
 ## Reflection
 
 [Reflection](../kepos/reflection.mjs) sends bounded, numbered questions to the

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Summary } from '../api/owner'
+import { directions, fold, type Option } from './directions'
 import './library-filter.css'
 
 const groups = [
@@ -7,7 +8,6 @@ const groups = [
   ['types', 'Типы задач'],
   ['tags', 'Теги'],
 ] as const
-type Option = { key: string; label: string; matches: Set<Summary> }
 
 function library(chats: Summary[]) {
   const options = new Map<string, Option>()
@@ -15,20 +15,21 @@ function library(chats: Summary[]) {
     const items: Option[] = []
     for (const chat of chats) {
       for (const label of chat.labels?.[field] ?? []) {
-        const key = field + '/' + label.normalize('NFC').toLowerCase().replaceAll('ё', 'е')
+        const key = field + '/' + fold(label)
         let item = options.get(key)
         if (!item) {
           item = { key, label, matches: new Set() }
           options.set(key, item)
           items.push(item)
         }
-        // Repeated in several topics? Count the conversation once.
         item.matches.add(chat)
       }
     }
     items.sort((a, b) => b.matches.size - a.matches.size || a.label.localeCompare(b.label, 'ru'))
     return { title, items }
   })
+  const axes = directions(chats)
+  for (const axis of axes) for (const item of axis.items) options.set(item.key, item)
   const pending = new Set(chats.filter((c) => !c.topicSizes?.length))
   if (pending.size && pending.size < chats.length)
     options.set('pending', { key: 'pending', label: 'Без рефлексии', matches: pending })
@@ -36,39 +37,62 @@ function library(chats: Summary[]) {
     chats.filter((c) => c.topicSizes?.length && c.topicSizes.reduce((n, size) => n + size, 0) < c.questions),
   )
   if (updates.size) options.set('updates', { key: 'updates', label: 'Есть новые вопросы', matches: updates })
-  return { options, sections }
+  return { options, sections, axes }
+}
+
+// One activity, one area, and an optional reflection label or status.
+// Switching to a narrower subject replaces its parent in the same slot.
+function slot(key: string) {
+  return key.startsWith('goal/') ? 'goal' : key.startsWith('area/') ? 'area' : 'label'
+}
+export function counts(item: Option, selected: Option[], scope?: Set<Summary>) {
+  const others = selected.filter((active) => slot(active.key) !== slot(item.key))
+  let trees = 0,
+    questions = 0
+  for (const chat of item.matches) {
+    if (scope && !scope.has(chat)) continue
+    if (!others.every((active) => active.matches.has(chat))) continue
+    trees++
+    questions += chat.questions
+  }
+  return { trees, questions }
 }
 
 export function useLibraryFilter(chats: Summary[]) {
-  const [key, choose] = useState('')
-  const { options, sections } = useMemo(() => library(chats), [chats])
-  const active = options.get(key)
+  const [keys, setKeys] = useState<string[]>([])
+  const { options, sections, axes } = useMemo(() => library(chats), [chats])
+  const selected = useMemo(
+    () => keys.flatMap((key) => options.get(key) ?? []).filter((item) => item.matches.size),
+    [keys, options],
+  )
   useEffect(() => {
-    if (key && !active) choose('')
-  }, [key, active])
+    if (keys.length !== selected.length) setKeys(selected.map((item) => item.key))
+  }, [keys, selected])
+  function choose(key: string) {
+    setKeys((old) => (!key ? [] : [...old.filter((k) => slot(k) !== slot(key)), key]))
+  }
+  function remove(key: string) {
+    setKeys((old) => old.filter((k) => k !== key))
+  }
   const visible = useMemo(
-    () => (active ? chats.filter((c) => active.matches.has(c)) : chats),
-    [chats, active],
+    () => (selected.length ? chats.filter((c) => selected.every((item) => item.matches.has(c))) : chats),
+    [selected, chats],
   )
   return {
     sections,
-    active,
+    axes,
+    selected,
+    signature: JSON.stringify(keys),
     pending: options.get('pending'),
     updates: options.get('updates'),
     visible,
     choose,
+    remove,
+    total: chats.length,
   }
 }
 
 export type Library = ReturnType<typeof useLibraryFilter>
-
-function option({ key, label, matches }: Option) {
-  return (
-    <option key={key} value={key}>
-      {label} · {matches.size}
-    </option>
-  )
-}
 
 export function LibraryFilter({
   filter,
@@ -79,12 +103,27 @@ export function LibraryFilter({
   garden?: boolean
   onChange?: () => void
 }) {
-  const { sections, active, pending, updates, choose } = filter
-  if (!sections.some((section) => section.items.length)) return null
+  const { sections, axes, selected, pending, updates, choose } = filter
+  if (!filter.total) return null
+  function option(item: Option) {
+    const { key, label, parent } = item
+    const trees = selected.length ? counts(item, selected).trees : item.matches.size
+    return (
+      <option key={key} value={key} disabled={!trees}>
+        {parent ? '↳ ' : ''}
+        {label} · {trees}
+      </option>
+    )
+  }
   function select(key: string) {
     onChange?.()
-    choose(key)
+    if (key === 'remove' && active) filter.remove(active.key)
+    else choose(key)
   }
+  const quick = sections[0].items.length
+    ? sections[0].items
+    : axes[0].items.filter((item) => item.matches.size)
+  const active = selected.at(-1)
   return (
     <div className="library-filter">
       <div>
@@ -94,9 +133,10 @@ export function LibraryFilter({
           onChange={(e) => select(e.target.value)}
         >
           <option value="">Все категории и теги</option>
+          {selected.length > 1 && active && <option value="remove">Убрать «{active.label}»</option>}
           {pending && option(pending)}
           {updates && option(updates)}
-          {sections.map(
+          {[...axes, ...sections].map(
             ({ title, items }) =>
               items.length > 0 && (
                 <optgroup key={title} label={title}>
@@ -111,9 +151,26 @@ export function LibraryFilter({
           </button>
         )}
       </div>
-      {!garden && !active && sections[0].items.length > 0 && (
+      {selected.length > 1 && (
         <div className="quick-categories">
-          {sections[0].items.slice(0, 2).map(({ key, label, matches }) => (
+          {selected.slice(0, -1).map((item) => (
+            <button
+              key={item.key}
+              title={item.label}
+              aria-label={'Убрать фильтр «' + item.label + '»'}
+              onClick={() => {
+                onChange?.()
+                filter.remove(item.key)
+              }}
+            >
+              {item.label} ×
+            </button>
+          ))}
+        </div>
+      )}
+      {!garden && !active && quick.length > 0 && (
+        <div className="quick-categories">
+          {quick.slice(0, 2).map(({ key, label, matches }) => (
             <button key={key} title={label} onClick={() => select(key)}>
               {label} · {matches.size}
             </button>

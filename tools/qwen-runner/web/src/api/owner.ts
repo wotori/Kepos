@@ -17,7 +17,9 @@ export type ProjectChange =
   | { action: 'rename'; id: string; name: string }
   | { action: 'remove'; id: string }
   | { action: 'move'; id: string; chat: string }
+export type Directions = { goals: string[]; areas: string[] }
 export type Summary = {
+  directions?: Directions & { manual?: boolean }
   project?: string
   createdAt?: number
   estimatedDate?: boolean
@@ -90,6 +92,7 @@ export type Routes = {
   '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
+  '/directions': [{ id: string; value: Directions | null }, {}]
   '/projects': [ProjectChange, { project?: Project }]
   '/tree/import': [TreeDocument, Target]
   '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]

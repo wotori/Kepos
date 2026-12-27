@@ -1,3 +1,4 @@
+import {classifyTree,validateDirections} from './directions.mjs'
 import {projectCatalog} from './projects.mjs'
 import {subtreeIds} from './subtree.mjs'
 import {context,path} from '../tree/document.mjs'
@@ -53,7 +54,8 @@ function summary(chat){
 
 // Persist only the projections the navigation UI needs, never message bodies.
 export function indexChat(chat){
-  return {row:summary(chat),labels:chat.topics?.length?reflectionLabels(chat.topics):undefined}
+  return {row:summary(chat),labels:chat.topics?.length?reflectionLabels(chat.topics):undefined,
+    directions:chat.directions?{...chat.directions,manual:true}:classifyTree(chat)}
 }
 
 export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
@@ -68,8 +70,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     catch{folders=[];projectError=true}
     const valid=new Set(folders.map(p=>p.id))
     // Keep cached summaries immutable even when their folder has gone.
-    const visible=chats.map(({row,labels})=>{
-      const chat=labels?{...row,labels}:row
+    const visible=chats.map(({row,labels,directions})=>{
+      const chat={...row,...(labels?{labels}:{}),directions}
       if(!chat.project||valid.has(chat.project))return chat
       const {project,...rest}=chat
       return rest
@@ -112,6 +114,12 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     if(route==='/read')return view(chat,branch)
     const item=chat.branches.find(b=>b.id===branch)
     let target=branch
+    if(route==='/directions'){
+      if(data.value===null)delete chat.directions
+      else chat.directions=validateDirections(data.value)
+      save(chat)
+      return {}
+    }
     if(route==='/rename'){
       const title=text(data.title,100)
       if(item){item.title=title;item.titleMode='manual'}

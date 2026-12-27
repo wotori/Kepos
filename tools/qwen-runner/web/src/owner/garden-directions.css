@@ -1,0 +1,152 @@
+.garden-workspace {
+  position: relative;
+}
+.garden-structure .toggle-directions {
+  margin-right: 8px;
+  font-family: inherit;
+  font-size: 13px;
+}
+.garden-structure .toggle-directions[aria-pressed='true'],
+#editDirections [aria-pressed='true'],
+.directions [aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.directions {
+  flex: 0 0 290px;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--line);
+  padding: 0 12px 12px;
+  background: var(--bg);
+}
+.directions h3,
+#editDirections h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  margin: 18px 6px 8px;
+}
+.directions h3 small {
+  font: 11px var(--mono);
+  color: var(--dim);
+}
+.directions button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(36px, auto) minmax(50px, auto);
+  align-items: center;
+  background: transparent;
+  text-align: left;
+  position: relative;
+  width: 100%;
+  border: none;
+  border-radius: 5px;
+  padding: 7px;
+  font-size: 13px;
+  overflow: hidden;
+}
+.directions button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.directions button span {
+  overflow-wrap: anywhere;
+}
+.directions b,
+.directions button small {
+  font: 12px var(--mono);
+  text-align: right;
+}
+.directions button small {
+  color: var(--dim);
+}
+.directions .subarea {
+  padding-left: 13px;
+  border-left: 1px solid var(--line);
+  margin-left: 4px;
+}
+.directions i {
+  position: absolute;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.36;
+}
+.directions [aria-pressed='true'] span::before,
+#editDirections [aria-pressed='true']::before {
+  content: '✓ ';
+}
+.directions p {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 18px 6px;
+  color: var(--dim);
+}
+.garden-details .tree-directions {
+  display: flex;
+  gap: 10px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+}
+.garden-details .tree-directions span {
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.garden-details .tree-directions:hover {
+  text-decoration: underline;
+}
+#editDirections {
+  width: min(540px, 94vw);
+  overflow-wrap: anywhere;
+}
+#editDirections small {
+  color: var(--dim);
+}
+#editDirections section button {
+  font-size: 13px;
+  padding: 6px 9px;
+  margin: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 98%;
+}
+#editDirections [aria-pressed='true'] {
+  border-color: var(--accent);
+}
+#editDirections input {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  margin: 12px 0;
+}
+#editDirections form .row {
+  margin: 10px 0 0;
+  flex-wrap: wrap;
+}
+#editDirections .primary {
+  margin-left: auto;
+}
+@media (max-width: 999px) {
+  .directions {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(290px, 100%);
+    z-index: 5;
+  }
+}
