@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0 — 2026-12-27
+
+- Added **Карта** in Kepos. Follow saved questions from top to bottom, explore parallel branches from the exact question or quoted answer, preview a reply and jump back into the chat. Start a new branch from any question on the map.
+- The owner page loads React Flow and the question index on demand. The guest page has no history access. Existing conversation files need no conversion. The first rebuild needs the new locked npm packages or a populated cache.
+
 ## 0.34.0 — 2026-12-27
 
 - Added `make kepos-remote` on macOS. A foreground Tailscale Serve session forwards a private address to a loopback-only owner server. Access requires the same Tailscale user and the code displayed on the Mac.

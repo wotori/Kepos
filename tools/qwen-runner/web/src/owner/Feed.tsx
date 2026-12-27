@@ -18,7 +18,11 @@ import { QuestionMap } from './QuestionMap'
 import { SelectionMenu, anchorRange, contentFor } from './selection'
 
 const batch = 24
-export type Navigation = { jump: (anchor: Anchor) => void }
+export type Navigation = {
+  current: () => string | undefined
+  goTo: (id: string) => void
+  jump: (anchor: Anchor) => void
+}
 type Props = { chat: Conversation; pending?: Pending; actions: Actions; ref: Ref<Navigation> }
 
 // Keep the question map complete. Only mount a page of expensive answers
@@ -132,7 +136,19 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
       timeout.current = window.setTimeout(() => CSS.highlights.delete('focus'), 2000)
     }
   }
-  useImperativeHandle(ref, () => ({ jump }))
+  useImperativeHandle(ref, () => ({
+    jump,
+    current: () => turns[active]?.id,
+    goTo(id) {
+      const index = turns.findIndex((t) => t.id === id)
+      if (index < 0) return
+      question(index)
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        feed.current
+          ?.querySelector('article.user[data-index="' + index + '"]')
+          ?.animate([{ backgroundColor: 'var(--hover)' }, { backgroundColor: 'transparent' }], 1200)
+    },
+  }))
   const branches = useMemo(() => new Map(chat.branches.map((b) => [b.id, b])), [chat.branches])
   const origin = branches.get(chat.branch)
   return (

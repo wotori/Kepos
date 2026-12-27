@@ -72,6 +72,19 @@ function summary(chat){
 export function history(dir){
   const {load,save,remove,list:scan}=conversationFiles(dir)
   const list=()=>scan(summary)
+  // Read all paths once, without copying inherited turns or exposing note bodies.
+  function graph(id){
+    const chat=load(id)
+    const counts=new Map()
+    for(const note of chat.notes)counts.set(note.at,(counts.get(note.at)||0)+1)
+    return {
+      title:chat.title||shortTitle(chat.turns[0].question),
+      turns:chat.turns.map(({id,branch,question,answer})=>({
+        id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0
+      })),
+      branches:displayBranches(chat).map(({id,at,title,quote,side})=>({id,at,title,quote,side}))
+    }
+  }
   function view(chat,branch){
     const turns=path(chat,branch)
     const visible=new Set(turns.map(t=>t.id))
@@ -173,5 +186,5 @@ export function history(dir){
         return title
       }}
   }
-  return {list,edit,begin,titleRequest}
+  return {list,edit,begin,titleRequest,graph}
 }

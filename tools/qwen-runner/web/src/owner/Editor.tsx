@@ -118,9 +118,9 @@ export function useActions(
           }),
       })
     }
-    function selection(anchor: Anchor) {
+    function selection(anchor: Anchor, target?: Target) {
       getSelection()?.removeAllRanges()
-      if (anchor.quote) return threads.capture(anchor)
+      if (anchor.quote) return threads.capture(anchor, target)
       threads.notice('Выберите уже появившийся фрагмент.')
     }
     function annotate(anchor: Anchor, mode?: 'edit' | 'reply') {
@@ -150,8 +150,8 @@ export function useActions(
         },
       })
     }
-    function fork(anchor: Anchor) {
-      const source = selection(anchor)
+    function fork(anchor: Anchor, target?: Target) {
+      const source = selection(anchor, target)
       if (!source) return
       show({
         title: 'Новая ветка',

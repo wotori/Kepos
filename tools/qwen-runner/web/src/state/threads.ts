@@ -147,7 +147,7 @@ export class Threads {
 
   // Bind an editor to the exact turn it was opened on. Its answer may finish
   // before the user clicks Save, while waiting for a fork, or after a stop.
-  capture({ at, side, start, quote }: Anchor) {
+  capture({ at, side, start, quote }: Anchor, forkTarget?: Target) {
     const anchor = { at, side, start, quote }
     const pending = this.inflight
     const resolve = async () => {
@@ -164,7 +164,7 @@ export class Threads {
       fork: async (question: string, options: SendOptions, signal: AbortSignal) => {
         const source = await resolve()
         if (signal.aborted) return
-        const data = await this.api.call('/branch', { ...this.target(), ...source, question })
+        const data = await this.api.call('/branch', { ...(forkTarget ?? this.target()), ...source, question })
         if (signal.aborted) {
           await this.refresh()
           return

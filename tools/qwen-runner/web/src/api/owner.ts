@@ -11,6 +11,11 @@ export type Conversation = Target & {
   notes: Note[]
   title?: string
 }
+export type GraphData = {
+  title: string
+  turns: (Target & { question: string; preview: string; notes: number })[]
+  branches: (Pick<Branch, 'id' | 'title'> & Pick<Anchor, 'at' | 'side' | 'quote'>)[]
+}
 export type Model = { id: string; name: string }
 export type Settings = {
   defaults: string[]
@@ -50,6 +55,7 @@ type Policy = { allowMultiple: boolean }
 type Routes = {
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[] }]
+  '/graph': [{ id: string }, GraphData]
   '/read': [Target, Conversation]
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]

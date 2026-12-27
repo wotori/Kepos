@@ -86,7 +86,19 @@ for (const app of apps) {
       target: 'es2022',
       modulePreload: false,
       outDir: 'dist/' + app,
-      rolldownOptions: { input: join(root, app === 'owner' ? 'index.html' : 'guest.html') },
+      rolldownOptions: {
+        input: join(root, app === 'owner' ? 'index.html' : 'guest.html'),
+        onLog(level, log, report) {
+          // These directives apply before bundling. Both entry points run entirely in the browser.
+          if (
+            log.code === 'MODULE_LEVEL_DIRECTIVE' &&
+            (log.message.includes('"use client" in "node_modules/@xyflow/react/') ||
+              log.message.includes('"use no memo" in "node_modules/react-compiler-runtime/'))
+          )
+            return
+          report(level, log)
+        },
+      },
     },
   })
 }

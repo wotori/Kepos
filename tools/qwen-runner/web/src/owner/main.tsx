@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -27,6 +29,7 @@ import { Preferences } from './Preferences'
 import '../style.css'
 import './style.css'
 
+const ConversationMap = lazy(() => import('./ConversationMap'))
 const start = new URLSearchParams(location.search).get('view')
 const remote = document.documentElement.dataset.remote === 'true'
 const token = remote ? '' : location.hash.slice(1) || sessionStorage.getItem('token') || ''
@@ -62,7 +65,7 @@ function useAppearance(threads: Threads) {
   return { theme, choose, visible, show }
 }
 
-type Panel = 'preferences' | 'sharing' | 'memory' | GraphRequest
+type Panel = 'map' | 'preferences' | 'sharing' | 'memory' | GraphRequest
 function Kepos({ credential }: { credential: string }) {
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
@@ -127,9 +130,10 @@ function Kepos({ credential }: { credential: string }) {
     async (target: Target) => {
       const result = await threads.open(target)
       const previous = result?.turns.at(-1)?.model
-      if (!previous) return
+      if (!previous) return result
       if (models.some((m) => m.id === previous)) select(previous)
       else threads.notice('Предыдущая модель недоступна. Выберите другую.')
+      return result
     },
     [models, threads, select],
   )
@@ -213,6 +217,31 @@ function Kepos({ credential }: { credential: string }) {
           >
             Настройки
           </button>
+          {chat.id && (
+            <button
+              id="openMap"
+              aria-label="Карта беседы"
+              title={busy ? 'Карта будет доступна после ответа' : 'Карта беседы'}
+              disabled={busy}
+              onClick={() => setPanel('map')}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="4" r="2.2" />
+                <circle cx="5" cy="16" r="2.2" />
+                <circle cx="15" cy="16" r="2.2" />
+                <path d="M5 6v8M5 7c0 5 10 0 10 7" />
+              </svg>
+              Карта
+            </button>
+          )}
           <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
             Заметки <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
@@ -243,6 +272,28 @@ function Kepos({ credential }: { credential: string }) {
           />
         )}
       </main>
+      {panel === 'map' && (
+        <Suspense fallback={null}>
+          <ConversationMap
+            api={api}
+            chat={chat}
+            current={navigation.current?.current()}
+            close={close}
+            visit={async (step) => {
+              close()
+              if (step.branch !== chat.branch && !(await open({ id: chat.id, branch: step.branch }))) return
+              if (!step.empty) requestAnimationFrame(() => navigation.current?.goTo(step.id))
+            }}
+            fork={(step) => {
+              close()
+              actions.fork(
+                { at: step.id, side: 'question', start: 0, quote: step.question.slice(0, 2000) },
+                { id: chat.id, branch: step.branch },
+              )
+            }}
+          />
+        </Suspense>
+      )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}
       {panel === 'preferences' && <Preferences {...{ api, hub, close, memory }} />}

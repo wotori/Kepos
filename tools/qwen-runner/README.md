@@ -91,6 +91,12 @@ Use **…** to rename or delete a branch or an entire conversation. Deleting the
 root unlinks the file without a trash copy. This does not purge external backups,
 other open tabs or inference caches. Stop an unfinished response before deleting.
 
+After a reply finishes, open **Карта** to explore all paths in the conversation.
+Select a question to see its path and answer preview. Double-click to open it,
+or use **Создать ветку** to ask a follow-up from that point. Drag the canvas
+to pan, pinch or scroll to zoom and use **Вся карта** to fit the tree.
+The map is available in local and personal remote owner sessions.
+
 Hover the question rail on the right to preview and click to jump. Streaming does
 not follow the bottom. Use the swatches or the **Тема** menu below the history
 tree to switch between OLED, classic green, graphite and light. The selection

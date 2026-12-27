@@ -831,3 +831,11 @@ progress::-moz-progress-bar {
 #pairing [role='status']:empty {
   display: none;
 }
+#openMap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#openMap svg {
+  color: var(--accent);
+}

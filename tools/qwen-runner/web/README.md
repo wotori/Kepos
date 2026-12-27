@@ -34,7 +34,7 @@ With a matching `dist/build.json` the launcher needs neither npm nor a registry.
 The first build runs `npm ci` with lifecycle scripts disabled using
 `~/Library/Caches/Kepos/npm`. Have network access or a populated cache ready.
 The build artifacts, package install and browser test output are ignored by Git.
-Only React and React DOM are app dependencies. Vite, TypeScript, formatting,
+The app uses React, React DOM and React Flow. The owner page loads the map on demand. Vite, TypeScript, formatting,
 test runners and types are development tools.
 
 ## Where to change things
@@ -43,6 +43,7 @@ test runners and types are development tools.
 | --- | --- |
 | Owner composition, theme, dialogs and model selection | [owner/main.tsx](src/owner/main.tsx), [useModels.ts](src/owner/useModels.ts) |
 | Thread navigation, drafts, note queue and interrupted requests | [state/threads.ts](src/state/threads.ts) |
+| Conversation map, branch layout and viewport | [graph.ts](src/state/graph.ts), [ConversationMap.tsx](src/owner/ConversationMap.tsx), [MapCanvas.tsx](src/owner/MapCanvas.tsx) |
 | Question rail, selective rendering and range restoration | [Feed.tsx](src/owner/Feed.tsx), [selection.tsx](src/owner/selection.tsx) |
 | Typed owner operations and stream decoding | [api/owner.ts](src/api/owner.ts), [api/transport.ts](src/api/transport.ts) |
 | Guest UI and invitation exchange | [guest/main.tsx](src/guest/main.tsx), [guest/client.ts](src/guest/client.ts) |
