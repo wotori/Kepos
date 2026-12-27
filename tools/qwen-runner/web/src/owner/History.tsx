@@ -1,6 +1,7 @@
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
+import { TextBrightness } from './TextBrightness'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -92,6 +93,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
     bookmark?: React.ReactNode
     threads: Threads
     chats: Summary[]
+    rememberBrightness?: boolean
     theme: Theme
     choose: (theme: Theme) => void
     hide: () => void
@@ -107,6 +109,7 @@ export const History = memo(function History({
   id,
   branch,
   theme,
+  rememberBrightness = false,
   choose,
   hide,
   fresh,
@@ -269,6 +272,7 @@ export const History = memo(function History({
             />
           ))}
         </div>
+        <TextBrightness theme={theme} remember={rememberBrightness} />
         {lock ? (
           <button id="remoteLock" onClick={lock}>
             Заблокировать вкладку

@@ -65,6 +65,7 @@ test runners and types are development tools.
 
 | Concern | Entry point |
 | --- | --- |
+| Text brightness per dark palette and browser origin | [TextBrightness.tsx](src/owner/TextBrightness.tsx), [style.css](src/style.css) |
 | Owner composition, theme, dialogs and model selection | [owner/main.tsx](src/owner/main.tsx), [useModels.ts](src/owner/useModels.ts) |
 | Thread navigation, drafts, note queue and interrupted requests | [state/threads.ts](src/state/threads.ts) |
 | Conversation map, branch layout and viewport | [graph.ts](src/state/graph.ts), [ConversationMap.tsx](src/owner/ConversationMap.tsx), [MapCanvas.tsx](src/owner/MapCanvas.tsx) |

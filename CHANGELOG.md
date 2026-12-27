@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.44.0 — 2026-12-27
+
+- Soften OLED text to gray by default while retaining the pure black background. Adjust text brightness below the sidebar theme swatches. Set OLED to 100% for the original look.
+- Keep independent brightness levels for OLED, green and graphite. Owner preferences are local to the browser and address. Standalone web preferences last until reload.
+
 ## 0.43.0 — 2026-12-27
 
 - Add a distraction-free reading mode to the Kepos owner and standalone web clients. The composer, branch boundaries and selection actions remain available while sidebars and message controls are hidden.

@@ -169,6 +169,7 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
+        rememberBrightness
         bookmark={<OpenBookmark visit={links.visit} disabled={working} />}
         threads={threads}
         {...{ chats, theme, choose, hide, fresh, guest, invite, busy: working, actions, open }}

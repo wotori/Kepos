@@ -13,38 +13,41 @@
 }
 [data-theme='oled'] {
   color-scheme: dark;
+  --text-level: 78%;
   --bg: #000;
   --panel: #000;
   --card: #0e0e0e;
-  --ink: #f4f4f4;
-  --dim: #a2a2a2;
+  --ink: color-mix(in srgb, #f4f4f4 var(--text-level), #000);
+  --dim: color-mix(in srgb, #a2a2a2 max(84%, var(--text-level)), #000);
   --line: #272727;
   --hover: #1b1b1b;
-  --accent: #fff;
+  --accent: color-mix(in srgb, #fff var(--text-level), #000);
   --soft: #555;
 }
 [data-theme='green'] {
   color-scheme: dark;
+  --text-level: 100%;
   --bg: #091014;
   --panel: #0c161b;
   --card: #121f25;
-  --ink: #e1efef;
-  --dim: #94abae;
+  --ink: color-mix(in srgb, #e1efef var(--text-level), #000);
+  --dim: color-mix(in srgb, #94abae max(84%, var(--text-level)), #000);
   --line: #243439;
   --hover: #1a3037;
-  --accent: #70ead1;
+  --accent: color-mix(in srgb, #70ead1 var(--text-level), #000);
   --soft: #40656b;
 }
 [data-theme='graphite'] {
   color-scheme: dark;
+  --text-level: 100%;
   --bg: #202125;
   --panel: #191a1e;
   --card: #292b30;
-  --ink: #f0f0f3;
-  --dim: #afb3bc;
+  --ink: color-mix(in srgb, #f0f0f3 var(--text-level), #000);
+  --dim: color-mix(in srgb, #afb3bc max(84%, var(--text-level)), #000);
   --line: #393c42;
   --hover: #35383f;
-  --accent: #c8d4ef;
+  --accent: color-mix(in srgb, #c8d4ef var(--text-level), #000);
   --soft: #616571;
 }
 [data-theme='light'] {

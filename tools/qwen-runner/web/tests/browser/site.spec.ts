@@ -20,6 +20,8 @@ test('static site connects only on request, isolates tabs and sends no messages 
     await expect(page.locator('#model option')).toHaveCount(2)
     await expect(page.locator('#invite,#settings,#memory')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Графики', exact: true })).toHaveCount(0)
+    await page.getByRole('slider', { name: 'Яркость текста' }).press('Home')
+    await expect(page.locator('#textLevel')).toHaveValue('70')
     await page.selectOption('#model', 'demo2')
     await page.fill('#input', 'Первая беседа')
     await page.press('#input', 'Enter')

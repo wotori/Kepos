@@ -1157,3 +1157,62 @@ test('focus preserves reading position and drafts, shortcuts toggle the tree and
   await expect(page.locator('#action')).toBeVisible()
   expect(app.calls).toHaveLength(0)
 })
+
+test('OLED brightness changes live, follows the reader and persists separately per dark theme', async ({
+  page,
+  app,
+}) => {
+  app.seed(1)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  const slider = page.getByRole('slider', { name: 'Яркость текста' })
+  const color = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        const canvas = document.createElement('canvas')
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = getComputedStyle(el).color
+        ctx.fillRect(0, 0, 1, 1)
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+      })
+  await expect(slider).toHaveValue('78')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  const text = '.answer .content'
+  expect(await color(text)).toEqual([190, 190, 190])
+  await slider.press('End')
+  expect(await color(text)).toEqual([244, 244, 244])
+  await slider.press('Home')
+  const dim = await color(text)
+  expect(dim).toEqual([146, 146, 146])
+  await page.click('#focusMode')
+  expect(await color(text)).toEqual(dim)
+  await page.locator('.reading-tools').getByText('Дерево').click()
+  expect(await color('.tree-view')).toEqual(dim)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.click('#swatches [data-theme="green"]')
+  await expect(slider).toHaveValue('100')
+  await slider.press('ArrowLeft')
+  await page.selectOption('#theme', 'light')
+  await expect(slider).toHaveCount(0)
+  await page.selectOption('#theme', 'graphite')
+  await expect(slider).toHaveValue('100')
+  await page.selectOption('#theme', 'oled')
+  await expect(slider).toHaveValue('60')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('kepos.textBrightness.oled'))).toBe('60')
+  await page.reload()
+  await page.selectOption('#theme', 'oled')
+  await expect(slider).toHaveValue('60')
+  await page.getByRole('button', { name: 'Сбросить яркость текста' }).click()
+  await expect(slider).toHaveValue('78')
+  await page.selectOption('#theme', 'green')
+  await expect(slider).toHaveValue('99')
+  await page.setViewportSize({ width: 375, height: 510 })
+  await page.click('#showHistory')
+  await slider.scrollIntoViewIfNeeded()
+  await expect(slider).toBeInViewport()
+  await expect(page.locator('#sessions .tree')).toBeVisible()
+  expect(app.calls).toHaveLength(0)
+})
