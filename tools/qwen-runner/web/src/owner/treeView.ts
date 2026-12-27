@@ -41,6 +41,7 @@ export function attachView(
     depth: step.depth,
     branch: stems[i],
     node: leaves[i],
+    topic: leaves[i].querySelector<SVGTextElement>('.topic-tip'),
     hit: strokes[i],
     ideas: petioles.map((petiole) => {
       const item = thoughts[next++]
@@ -68,6 +69,15 @@ export function attachView(
   const plane = base(height * 0.19)
   const depth = Math.max(...layers.map((v) => v.depth))
   const animations: Animation[] = []
+  // Leave space above the crown for topic labels and the layout controls.
+  const frame = shoots[0].step.topic
+    ? {
+        yaw: 0.21,
+        tilt: 0.18,
+        fit: (w: number, h: number) =>
+          Math.max(1, Math.min((w - 98) / (2 * radius), (h - 178) / (height + radius * 0.3))),
+      }
+    : undefined
 
   // Orthographic projection preserves cubic Bézier curves exactly. Only their
   // control points need projecting. Leave the DOM alone between interactions.
@@ -108,6 +118,23 @@ export function attachView(
         node.style.opacity = String(0.79 + 0.2 * z)
         occupied.push({ x: x - 11, y, end: x + 11 })
       }
+      for (const { topic, leaf } of layers) {
+        if (!topic) continue
+        const [tip, top] = project(leaf)
+        const half = (topic.textContent?.length ?? 0) * 3.8,
+          y = top - 26
+        const x = Math.max(half + 6, Math.min(width - half - 6, tip))
+        topic.setAttribute('x', String(x - tip))
+        const fits =
+          Math.abs(x - tip) < half &&
+          x > half &&
+          x + half < width &&
+          y > 53 &&
+          y < heightPx - 40 &&
+          !occupied.some((box) => Math.abs(box.y - y) < 15 && box.x < x + half + 6 && box.end > x - half - 6)
+        topic.style.display = fits ? '' : 'none'
+        if (fits) occupied.push({ x: x - half, y, end: x + half })
+      }
       for (const { ideas } of layers) {
         for (const { petiole, stalk, tip, label } of ideas) {
           curve(stalk, petiole)
@@ -132,6 +159,7 @@ export function attachView(
       onZoom(Math.round(zoom * 100))
     },
     prior,
+    frame,
   )
   function stop() {
     for (const a of animations.splice(0)) a.cancel()

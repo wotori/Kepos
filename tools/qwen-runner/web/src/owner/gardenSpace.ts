@@ -1,7 +1,6 @@
-import { growCrown } from '../../../tree/crown'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import type { Summary } from '../api/owner'
-import { gardenTopology, seed } from './gardenLayout'
+import { gardenCrown, seed } from './gardenLayout'
 
 export type Plant = { chat: Summary; branch: string }
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
@@ -25,10 +24,10 @@ export function calendar(plants: Plant[]) {
   return days
 }
 
-function crown(chat: Summary) {
-  const nodes = gardenTopology(chat)
-  if (!nodes?.size) return []
-  const shape = growCrown(nodes)
+function crown(chat: Summary, reflected: boolean) {
+  const result = gardenCrown(chat, reflected)
+  if (!result) return []
+  const { nodes, shape } = result
   const forks = new Set([...nodes.values()].filter((n) => n.fork).map((n) => n.parent))
   const height = Math.min(8, 1.4 + 1.58 * Math.log2(nodes.size + 1))
   const leaves = [...shape.values()].map((s) => s.leaf)
@@ -49,7 +48,7 @@ function crown(chat: Summary) {
 }
 
 // The front of the garden is +Z. Days are adjacent even across gaps in history.
-export function gardenSpace(days: Map<string, Plant[]>, aspect: number) {
+export function gardenSpace(days: Map<string, Plant[]>, aspect: number, reflected = false) {
   const count = [...days.values()].reduce((n, rows) => n + rows.length, 0)
   const capacity = Math.max(1, Math.ceil(Math.sqrt(count * aspect)))
   const rows: { day: string; group: Plant[]; first: boolean }[] = []
@@ -72,7 +71,7 @@ export function gardenSpace(days: Map<string, Plant[]>, aspect: number) {
       trees: group.map(({ chat, branch }, j) => ({
         chat,
         branch,
-        shoots: crown(chat),
+        shoots: crown(chat, reflected),
         base: [(j - (group.length - 1) / 2) * 10, 0, z] as Point3,
       })),
     }

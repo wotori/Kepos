@@ -32,7 +32,7 @@ function Question({ data: { step, active, here } }: NodeProps<QuestionNode>) {
       >
         <span className="map-index">
           {String(step.depth + 1).padStart(2, '0')}
-          <span>{step.title}</span>
+          <span>{step.topic ?? step.title}</span>
           {here && <i aria-label="Открыто в чате" />}
         </span>
         <span className="map-text">{step.question}</span>
@@ -145,7 +145,7 @@ function Canvas({ nodes, current, selected, select, visit }: MapProps) {
         >
           {ordered.map((step) => (
             <option key={step.id} value={step.id}>
-              {step.title} · {step.depth + 1}. {step.question.slice(0, 100)}
+              {step.topic ?? step.title} · {step.depth + 1}. {step.question.slice(0, 100)}
             </option>
           ))}
         </select>

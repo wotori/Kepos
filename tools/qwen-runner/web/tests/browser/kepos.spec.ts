@@ -1323,3 +1323,63 @@ test('3D garden rotates, filters by local day and opens a matching branch on mob
   await expect(page.locator('.answer .content').last()).toHaveText('Новая ветка')
   expect(app.calls).toHaveLength(0)
 })
+
+test('reflection is opt-in and preserves the original stem and selected question after reopening', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(9, 'История вопросов')
+  const file = join(app.dir, id + '.json')
+  const before = JSON.parse(readFileSync(file, 'utf8'))
+  const calls: string[] = []
+  page.on('request', (req) => {
+    if (req.url().endsWith('/reflect')) calls.push(req.url())
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page, app.url)
+  await page.locator('.tree .title').click()
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'Рефлексия', exact: true }).click()
+  expect(calls).toHaveLength(0)
+  await page.getByRole('button', { name: 'Разобрать по темам' }).click()
+  const choose = page.getByLabel('Перейти к теме')
+  await expect(choose.locator('option')).toHaveCount(3)
+  await choose.selectOption({ index: 1 })
+  await expect(page.locator('.map-reader h3')).toHaveText(before.turns[1].question)
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  await expect(page.locator('.tree-lines [data-topic="Сад Эпикура"]')).toHaveCount(3)
+  await expect(page.locator('.tree-leaf')).toHaveCount(9)
+  await page.getByRole('button', { name: 'Оригинал', exact: true }).click()
+  await expect(page.locator('.tree-lines [data-topic]')).toHaveCount(0)
+  await expect(page.locator('.tree-lines [data-fork]')).toHaveCount(0)
+  await expect(page.locator('.tree-leaf[aria-pressed=true]')).toHaveAttribute(
+    'aria-label',
+    before.turns[1].question,
+  )
+  await page.keyboard.press('Escape')
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'После рефлексии' }).click()
+  await expect(choose.locator('option')).toHaveCount(3)
+  await page.setViewportSize({ width: 375, height: 810 })
+  expect(await page.locator('#conversationMap').evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(
+    true,
+  )
+  await choose.selectOption({ index: 2 })
+  await page.getByText('Открыть в чате').click()
+  await expect(page.locator('#conversationMap')).toHaveCount(0)
+  expect(calls).toHaveLength(1)
+  const after = JSON.parse(readFileSync(file, 'utf8'))
+  expect(after.turns).toEqual(before.turns)
+  expect(after.branches).toEqual([])
+  await page.click('#showHistory')
+  await page.click('#openGarden')
+  await page.getByRole('button', { name: 'После рефлексии' }).click()
+  await expect(page.locator('.garden-details')).toContainText('Тем 3')
+  await page.getByRole('button', { name: '3D · по дням' }).click()
+  const stem = page.locator('.space-tree .stem')
+  await expect(stem).toHaveAttribute('d', /^M/)
+  const reflected = await stem.getAttribute('d')
+  await page.getByRole('button', { name: 'Оригинал', exact: true }).click()
+  await expect(stem).not.toHaveAttribute('d', reflected!)
+  expect(calls).toHaveLength(1)
+})

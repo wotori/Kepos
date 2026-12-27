@@ -81,8 +81,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(res.destroyed)return
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
-      if(req.url==='/ideas'){
-        const {status,body}=await runtime.ideas(data,controller.signal)
+      if(req.url==='/ideas'||req.url==='/reflect'){
+        const {status,body}=await runtime.analyze(req.url,data,controller.signal)
         if(!res.destroyed)send(status,body)
         return
       }

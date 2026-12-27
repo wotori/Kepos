@@ -73,3 +73,16 @@ test('3D day lanes follow local midnight, wrap long days, retain forks and keep 
     assert.ok(scene.frame.fit(320, 500) > 0)
   }
 })
+
+test('garden shows saved themes plus unclassified questions without inventing forks', () => {
+  const chat = { id: 'chat', label: 'Tree', questions: 7, branches: [], topicSizes: [2, 4] }
+  const original = silhouette(chat)!
+  const themed = silhouette(chat, true)!
+  assert.equal(themed.dots.split('M').length - 1, 7)
+  assert.equal(themed.junctions, '')
+  assert.notEqual(original.stems, themed.stems)
+  const days = calendar([{ chat, branch: 'root' }])
+  const shoots = gardenSpace(days, 1, true).lanes[0].trees[0].shoots
+  assert.equal(shoots.length, 7)
+  assert.equal(shoots.filter((s) => s.stem[0].every((n) => n === 0)).length, 3)
+})

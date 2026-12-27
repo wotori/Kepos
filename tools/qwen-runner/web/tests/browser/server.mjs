@@ -44,6 +44,16 @@ export async function start(personal = false) {
   }
   let stream, pauseAt
   async function generate(model, messages, signal, emit, limit) {
+    if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
+      emit(
+        JSON.stringify([
+          { title: 'Сад Эпикура', questions: [2, 5, 7] },
+          { title: 'Обмен по Modbus', questions: [1, 3, 6] },
+          { title: 'Линейная алгебра', questions: [4, 8, 9] },
+        ]),
+      )
+      return
+    }
     if (limit === 384) {
       ideas.push(messages)
       if (ideas.length === pauseAt) {

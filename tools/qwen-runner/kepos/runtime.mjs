@@ -5,6 +5,7 @@ import {lstatSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
+import {reflectionLimit,reflectionTokens,reflectionError} from './reflection.mjs'
 import {ideaLimit,ideaTokens} from './ideas.mjs'
 
 export function modelRuntime({chats,models,memory,generate,invite,discover,launcher}){
@@ -46,10 +47,11 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   }
 
   // Lower priority than foreground actions, including requests from another tab.
-  async function ideas(data,disconnected){
+  async function analyze(route,data,disconnected){
+    const reflect=route==='/reflect'
     const {model,auto}=data
-    if(typeof model!=='string'||!model||model.length>170||typeof data.turn!=='string')return {status:400}
-    const job=chats.ideaRequest(data)
+    if(typeof model!=='string'||!model||model.length>170||(reflect?auto:typeof data.turn!=='string'))return {status:400}
+    const job=reflect?chats.reflectionRequest(data):chats.ideaRequest(data)
     if(job.ideas)return {status:200,body:job}
     if(stopped||occupied()||extracting||guest?.active||(auto&&naming))return {status:409}
     naming?.abort()
@@ -64,14 +66,14 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       await generate(model,job.messages,signal,chunk=>{
         signal.throwIfAborted()
         raw+=chunk
-        if(raw.length>ideaLimit)throw Error('limit')
-      },ideaTokens)
+        if(raw.length>(reflect?reflectionLimit:ideaLimit))throw Error('limit')
+      },reflect?reflectionTokens:ideaTokens)
       signal.throwIfAborted()
       return {status:200,body:job.apply(raw)}
     }catch(error){
       if(cancel.signal.aborted)return {status:409}
       if(error.message==='context'||error.message==='stale'||error.code==='ENOENT')throw error
-      return {status:200,body:{error:'Не удалось извлечь тезисы с точными цитатами. Повторите попытку.'}}
+      return {status:200,body:{error:reflect?reflectionError:'Не удалось извлечь тезисы с точными цитатами. Повторите попытку.'}}
     }finally{extracting=undefined}
   }
 
@@ -149,7 +151,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     models.stop()
   }
   return {
-    share,stop,occupied,title,ideas,foreground,
+    share,stop,occupied,title,analyze,foreground,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>({models:await discover(),canLaunch:canLaunch(),guest:!!guest?.active}),
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})

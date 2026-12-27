@@ -144,7 +144,8 @@ export default function TreeCanvas({
             <path
               key={step.id}
               data-branch={step.branch}
-              data-fork={step.fork ? true : undefined}
+              data-fork={!step.topic && step.fork ? true : undefined}
+              data-topic={step.topic}
               className={path.has(step.id) ? 'lit' : ''}
               pathLength="1"
             />
@@ -208,6 +209,11 @@ export default function TreeCanvas({
                 <path d="M0 -5 L5 0 0 5 -5 0Z" fill="var(--bg)" stroke="currentColor" />
               ) : (
                 <circle className="leaf-dot" r="4.5" />
+              )}
+              {step.topicEnd && (
+                <text className="topic-tip" textAnchor="middle" y="-22">
+                  {short(step.topic!)}
+                </text>
               )}
               {selected === step.id && (
                 <>
@@ -277,7 +283,13 @@ export default function TreeCanvas({
           ↺
         </button>
       </div>
-      <span className="tree-hint">{hasIdeas ? 'На линии — вопрос · На листе — мысль' : renderer.legend}</span>
+      <span className="tree-hint">
+        {active.step.topic
+          ? 'Ветка — тема · Точка — вопрос'
+          : hasIdeas
+            ? 'На линии — вопрос · На листе — мысль'
+            : renderer.legend}
+      </span>
     </div>
   )
 }

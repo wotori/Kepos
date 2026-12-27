@@ -1,4 +1,5 @@
-import { topology } from '../../../tree/topology'
+import { growTopics } from '../state/graph'
+import { topology, type TreeNode } from '../../../tree/topology'
 import { growCrown } from '../../../tree/crown'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import type { Summary } from '../api/owner'
@@ -24,6 +25,35 @@ export function gardenTopology(chat: Summary) {
   return topology({ turns, branches }).nodes
 }
 
+// Rebuild only topic lengths, never private topic titles or question text.
+export function gardenCrown(chat: Summary, reflected: boolean) {
+  if (reflected && chat.topicSizes?.length) {
+    const sizes = [...chat.topicSizes]
+    const remaining = chat.questions - sizes.reduce((a, b) => a + b, 0)
+    if (remaining > 0) sizes.push(remaining)
+    const nodes = new Map<string, TreeNode>()
+    sizes.forEach((size, lane) => {
+      const branch = String(lane)
+      for (let depth = 0; depth < size; depth++) {
+        const id = branch + '/' + depth
+        nodes.set(id, {
+          id,
+          branch,
+          depth,
+          lane,
+          parent: depth ? branch + '/' + (depth - 1) : undefined,
+          empty: false,
+          fork: false,
+          ideaCount: 0,
+        })
+      }
+    })
+    return { nodes, shape: growTopics(nodes, growCrown) }
+  }
+  const nodes = gardenTopology(chat)
+  if (nodes?.size) return { nodes, shape: growCrown(nodes) }
+}
+
 export function seed(id: string) {
   let n = 0
   for (const c of id) n = (Math.imul(n, 31) + c.charCodeAt(0)) | 0
@@ -35,10 +65,10 @@ function circle(r: number) {
 }
 
 // Project the same crown as the map, with a stable viewing angle for each chat.
-export function silhouette(chat: Summary) {
-  const nodes = gardenTopology(chat)
-  if (!nodes) return
-  const shape = growCrown(nodes)
+export function silhouette(chat: Summary, reflected = false) {
+  const crown = gardenCrown(chat, reflected)
+  if (!crown) return
+  const { nodes, shape } = crown
   const angle = seed(chat.id) * 2 - 1
   const horizontal = ([x, y, z]: Point3) => x + angle * (z * 0.55 + y * 0.11)
   const tips = [...shape.values()].map((g) => g.leaf)

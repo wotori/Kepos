@@ -264,3 +264,11 @@
     padding-inline: 8px;
   }
 }
+.tree-leaves .topic-tip {
+  font: 12px var(--mono);
+  letter-spacing: normal;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  pointer-events: none;
+}

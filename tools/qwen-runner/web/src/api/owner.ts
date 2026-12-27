@@ -12,6 +12,7 @@ export type Branch = { id: string; parent: string; folder?: string; title: strin
 export type Summary = {
   createdAt?: number
   estimatedDate?: boolean
+  topicSizes?: number[]
   id: string
   label: string
   questions: number
@@ -23,7 +24,9 @@ export type Conversation = Target & {
   notes: Note[]
   title?: string
 }
+export type Topic = { title: string; turns: string[] }
 export type GraphData = {
+  topics?: Topic[]
   title: string
   turns: (Target & {
     question: string
@@ -111,6 +114,14 @@ export function ownerApi(token: string, remote = false) {
       ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
     ): Promise<Routes[K][1]> {
       const result = await (await request(path, token, args[0])).json()
+      if (result.error) throw Error(result.error)
+      return result
+    },
+    async reflect(
+      data: Policy & { id: string; model: string },
+      signal: AbortSignal,
+    ): Promise<{ topics: Topic[] }> {
+      const result = await (await request('/reflect', token, data, signal)).json()
       if (result.error) throw Error(result.error)
       return result
     },

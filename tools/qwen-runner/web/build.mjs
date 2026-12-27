@@ -36,6 +36,7 @@ const sources = digest([
   '../kepos/links.mjs',
   '../kepos/conversations.mjs',
   '../kepos/prompt.mjs',
+  '../kepos/reflection.mjs',
   '../titles.mjs',
   'build.mjs',
   'tsconfig.json',

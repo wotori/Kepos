@@ -3,6 +3,7 @@ import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
+import {reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
 
 function text(value,max){
@@ -49,6 +50,7 @@ function summary(chat){
   const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle,at})=>
     Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at)}))
   return Object.freeze({id:chat.id,createdAt:chat.createdAt,
+    ...(chat.topics?.length?{topicSizes:Object.freeze(chat.topics.map(t=>t.turns.length))}:{}),
     ...(chat.estimatedDate?{estimatedDate:true}:{}),label:chat.title||shortTitle(chat.turns[0].question),
     questions:chat.turns.length,branches:Object.freeze(branches)})
 }
@@ -67,6 +69,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
       manual.get(at).push({kind:'note',text,side,quote,start})
     }
     return {
+      ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
       title:chat.title||shortTitle(chat.turns[0].question),
       turns:chat.turns.map(({id,branch,question,answer,ideas})=>{
         const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
@@ -126,6 +129,8 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         target=item.folder??item.parent
         chat.branches=prune(chat.branches,branch)
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
+        // A topic title can disclose a deleted branch. Discard the derived view.
+        delete chat.topics
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))
         const visible=new Set(chat.turns.map(t=>t.id))
         chat.notes=chat.notes.filter(n=>visible.has(n.at))
@@ -184,5 +189,6 @@ export function conversations({load,save,remove,list:scan},randomUUID){
       save(chat)
       return {id:chat.id,branch:'root'}
     },
+    reflectionRequest:data=>reflectionRequest(load,save,data),
     ideaRequest:data=>ideaRequest(load,save,data)}
 }

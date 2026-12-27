@@ -16,8 +16,8 @@ type Props = {
   visit: (target: Target) => void
 }
 
-const Crown = memo(function Crown({ chat }: { chat: Summary }) {
-  const shape = silhouette(chat)
+const Crown = memo(function Crown({ chat, reflected }: { chat: Summary; reflected: boolean }) {
+  const shape = silhouette(chat, reflected)
   if (!shape) return <small>Нет данных о ветках</small>
   const { stems, twigs, dots, buds, junctions } = shape
   return (
@@ -91,6 +91,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
   const [zoom, scale] = useState<number | 'fit'>(0)
   const pattern = query.toLowerCase().trim()
   const [space, setSpace] = useState(false)
+  const [reflected, reflect] = useState(false)
   const [day, setDay] = useState('')
   const camera = useRef<ReturnType<typeof orbit> | null>(null)
   const matches = useMemo(
@@ -166,6 +167,21 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
         </>
       }
     >
+      {chats.some((chat) => chat.topicSizes?.length) && (
+        <div className="garden-structure">
+          <div className="garden-mode" role="group" aria-label="Структура деревьев">
+            <button aria-pressed={!reflected} onClick={() => reflect(false)}>
+              Оригинал
+            </button>
+            <button aria-pressed={reflected} onClick={() => reflect(true)}>
+              После рефлексии
+            </button>
+          </div>
+          <span>
+            {reflected ? 'Для бесед без рефлексии показан оригинал' : 'Деревья по реальным ответвлениям'}
+          </span>
+        </div>
+      )}
       <div className="garden-tools">
         <div className="garden-mode" role="group" aria-label="Вид сада">
           <button aria-pressed={!space} onClick={() => setSpace(false)}>
@@ -242,6 +258,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
         )}
         {space && active && size.width > 0 && (
           <GardenScene
+            reflected={reflected}
             days={visibleDays}
             aspect={size.width / Math.max(1, size.height)}
             camera={camera}
@@ -272,7 +289,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
                       onClick={() => chooseTree(plant)}
                       onDoubleClick={() => openTree(plant)}
                     >
-                      {visible && <Crown chat={chat} />}
+                      {visible && <Crown chat={chat} reflected={reflected} />}
                       <span>{chat.label}</span>
                     </button>
                   )
@@ -298,6 +315,9 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
                   {dayLabel(active)} ·{' '}
                 </span>
               )}
+              {reflected &&
+                !blocked &&
+                (active.topicSizes ? 'Тем ' + active.topicSizes.length + ' · ' : 'Оригинал · ')}
               {blocked
                 ? 'Дождитесь завершения ответа в открытой беседе.'
                 : 'Вопросов ' + active.questions + ' · Ответвлений ' + active.branches.length}

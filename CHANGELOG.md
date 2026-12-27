@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.47.0 — 2026-12-27
+
+- Run **Рефлексия** explicitly on a conversation to group related questions into named topics using the selected model. Switch between the original and the saved topic view in the diagram, 3D tree and garden. Real forks, model context and portable exports remain unchanged.
+- Keep new questions accessible until reanalysis. Validate every assignment before replacing a saved grouping. Removing a branch clears the derived view to avoid retaining deleted topics.
+
 ## 0.46.0 — 2026-12-27
 
 - Add a rotatable 3D garden grouped by local calendar day. Filter by day, search conversations and forks, and open the selected branch. The original 2D garden remains the default.

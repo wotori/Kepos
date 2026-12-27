@@ -13,6 +13,7 @@ type Props = {
   auto?: boolean
   setAuto: (value: boolean) => void
   occupied: boolean
+  setExtracting: (value: boolean) => void
   save: (turn: string, ideas: Idea[]) => void
 }
 
@@ -26,6 +27,7 @@ export function ExtractIdeas({
   auto,
   setAuto,
   occupied,
+  setExtracting,
   save,
 }: Props) {
   const [open, show] = useState(false)
@@ -49,6 +51,7 @@ export function ExtractIdeas({
     if (!model || !pending.length || task.current || occupied) return
     const controller = new AbortController()
     task.current = controller
+    setExtracting(true)
     let complete = 0
     let count = 0
     report('')
@@ -74,6 +77,7 @@ export function ExtractIdeas({
     } finally {
       if (task.current === controller) {
         task.current = undefined
+        setExtracting(false)
         update('')
       }
     }

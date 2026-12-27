@@ -117,6 +117,17 @@ before saving `turn.ideas`. An empty array means processed. No generated
 summaries or note bodies enter chat prompts. The tree attaches separate
 leaf geometry to existing edges without changing question or fork counts.
 
+## Reflection
+
+[Reflection](../kepos/reflection.mjs) sends bounded, numbered questions to the
+selected model only after a manual request. The owner route `/reflect` shares
+the extraction lock, abort handling and memory checks with `/ideas`. The static
+client runs the same validator in its tab. Only a complete partition of the
+unchanged questions replaces the saved topics. The detailed graph returns
+topic titles and local turn IDs. The garden receives counts only.
+[Topic layout](src/state/graph.ts) keeps original turn and branch IDs for
+navigation while projecting separate columns from a common geometric base.
+
 ## Conversation garden
 
 The history button loads [Garden](src/owner/Garden.tsx) on demand. The owner and

@@ -94,3 +94,35 @@ test('manual extraction targets the selected local model once and stores no extr
   assert.equal(graph.turns[0].analyzed, true)
   assert.equal(graph.turns[0].ideas?.[0].kind, 'model')
 })
+
+test('browser-only reflection keeps the derived topics in this tab and omits private answers', async (t) => {
+  const site = siteClient()
+  const model = 'test'
+  site.connect(local, [{ id: model, name: model }])
+  let sent = 0
+  t.mock.method(globalThis, 'fetch', async (_: string, options: RequestInit) => {
+    const data = JSON.parse(String(options.body))
+    sent++
+    if (sent === 3) {
+      assert.equal(data.messages[1].content, '1. Сад\n2. Платон')
+      assert.doesNotMatch(JSON.stringify(data), /Private/)
+    }
+    const content =
+      sent === 3 ? JSON.stringify([{ title: 'Античная философия', questions: [1, 2] }]) : 'Private answer'
+    return new Response(
+      'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n',
+    )
+  })
+  const signal = new AbortController().signal
+  let id = ''
+  for (const question of ['Сад', 'Платон']) {
+    const answer = await site.api.send({ id, model, branch: 'root', question, allowMultiple: false }, signal)
+    id = (await readAnswer(answer, () => {})).saved.id
+  }
+  const { topics } = await site.api.reflect({ id, model, allowMultiple: false }, signal)
+  assert.equal(topics[0].title, 'Античная философия')
+  assert.equal(topics[0].turns.length, 2)
+  assert.deepEqual((await site.api.call('/graph', { id, withThoughts: true })).topics, topics)
+  assert.equal((await site.api.call('/sessions')).chats[0].branches.length, 0)
+  assert.equal((await siteClient().api.call('/sessions')).chats.length, 0)
+})

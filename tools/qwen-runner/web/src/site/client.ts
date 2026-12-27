@@ -1,4 +1,5 @@
 import { conversations } from '../../../kepos/conversations.mjs'
+import { reflectionLimit, reflectionTokens } from '../../../kepos/reflection.mjs'
 import { ideaLimit, ideaTokens } from '../../../kepos/ideas.mjs'
 import { readAnswer } from '../api/transport'
 import type { Conversation, Model, OwnerApi, Routes, Summary } from '../api/owner'
@@ -58,6 +59,19 @@ export function siteClient() {
         default:
           throw Error('Операция доступна только в настольной версии Kepos.')
       }
+    },
+    async reflect(data, signal) {
+      const { id, model } = data
+      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
+      const job = store.reflectionRequest(data)
+      const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      const response = await complete(local.config, model, job.messages, abort, () => ({ id, turn: '' }), {
+        tokens: reflectionTokens,
+        characters: reflectionLimit,
+      })
+      const { answer } = await readAnswer(response, () => {})
+      abort.throwIfAborted()
+      return job.apply(answer)
     },
     async ideas(data, signal) {
       const { id, turn, model } = data

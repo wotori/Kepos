@@ -7,6 +7,7 @@ type Camera = ReturnType<typeof orbit>
 type Props = {
   days: Map<string, Plant[]>
   aspect: number
+  reflected: boolean
   camera: RefObject<Camera | null>
   active: string
   select: (plant: Plant) => void
@@ -120,10 +121,10 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
   )
 }
 
-export default function GardenScene({ days, aspect, camera, active, select, open }: Props) {
+export default function GardenScene({ days, aspect, reflected, camera, active, select, open }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
-  const scene = useMemo(() => gardenSpace(days, aspect), [days, aspect])
+  const scene = useMemo(() => gardenSpace(days, aspect, reflected), [days, aspect, reflected])
   useLayoutEffect(() => {
     const view = attach(svg.current!, scene)
     camera.current = view

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layout, project, type Step } from '../src/state/graph'
+import { byTopic, layout, project, type Step } from '../src/state/graph'
 import { visualizers } from '../../tree/index'
 const growTree = (nodes: Map<string, Step>) => project(nodes, visualizers[0].grow)
 const growCrown = (nodes: Map<string, Step>) => project(nodes, visualizers[1].grow)
@@ -194,4 +194,30 @@ test('a third-party layout renders a portable SVG with no identifiers or text', 
   assert.match(svg, /M0,0C0,-1 1,-1 1,-2/)
   assert.match(svg, /data-index="0"/)
   assert.doesNotMatch(svg, /internal|private|script/)
+})
+
+test('topic projections share a base, keep real targets and leave new questions accessible', () => {
+  const graph = {
+    title: 'test',
+    turns: [turn('a'), turn('b'), turn('c', 'f'), turn('new')],
+    branches: [fork('f', 'b')],
+  }
+  const original = layout(graph).nodes
+  const { nodes, remaining } = byTopic(graph, original, [
+    { title: 'One', turns: ['a', 'c'] },
+    { title: 'Two', turns: ['b'] },
+  ])
+  assert.equal(remaining, 1)
+  assert.equal(nodes.get('new')?.topic, 'Без разбора')
+  assert.equal(nodes.get('c')?.branch, 'f')
+  assert.equal(nodes.get('c')?.parent, 'a')
+  assert.equal(original.get('c')?.parent, 'b')
+  for (const grow of [growTree, growCrown]) {
+    const geometry = grow(nodes)
+    assert.equal(geometry.size, 4)
+    for (const key of ['a', 'b', 'new']) assert.deepEqual(geometry.get(key)?.stem[0], [0, 0, 0])
+    assert.deepEqual(geometry.get('a')?.stem[3], geometry.get('c')?.stem[0])
+    for (const { stem, leaf } of geometry.values())
+      assert.ok([...stem.flat(), ...leaf].every(Number.isFinite))
+  }
 })
