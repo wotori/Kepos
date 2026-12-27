@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.70.0 — 2026-12-27
+
+- Follow reflection from the history menu or conversation map. Kepos shows elapsed time and the number of questions grouped so far, counting only new questions on subsequent runs. Older hosts show an activity indicator and timer until the result arrives.
+
 ## 0.69.0 — 2026-12-27
 
 - Dictate a message in Kepos with a personal Ekza host running local Whisper. Send the transcript directly or review it as a draft in regular and temporary chats. Recordings are limited to 90 seconds and stay out of chat history.

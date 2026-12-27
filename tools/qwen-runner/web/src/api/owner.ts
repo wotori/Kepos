@@ -3,7 +3,7 @@ import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
-import { transport } from './transport'
+import { readEvents, transport } from './transport'
 export type BranchCut = { branches: string[]; questions: number }
 export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
@@ -46,6 +46,11 @@ export type Conversation = Target & {
   branches: (Branch & Anchor)[]
   notes: Note[]
   title?: string
+}
+export type ReflectionProgress = {
+  phase: 'waiting' | 'grouping' | 'checking'
+  total: number
+  assigned?: number
 }
 export type Topic = { title: string; turns: string[] }
 export type GraphData = {
@@ -151,10 +156,15 @@ export function ownerApi(token: string, remote = false) {
     async reflect(
       data: Policy & { id: string; model: string },
       signal: AbortSignal,
+      report?: (progress: ReflectionProgress) => void,
     ): Promise<{ topics: Topic[] }> {
-      const result = await (await request('/reflect', token, data, signal)).json()
-      if (result.error) throw Error(result.error)
-      return result
+      const response = await request('/reflect', token, report ? { ...data, progress: true } : data, signal)
+      for await (const event of readEvents(response, true)) {
+        if (event.error) throw Error(event.error)
+        if (event.progress) report?.(event.progress)
+        if (Array.isArray(event.topics)) return { topics: event.topics }
+      }
+      throw Error('Рефлексия прервана. Обновите историю и повторите попытку.')
     },
     async ideas(data: IdeaRequest, signal: AbortSignal): Promise<{ ideas: Idea[] }> {
       const result = await (await request('/ideas', token, data, signal)).json()

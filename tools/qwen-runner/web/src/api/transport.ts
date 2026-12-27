@@ -42,37 +42,43 @@ export function transport(header: string, errors: Record<number, string>, offlin
 }
 
 export type Receipt = { energy?: Energy; id: string; turn?: string }
-export async function readAnswer(
-  response: Response,
-  onChunk: (text: string) => void,
-  onMeter?: (meter: Energy) => void,
-) {
-  const interrupted = 'Ответ прерван.'
+const interrupted = 'Ответ прерван.'
+export async function* readEvents(response: Response, allowSingleJSON = false) {
   if (!response.body) throw Error(interrupted)
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-  let rest = '',
-    answer = '',
-    saved: Receipt | undefined
+  let rest = ''
   try {
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
       const lines = (rest + value).split('\n')
       rest = lines.pop()!
-      for (const line of lines) {
-        const event = JSON.parse(line)
-        if (event.error) throw Error(event.error)
-        if (event.meter) onMeter?.(event.meter)
-        if (typeof event.id === 'string') saved = event
-        if (typeof event.text === 'string') {
-          answer += event.text
-          onChunk(event.text)
-        }
-      }
+      for (const line of lines) yield JSON.parse(line)
     }
-    if (!saved || rest) throw Error(interrupted)
-    return { answer, saved }
+    // Older hosts and cached reflections return a single JSON document.
+    if (rest && !allowSingleJSON) throw Error(interrupted)
+    if (rest) yield JSON.parse(rest)
   } finally {
     void reader.cancel().catch(() => {})
   }
+}
+
+export async function readAnswer(
+  response: Response,
+  onChunk: (text: string) => void,
+  onMeter?: (meter: Energy) => void,
+) {
+  let answer = '',
+    saved: Receipt | undefined
+  for await (const event of readEvents(response)) {
+    if (event.error) throw Error(event.error)
+    if (event.meter) onMeter?.(event.meter)
+    if (typeof event.id === 'string') saved = event
+    if (typeof event.text === 'string') {
+      answer += event.text
+      onChunk(event.text)
+    }
+  }
+  if (!saved) throw Error(interrupted)
+  return { answer, saved }
 }

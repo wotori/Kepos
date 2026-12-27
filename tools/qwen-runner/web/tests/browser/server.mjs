@@ -49,7 +49,7 @@ export async function start(personal = false) {
       rows.length = 0
     },
   }
-  let stream, pauseAt
+  let stream, pauseAt, reflectionGate
   async function generate(model, messages, signal, emit, limit, metrics) {
     if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
       if (messages[1].content.startsWith('{')) {
@@ -57,25 +57,27 @@ export async function start(personal = false) {
         emit(JSON.stringify([{ title: topics[0].title, questions: questions.map((q) => q.number) }]))
         return
       }
-      emit(
-        JSON.stringify([
-          {
-            title: 'Сад Эпикура',
-            questions: [2, 5, 7],
-            category: 'Философия',
-            type: 'Обсуждение',
-            tags: ['Эпикур'],
-          },
-          {
-            title: 'Обмен по Modbus',
-            questions: [1, 3, 6],
-            category: 'Электроника',
-            type: 'Практика',
-            tags: ['Modbus', 'RS-485'],
-          },
-          { title: 'Линейная алгебра', questions: [4, 8, 9] },
-        ]),
-      )
+      const output = JSON.stringify([
+        {
+          title: 'Сад Эпикура',
+          questions: [2, 5, 7],
+          category: 'Философия',
+          type: 'Обсуждение',
+          tags: ['Эпикур'],
+        },
+        {
+          title: 'Обмен по Modbus',
+          questions: [1, 3, 6],
+          category: 'Электроника',
+          type: 'Практика',
+          tags: ['Modbus', 'RS-485'],
+        },
+        { title: 'Линейная алгебра', questions: [4, 8, 9] },
+      ])
+      const split = output.indexOf('},') + 1
+      emit(output.slice(0, split))
+      if (reflectionGate) await reflectionGate
+      emit(output.slice(split))
       return
     }
     if (limit === 384) {
@@ -162,6 +164,14 @@ export async function start(personal = false) {
     },
     end() {
       stream.finish()
+    },
+    pauseReflection() {
+      const { promise, resolve } = Promise.withResolvers()
+      reflectionGate = promise
+      return () => {
+        reflectionGate = undefined
+        resolve()
+      }
     },
     pauseIdea(n) {
       pauseAt = n

@@ -258,7 +258,7 @@ export default function ConversationMap({
               running={reflecting}
               setRunning={setReflecting}
               topics={themes?.groups}
-              remaining={themes?.remaining ?? 0}
+              remaining={themes?.remaining ?? graph.turns.length}
               lane={thematic ? pinned.lane : undefined}
               show={display}
               jump={(turn) => {

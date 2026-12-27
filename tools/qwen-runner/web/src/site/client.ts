@@ -1,6 +1,6 @@
 import { conversationRepository } from '../../../kepos/repository.mjs'
 import { browserStorage } from './storage'
-import { reflectionLimit, reflectionTokens } from '../../../kepos/reflection.mjs'
+import { reflectionLimit, reflectionProgress, reflectionTokens } from '../../../kepos/reflection.mjs'
 import { ideaLimit, ideaTokens } from '../../../kepos/ideas.mjs'
 import { readAnswer } from '../api/transport'
 import type { Model, OwnerApi, Routes } from '../api/owner'
@@ -45,18 +45,20 @@ export function siteClient() {
           throw Error('Операция доступна только в настольной версии Kepos.')
       }
     },
-    async reflect(data, signal) {
+    async reflect(data, signal, report) {
       const { id, model } = data
       const job = store.reflectionRequest(data)
       if (job.topics) return { topics: job.topics }
       if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
       const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      const progress = report ? reflectionProgress(job.pending, report) : undefined
       const response = await complete(local.config, model, job.messages!, abort, () => ({ id, turn: '' }), {
         tokens: reflectionTokens,
         characters: reflectionLimit,
       })
-      const { answer } = await readAnswer(response, () => {})
+      const { answer } = await readAnswer(response, progress ?? (() => {}))
       abort.throwIfAborted()
+      report?.({ phase: 'checking', total: job.pending! })
       return job.apply!(answer)
     },
     async ideas(data, signal) {

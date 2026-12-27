@@ -4,6 +4,30 @@ export const reflectionTokens = 1536
 export const reflectionLimit = 12000
 export const reflectionError = 'Не удалось распределить все вопросы по темам. Повторите рефлексию.'
 
+// Report only counts from complete topic objects. The final parse and save
+// still validate the entire partition. Never send partial model text to clients.
+export function reflectionProgress(total, report) {
+  let buffer = ''
+  let assigned = 0
+  report({ phase: 'waiting', total, assigned })
+  return (chunk) => {
+    if (!buffer) report({ phase: 'grouping', total, assigned })
+    buffer += chunk
+    if (!chunk.includes('}') || buffer.length > reflectionLimit) return
+    const prefix = buffer.trimStart().replace(/^```(?:json)?\s*/i, '')
+    try {
+      const partial = prefix.slice(0, prefix.lastIndexOf('}') + 1) + ']'
+      const groups = parseGroups(partial, total)
+      const count = groups.reduce((sum, group) => sum + group.numbers.length, 0)
+      if (count <= assigned) return
+      assigned = count
+    } catch {
+      return
+    }
+    report({ phase: 'grouping', total, assigned })
+  }
+}
+
 const kinds = [
   'Объяснение',
   'Сравнение',
@@ -62,7 +86,7 @@ export function reflectionLabels(topics) {
   })
 }
 
-function parse(raw, turns) {
+function parseGroups(raw, total) {
   const invalid = () => Error(reflectionError)
   if (raw.length > reflectionLimit) throw invalid()
   let groups
@@ -87,13 +111,19 @@ function parse(raw, turns) {
       throw invalid()
     names.add(title.toLowerCase())
     for (const n of numbers) {
-      if (!Number.isInteger(n) || n < 1 || n > turns.length || seen.has(n)) throw invalid()
+      if (!Number.isInteger(n) || n < 1 || n > total || seen.has(n)) throw invalid()
       seen.add(n)
     }
     numbers.sort((a, b) => a - b)
     return { title, numbers, ...classify(group) }
   })
-  if (seen.size !== turns.length) throw invalid()
+  return topics
+}
+
+function parse(raw, turns) {
+  const topics = parseGroups(raw, turns.length)
+  if (topics.reduce((sum, group) => sum + group.numbers.length, 0) !== turns.length)
+    throw Error(reflectionError)
   return topics
     .sort((a, b) => a.numbers[0] - b.numbers[0])
     .map(({ numbers, ...topic }) => ({
@@ -180,6 +210,7 @@ export function reflectionRequest(load, save, { id }) {
       '.'
     : ''
   return {
+    pending: pending.length,
     messages: [
       { role: 'system', content: instruction + extra },
       { role: 'user', content },

@@ -1548,7 +1548,18 @@ test('reflection is opt-in and preserves the original stem and selected question
   await page.click('#openMap')
   await page.getByRole('button', { name: 'Рефлексия', exact: true }).click()
   expect(calls).toHaveLength(0)
+  const resume = app.pauseReflection()
   await page.getByRole('button', { name: 'Разобрать по темам' }).click()
+  const progress = page.getByRole('progressbar', { name: 'Рефлексия' })
+  try {
+    await expect(progress).toHaveAttribute('aria-valuenow', '3')
+    await expect(progress).toHaveAttribute('aria-valuemax', '9')
+    await expect(page.locator('.reflect-setup')).toContainText('Распределено 3 из 9')
+    await expect(page.getByLabel('Перейти к теме')).toHaveCount(0)
+  } finally {
+    resume()
+  }
+  await expect(progress).toHaveCount(0)
   const choose = page.getByLabel('Перейти к теме')
   await expect(choose.locator('option')).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Всё разобрано' })).toBeDisabled()
@@ -2513,9 +2524,14 @@ test('history reflection can be stopped and retried without leaving a false indi
   const request = page.waitForRequest('**/reflect')
   await run.click()
   await request
+  const progress = page.getByRole('progressbar', { name: 'Рефлексия' })
+  await expect(progress).toBeVisible()
+  await expect(progress).not.toHaveAttribute('aria-valuenow')
+  await expect(page.locator('.reflection-time')).not.toHaveText('0:00')
   await expect(page.locator('#remove')).toBeDisabled()
   await expect(page.locator('#apply')).toBeDisabled()
   await page.locator('.chat-reflection button').click()
+  await expect(progress).toHaveCount(0)
   await expect(run).toBeEnabled()
   release()
   await expect(page.locator('.reflection-mark')).toHaveCount(0)

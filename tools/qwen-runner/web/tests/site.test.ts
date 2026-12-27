@@ -119,7 +119,16 @@ test('browser-only reflection keeps the derived topics in this tab and omits pri
     const answer = await site.api.send({ id, model, branch: 'root', question, allowMultiple: false }, signal)
     id = (await readAnswer(answer, () => {})).saved.id
   }
-  const { topics } = await site.api.reflect({ id, model, allowMultiple: false }, signal)
+  const progress: unknown[] = []
+  const { topics } = await site.api.reflect({ id, model, allowMultiple: false }, signal, (p) =>
+    progress.push(p),
+  )
+  assert.deepEqual(progress, [
+    { phase: 'waiting', total: 2, assigned: 0 },
+    { phase: 'grouping', total: 2, assigned: 0 },
+    { phase: 'grouping', total: 2, assigned: 2 },
+    { phase: 'checking', total: 2 },
+  ])
   assert.equal(topics[0].title, 'Античная философия')
   assert.equal(topics[0].turns.length, 2)
   assert.deepEqual((await site.api.call('/graph', { id, withThoughts: true })).topics, topics)

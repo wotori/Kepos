@@ -103,8 +103,17 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
       if(req.url==='/ideas'||req.url==='/reflect'){
-        const {status,body}=await runtime.analyze(req.url,data,controller.signal)
-        if(!res.destroyed)send(status,body)
+        // Keep ordinary JSON for older clients, cached results and preflight errors.
+        let emit
+        const report=req.url==='/reflect'&&data.progress===true ? progress=>{
+          if(res.destroyed)return
+          emit??=stream(res)
+          emit({progress})
+        } : undefined
+        const {status,body}=await runtime.analyze(req.url,data,controller.signal,report)
+        if(res.destroyed)return
+        if(emit){emit(body);res.end()}
+        else send(status,body)
         return
       }
       if(req.url==='/title'){

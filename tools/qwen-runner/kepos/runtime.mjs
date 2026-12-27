@@ -7,7 +7,7 @@ import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
-import {reflectionLimit,reflectionTokens,reflectionError} from './reflection.mjs'
+import {reflectionLimit,reflectionTokens,reflectionError,reflectionProgress} from './reflection.mjs'
 import {ideaLimit,ideaTokens} from './ideas.mjs'
 
 export function modelRuntime({chats,models,memory,generate,invite,discover,launcher}){
@@ -49,7 +49,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   }
 
   // Lower priority than foreground actions, including requests from another tab.
-  async function analyze(route,data,disconnected){
+  async function analyze(route,data,disconnected,report){
     const reflect=route==='/reflect'
     const {model,auto}=data
     if(typeof model!=='string'||!model||model.length>170||(reflect?auto:typeof data.turn!=='string'))return {status:400}
@@ -64,16 +64,20 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       if(auto&&!state.rows.some(row=>row.id===model))return {status:409}
       if(data.allowMultiple!==true&&needsConfirmation(state,model))return {status:412}
       signal.throwIfAborted()
+      const progress=reflect&&report?reflectionProgress(job.pending,report):null
       let raw=''
       await generate(model,job.messages,signal,chunk=>{
         signal.throwIfAborted()
         raw+=chunk
         if(raw.length>(reflect?reflectionLimit:ideaLimit))throw Error('limit')
+        progress?.(chunk)
       },reflect?reflectionTokens:ideaTokens)
       signal.throwIfAborted()
+      if(progress)report({phase:'checking',total:job.pending})
       return {status:200,body:job.apply(raw)}
     }catch(error){
-      if(cancel.signal.aborted)return {status:409}
+      if(cancel.signal.aborted)return reflect&&report?{status:409,body:{error:'Рефлексия прервана.'}}:{status:409}
+      if(reflect&&signal.aborted)return {status:200,body:{error:'Модель не успела завершить рефлексию. Попробуйте ещё раз.'}}
       if(error.message==='context'||error.message==='stale'||error.code==='ENOENT')throw error
       return {status:200,body:{error:reflect?reflectionError:'Не удалось извлечь тезисы с точными цитатами. Повторите попытку.'}}
     }finally{extracting=undefined}

@@ -236,3 +236,50 @@ test('imported partial topics append missing turns in conversation order and res
     before.turns.slice(0, 2).map((t) => t.id),
   )
 })
+
+test('reflection progress counts complete groups once, validates before saving and skips old questions', async (t) => {
+  const { dir, id, store, expected, add } = fixture(t)
+  let output = '```json\n' + raw + '\n```'
+  const app = conversationServer(
+    dir,
+    async (_model, _messages, _signal, emit) => {
+      for (const char of output) emit(char)
+    },
+    '',
+    { snapshot: async () => ({ rows: [] }) },
+  )
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    app.stop()
+    app.server.close()
+    app.server.closeAllConnections()
+  })
+  const { origin, hash } = new URL(app.url())
+  async function reflect() {
+    const response = await fetch(origin + '/reflect', {
+      method: 'POST',
+      headers: { Origin: origin, 'X-Session': hash.slice(1) },
+      body: JSON.stringify({ id, model: 'llama', progress: true }),
+    })
+    return (await response.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+  }
+  assert.deepEqual(await reflect(), [
+    { progress: { phase: 'waiting', total: 3, assigned: 0 } },
+    { progress: { phase: 'grouping', total: 3, assigned: 0 } },
+    { progress: { phase: 'grouping', total: 3, assigned: 1 } },
+    { progress: { phase: 'grouping', total: 3, assigned: 3 } },
+    { progress: { phase: 'checking', total: 3 } },
+    { topics: expected },
+  ])
+  assert.deepEqual(await reflect(), [{ topics: expected }])
+  add('New', id)
+  output = '[{"title":"X","questions":[1,1]}]'
+  const failed = await reflect()
+  assert.equal(failed[0].progress.total, 1)
+  assert.ok(failed.at(-1).error)
+  assert.ok(failed.every((event) => !event.progress?.assigned))
+  assert.deepEqual(store.graph(id, true).topics, expected)
+})
