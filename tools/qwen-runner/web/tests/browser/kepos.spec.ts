@@ -2004,3 +2004,115 @@ test('projects group conversations with their forks, filter the garden and remov
   await expect(page.locator('.tree')).toHaveCount(6)
   expect(app.calls).toHaveLength(2)
 })
+
+test('dragging the root moves the whole conversation, keeps the selected fork and draft, and supports unfiling the last chat', async ({
+  page,
+  app,
+}) => {
+  const file = seedPruning(app)
+  await enter(page, app.url)
+  for (const name of ['Физика', 'Электроника']) {
+    await page.click('.new-project')
+    await page.fill('#value', name)
+    await page.click('#apply')
+    await expect(page.locator('#action')).toHaveCount(0)
+  }
+  const folder = (name: string) =>
+    page.locator('.project').filter({ has: page.locator('.folder-name', { hasText: name }) })
+  const first = folder('Физика'),
+    second = folder('Электроника')
+  const root = page.locator('#sessions').getByRole('button', { name: 'Исходный чат', exact: true })
+  const fork = page.locator('#sessions').getByRole('button', { name: 'Подветка', exact: true })
+  await fork.click()
+  await expect(page).toHaveURL(/branch=b$/)
+  await expect(fork).toHaveAttribute('draggable', 'false')
+  await expect(root).toHaveAttribute('draggable', 'true')
+  await page.fill('#input', 'Мой черновик')
+  const moves: string[] = []
+  page.on('request', (req) => {
+    if (req.url().endsWith('/projects')) moves.push(req.postDataJSON().id)
+  })
+  await first.locator('.folder-name').click()
+  await root.dragTo(first.locator('.folder-name'))
+  await expect(first.locator('.tree')).toHaveCount(4)
+  await expect(page.locator('.project-badge')).toHaveText('Физика')
+  await root.dragTo(first.locator('.folder-name'))
+  await root.dragTo(second.locator('.folder-name'))
+  await expect(second.locator('.tree')).toHaveCount(4)
+  await expect(page.locator('.project-badge')).toHaveText('Электроника')
+  await expect(page.locator('#input')).toHaveValue('Мой черновик')
+  await expect(page).toHaveURL(/branch=b$/)
+  expect(moves).toHaveLength(2)
+  expect(JSON.parse(readFileSync(file, 'utf8')).project).toBe(moves[1])
+  await page.reload()
+  await expect(second.locator('.tree')).toHaveCount(4)
+  await root.dragTo(page.locator('#sessions .tag'))
+  await expect(page.locator('.project .tree')).toHaveCount(0)
+  await expect(page.locator('#sessions .tree')).toHaveCount(4)
+  await expect(page.locator('.project-badge')).toHaveCount(0)
+  expect(moves).toHaveLength(3)
+  expect(JSON.parse(readFileSync(file, 'utf8')).project).toBeUndefined()
+  expect(app.calls).toHaveLength(0)
+})
+
+test('drag during search reveals hidden projects, highlights only the destination and allows cancellation', async ({
+  page,
+  app,
+}) => {
+  app.seed(1, 'Математика')
+  await enter(page, app.url)
+  await page.click('.new-project')
+  await page.fill('#value', 'Учёба')
+  await page.click('#apply')
+  await page.fill('#search', 'Математика')
+  const root = page.locator('.tree .title')
+  const folder = page.locator('.folder-name')
+  await expect(folder).toHaveCount(0)
+  async function drag() {
+    const box = (await root.boundingBox())!
+    await page.mouse.move(box.x + 20, box.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 40, box.y + 10, { steps: 4 })
+    await expect(folder).toBeVisible()
+    const dest = (await folder.boundingBox())!
+    // A fast pass over the folder icon may only emit dragenter before release.
+    await page.mouse.move(dest.x + 34, dest.y + 16)
+    await expect(page.locator('.project')).toHaveAttribute('data-drop', 'over')
+  }
+  await drag()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(folder).toHaveCount(0)
+  await expect(page.locator('#search')).toHaveValue('Математика')
+  await drag()
+  await page.mouse.up()
+  await expect(page.locator('.project .title')).toHaveText('Математика')
+  await expect(page.locator('#search')).toHaveValue('')
+  await expect(page.locator('#feed article')).toHaveCount(0)
+  await root.click()
+  await expect(page.locator('#feed article.answer')).toHaveCount(1)
+})
+
+test('rejected project drops leave the original chat available for retry', async ({ page, app }) => {
+  const id = app.seed(1, 'Без изменений')
+  const file = join(app.dir, id + '.json')
+  const original = readFileSync(file, 'utf8')
+  await enter(page, app.url)
+  await page.click('.new-project')
+  await page.fill('#value', 'Работа')
+  await page.click('#apply')
+  const root = page.locator('#sessions .title')
+  const folder = page.locator('.folder-name')
+  await page.route(
+    '**/projects',
+    (route) => route.fulfill({ status: 400, json: { error: 'Проект недоступен' } }),
+    { times: 1 },
+  )
+  await root.dragTo(folder)
+  await expect(page.locator('#sessions [role="alert"]')).toHaveText('Проект недоступен')
+  await expect(page.locator('.project .tree')).toHaveCount(0)
+  expect(readFileSync(file, 'utf8')).toBe(original)
+  await root.dragTo(folder)
+  await expect(page.locator('.project .title')).toHaveText('Без изменений')
+  await expect(page.locator('#sessions [role="alert"]')).toHaveCount(0)
+})

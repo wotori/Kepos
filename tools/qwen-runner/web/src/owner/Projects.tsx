@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Project, Summary } from '../api/owner'
+import { describe } from '../api/transport'
 import type { Actions } from './Editor'
 import './projects.css'
 
@@ -38,11 +39,15 @@ type Props = {
   query: string
   busy: boolean
   manage: Actions['project']
+  move: (chat: string, project: string) => Promise<unknown>
   fresh: (project: string) => void
   clear: () => void
   render: (chat: Summary) => ReactNode
 }
 
+// The browser drag payload is only a marker. Conversation IDs and titles
+// never leave this sidebar, and other tabs cannot initiate a move here.
+const dragType = 'application/x-kepos-chat'
 const batch = 60
 function Rows({ rows, active, render }: Pick<Props, 'active' | 'render'> & { rows: Summary[] }) {
   const [limit, setLimit] = useState(batch)
@@ -69,6 +74,7 @@ export function ProjectList({
   query,
   busy,
   manage,
+  move,
   fresh,
   clear,
   render,
@@ -76,6 +82,58 @@ export function ProjectList({
   const pattern = query.trim().toLowerCase()
   const [expanded, setExpanded] = useState(new Set<string>())
   const list = useRef<HTMLElement>(null)
+  const [drag, setDrag] = useState<Summary>()
+  const [over, setOver] = useState<string>()
+  const [moving, setMoving] = useState(false)
+  const [error, setError] = useState('')
+  function start(event: DragEvent<HTMLElement>) {
+    const id = (event.target as HTMLElement).dataset.chat
+    if (!id) return
+    const source = chats.find((c) => c.id === id)
+    if (busy || moving || !source) return event.preventDefault()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(dragType, 'move')
+    setError('')
+    setDrag(source)
+  }
+  function end() {
+    setDrag(undefined)
+    setOver(undefined)
+  }
+  function destination(id: string) {
+    if (!drag || busy || (drag.project ?? '') === id) return {}
+    const source = drag.id
+    function highlight(event: DragEvent<HTMLElement>) {
+      if (!event.dataTransfer.types.includes(dragType)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      setOver(id)
+    }
+    return {
+      'data-drop': over === id ? 'over' : 'ready',
+      onDragEnter: highlight,
+      onDragOver: highlight,
+      onDragLeave(event: DragEvent<HTMLElement>) {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+        setOver((old) => (old === id ? undefined : old))
+      },
+      async onDrop(event: DragEvent<HTMLElement>) {
+        if (event.dataTransfer.getData(dragType) !== 'move') return
+        event.preventDefault()
+        end()
+        setMoving(true)
+        try {
+          await move(source, id)
+          if (id) expand(id)
+          if (pattern) clear()
+        } catch (cause) {
+          setError(describe(cause))
+        } finally {
+          setMoving(false)
+        }
+      },
+    }
+  }
   const { groups, current } = useMemo(() => {
     const folders = new Map(projects.map((p) => [p.id, p.name.toLowerCase()]))
     const groups = new Map<string, Summary[]>([['', []]])
@@ -108,8 +166,10 @@ export function ProjectList({
       list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, branch, current, open, pattern])
   const other = groups.get('')!
+  const emptyTarget = !pattern && !other.length && projects.length > 0 && chats.length > 0
   return (
-    <nav id="sessions" ref={list} aria-label="Беседы">
+    <nav id="sessions" ref={list} aria-label="Беседы" onDragStart={start} onDragEnd={end} aria-busy={moving}>
+      {error && <p role="alert">{error}</p>}
       <button
         className="new-project"
         disabled={busy}
@@ -125,10 +185,10 @@ export function ProjectList({
       </button>
       {projects.map((p) => {
         const rows = groups.get(p.id)
-        if (!rows) return null
-        const show = !!pattern || expanded.has(p.id)
+        if (!rows && !drag) return null
+        const show = rows && (!!pattern || expanded.has(p.id))
         return (
-          <section className="project" key={p.id}>
+          <section className="project" key={p.id} {...destination(p.id)}>
             <div className="project-row">
               <button
                 className="folder-name"
@@ -149,7 +209,7 @@ export function ProjectList({
                 </svg>
                 <FolderIcon />
                 <span>{p.name}</span>
-                <small>{rows.length}</small>
+                <small>{rows?.length}</small>
               </button>
               <button
                 disabled={busy}
@@ -185,12 +245,12 @@ export function ProjectList({
           </section>
         )
       })}
-      {other.length > 0 && (
-        <>
-          <div className="tag">{projects.length ? 'БЕЗ ПРОЕКТА' : 'ИСТОРИЯ'}</div>
-          <Rows key={pattern} rows={other} {...{ active, render }} />
-        </>
+      {(other.length > 0 || emptyTarget || !!drag?.project) && (
+        <div className="tag" data-empty={emptyTarget || undefined} {...destination('')}>
+          {projects.length ? 'Без проекта' : 'История'}
+        </div>
       )}
+      <Rows key={pattern} rows={other} {...{ active, render }} />
       {!other.length && groups.size === 1 && (
         <p>{pattern ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>
       )}

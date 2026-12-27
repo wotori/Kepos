@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.55.0 — 2026-12-27
+
+- Drag a conversation by its title to a project or back to **Без проекта** in the Kepos sidebar. Search reveals hidden destinations during a drag. Escape cancels the move. All forks move together and the active branch and draft stay open. The existing move menu remains available.
+
 ## 0.54.0 — 2026-12-27
 
 - Organize Kepos conversations into projects. Create chats from a folder, move entire conversations with their forks, search across folders, and filter the 2D and 3D garden. Removing a project returns its chats to general history. Project metadata stays out of model prompts and exported trees. Standalone Web keeps projects only in the current tab.

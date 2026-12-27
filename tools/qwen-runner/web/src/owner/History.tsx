@@ -9,13 +9,14 @@ import type { Actions } from './Editor'
 
 type TreeProps = {
   summary: Summary
+  canDrag: boolean
   active?: string
   busy: boolean
   actions: Actions
   open: (target: Target) => void
 }
 
-const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreeProps) {
+const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open }: TreeProps) {
   const [collapsed, set] = useState(new Set<string>())
   const { id, branches, label } = summary
   const { children, byId } = useMemo(() => navigationTree(branches), [branches])
@@ -60,6 +61,8 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
           ) : null}
           <button
             className="title"
+            draggable={canDrag && depth === 0}
+            data-chat={canDrag && depth === 0 ? id : undefined}
             title={originalTitle || title}
             aria-current={active === branch || undefined}
             disabled={busy && active === undefined}
@@ -213,10 +216,12 @@ export const History = memo(function History({
         active={id}
         busy={tree.busy}
         manage={tree.actions.project}
+        move={(chat, id) => threads.changeProject({ action: 'move', id, chat })}
         render={(summary) => (
           <Tree
             key={summary.id}
             summary={summary}
+            canDrag={projects.length > 0 && !tree.busy}
             active={summary.id === id ? branch : undefined}
             {...tree}
           />

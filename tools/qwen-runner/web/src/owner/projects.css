@@ -1,5 +1,6 @@
 #sessions .tag {
   margin: 17px 8px 7px;
+  text-transform: uppercase;
 }
 #sessions .new-project,
 .project-row,
@@ -106,4 +107,30 @@ body.reading .project-badge {
   margin-right: 12px;
   font-size: 13px;
   text-overflow: ellipsis;
+}
+
+#sessions .title[draggable='true'] {
+  cursor: grab;
+}
+#sessions .title[draggable='true']:active {
+  cursor: grabbing;
+}
+#sessions .tag[data-empty],
+#sessions .tag[data-drop] {
+  padding: 10px 8px;
+  margin-inline: 0;
+  border-radius: 8px;
+  outline: 1px dashed var(--soft);
+  outline-offset: -1px;
+}
+.project[data-drop='over'],
+#sessions .tag[data-drop='over'] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.project[data-drop='over'] .folder-name {
+  color: var(--accent);
 }
