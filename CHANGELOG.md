@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.0 — 2026-12-27
+
+- Idea extraction on the conversation map shows elapsed time and a progress bar for the selected answer, branch or conversation. The counter includes previously saved results and stays visible when the controls are collapsed.
+- The extraction panel has more space between the heading, branch selector, instructions and automatic extraction option on desktop and mobile.
+
 ## 0.77.0 — 2026-12-27
 
 - The sidebar keeps all conversations in one timeline, grouped by local start date with a time under each chat. Older estimated dates carry an ≈. Renaming, replying and changing projects preserve the original order.

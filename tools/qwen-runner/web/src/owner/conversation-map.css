@@ -262,6 +262,7 @@
 }
 
 .idea-controls {
+  --idea-inset: 18px;
   position: relative;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
@@ -274,17 +275,28 @@
   background: transparent;
   color: var(--dim);
   font: 13px/1.5 var(--mono);
-  padding: 12px 22px;
+  padding: 12px var(--idea-inset);
   border: none;
   border-radius: 0;
 }
 .idea-toggle[aria-expanded='true'] {
   color: var(--accent);
 }
+.idea-controls .analysis-progress {
+  padding: 10px var(--idea-inset) 12px;
+}
 .idea-settings {
-  padding: 0 16px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px var(--idea-inset) 16px;
   overflow: auto;
-  max-height: min(26dvh, 250px);
+  max-height: min(32dvh, 270px);
+  border-top: 1px solid var(--line);
+}
+.analysis-progress + .idea-settings {
+  border-top: 0;
+  padding-top: 2px;
 }
 .idea-settings p,
 .idea-settings label {
@@ -299,6 +311,7 @@
   gap: 8px;
 }
 .idea-settings input {
+  margin: 3px 0 0;
   min-width: 0;
   flex: none;
   width: auto;
@@ -306,12 +319,17 @@
 }
 .idea-run {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 .idea-run select {
   min-width: 0;
   flex: 1;
   text-overflow: ellipsis;
+}
+.idea-run select:disabled {
+  opacity: 1;
+  color: var(--dim);
+  -webkit-text-fill-color: currentColor;
 }
 .idea-run button,
 .idea-run select {
@@ -362,15 +380,22 @@
   white-space: pre-wrap;
 }
 @media (max-width: 760px) {
+  .idea-controls {
+    --idea-inset: 14px;
+  }
   .idea-toggle {
-    padding: 6px 12px;
+    padding-block: 7px;
+  }
+  .idea-controls .analysis-progress {
+    padding-block: 4px 10px;
   }
   .idea-controls:has([aria-expanded='true']) .idea-settings {
     position: absolute;
     inset: auto 0 100%;
     background: var(--panel);
     border-block: 1px solid var(--line);
-    padding-top: 12px;
+    padding-block: 14px;
+    max-height: min(40dvh, 270px);
     z-index: 2;
   }
 }

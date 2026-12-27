@@ -1,0 +1,65 @@
+.analysis-progress {
+  flex: 1;
+  min-width: 0;
+}
+.analysis-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.analysis-time {
+  flex: none;
+  color: var(--dim);
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.analysis-track {
+  overflow: hidden;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.analysis-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 240ms ease-out;
+}
+.analysis-track:not([aria-valuenow]) > div {
+  width: 35%;
+  animation: analysis-sweep 1.35s ease-in-out infinite alternate;
+}
+@keyframes analysis-sweep {
+  to {
+    transform: translateX(185%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .analysis-track > div {
+    transition: none;
+  }
+  .analysis-track:not([aria-valuenow]) > div {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
+/* Activity while the first answer is in flight, without inventing a percentage. */
+.analysis-track[aria-valuenow='0'] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--line));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .analysis-track[aria-valuenow='0'] {
+    animation: analysis-pulse 1.15s ease-in-out infinite alternate;
+  }
+}
+@keyframes analysis-pulse {
+  to {
+    opacity: 0.4;
+  }
+}

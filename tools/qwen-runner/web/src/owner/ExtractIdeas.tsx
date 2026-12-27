@@ -1,3 +1,4 @@
+import { AnalysisProgress } from './AnalysisProgress'
 import { useEffect, useRef, useState } from 'react'
 import type { GraphData, Idea, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
@@ -33,7 +34,7 @@ export function ExtractIdeas({
   const [open, show] = useState(false)
   const [scope, choose] = useState('branch')
   const [message, report] = useState('')
-  const [progress, update] = useState('')
+  const [batch, setBatch] = useState<{ target: string; title: string }>()
   const task = useRef<AbortController | undefined>(undefined)
   useEffect(
     () => () => {
@@ -42,10 +43,11 @@ export function ExtractIdeas({
     },
     [],
   )
-  // The collapsed control summarizes the whole chat. The panel below
-  // counts only the chosen scope, including completed empty extractions.
+  // A click elsewhere on the map must not change the scope of an active run.
+  // Count only saved answers, including those with an empty list of ideas.
   const totalDone = graph.turns.filter((t) => t.analyzed).length
-  const target = scope === 'one' ? selected.id : scope === 'branch' ? selected.branch : 'all'
+  const target =
+    batch?.target ?? (scope === 'one' ? selected.id : scope === 'branch' ? selected.branch : 'all')
   const answers = graph.turns.filter(
     (t) => scope === 'all' || (scope === 'one' ? t.id === target : t.branch === target),
   )
@@ -58,16 +60,14 @@ export function ExtractIdeas({
     const controller = new AbortController()
     task.current = controller
     setExtracting(true)
-    let complete = 0
+    setBatch({ target, title: selected.title })
     report('')
     try {
       for (const turn of pending) {
         controller.signal.throwIfAborted()
-        update(complete + 1 + ' / ' + pending.length)
         const { ideas } = await api.ideas({ id, turn: turn.id, model, allowMultiple }, controller.signal)
         controller.signal.throwIfAborted()
         save(turn.id, ideas)
-        complete++
       }
     } catch (error) {
       if (!task.current) return
@@ -81,7 +81,7 @@ export function ExtractIdeas({
       if (task.current === controller) {
         task.current = undefined
         setExtracting(false)
-        update('')
+        setBatch(undefined)
       }
     }
   }
@@ -89,28 +89,38 @@ export function ExtractIdeas({
     <div className="idea-controls">
       <button className="idea-toggle" aria-expanded={open} onClick={() => show(!open)}>
         <span>
-          {totalDone === graph.turns.length
-            ? 'Тезисы · готово ✓'
-            : totalDone
-              ? 'Тезисы · ' + totalDone + ' из ' + graph.turns.length
-              : 'Извлечь тезисы'}
+          {batch
+            ? 'Извлекаю тезисы'
+            : totalDone === graph.turns.length
+              ? 'Тезисы · готово ✓'
+              : totalDone
+                ? 'Тезисы · ' + totalDone + ' из ' + graph.turns.length
+                : 'Извлечь тезисы'}
         </span>
-        <span>{progress || (occupied ? 'Занято' : open ? '−' : '＋')}</span>
+        <span>{!batch && occupied ? 'Занято' : open ? '−' : '＋'}</span>
       </button>
+      {batch && (
+        <AnalysisProgress
+          name="Извлечение тезисов"
+          label={'Обработано ' + done + ' из ' + answers.length}
+          completed={done}
+          total={answers.length}
+        />
+      )}
       {open && (
         <div className="idea-settings">
           <div className="idea-run">
             <select
               aria-label="Из каких ответов извлечь тезисы"
               value={scope}
-              disabled={!!progress}
+              disabled={!!batch}
               onChange={(e) => choose(e.target.value)}
             >
               <option value="one">Этот ответ</option>
-              <option value="branch">Ветка · {selected.title}</option>
+              <option value="branch">Ветка · {batch?.title ?? selected.title}</option>
               <option value="all">Вся беседа</option>
             </select>
-            {progress ? (
+            {batch ? (
               <button onClick={() => task.current?.abort()}>Стоп</button>
             ) : (
               <button
@@ -126,9 +136,9 @@ export function ExtractIdeas({
               </button>
             )}
           </div>
-          <p role="status">
-            {progress ? (
-              'Ответ ' + progress + '. Закрытие карты остановит разбор.'
+          <p role={batch ? undefined : 'status'}>
+            {batch ? (
+              'Закрытие карты остановит разбор. Готовые тезисы сохранятся.'
             ) : !answers.length ? (
               'В этой ветке пока нет ответов.'
             ) : (
@@ -151,7 +161,7 @@ export function ExtractIdeas({
           {auto !== undefined && (
             <label>
               <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />{' '}
-              Автоматически для новых ответов в этой вкладке, когда модель свободна
+              Автоматически разбирать новые ответы в этой вкладке, когда модель свободна
             </label>
           )}
         </div>

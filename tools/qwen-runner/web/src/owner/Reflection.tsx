@@ -1,3 +1,4 @@
+import { AnalysisProgress } from './AnalysisProgress'
 import { useEffect, useRef, useState } from 'react'
 import type { OwnerApi, ReflectionProgress, Topic } from '../api/owner'
 import { describe } from '../api/transport'
@@ -36,36 +37,19 @@ export function ReflectionMeter({
   remaining: number
   stop: () => void
 }) {
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const start = performance.now()
-    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
   const phase = progress?.phase ?? 'waiting'
   const total = progress?.total ?? remaining
   const count = progress?.phase === 'grouping' && progress.assigned ? progress.assigned : undefined
   const label = count ? 'Распределено ' + count + ' из ' + total : phases[phase]
   return (
     <>
-      <div className="reflection-progress">
-        <div className="reflection-caption">
-          <span role="status">{label}</span>
-          <span className="reflection-time">
-            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-          </span>
-        </div>
-        <div
-          className="reflection-track"
-          role="progressbar"
-          aria-label="Рефлексия"
-          aria-valuetext={count ? label : label + '. Вопросов: ' + total}
-          aria-valuenow={count}
-          aria-valuemax={count ? total : undefined}
-        >
-          <div style={{ width: count ? (count / total) * 100 + '%' : undefined }} />
-        </div>
-      </div>
+      <AnalysisProgress
+        name="Рефлексия"
+        label={label}
+        completed={count}
+        total={total}
+        description={count ? label : label + '. Вопросов: ' + total}
+      />
       <button disabled={phase === 'refreshing'} onClick={stop}>
         Стоп
       </button>
