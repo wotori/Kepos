@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.2 — 2026-12-27
+
+- Shorten the stems of extracted ideas in the 3D **Линии** view to 42% of their previous length. Keep note stems, question positions and camera framing unchanged.
+
 ## 0.47.1 — 2026-12-27
 
 - Show extraction progress for the conversation and the selected scope. Completed answers, including those with zero ideas, show a disabled **Готово ✓**. **Продолжить** processes only outstanding replies.

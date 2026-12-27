@@ -2,6 +2,19 @@ import type { Shoot } from '../state/graph'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import { orbit, type Position } from './treeCamera'
 
+// Scale about the attachment point in world space. Keep the original
+// framing so shortening model stems never zooms in on the rest of the tree.
+function compactIdea([root, a, b, tip]: Spline): Spline {
+  const [x, y, z] = root
+  const scale = 0.42
+  const closer = ([u, v, w]: Point3): Point3 => [
+    x + (u - x) * scale,
+    y + (v - y) * scale,
+    z + (w - z) * scale,
+  ]
+  return [root, closer(a), closer(b), closer(tip)]
+}
+
 // A small reference plane makes the camera angle visible even for one question.
 function base(radius: number) {
   function ring(r: number): Point3[] {
@@ -43,10 +56,10 @@ export function attachView(
     node: leaves[i],
     topic: leaves[i].querySelector<SVGTextElement>('.topic-tip'),
     hit: strokes[i],
-    ideas: petioles.map((petiole) => {
+    ideas: petioles.map((petiole, index) => {
       const item = thoughts[next++]
       return {
-        petiole,
+        petiole: step.ideas?.[index]?.kind === 'model' ? compactIdea(petiole) : petiole,
         item,
         stalk: item.querySelector<SVGPathElement>('.idea-stalk')!,
         tip: item.querySelector<SVGGElement>('.idea-tip')!,
@@ -204,7 +217,7 @@ export function attachView(
     ...camera,
     grow,
     reveal: (i: number, idea?: number) =>
-      camera.reveal(idea === undefined ? shoots[i].leaf : shoots[i].petioles[idea][3]),
+      camera.reveal(idea === undefined ? shoots[i].leaf : layers[i].ideas[idea].petiole[3]),
     dispose() {
       stop()
       camera.dispose()

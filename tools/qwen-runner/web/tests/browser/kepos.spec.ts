@@ -1428,3 +1428,42 @@ test('saved ideas and empty results stay complete when switching scope, reopenin
   await expect(run).toBeDisabled()
   expect(app.ideas).toHaveLength(1)
 })
+
+test('model ideas use shorter stems than notes at the same anchor without shifting the tree', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(3)
+  const file = join(app.dir, id + '.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page, app.url)
+  await page.locator('.tree .title').click()
+  async function measure() {
+    await page.click('#openMap')
+    await page.getByRole('button', { name: 'Дерево 3D' }).click()
+    const path = page.locator('.idea-stalk[d]')
+    await expect(path).toHaveCount(1)
+    return path.evaluate((p: SVGPathElement) => {
+      const start = p.getPointAtLength(0)
+      return {
+        x: start.x,
+        y: start.y,
+        length: p.getTotalLength(),
+        stem: document.querySelector('.tree-lines path')!.getAttribute('d'),
+      }
+    })
+  }
+  const note = await measure()
+  await page.keyboard.press('Escape')
+  data.notes = []
+  data.turns[0].ideas = [{ quote: 'Разберём', start: 0, text: 'Первый тезис' }]
+  writeFileSync(file, JSON.stringify(data))
+  const model = await measure()
+  expect(model.stem).toBe(note.stem)
+  expect(model.x).toBeCloseTo(note.x, 1)
+  expect(model.y).toBeCloseTo(note.y, 1)
+  expect(model.length / note.length).toBeCloseTo(0.42, 2)
+  await page.locator('.idea-target').click()
+  await expect(page.locator('.idea-quote')).toHaveText('Разберём')
+})
