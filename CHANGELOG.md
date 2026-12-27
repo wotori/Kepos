@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.68.2 — 2026-12-27
+
+- Keep the selection menu open when the last scroll event from a streamed answer arrives after you have selected a passage. Moving the feed still dismisses the menu.
+
 ## 0.68.1 — 2026-12-27
 
 - Kepos shows when the model is preparing a reply, then displays a live cursor as text arrives. New lines follow the bottom of the chat until you scroll back or select text.

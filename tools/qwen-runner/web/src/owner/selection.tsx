@@ -56,6 +56,7 @@ function readSelection(feed: HTMLElement) {
     anchor,
     host,
     trimmed: quote,
+    scrollTop: feed.scrollTop,
     style: {
       top: Math.max(5, Math.min(innerHeight - 52, rect.top > 60 ? rect.top - 52 : rect.bottom + 6)),
       left: Math.min(innerWidth - 298, Math.max(5, rect.left + rect.width / 2 - 100)),
@@ -73,7 +74,9 @@ export function SelectionMenu({
   useEffect(() => {
     const host = feed.current!
     const select = () => set(readSelection(host))
-    const clear = () => set(undefined)
+    // Following the last token can queue a scroll event before the reader
+    // selects text. Dismiss only if the viewport moved since that selection.
+    const clear = () => set((current) => (current?.scrollTop === host.scrollTop ? current : undefined))
     document.addEventListener('selectionchange', select)
     host.addEventListener('scroll', clear)
     return () => {

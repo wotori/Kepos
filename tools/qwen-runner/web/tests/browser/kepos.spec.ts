@@ -832,7 +832,10 @@ test('idea leaves preserve private notes, cite rendered text and fork from an in
   await enter(page, app.url)
   await ask(page, 'Modbus')
   await saved(page)
+  await page.locator('.answer strong').scrollIntoViewIfNeeded()
   await select(page, '.answer strong')
+  // An already applied scroll may report after selectionchange.
+  await page.locator('#feed').dispatchEvent('scroll')
   await page.click('#remember')
   await expect(page.locator('#count')).toHaveText('1')
   await ask(page, 'Регистры')
