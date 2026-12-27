@@ -1,3 +1,4 @@
+import { requestedFile } from '../../../kepos/file-request.mjs'
 import { FileTool, FileDialog } from './Workspace'
 import { WriteCode, type Snippet } from '../markdown/CodeBlock'
 import { useVoiceSupport, Voice } from './Voice'
@@ -139,6 +140,18 @@ function Kepos({ credential }: { credential: string }) {
   )
   const { model, select, restore, models, allowMultiple } = hub
   const actions = useActions(threads, editor, notebook, model, allowMultiple)
+  function sendMessage() {
+    const state = threads.snapshot()
+    if (localFiles && model && !state.busy) {
+      const name = requestedFile(state.draft)
+      if (name && state.file && name !== state.file.name) {
+        threads.notice('Для создания ' + name + ' отключите текущий файл кнопкой ×.')
+        return
+      }
+      if (name && !state.file) threads.attach({ name, version: null, source: null })
+    }
+    void threads.send({ model, allowMultiple })
+  }
   const visuals = useMemo(
     () => ({
       plot: (expression: string) => setPanel({ mode: 'slope', expression }),
@@ -363,7 +376,7 @@ function Kepos({ credential }: { credential: string }) {
                   if (state.revision !== revision || state.draft || state.busy) return
                   if (send) {
                     threads.type(text)
-                    void threads.send({ model, allowMultiple })
+                    sendMessage()
                   } else threads.prefill(text)
                 }}
               />
@@ -379,9 +392,7 @@ function Kepos({ credential }: { credential: string }) {
           setReplyLength={threads.setReplyLength}
           value={draft}
           change={threads.type}
-          send={() => {
-            void threads.send({ model, allowMultiple })
-          }}
+          send={sendMessage}
           stop={threads.stop}
           notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
           sendDisabled={!model}

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import { CopyCode } from '../components/CopyAnswer'
 
-export type Snippet = { source: string; language: string }
+export type Snippet = { source: string; language: string; turn?: string }
 export const WriteCode = createContext<((snippet: Snippet) => void) | undefined>(undefined)
 
 export function CodeBlock({ source, language }: { source: string; language: string }) {
@@ -16,7 +16,13 @@ export function CodeBlock({ source, language }: { source: string; language: stri
             className="write-code"
             title="Сохранить код в файл"
             aria-label="Сохранить код в файл"
-            onClick={() => write({ source, language })}
+            onClick={(event) =>
+              write({
+                source,
+                language,
+                turn: event.currentTarget.closest<HTMLElement>('.content')?.dataset.at,
+              })
+            }
           />
         )}
         <CopyCode text={source} />

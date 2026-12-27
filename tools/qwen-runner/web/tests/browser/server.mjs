@@ -97,7 +97,11 @@ export async function start(personal = false) {
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
     if (messages[0].content.startsWith('Ты помогаешь редактировать один локальный файл')) {
-      const { source } = JSON.parse(request)
+      const { source, file } = JSON.parse(request)
+      if (file.endsWith('.py')) {
+        emit('```python\n' + (source === null ? 'print(1)' : 'print(2)') + '\n```')
+        return
+      }
       emit('Готово.\n```js\n' + (source === null ? 'const a = 1' : 'const a = 3') + '\n```')
       return
     }
@@ -139,6 +143,7 @@ export async function start(personal = false) {
     (args) => inviteGuest({ ...args, models, network, qr: async () => '' }),
     models,
     access,
+    dir, // isolate ~/ destinations inside the test fixture
   )
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
   const db = sqliteRepository(dir)

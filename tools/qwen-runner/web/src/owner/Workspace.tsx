@@ -1,3 +1,4 @@
+import { requestedFile } from '../../../kepos/file-request.mjs'
 import { useEffect, useState } from 'react'
 import { Modal } from '../components/Modal'
 import type { WorkingFile, Target } from '../api/owner'
@@ -63,7 +64,7 @@ export function FileTool({
     )
   return (
     <div className="file-chip">
-      <button type="button" onClick={open} disabled={busy} title="Открыть файл этой ветки">
+      <button type="button" onClick={open} disabled={busy} title={file.name}>
         <strong>{file.name}</strong>
         <span>{file.proposal ? 'Проверить изменения' : file.version ? 'Файл подключён' : 'Новый файл'}</span>
       </button>
@@ -82,9 +83,12 @@ export function FileTool({
 
 type Props = { target: Target; threads: Threads; file?: WorkingFile; snippet?: Snippet; close: () => void }
 export function FileDialog({ target, threads, file, snippet, close }: Props) {
-  const [name, rename] = useState<string>(
-    file?.name ?? filenames.get(snippet?.language ?? '') ?? (snippet ? 'example.txt' : 'index.html'),
-  )
+  const [name, rename] = useState<string>(() => {
+    if (file) return file.name
+    if (!snippet) return 'index.html'
+    const question = threads.snapshot().chat.turns.find((turn) => turn.id === snippet.turn)?.question
+    return (question && requestedFile(question)) || filenames.get(snippet.language) || 'example.txt'
+  })
   const [current, select] = useState(file)
   const [names, list] = useState<string[]>([])
   const [path, setPath] = useState('')
@@ -97,6 +101,8 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
   const source = saved ? undefined : (snippet?.source ?? current?.proposal)
   const changed = source !== undefined
   const existing = current?.version != null
+  const filename = existing ? current!.name : name.trim()
+  const home = filename.startsWith('~/')
   useEffect(() => {
     if (!id) return
     let cancelled = false
@@ -143,13 +149,13 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
   }
   function apply() {
     void run(async () => {
-      const filename = existing ? current!.name : name.trim()
       const result = changed
         ? await api.call('/files', {
             id,
             branch,
             action: 'save',
             confirm: true,
+            confirmHome: home ? filename : undefined,
             name: filename,
             version: current?.version ?? null,
             source,
@@ -191,10 +197,12 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             {changed
               ? existing
                 ? 'После сохранения этот вариант заменит содержимое файла. Сравните обе версии ниже.'
-                : 'Проверьте текст и укажите имя. Файл появится в папке этой ветки, когда вы нажмёте «Создать файл».'
+                : home
+                  ? 'Проверьте код перед записью в домашнюю папку. Если такое имя уже занято, Kepos ничего не заменит.'
+                  : 'Проверьте код и имя. Для домашней папки укажите ~/имя.py, для папки ветки — только имя.'
               : existing
                 ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
-                : 'Укажите имя файла, затем напишите в чате, что в нём должно быть. Модель предложит содержимое, а вы решите, сохранять ли его.'}
+                : 'Укажите имя файла или напишите прямо в чате «Создай файл ~/example.py». Модель предложит содержимое, а вы решите, сохранять ли его.'}
           </p>
           {!changed && !existing && (
             <div className="file-example">
@@ -210,8 +218,9 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
               подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
             </p>
             <p>
-              Файл хранится на компьютере в папке ветки и останется после удаления чата. Запись требует вашего
-              подтверждения. Kepos не запускает код.
+              Без пути файл хранится в папке ветки. Путь ~/имя.py создаёт новый файл в домашней папке без
+              вложенных папок. Такой файл можно редактировать до перезапуска сервера. Файлы остаются на диске
+              после удаления чата. Kepos не запускает код.
             </p>
           </details>
         </>
@@ -239,7 +248,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             aria-label="Имя нового файла"
             value={name}
             onFocus={(e) => e.currentTarget.select()}
-            maxLength={96}
+            maxLength={98}
             disabled={busy}
             onChange={(e) => rename(e.target.value)}
           />
@@ -256,14 +265,18 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
         </div>
       )}
       {(changed || existing) && <pre>{original || !changed ? current?.source : source}</pre>}
-      {path && (
+      {path && !home && (
         <details>
           <summary>Папка ветки</summary>
           <small>{path}</small>
         </details>
       )}
       {saved && (
-        <p role="status">Можно вернуться в чат и описать, что исправить. Модель получит свежую версию.</p>
+        <p role="status">
+          {home
+            ? 'Файл в домашней папке. До перезапуска сервера можно продолжать правки в этой ветке.'
+            : 'Можно вернуться в чат и описать, что исправить. Модель получит свежую версию.'}
+        </p>
       )}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
@@ -272,7 +285,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await api.call('/files', { id, branch, action: 'show' })
+                await api.call('/files', { id, branch, action: 'show', name: filename })
               })
             }
           >
@@ -308,7 +321,9 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             {changed
               ? existing
                 ? 'Сохранить изменения'
-                : 'Создать файл'
+                : home
+                  ? 'Создать в домашней папке'
+                  : 'Создать файл'
               : existing
                 ? 'Подключить файл'
                 : 'Продолжить в чате'}

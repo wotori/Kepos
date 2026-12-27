@@ -30,7 +30,7 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir()) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
@@ -39,7 +39,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
-  const files=remote?null:workspace(dir,chats)
+  const files=remote?null:workspace(dir,chats,home)
   const runtime=modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,stop,occupied}=runtime
   const server=createServer(async(req,res)=>{

@@ -66,9 +66,9 @@ On macOS a matching configured Qwen launcher (`~/Library/Application Support/Qwe
 
 ## Editing a file in a local chat
 
-In `make kepos`, use **Файл** beside the input to name a file or **В файл** on a completed code block. Review and confirm the write. Keep the file connected and describe the next change or paste an error. Kepos rereads the file before each request and checks for conflicting edits when saving. Use **Показать папку** to locate it. Disconnect with **×**. Reconnect from the branch file list after reloading the page.
+In `make kepos`, ask “Create a file ~/example.py with a countdown timer” to start a draft. Use **Файл** to select a name manually or **В файл** on a completed code block. Review and confirm the write. Keep the file connected and describe the next change or paste an error. Kepos rereads the file before each request and checks for conflicting edits when saving. Use **Показать папку** to locate it. Disconnect with **×**. Reconnect from the branch file list after reloading the page.
 
-The workspace accepts one UTF-8 file at a time, up to 16,384 characters. Files remain in `conversations/files/<chat>/<branch>/` after chat deletion. The local owner is the only client with file access. Kepos does not execute the generated code.
+The workspace accepts one UTF-8 file at a time, up to 16,384 characters. A bare name goes to `conversations/files/<chat>/<branch>/`. The `~/` prefix creates a new file directly in the home folder, with no subdirectories or replacement of existing files. Only the creating branch can edit that home file during the current server run. Files survive chat deletion. The local owner is the only client with file access. Kepos does not execute the generated code.
 
 ## Kepos on a Linux desktop
 

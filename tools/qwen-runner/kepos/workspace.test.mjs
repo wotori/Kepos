@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { workspace } from './workspace.mjs'
@@ -111,4 +120,66 @@ test('a branch reads only its own disk version and never runs the source or writ
   assert.equal(readFileSync(filePath, 'utf8'), '// external edit')
   assert.ok(files.request({ ...create, version: file.version }).error)
   assert.equal(files.request({ ...create, version: snapshot.version }).file.source, create.source)
+})
+
+test('home creation requires a confirmed basename and never opens unrelated files', (t) => {
+  const { dir, chats, create, target, turn } = setup(t)
+  const home = mkdtempSync(join(dir, 'home-'))
+  const files = workspace(dir, chats, home)
+  const name = '~/example.py'
+  const path = join(home, 'example.py')
+  const data = { ...create, name, confirmHome: name, source: 'print(1)' }
+  assert.ok(files.request({ ...data, confirmHome: undefined }).error)
+  assert.ok(files.request({ ...data, confirm: false }).error)
+  for (const bad of [
+    '~/../example.py',
+    '~/dir/example.py',
+    '~/.example.py',
+    '~/../.bashrc',
+    '~/test.command',
+    '~//test.py',
+  ]) {
+    assert.ok(files.request({ ...data, name: bad, confirmHome: bad }).error)
+  }
+  assert.ok(!existsSync(path))
+  const outside = join(home, 'unrelated.py')
+  writeFileSync(outside, 'do not send')
+  for (const other of ['~/unrelated.py', '~/link.py']) {
+    if (other.endsWith('link.py')) symlinkSync(outside, join(home, 'link.py'))
+    const request = { ...data, name: other, confirmHome: other }
+    assert.ok(files.request(request).error)
+    assert.ok(files.request({ ...request, action: 'read' }).error)
+    assert.ok(files.request({ ...request, version: 'existing' }).error)
+    assert.throws(() => files.prepare({ ...target, file: { name: other, version: 'existing' } }, []))
+  }
+  assert.deepEqual(files.request({ ...target, action: 'list' }).names, [])
+  const { file } = files.request(data)
+  assert.equal(file.name, name)
+  assert.equal(readFileSync(path, 'utf8'), 'print(1)')
+  assert.ok(files.request(data).error)
+  const other = chats.edit('/branch', {
+    ...target,
+    at: turn,
+    side: 'answer',
+    quote: 'initial',
+    start: 0,
+    question: 'more',
+  })
+  assert.ok(files.request({ ...target, branch: other.branch, name, action: 'read' }).error)
+  assert.ok(workspace(dir, chats, home).request({ ...target, name, action: 'read' }).error)
+  const updated = files.request({
+    ...data,
+    version: file.version,
+    source: 'print(2)',
+  }).file
+  assert.equal(files.request({ ...target, name, action: 'read' }).file.source, 'print(2)')
+  assert.ok(files.request({ ...data, version: file.version }).error)
+  assert.equal(readFileSync(path, 'utf8'), 'print(2)')
+  assert.equal(readFileSync(outside, 'utf8'), 'do not send')
+  const replacement = join(home, 'replacement.py')
+  writeFileSync(replacement, 'changed')
+  renameSync(replacement, path)
+  assert.ok(files.request({ ...target, name, action: 'read' }).error)
+  assert.ok(files.request({ ...data, version: updated.version }).error)
+  assert.equal(readFileSync(path, 'utf8'), 'changed')
 })

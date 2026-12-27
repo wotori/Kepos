@@ -428,6 +428,10 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
     await expect(page.locator('#invite, .file-open, .write-code')).toHaveCount(0)
     await expect(page.locator('.answer .content')).toBeInViewport()
     expect(new URL(page.url()).searchParams.get('turn')).toBe('t0')
+    await ask(page, 'Создай файл ~/remote.py')
+    await saved(page)
+    expect(app.calls.at(-1)?.request).toBe('Создай файл ~/remote.py')
+    await expect(page.locator('.file-chip, .write-code')).toHaveCount(0)
     await page.reload()
     await expect(page.getByText('Личный чат')).toBeVisible()
     await page.click('#remoteLock')
@@ -3051,6 +3055,75 @@ test('copy an individual code block while streaming and after saving without cha
   expect(await content.textContent()).toBe(original)
   await page.keyboard.press('Escape')
   await expect(manual).toHaveCount(0)
+})
+
+test('a direct home file request offers creation, then rereads and updates only after approval', async ({
+  page,
+  app,
+}) => {
+  const name = '~/main-game-life.py'
+  const path = app.dir + '/main-game-life.py'
+  const prompt =
+    'можешь на питоне написать мини игру с готовой визуалзацией игра жизни чтобы я запустил и в консоли посомтрел как она рабттает? файлик создай в ' +
+    name
+  await enter(page, app.url)
+  await ask(page, prompt)
+  const chip = page.locator('.file-chip button').first()
+  await expect(chip).toContainText('Проверить изменения')
+  await expect(chip).toContainText(name)
+  expect(JSON.parse(app.calls[0].request)).toEqual({ request: prompt, source: null, file: name })
+  expect(app.calls[0].messages[0].content).toContain('Kepos сам покажет код')
+  expect(existsSync(path)).toBe(false)
+  await chip.click()
+  await expect(page.getByLabel('Имя нового файла')).toHaveValue(name)
+  await expect(page.locator('#workFile pre')).toHaveText('print(1)')
+  await page.keyboard.press('Escape')
+  expect(existsSync(path)).toBe(false)
+  await chip.click()
+  await page.getByRole('button', { name: 'Создать в домашней папке' }).click()
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
+  await page.click('#workFile .primary')
+  writeFileSync(path, 'print(3)')
+  await ask(page, 'Исправь код')
+  await expect(chip).toContainText('Проверить изменения')
+  expect(JSON.parse(app.calls[1].request).source).toBe('print(3)')
+  expect(readFileSync(path, 'utf8')).toBe('print(3)')
+  await chip.click()
+  await expect(page.locator('#workFile pre')).toHaveText('print(2)')
+  await page.getByRole('button', { name: 'Сохранить изменения' }).click()
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(path, 'utf8').trim()).toBe('print(2)')
+  await page.click('#workFile .primary')
+  await page.reload()
+  await page.click('.file-open')
+  await page.getByLabel('Файлы ветки').selectOption(name)
+  await expect(page.locator('#workFile pre')).toHaveText('print(2)')
+})
+
+test('an older answer uses the original question for a filename and cannot replace an unrelated home file', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1)
+  const chat = app.read(id)
+  chat.turns[0].question = 'Создай файл ~/demo.py'
+  chat.turns[0].answer = 'Скопируйте в ~/other.py\n```python\nprint(123)\n```'
+  app.save(chat)
+  writeFileSync(app.dir + '/demo.py', 'original')
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await page.click('.write-code')
+  await expect(page.getByLabel('Имя нового файла')).toHaveValue('~/demo.py')
+  await page.click('#workFile .primary')
+  await expect(page.locator('#workFile [role=alert]')).toContainText('уже есть')
+  expect(readFileSync(app.dir + '/demo.py', 'utf8')).toBe('original')
+  expect(existsSync(app.dir + '/other.py')).toBe(false)
+  await page.getByLabel('Имя нового файла').fill('~/fresh.py')
+  await page.click('#workFile .primary')
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(app.dir + '/fresh.py', 'utf8').trim()).toBe('print(123)')
+  expect(app.calls).toHaveLength(0)
 })
 
 test('local file mode proposes, rereads external edits and writes only approved versions', async ({

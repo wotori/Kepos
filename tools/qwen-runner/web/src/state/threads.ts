@@ -515,7 +515,12 @@ export class Threads {
         const proposal = blocks.length === 1 ? blocks[0].value : undefined
         this.patch(target, {
           file: { ...base, proposal: proposal?.trim() && proposal !== base.source ? proposal : undefined },
-          notice: blocks.length > 1 ? 'Выберите нужный блок кнопкой «В файл».' : '',
+          notice:
+            blocks.length > 1
+              ? 'Выберите нужный блок кнопкой «В файл».'
+              : base.version === null && !proposal?.trim()
+                ? 'Файл ещё не создан. Попросите модель вернуть весь код одним блоком.'
+                : '',
         })
       }
       this.writes++

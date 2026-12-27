@@ -116,10 +116,17 @@ export type Routes = {
   '/files': [
     Target &
       (
-        | { action: 'list' | 'show' }
+        | { action: 'list' | 'show'; name?: string }
         | { action: 'read'; name: string }
         | { action: 'open'; name: string; version: null }
-        | { action: 'save'; name: string; source: string; version: string | null; confirm: true }
+        | {
+            action: 'save'
+            name: string
+            source: string
+            version: string | null
+            confirm: true
+            confirmHome?: string
+          }
       ),
     { file?: DiskFile; names?: string[]; path?: string },
   ]

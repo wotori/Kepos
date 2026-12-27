@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.80.0 — 2026-12-28
+
+- A local chat can recognize a direct request to create a single named file. Review the proposed code before saving. The code block action also suggests a name from the original question on older answers.
+- Use `~/name.py` to create a new file directly in the home folder. Kepos refuses existing destinations. Only files created by the same branch during the current server run are available for follow-up edits there. No code is executed.
+
 ## 0.79.2 — 2026-12-27
 
 - The chat title and start time share one hover, click and drag target in history. Project labels and the menu keep their own actions.
