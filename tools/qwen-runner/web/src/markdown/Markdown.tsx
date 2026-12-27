@@ -99,5 +99,14 @@ export const Markdown = memo(function Markdown({ text, live = false }: { text: s
 })
 export function Streaming({ answer }: { answer: Answer }) {
   const text = useSyncExternalStore(answer.subscribe, answer.snapshot)
-  return <Markdown text={text} live />
+  return (
+    <>
+      {text ? (
+        <Markdown text={text} live />
+      ) : (
+        <span className="stream-wait" role="status" aria-label="Модель готовит ответ…" />
+      )}
+      <span className="stream-caret" aria-hidden="true" />
+    </>
+  )
 }

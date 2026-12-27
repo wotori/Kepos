@@ -434,16 +434,9 @@ export class Threads {
       this.patch(target, {
         pending,
         draft: draft.trim() === question ? '' : draft,
-        notice: 'Модель готовит ответ…',
+        notice: '',
       })
-      const result = await readAnswer(
-        response,
-        (text) => {
-          if (!stream.snapshot()) this.patch(target, { notice: '' })
-          stream.append(text)
-        },
-        stream.meter,
-      )
+      const result = await readAnswer(response, stream.append, stream.meter)
       if (!result.saved.turn) throw Error('Ответ прерван.')
       saved = { id: result.saved.id, turn: result.saved.turn }
       const { chat } = this.state

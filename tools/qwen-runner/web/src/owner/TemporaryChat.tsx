@@ -1,3 +1,4 @@
+import { useFollowStream } from '../components/useFollowStream'
 import { Usage, LiveUsage } from '../components/Energy'
 import type { PowerMode, Energy } from '../state/energy'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -26,6 +27,7 @@ export function TemporaryChat({ request, model, allowMultiple, power, replyLengt
   const [notice, report] = useState('')
   const task = useRef<AbortController>(null)
   const log = useRef<HTMLDivElement>(null)
+  useFollowStream(log, pending?.live)
   useEffect(
     () => () => {
       task.current?.abort()
@@ -74,32 +76,19 @@ export function TemporaryChat({ request, model, allowMultiple, power, replyLengt
       </p>
       <Visuals.Provider value={null}>
         <div ref={log} className="temporary-log" tabIndex={0}>
-          {turns.map(({ question, answer, energy }, i) => (
+          {(pending ? [...turns, pending] : turns).map((turn, i) => (
             <Fragment key={i}>
               <article className="user">
-                <div className="content">{question}</div>
+                <div className="content">{turn.question}</div>
               </article>
               <article className="answer">
                 <div className="content">
-                  <Markdown text={answer} />
+                  {'live' in turn ? <Streaming answer={turn.live} /> : <Markdown text={turn.answer} />}
                 </div>
-                <Usage data={energy} />
+                {'live' in turn ? <LiveUsage stream={turn.live} /> : <Usage data={turn.energy} />}
               </article>
             </Fragment>
           ))}
-          {pending && (
-            <>
-              <article className="user">
-                <div className="content">{pending.question}</div>
-              </article>
-              <article className="answer">
-                <div className="content">
-                  <Streaming answer={pending.live} />
-                </div>
-                <LiveUsage stream={pending.live} />
-              </article>
-            </>
-          )}
         </div>
       </Visuals.Provider>
       <p role="status">{notice}</p>

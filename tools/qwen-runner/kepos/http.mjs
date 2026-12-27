@@ -4,7 +4,12 @@ export function json(res,status,body={}){
   res.end(JSON.stringify(body))
 }
 export function stream(res){
-  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
+  res.socket?.setNoDelay(true)
+  res.writeHead(200,{
+    'Content-Type':'application/x-ndjson; charset=utf-8',
+    'Cache-Control':'no-store, no-transform',
+    'X-Accel-Buffering':'no'
+  })
   res.flushHeaders()
   return event=>res.write(JSON.stringify(event)+'\n')
 }

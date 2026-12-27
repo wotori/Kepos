@@ -148,6 +148,47 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   expect(app.count()).toBe(0)
 })
 
+for (const temporary of [false, true]) {
+  test(`streaming follows live text at the bottom of a ${temporary ? 'temporary' : 'saved'} chat`, async ({
+    page,
+    app,
+  }) => {
+    await enter(page, app.url)
+    const feed = page.locator(temporary ? '.temporary-log' : '#feed')
+    if (temporary) {
+      await page.click('#openTemporary')
+      await page.getByLabel('Временное сообщение').fill('Поток')
+      await page.getByLabel('Отправить без сохранения').click()
+    } else await ask(page, 'Поток')
+    const waiting = feed.getByRole('status', { name: 'Модель готовит ответ…' })
+    await expect(waiting).toBeVisible()
+    const content = feed.locator('.answer .content')
+    await expect(content).toHaveText('')
+    app.chunk('Первая часть')
+    await expect(content).toHaveText('Первая часть')
+    await expect(waiting).toHaveCount(0)
+    await expect(feed.locator('.stream-caret')).toBeVisible()
+    const gap = () => feed.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)
+    app.chunk('\nСтрока'.repeat(60))
+    await expect.poll(() => feed.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
+    await expect.poll(gap).toBeLessThanOrEqual(2)
+    await feed.evaluate((node) => (node.scrollTop = 42))
+    app.chunk('\nЕщё текст'.repeat(10))
+    await expect(content).toContainText('Ещё текст')
+    expect(await feed.evaluate((node) => node.scrollTop)).toBe(42)
+    await feed.evaluate((node) => (node.scrollTop = node.scrollHeight))
+    app.chunk('\nКонец'.repeat(10))
+    await expect(content).toContainText('Конец')
+    await expect.poll(gap).toBeLessThanOrEqual(2)
+    app.chunk('\nПоследняя строка'.repeat(4))
+    app.end()
+    await expect(feed.locator('.stream-caret')).toHaveCount(0)
+    await expect(content).toContainText('Последняя строка')
+    await expect.poll(gap).toBeLessThanOrEqual(2)
+    expect(app.count()).toBe(temporary ? 0 : 1)
+  })
+}
+
 test('streaming selection, queued private annotations and nested replies', async ({ page, app }) => {
   await enter(page, app.url)
   await ask(page, 'Поток')
@@ -194,6 +235,7 @@ test('abort restores the question and marks unsaved notes', async ({ page, app }
   await page.click('#apply')
   await expect(page.locator('.draft')).toBeVisible()
   await page.click('#send')
+  await expect(page.locator('.stream-caret')).toHaveCount(0)
   await expect(page.locator('.draft')).toContainText('НЕ СОХРАНЕНО')
   await expect(page.locator('#input')).toHaveValue('Поток')
   await expect(page.locator('#notice')).toContainText('остановлена')

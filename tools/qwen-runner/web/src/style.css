@@ -254,6 +254,36 @@ article {
 .content {
   white-space: pre-wrap;
 }
+.stream-wait::before {
+  content: attr(aria-label);
+  color: var(--dim);
+  font-size: 0.9em;
+}
+.stream-caret {
+  display: inline-block;
+  vertical-align: -0.1em;
+  width: 2px;
+  height: 1em;
+  margin-left: 0.16em;
+  background: var(--accent);
+}
+.stream-wait + .stream-caret {
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.5em;
+  border-radius: 50%;
+  vertical-align: 0.1em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stream-caret {
+    animation: stream-pulse 0.7s ease-in-out infinite alternate;
+  }
+}
+@keyframes stream-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
 article.user {
   background: var(--card);
   padding: 14px 0 16px;

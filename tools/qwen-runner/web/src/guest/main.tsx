@@ -1,3 +1,4 @@
+import { useFollowStream } from '../components/useFollowStream'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -50,6 +51,7 @@ function Guest() {
   const controller = useRef<AbortController>(null)
   const feed = useRef<HTMLElement>(null)
 
+  useFollowStream(feed, pending?.answer)
   async function connect() {
     setWorking(true)
     try {
@@ -91,15 +93,13 @@ function Guest() {
     const control = (controller.current = new AbortController())
     const live = new Answer()
     setWorking(true)
-    notify('Модель готовит ответ…')
+    notify('Отправляю…')
     try {
       const response = await client.send(question, replyLength, control.signal)
       change((value) => (value.trim() === question ? '' : value))
       setPending({ pair: { question, answer: '' }, answer: live })
-      const { answer } = await readAnswer(response, (chunk) => {
-        if (!live.snapshot()) notify('')
-        live.append(chunk)
-      })
+      notify('')
+      const { answer } = await readAnswer(response, live.append)
       setSession({ ...session, turns: [...session.turns, { question, answer }].slice(-12) })
       setPending(undefined)
     } catch (error) {

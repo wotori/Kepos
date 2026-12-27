@@ -156,8 +156,10 @@ It requires the same resident model, yields to foreground work and skips busy
 periods. Extraction is disabled during guest sharing. Static Kepos Web only
 runs manual extraction and loses its in-memory results on reload.
 
-Hover the question rail on the right to preview and click to jump. Streaming does
-not follow the bottom. Use the swatches or the **Тема** menu below the history
+Hover the question rail on the right to preview and click to jump. A waiting
+indicator gives way to a live cursor when the first text arrives. The chat
+follows new lines while you are at the bottom. Scroll up or select text to
+read a passage, then return to the bottom to resume following the reply. Use the swatches or the **Тема** menu below the history
 tree to switch between OLED, classic green, graphite and light. The selection
 persists across launches and applies to the graphs and diagram backgrounds.
 Kepos renders Markdown during streaming, including headings, bold text, code,

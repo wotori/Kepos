@@ -1,3 +1,4 @@
+import { useFollowStream } from '../components/useFollowStream'
 import {
   memo,
   useCallback,
@@ -37,6 +38,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const [below, setBelow] = useState(false)
   const feed = useRef<HTMLElement>(null)
   const messages = useRef<HTMLDivElement>(null)
+  useFollowStream(feed, pending?.stream)
   const timeout = useRef<number>(undefined)
   const { from, to } = page
   const end = Math.min(turns.length, to)
@@ -69,7 +71,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   }, [from, end, turns.length, pending])
 
   // Reveal the question as soon as it is queued, before a stream exists.
-  // Starting that stream, receiving tokens and saving must not chase the reader.
+  // Streaming follows new lines only while the reader stays at the bottom.
   const pendingQuestion = pending?.question
   useLayoutEffect(() => {
     if (pendingQuestion) setPage({ from: Math.max(0, turns.length - batch), to: turns.length })

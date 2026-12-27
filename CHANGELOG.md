@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.68.1 — 2026-12-27
+
+- Kepos shows when the model is preparing a reply, then displays a live cursor as text arrives. New lines follow the bottom of the chat until you scroll back or select text.
+- Streaming responses request immediate delivery through reverse proxies. Saved chats still commit only after generation completes, and temporary replies stay out of history.
+
 ## 0.68.0 — 2026-12-27
 
 - Added Linux desktop support to `make kepos` with `xdg-open`, user-local GGUF and llama.cpp discovery, and a local SQLite history that preserves previous installations.

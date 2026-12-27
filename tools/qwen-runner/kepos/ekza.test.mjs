@@ -9,6 +9,7 @@ import {ekzaServer} from './ekza.mjs'
 test('Ekza uses only the injected GPU and peer sessions, without guest or host controls',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'ekza-private-'))
   let calls=0
+  const resume=Promise.withResolvers()
   const gpu={
     model:'local',check:async()=>{},loaded:async()=>null,
     async generate(messages,{onText,signal,maxTokens,threads}){
@@ -17,6 +18,8 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
       assert.equal(maxTokens,64)
       assert.ok(threads>0&&threads<=2)
       signal.throwIfAborted()
+      onText('первый ')
+      await resume.promise
       onText('world')
       return {tokens:3}
     }
@@ -34,7 +37,7 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
   const base='http://127.0.0.1:'+app.server.address().port
   const post=(route,data={},headers={})=>fetch(base+route,{method:'POST',
-    headers:{origin:access.origin,peer:'owner','x-session':'paired',...headers},body:JSON.stringify(data)})
+    headers:{origin:access.origin,peer:'owner','x-session':'paired',...headers},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)})
   assert.equal((await post('/pair',{code:'test'},{peer:'other'})).status,403)
   assert.equal((await post('/pair',{code:'test'},{origin:'http://other'})).status,403)
   assert.deepEqual(await (await post('/pair',{code:'test'})).json(),{token:'paired'})
@@ -45,11 +48,30 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   const request={power:'eco',model:models[0].id,turns:[],question:'hello'}
   await (await post('/temporary',{...request,model:'ollama:unknown'})).text()
   assert.equal(calls,0)
+  // Hold generation open until a remote client actually receives the first fragment.
+  const response=await post('/send',request)
+  assert.equal(response.headers.get('x-accel-buffering'),'no')
+  assert.match(response.headers.get('cache-control'),/no-transform/)
+  const body=response.body.pipeThrough(new TextDecoderStream())
+  const reader=body.getReader()
+  let prefix=''
+  try{
+    while(!prefix.includes('\n')){
+      const {value,done}=await reader.read()
+      assert.equal(done,false)
+      prefix+=value
+    }
+    assert.equal(JSON.parse(prefix).text,'первый ')
+    assert.equal((await (await post('/sessions')).json()).chats.length,0)
+  }finally{resume.resolve();reader.releaseLock()}
+  let tail=''
+  for await(const part of body)tail+=part
+  assert.match(tail,/world/)
+  assert.match(tail,/"turn":/)
+  assert.equal((await (await post('/sessions')).json()).chats.length,1)
   const output=await (await post('/temporary',request)).text()
   assert.match(output,/world/)
   assert.match(output,/"tokens":3/)
-  assert.equal((await (await post('/sessions')).json()).chats.length,0)
-  assert.match(await (await post('/send',request)).text(),/world/)
   assert.equal((await (await post('/sessions')).json()).chats.length,1)
   assert.equal(calls,2)
 })
