@@ -1853,3 +1853,97 @@ test('a late preview cannot replace another tree and a failed read can be retrie
   await expect(page.locator('#garden')).toBeVisible()
   expect(app.calls).toHaveLength(0)
 })
+
+function seedPruning(app: Awaited<ReturnType<typeof start>>) {
+  const id = app.seed(2, 'Исходный чат')
+  const file = join(app.dir, id + '.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const anchor = { parent: 'root', at: 't0', side: 'answer', start: 0, quote: 'Разберём' }
+  data.branches = [
+    { ...anchor, id: 'a', title: 'Тест' },
+    { ...anchor, id: 'b', title: 'Подветка', folder: 'a' },
+    { ...anchor, id: 'c', title: 'Соседняя' },
+  ]
+  for (const branch of data.branches)
+    data.turns.push({
+      id: 'q' + branch.id,
+      branch: branch.id,
+      question: branch.title + '?',
+      answer: 'Ответ ' + branch.id,
+      model: 'llama',
+    })
+  data.notes.push({ ...anchor, id: 'child-note', at: 'qb', parent: '', text: 'Только в подветке' })
+  writeFileSync(file, JSON.stringify(data))
+  return file
+}
+
+test('garden scissors preview the exact subtree and can cancel or remove it while keeping the parent draft', async ({
+  page,
+  app,
+}) => {
+  const file = seedPruning(app)
+  const original = readFileSync(file, 'utf8')
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await expect(page.locator('#feed article.answer')).toHaveCount(2)
+  await page.fill('#input', 'Черновик основной беседы')
+  await page.locator('.tree .title', { hasText: 'Подветка' }).click()
+  await expect(page).toHaveURL(/branch=b$/)
+  await page.locator('.branch-bar .prune').click()
+  await expect(page.locator('#snippet')).toHaveText('Подветка')
+  await page.click('#cancel')
+  await page.click('#openGarden')
+  await page.locator('.garden-tree').click()
+  await expect(page.locator('.garden-preview')).toContainText('Ответ b')
+  const choice = page.getByLabel('Ветка беседы', { exact: true })
+  await choice.selectOption('root')
+  await expect(page.locator('#garden .prune')).toHaveCount(0)
+  await choice.selectOption('a')
+  await page.locator('#garden .prune').click()
+  await expect(page.locator('#snippet')).toHaveText('Тест')
+  await expect(page.locator('#caption')).toContainText('(2)')
+  await page.locator('.cut-branches summary').click()
+  await expect(page.locator('.cut-branches li')).toHaveText(['Подветка'])
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#garden')).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(original)
+  await page.locator('#garden .prune').click()
+  await page.click('#apply')
+  await expect(page.locator('#action')).toHaveCount(0)
+  await expect(choice).toHaveValue('root')
+  await expect(choice.locator('option')).toHaveCount(2)
+  await expect(page.locator('.garden-preview')).toContainText('показание датчика')
+  await page.locator('#garden .close').click()
+  await expect(page).toHaveURL(/branch=root$/)
+  await expect(page.locator('#input')).toHaveValue('Черновик основной беседы')
+  const savedData = JSON.parse(readFileSync(file, 'utf8'))
+  expect(savedData.branches.map((b: { id: string }) => b.id)).toEqual(['c'])
+  expect(savedData.turns.map((t: { id: string }) => t.id)).toEqual(['t0', 't1', 'qc'])
+  expect(savedData.notes.map((n: { id: string }) => n.id)).toEqual(['first'])
+  expect(app.calls).toHaveLength(0)
+})
+
+test('3D scissors prune only a pinned fork and refresh the open map without leaving the parent chat', async ({
+  page,
+  app,
+}) => {
+  seedPruning(app)
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await page.click('#openMap')
+  await expect(page.locator('.map-step')).toHaveCount(5)
+  await expect(page.locator('#conversationMap .prune')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  await page.locator('.tree-leaf[aria-label="Тест?"]').click()
+  await page.mouse.move(10, 10)
+  await page.locator('.map-actions .prune').click()
+  await expect(page.locator('#snippet')).toHaveText('Тест')
+  await page.click('#apply')
+  await expect(page.locator('.tree-leaf')).toHaveCount(3)
+  await expect(page.locator('.map-actions .prune')).toHaveCount(0)
+  await expect(page.locator('.map-reader h3')).toContainText('датчика 0')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.tree .title')).toHaveText(['Исходный чат', 'Соседняя'])
+  await expect(page).toHaveURL(/branch=root$/)
+  expect(app.calls).toHaveLength(0)
+})

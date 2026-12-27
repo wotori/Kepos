@@ -1,3 +1,4 @@
+import {subtreeIds} from './subtree.mjs'
 import {context,path} from '../tree/document.mjs'
 import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
@@ -15,13 +16,6 @@ function anchor(turns,{at,side,start,quote}){
   if(!turns.some(t=>t.id===at)||!['question','answer'].includes(side)||
     !Number.isInteger(start)||start<0||start>500000)throw Error('anchor')
   return {at,side,start,quote:text(quote,2000)}
-}
-
-function prune(rows,id){
-  // New descendants are appended after their parents.
-  const removed=new Set([id])
-  for(const row of rows)if(removed.has(row.folder??row.parent))removed.add(row.id)
-  return rows.filter(row=>!removed.has(row.id))
 }
 
 // Older versions copied a quote or an entire follow-up into the title field.
@@ -122,12 +116,22 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         chat.notes.push({...a,id:randomUUID(),parent,text:content})
       }
     }else if(route==='/delete'&&data.confirm===true){
+      // Never turn a stale branch confirmation into a whole chat deletion.
+      if(data.cut!==undefined&&(!item||note))throw Error('branch')
       if(note){
         if(!view(chat,branch).notes.some(n=>n.id===note))throw Error('note')
-        chat.notes=prune(chat.notes,note)
+        const removed=subtreeIds(chat.notes,note)
+        chat.notes=chat.notes.filter(n=>!removed.has(n.id))
       }else if(item){
         target=item.folder??item.parent
-        chat.branches=prune(chat.branches,branch)
+        const removed=subtreeIds(chat.branches,branch)
+        if(data.cut!==undefined){
+          const {branches,questions}=data.cut
+          if(!Array.isArray(branches)||branches.length!==removed.size||
+             new Set(branches).size!==removed.size||branches.some(key=>!removed.has(key))||
+             questions!==chat.turns.filter(t=>removed.has(t.branch)).length)throw Error('stale')
+        }
+        chat.branches=chat.branches.filter(b=>!removed.has(b.id))
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
         // A topic title can disclose a deleted branch. Discard the derived view.
         delete chat.topics

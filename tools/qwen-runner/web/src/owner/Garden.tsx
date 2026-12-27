@@ -1,3 +1,5 @@
+import { PruneButton } from './PruneButton'
+import type { Actions } from './Editor'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { OwnerApi, Summary, Target } from '../api/owner'
@@ -11,6 +13,7 @@ import type { orbit } from './treeCamera'
 import './garden.css'
 
 type Props = {
+  prune: Actions['prune']
   api: OwnerApi
   chats: Summary[]
   current: Target
@@ -86,7 +89,7 @@ function Grove({
   )
 }
 
-export default function Garden({ api, chats, current, busy, close, visit }: Props) {
+export default function Garden({ api, prune, chats, current, busy, close, visit }: Props) {
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -378,6 +381,7 @@ export default function Garden({ api, chats, current, busy, close, visit }: Prop
               ))}
             </select>
           )}
+          <PruneButton id={active.id} branch={branch} prune={prune} disabled={busy} after={pick} />
           <button className="primary" disabled={blocked} onClick={() => visit({ id: active.id, branch })}>
             {branch === 'root' ? 'Открыть беседу' : 'Открыть ветку'} ↗
           </button>

@@ -1131,3 +1131,59 @@ article .copy-link {
 #openBookmark:hover {
   color: var(--accent);
 }
+
+button.prune {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--dim);
+  background: transparent;
+  white-space: nowrap;
+  font-size: 14px;
+}
+button.prune:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--soft);
+}
+.branch-bar > span {
+  flex: none;
+}
+.branch-bar button.prune {
+  max-width: none;
+  padding: 6px;
+}
+.branch-bar .prune span {
+  display: none;
+}
+.cut-branches {
+  font-size: 14px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.cut-branches summary {
+  cursor: pointer;
+}
+.cut-branches ul {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  max-height: 22dvh;
+  overflow: auto;
+}
+#action #snippet {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  button.prune span {
+    display: none;
+  }
+  .map-actions button.prune {
+    flex: none;
+    padding-inline: 9px;
+  }
+  .garden-details button.prune {
+    margin-left: 0;
+    padding-inline: 8px;
+  }
+}

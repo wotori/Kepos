@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Anchor, Note, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
 import { describe } from '../api/transport'
+import { subtreeIds } from '../../../kepos/subtree.mjs'
 import { Modal } from '../components/Modal'
 
 export type Edit = {
@@ -9,6 +10,7 @@ export type Edit = {
   label: string
   quote?: string
   caption?: string
+  descendants?: string[]
   initial?: string
   max?: number
   remove?: () => void
@@ -42,6 +44,16 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
       <label id="caption" htmlFor="value">
         {edit.caption}
       </label>
+      {!!edit.descendants?.length && (
+        <details className="cut-branches">
+          <summary>Вложенные ветки · {edit.descendants.length}</summary>
+          <ul>
+            {edit.descendants.map((title, i) => (
+              <li key={i}>{title}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {edit.max && (
         <textarea
           id="value"
@@ -97,6 +109,39 @@ export function useActions(
   allowMultiple: boolean,
 ) {
   return useMemo(() => {
+    function prune(target: Target, after?: (parent: Target) => void) {
+      const { id, branch } = target
+      const chat = threads.snapshot().chats.find((c) => c.id === id)
+      const item = chat?.branches.find((b) => b.id === branch)
+      if (!chat || !item || branch === 'root') {
+        void threads.refresh()
+        return
+      }
+      const ids = subtreeIds(chat.branches, branch)
+      const rows = chat.branches.filter((b) => ids.has(b.id))
+      const questions = rows.reduce((n, b) => n + b.questions, 0)
+      show({
+        title: 'Срезать ветку?',
+        quote: item.title,
+        caption:
+          'Будут удалены вопросы и ответы (' +
+          questions +
+          '), заметки на них и все вложенные ветки. ' +
+          (chat.topicSizes?.length ? 'Разбор по темам сбросится. ' : '') +
+          'Основная беседа сохранится. Отменить удаление нельзя.',
+        descendants: rows.filter((b) => b.id !== branch).map((b) => b.title),
+        label: 'Удалить навсегда',
+        submit: async () => {
+          try {
+            await threads.remove(target, { branches: [...ids], questions })
+          } catch (error) {
+            await threads.refresh()
+            throw error
+          }
+          after?.({ id, branch: item.folder ?? item.parent })
+        },
+      })
+    }
     function manage(target: Target, title: string) {
       const root = target.branch === 'root'
       show({
@@ -106,16 +151,16 @@ export function useActions(
         max: 100,
         label: 'Сохранить',
         submit: (value) => threads.rename(target, value),
-        remove: () =>
+        remove: () => {
+          if (!root) return prune(target)
           show({
-            title: root ? 'Удалить всю беседу?' : 'Удалить ветку?',
+            title: 'Удалить всю беседу?',
             quote: title,
-            caption: root
-              ? 'Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.'
-              : 'Эта ветка, её продолжения и заметки на их сообщениях будут удалены. Отменить нельзя.',
+            caption: 'Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.',
             label: 'Удалить навсегда',
             submit: () => threads.remove(target),
-          }),
+          })
+        },
       })
     }
     function selection(anchor: Anchor, target?: Target) {
@@ -193,6 +238,6 @@ export function useActions(
         (error) => threads.notice(describe(error)),
       )
     }
-    return { manage, annotate, fork, remember }
+    return { manage, prune, annotate, fork, remember }
   }, [threads, show, notes, model, allowMultiple])
 }

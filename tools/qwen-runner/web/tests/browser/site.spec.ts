@@ -189,6 +189,12 @@ test('static viewer opens an imported branch offline and continues on the chosen
     await expect(page.locator('.answer strong')).toHaveText('Тест')
     expect(app.calls[1].body).toContain('RS-485')
     expect(app.calls[1].body).not.toContain('Не в контексте')
+    await page.locator('.branch-bar .prune').click()
+    await expect(page.locator('#snippet')).toHaveText('Сигнал')
+    await page.click('#apply')
+    await expect(page.locator('.branch-bar')).toHaveCount(0)
+    await expect(page.locator('.answer .content').last()).toHaveText('Не в контексте')
+    expect(app.calls).toHaveLength(2)
     expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
   } finally {
     app.close()

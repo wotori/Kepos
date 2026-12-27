@@ -1,6 +1,7 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { transport } from './transport'
+export type BranchCut = { branches: string[]; questions: number }
 export type Target = { id: string; branch: string }
 export type Idea = { text: string; quote: string; start: number }
 export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
@@ -85,7 +86,7 @@ export type Routes = {
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
   '/note': [Target & Anchor & { note?: string; parent?: string; text: string }, Conversation]
-  '/delete': [Target & { confirm: true; note?: string }, Conversation | { deleted: true }]
+  '/delete': [Target & { confirm: true; note?: string; cut?: BranchCut }, Conversation | { deleted: true }]
   '/title': [Target & { turn: string }, { title?: string }]
   '/theme': [{ theme: Theme }, { theme: Theme }]
   '/settings': [{ roots?: string[] }, Settings]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.53.0 — 2026-12-27
+
+- Cut a fork from the branch bar, garden or original conversation map (including the 3D tree). The confirmation shows its title, total question count and a list of nested forks. After deletion Kepos keeps the parent and siblings, removes the fork’s messages and their notes, and clears the derived topic grouping. The server rejects a cut if the set of affected branches or number of questions has changed since confirmation opened.
+
 ## 0.52.0 — 2026-12-27
 
 - Preview saved messages in the 2D and 3D garden without switching conversations. A single click opens a reading pane on the right (below the trees on narrow screens). Selecting a fork shows the source quote and its own exchanges. Double-click or use the open button to continue chatting. The sidebar reveals the selected conversation when navigating.

@@ -1,5 +1,5 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
-import type { Anchor, Conversation, Note, OwnerApi, Summary, Target, Turn } from '../api/owner'
+import type { Anchor, BranchCut, Conversation, Note, OwnerApi, Summary, Target, Turn } from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
 import type { MapView } from './graph'
 import { Answer } from './answer'
@@ -172,8 +172,11 @@ export class Threads {
       this.update({ chat: { ...this.state.chat, branches: data.branches, title: data.title } })
     await this.refresh()
   }
-  async remove(target: Target) {
-    const result = await this.api.call('/delete', { ...target, confirm: true })
+  async remove(target: Target, cut?: BranchCut) {
+    if (this.jobs.length) throw Error('Дождитесь завершения ответа.')
+    if (cut && (!target.branch || target.branch === 'root')) throw Error('Выберите ветку.')
+    const result = await this.api.call('/delete', { ...target, confirm: true, cut })
+    this.writes++
     const { chat } = this.state
     if (chat.id === target.id) {
       if ('deleted' in result) this.fresh()

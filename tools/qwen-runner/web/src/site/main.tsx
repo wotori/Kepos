@@ -180,7 +180,7 @@ function Site() {
           enqueue={!busy && working}
           focus={focus}
         >
-          <BranchBar chat={chat} activity={activity} open={open} />
+          <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
         </Composer>
         {notes && (
           <Notebook

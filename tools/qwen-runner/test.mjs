@@ -1224,6 +1224,31 @@ test('legacy conversations branch at a quote, keep annotations private and delet
   assert.deepEqual(readdirSync(dir),[])
 })
 
+test('branch confirmation rejects newly added messages, forks and a missing branch id',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'devos-prune-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const store=conversations(dir),model='llama'
+  const {id,turn}=store.begin({question:'root',model}).finish('source')
+  const anchor={id,at:turn,side:'answer',start:0,quote:'source'}
+  const {branch}=store.edit('/branch',{...anchor,title:'test'})
+  const cut={branches:[branch],questions:0}
+  assert.throws(()=>store.edit('/delete',{id,confirm:true,cut}))
+  assert.throws(()=>store.edit('/delete',{id,branch:'root',confirm:true,cut}))
+  store.begin({id,branch,model,question:'new'}).finish('on the branch')
+  assert.throws(()=>store.edit('/delete',{id,branch,confirm:true,cut}),/stale/)
+  const nested=store.edit('/branch',{...anchor,branch,title:'from an inherited answer'})
+  cut.questions=1
+  assert.throws(()=>store.edit('/delete',{id,branch,confirm:true,cut}),/stale/)
+  assert.equal(store.graph(id).branches.length,2)
+  cut.branches.push(nested.branch)
+  const remaining=store.edit('/delete',{id,branch,confirm:true,cut})
+  assert.equal(remaining.branch,'root')
+  assert.equal(remaining.branches.length,0)
+  assert.equal(remaining.turns[0].answer,'source')
+  assert.throws(()=>store.edit('/delete',{id,branch,confirm:true,cut}))
+  assert.equal(store.list().length,1)
+})
+
 test('diagram documents are sandboxed, edits require the session and theme survives restarts',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-theme-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

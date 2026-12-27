@@ -152,6 +152,17 @@ Unix milliseconds. For legacy chats the owner uses file mtime and sets
 `estimatedDate` in memory. The next ordinary save preserves that estimate.
 Neither field is exported.
 
+## Removing a fork
+
+The branch bar, garden, original map and sidebar use a shared confirmation.
+[Subtree membership](../kepos/subtree.mjs) follows the history folder when
+present, otherwise the message parent. The client sends the affected branch IDs
+and question count in `cut` with the existing confirmed `/delete` request.
+The shared store checks both against the current conversation before saving
+and rejects a cut targeting the root. Changes to note content or titles alone
+do not invalidate the count. Removing a fork clears the derived topic groups.
+The main conversation can still be removed separately from its history menu.
+
 ## Data and limits
 
 The existing per-conversation JSON stays in

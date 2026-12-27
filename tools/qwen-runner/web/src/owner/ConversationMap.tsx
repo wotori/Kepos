@@ -1,3 +1,4 @@
+import { PruneButton } from './PruneButton'
 import {
   lazy,
   Suspense,
@@ -117,7 +118,7 @@ export default function ConversationMap({
     return () => {
       active = false
     }
-  }, [api, id, ideaRevision, chat.turns.length])
+  }, [api, id, ideaRevision, chat.turns.length, chat.branches.length])
   function save(turn: string, ideas: Idea[]) {
     const generated = ideas.map((idea): Thought => ({ ...idea, side: 'answer', kind: 'model' }))
     setGraph(
@@ -358,6 +359,18 @@ export default function ConversationMap({
                   <button onClick={() => fork(step, thought)}>
                     {thought ? 'Углубиться' : 'Создать ветку'}
                   </button>
+                )}
+                {!thematic && !hovered && (
+                  <PruneButton
+                    id={id}
+                    branch={pinned.branch}
+                    prune={actions.prune}
+                    disabled={extracting || reflecting || analyzing || !!activity.length}
+                    after={() => {
+                      const fork = graph.branches.find((b) => b.id === pinned.branch)
+                      if (fork) select(fork.at)
+                    }}
+                  />
                 )}
               </div>
             </section>

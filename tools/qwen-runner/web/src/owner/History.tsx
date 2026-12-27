@@ -187,6 +187,7 @@ export const History = memo(function History({
         <Suspense fallback={null}>
           <Garden
             api={threads.api}
+            prune={tree.actions.prune}
             chats={chats}
             current={{ id, branch }}
             busy={tree.busy}

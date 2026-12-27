@@ -1,8 +1,15 @@
+import { PruneButton } from './PruneButton'
+import type { Actions } from './Editor'
 import { useLayoutEffect, useMemo, useRef, Fragment, type ReactNode } from 'react'
 import type { Branch, Conversation, Target } from '../api/owner'
 import { byParent } from '../state/tree'
 
-type Props = { chat: Conversation; activity: string[]; open: (target: Target) => void }
+type Props = {
+  prune: Actions['prune']
+  chat: Conversation
+  activity: string[]
+  open: (target: Target) => void
+}
 
 // History and breadcrumbs use the same hierarchy. Graph edges and model
 // context still use the branch that actually contains the quoted turn.
@@ -11,7 +18,7 @@ export function navigationTree(branches: Branch[]) {
   return { children: byParent(rows), byId: new Map(rows.map((b) => [b.id, b])) }
 }
 
-export function BranchBar({ chat, activity, open }: Props) {
+export function BranchBar({ chat, activity, open, prune }: Props) {
   const list = useRef<HTMLDivElement>(null)
   const { children, byId } = useMemo(() => navigationTree(chat.branches), [chat.branches])
   useLayoutEffect(() => {
@@ -84,6 +91,11 @@ export function BranchBar({ chat, activity, open }: Props) {
           </option>
           {options('root', 0)}
         </select>
+      )}
+      {chat.branch !== 'root' && (
+        <span>
+          <PruneButton id={chat.id} branch={chat.branch} prune={prune} disabled={!!activity.length} />
+        </span>
       )}
     </nav>
   )
