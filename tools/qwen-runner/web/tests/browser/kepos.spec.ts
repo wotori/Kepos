@@ -897,21 +897,26 @@ test('idea leaves preserve private notes, cite rendered text and fork from an in
   await page.click('.idea-toggle')
   await model.first().click()
   await page.mouse.move(0, 0)
-  await expect(page.locator('.idea-quote')).toHaveText('**Интерфейс** RS-485')
+  await expect(page.locator('.idea-quote')).toHaveText('Интерфейс RS-485')
+  await expect(page.locator('.idea-quote strong')).toHaveText('Интерфейс')
   await page.getByRole('button', { name: /К источнику/ }).click()
   await expect
     .poll(() => page.evaluate(() => CSS.highlights.get('focus')?.values().next().value?.toString()))
     .toBe('Интерфейс RS-485')
   await page.click('#openMap')
   await expect(page.locator('.tree-idea[data-kind=model]').first()).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.idea-quote')).toHaveText('**Интерфейс** RS-485')
+  await expect(page.locator('.idea-quote')).toHaveText('Интерфейс RS-485')
+  await expect(page.locator('.idea-quote strong')).toHaveText('Интерфейс')
   await model.last().click()
   await page.getByRole('button', { name: 'Углубиться' }).click()
-  await expect(page.locator('#snippet')).toHaveText('**Интерфейс** RS-485')
+  await expect(page.locator('#snippet')).toHaveText('Интерфейс RS-485')
+  await expect(page.locator('#snippet strong')).toHaveText('Интерфейс')
+  const chatId = new URL(page.url()).searchParams.get('chat')!
   await page.fill('#value', 'Подключение устройств')
   await page.press('#value', 'Enter')
   await saved(page)
   await expect(page.locator('#sessions .children .tree.active')).toHaveCount(1)
+  expect(app.read(chatId).branches.at(-1).quote).toBe('**Интерфейс** RS-485')
   await showTree()
   await model.first().click()
   await page.getByRole('button', { name: 'Углубиться' }).click()
@@ -3527,4 +3532,46 @@ test('asking for a program saves it in the current chat then reviews the next re
   await page.getByRole('button', { name: 'Сохранить изменения' }).click()
   await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
   expect(readFileSync(path, 'utf8').trim()).toBe('print(2)')
+})
+
+test('3D leaves render the thesis and its Markdown citation on hover and preserve the original source', async ({
+  page,
+  app,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const id = app.seed(1)
+  const chat = app.read(id)
+  const quote = String.raw`в центре романа стоит конфликт между **чистым познанием (созерцанием)** и \*\*жизненной практикой (действием)\*\*.`
+  const visible =
+    'в центре романа стоит конфликт между чистым познанием (созерцанием) и жизненной практикой (действием).'
+  const text = '**Конфликт** идей'
+  chat.notes = []
+  chat.turns[0].answer = quote
+  chat.turns[0].ideas = [{ quote, start: 0, text }]
+  app.save(chat)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  const leaf = page.locator('.tree-idea')
+  await expect(leaf.locator('text')).toHaveText('Конфликт идей')
+  await leaf.locator('.idea-target').hover()
+  await expect(page.locator('.tree-preview strong')).toHaveText('Конфликт')
+  const row = page.locator('.idea-row')
+  await expect(row).toHaveText('Тезис модели Конфликт идей')
+  await expect(row.locator('strong')).toHaveText('Конфликт')
+  const excerpt = page.locator('.idea-quote')
+  await expect(excerpt).toHaveText(visible)
+  await expect(excerpt.locator('strong')).toHaveText([
+    'чистым познанием (созерцанием)',
+    'жизненной практикой (действием)',
+  ])
+  await leaf.locator('.idea-target').click()
+  await page.mouse.move(0, 0)
+  await expect(excerpt).toHaveText(visible)
+  await page.getByRole('button', { name: /К источнику/ }).click()
+  await expect
+    .poll(() => page.evaluate(() => CSS.highlights.get('focus')?.values().next().value?.toString()))
+    .toBe(visible)
+  expect(app.read(id).turns[0].ideas).toEqual([{ quote, start: 0, text }])
 })

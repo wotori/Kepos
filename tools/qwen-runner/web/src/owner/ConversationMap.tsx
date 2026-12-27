@@ -14,7 +14,8 @@ import {
 } from 'react'
 import type { Anchor, Conversation, GraphData, Idea, Target, Thought } from '../api/owner'
 import { describe } from '../api/transport'
-import { Markdown, Visuals } from '../markdown/Markdown'
+import { inline } from '../markdown/Inline'
+import { Markdown, QuotedMarkdown, Visuals } from '../markdown/Markdown'
 import { Modal } from '../components/Modal'
 import { byTopic, layout, type MapFocus, type MapView, type Step } from '../state/graph'
 import type { Threads } from '../state/threads'
@@ -312,7 +313,7 @@ export default function ConversationMap({
                   {step.topic && <strong>{step.topic} · </strong>}
                   {step.title}
                 </div>
-                <h3>{step.empty ? 'Ветка без вопросов' : step.question}</h3>
+                <h3>{step.empty ? 'Ветка без вопросов' : inline(step.question)}</h3>
                 {!!step.ideas?.length && (
                   <div className="idea-list">
                     <small>Листья · {step.ideas.length}</small>
@@ -325,17 +326,19 @@ export default function ConversationMap({
                           aria-pressed={i === index}
                           onClick={() => (i === index ? select(step.id) : chooseIdea(step, i))}
                         >
-                          <span>
+                          <span className="idea-kind">
                             {idea.kind === 'model'
                               ? 'Тезис модели'
                               : markerOf(idea) === 'note'
                                 ? 'Заметка'
-                                : 'Мысль'}
+                                : 'Мысль'}{' '}
                           </span>
-                          {idea.text}
+                          {inline(idea.text)}
                         </button>
                         {i === index && idea.text !== idea.quote && (
-                          <blockquote className="idea-quote">{idea.quote}</blockquote>
+                          <blockquote className="idea-quote">
+                            <QuotedMarkdown text={idea.quote} />
+                          </blockquote>
                         )}
                       </div>
                     ))}
@@ -347,15 +350,19 @@ export default function ConversationMap({
                       Из {step.fork.side === 'answer' ? 'ответа' : 'вопроса'} ·{' '}
                       {data?.nodes.get(step.id)?.depth}
                     </small>
-                    <blockquote>{step.fork.quote}</blockquote>
+                    <blockquote>
+                      <QuotedMarkdown text={step.fork.quote} />
+                    </blockquote>
                   </>
                 )}
                 {step.preview && (
                   <>
                     <small>Начало ответа</small>
-                    <Visuals.Provider value={null}>
-                      <Markdown text={step.preview} />
-                    </Visuals.Provider>
+                    <div className="map-answer">
+                      <Visuals.Provider value={null}>
+                        <Markdown text={step.preview} />
+                      </Visuals.Provider>
+                    </div>
                   </>
                 )}
                 {step.notes > 0 && <small>Заметок · {step.notes}</small>}

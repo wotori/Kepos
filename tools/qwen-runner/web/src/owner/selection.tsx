@@ -1,3 +1,4 @@
+import { inlineText } from '../markdown/Inline'
 import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mjs'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Anchor, Note } from '../api/owner'
@@ -23,6 +24,11 @@ export function anchorRange(host: HTMLElement, { start, quote }: Anchor) {
   const text = host.textContent
   if (!text.startsWith(quote, start)) start = text.indexOf(quote)
   // Model citations refer to the saved Markdown; the feed shows rendered text.
+  if (start < 0) {
+    const visible = inlineText(quote)
+    start = text.indexOf(visible)
+    if (start >= 0) quote = visible
+  }
   if (start < 0) {
     quote = quote
       .replace(/(\*\*|__|`{1,3})/g, '')

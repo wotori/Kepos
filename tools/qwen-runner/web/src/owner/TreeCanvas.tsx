@@ -2,6 +2,7 @@ import { markerOf } from '../../../kepos/markers.mjs'
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
 import { ancestry, project, type MapProps, type Step, type TreePosition } from '../state/graph'
 import { visualizers, type TreeLayout } from '../../../tree/visualizers'
+import { inline, inlineText } from '../markdown/Inline'
 import { attachView } from './treeView'
 import './tree.css'
 
@@ -182,6 +183,7 @@ export default function TreeCanvas({
           {shoots.map(({ step, petioles }) =>
             petioles.map((_, i) => {
               const idea = step.ideas![i]
+              const label = inlineText(idea.text)
               const marker = idea.kind === 'note' ? markerOf(idea) : undefined
               return (
                 <g
@@ -193,9 +195,7 @@ export default function TreeCanvas({
                   data-marker={marker}
                   data-active={step.id === selected || undefined}
                   role="button"
-                  aria-label={
-                    (marker === 'note' ? 'Заметка · ' : marker ? 'Мысль · ' : 'Тезис · ') + idea.text
-                  }
+                  aria-label={(marker === 'note' ? 'Заметка · ' : marker ? 'Мысль · ' : 'Тезис · ') + label}
                   aria-pressed={step.id === selected && ideaIndex === i}
                   {...interact(step, i)}
                 >
@@ -207,7 +207,7 @@ export default function TreeCanvas({
                     ) : (
                       <circle className="idea-dot" r="3.5" />
                     )}
-                    <text y="4">{short(idea.text)}</text>
+                    <text y="4">{short(label)}</text>
                   </g>
                 </g>
               )
@@ -281,7 +281,7 @@ export default function TreeCanvas({
           </div>
         )}
       </div>
-      {hover && <div className="tree-preview">{hover}</div>}
+      {hover && <div className="tree-preview">{inline(hover)}</div>}
       <div className="tree-actions">
         <button
           title="Показать рост дерева"

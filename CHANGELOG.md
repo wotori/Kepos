@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.81.1 — 2026-12-28
+
+- The 3D tree and conversation map render Markdown in leaf titles and cited passages. Hover previews and the fork dialog show formatted text. Source navigation and forks retain the original citation.
+
 ## 0.81.0 — 2026-12-28
 
 - The personal chat composer shows the active model and reply style. Click to switch models or adjust length, token limit and power mode. Local dictation uses an existing whisper.cpp installation and model.

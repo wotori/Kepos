@@ -45,9 +45,18 @@ function GrowingText({ value }: { value: string }) {
   }, [value])
   return <span ref={ref}>{initial.current}</span>
 }
+const pattern =
+  /\\\((.+?)\\\)|(?<![\\$])\$(?!\s)([^$\n]*?\S)\$(?![\d$])|(\*\*|\\\*\\\*)([^*\n]+?)\3|`([^`\n]+)`/g
+
+// SVG labels and source lookup need the visible text, without React elements.
+// Match only paired delimiters, preserving literal asterisks and code contents.
+export function inlineText(line: string): string {
+  return line.replace(pattern, (_, math, dollars, bold, content, code) =>
+    bold ? inlineText(content) : (code ?? math ?? dollars),
+  )
+}
+
 export function inline(line: string, live = false): ReactNode[] {
-  const pattern =
-    /\\\((.+?)\\\)|(?<![\\$])\$(?!\s)([^$\n]*?\S)\$(?![\d$])|(\*\*|\\\*\\\*)([^*\n]+?)\3|`([^`\n]+)`/g
   const result: ReactNode[] = []
   const add = (value: string) => {
     if (value) result.push(live ? <GrowingText key={result.length} value={value} /> : value)

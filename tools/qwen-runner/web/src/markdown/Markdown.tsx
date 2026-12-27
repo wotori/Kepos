@@ -101,6 +101,16 @@ export const Markdown = memo(function Markdown({ text, live = false }: { text: s
     </>
   )
 })
+// The caller supplies the blockquote. Render only the excerpt, without
+// launching visualizations or changing the stored citation or its offsets.
+export function QuotedMarkdown({ text }: { text: string }) {
+  return (
+    <Visuals.Provider value={null}>
+      <Markdown text={text.startsWith('> ') ? text.replace(/^> /gm, '') : text} />
+    </Visuals.Provider>
+  )
+}
+
 export function Streaming({ answer }: { answer: Answer }) {
   const text = useSyncExternalStore(answer.subscribe, answer.snapshot)
   return (

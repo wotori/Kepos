@@ -6,6 +6,7 @@ import type { Threads } from '../state/threads'
 import { describe } from '../api/transport'
 import { subtreeIds } from '../../../kepos/subtree.mjs'
 import { ChatReflection, type ReflectionTarget } from './ChatReflection'
+import { QuotedMarkdown } from '../markdown/Markdown'
 import { Modal } from '../components/Modal'
 
 export type Edit = {
@@ -50,7 +51,11 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   }
   return (
     <Modal id="action" title={edit.title} close={close}>
-      {edit.quote && <blockquote id="snippet">{edit.quote}</blockquote>}
+      {edit.quote && (
+        <blockquote id="snippet">
+          {edit.question ? <QuotedMarkdown text={edit.quote} /> : edit.quote}
+        </blockquote>
+      )}
       <label id="caption" htmlFor="value">
         {edit.caption}
       </label>
