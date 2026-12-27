@@ -2718,3 +2718,133 @@ test('temporary chat survives a memory warning when changing models', async ({ p
   await page.keyboard.press('Escape')
   expect(app.count()).toBe(0)
 })
+
+const gguf = { id: 'gguf:file1', load: 'file1', name: 'GGUF · Qwen + LoRA' }
+const ready = { id: 'llama:0123456789abcdef01234567:Qwen', file: 'file1', name: 'llama.cpp · Qwen' }
+async function modelCatalog(page: Page) {
+  await page.route('**/catalog', (route) =>
+    route.fulfill({ json: { models: [{ id: 'ollama:local', name: 'Gemma' }, gguf], guest: false } }),
+  )
+}
+
+test('Qwen selection waits for a verified startup and overrides an older chat model', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1)
+  const chat = app.read(id)
+  chat.turns[0].model = 'ollama:local'
+  app.save(chat)
+  await modelCatalog(page)
+  let resume!: () => void
+  const gate = new Promise<void>((done) => {
+    resume = done
+  })
+  await page.route('**/load', async (route) => {
+    expect(route.request().postDataJSON().id).toBe('file1')
+    await gate
+    await route.fulfill({ json: { model: ready } })
+  })
+  await page.goto(app.url)
+  await page.selectOption('#model', gguf.id)
+  await expect(page.locator('#notice')).toContainText('Загрузка')
+  await ask(page, 'Дождаться запуска')
+  await expect(page.locator('#input')).toHaveValue('Дождаться запуска')
+  await expect(page.locator('#send')).toBeDisabled()
+  expect(app.calls).toHaveLength(0)
+  resume()
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  await page.click('#sessions .tree .title')
+  await expect(page.locator('.answer')).toHaveCount(1)
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  await page.route('**/catalog', (route) =>
+    route.fulfill({ json: { models: [{ id: 'ollama:local', name: 'Gemma' }, ready], guest: false } }),
+  )
+  await page.reload()
+  await expect(page.locator('.answer')).toHaveCount(1)
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  await ask(page, 'Кто отвечает?')
+  await expect.poll(() => app.calls[0]?.model).toBe(ready.id)
+})
+test('Qwen loading resumes only after a confirmed release, with the original draft', async ({
+  page,
+  app,
+}) => {
+  await modelCatalog(page)
+  app.resident()
+  let loads = 0
+  await page.route('**/load', (route) =>
+    route.fulfill(++loads === 1 ? { status: 412, json: {} } : { json: { model: ready } }),
+  )
+  await page.goto(app.url)
+  await page.fill('#input', 'Оставь черновик')
+  await page.selectOption('#model', gguf.id)
+  await expect(page.locator('#memoryStatus')).toContainText('Qwen')
+  await page.click('#releaseAll')
+  await page.click('#cancel')
+  expect(loads).toBe(1)
+  await page.click('#releaseAll')
+  await page.click('#apply')
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  expect(loads).toBe(2)
+  await expect(page.locator('#input')).toHaveValue('Оставь черновик')
+  expect(app.calls).toHaveLength(0)
+})
+test('failed or mismatched startup cannot silently send to another model', async ({ page, app }) => {
+  await modelCatalog(page)
+  let attempt = 0
+  await page.route('**/load', (route) =>
+    route.fulfill({
+      json: ++attempt === 1 ? { error: 'Недостаточно памяти' } : { model: { ...ready, file: 'other' } },
+    }),
+  )
+  await page.goto(app.url)
+  for (const error of ['Недостаточно памяти', 'не подтвердил']) {
+    await page.selectOption('#model', gguf.id)
+    await expect(page.locator('#notice')).toContainText(error)
+    await expect(page.locator('#model')).toHaveValue('')
+    await ask(page, 'Не отправлять')
+    await expect(page.locator('#input')).toHaveValue('Не отправлять')
+    await expect(page.locator('#send')).toBeDisabled()
+    expect(app.calls).toHaveLength(0)
+  }
+  await page.selectOption('#model', 'ollama:local')
+  await expect(page.locator('#send')).toBeEnabled()
+})
+
+test('settings select the exact GGUF and the temporary picker keeps its own selection', async ({
+  page,
+  app,
+}) => {
+  await modelCatalog(page)
+  await page.route('**/settings', (route) =>
+    route.fulfill({
+      json: {
+        roots: ['~/models'],
+        defaults: [],
+        missing: [],
+        models: [{ id: 'file1', name: 'Qwen', path: '~/models/Qwen.gguf' }],
+      },
+    }),
+  )
+  await page.route('**/load', (route) => route.fulfill({ json: { model: ready } }))
+  await page.goto(app.url)
+  await page.click('#settings')
+  await page.getByRole('button', { name: 'Модели', exact: true }).click()
+  await page.click('#files button')
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  await page.selectOption('#model', 'ollama:local')
+  await page.click('#refresh')
+  await expect(page.locator('#model option[value="gguf:file1"]')).toHaveCount(1)
+  await page.click('#openTemporary')
+  await page.selectOption('#temporaryChat select', gguf.id)
+  await expect(page.locator('#temporaryChat select')).toHaveValue(ready.id)
+  const input = page.getByLabel('Временное сообщение')
+  await input.fill('Привет')
+  await input.press('Enter')
+  await expect(page.locator('#temporaryChat .answer')).toHaveCount(1)
+  expect(app.calls[0].model).toBe(ready.id)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#model')).toHaveValue('ollama:local')
+  expect(app.count()).toBe(0)
+})

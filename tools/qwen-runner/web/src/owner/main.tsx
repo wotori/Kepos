@@ -13,7 +13,7 @@ import {
 import { createRoot } from 'react-dom/client'
 import { defaultChatTokens } from '../../../kepos/prompt.mjs'
 import { ownerApi, type Theme, type Target } from '../api/owner'
-import { RequestError, describe } from '../api/transport'
+import { RequestError } from '../api/transport'
 import { Threads } from '../state/threads'
 import { Visuals } from '../markdown/Markdown'
 import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
@@ -131,7 +131,7 @@ function Kepos({ credential }: { credential: string }) {
     badge,
     memory,
   )
-  const { model, select, models, allowMultiple } = hub
+  const { model, select, restore, models, allowMultiple } = hub
   const actions = useActions(threads, editor, notebook, model, allowMultiple)
   const visuals = useMemo(
     () => ({
@@ -177,9 +177,8 @@ function Kepos({ credential }: { credential: string }) {
     if (!preference || !models.length) return
     prefer(undefined)
     if (preference.revision !== revision) return
-    if (models.some((m) => m.id === preference.model)) select(preference.model)
-    else threads.notice('Предыдущая модель недоступна. Выберите другую.')
-  }, [preference, revision, models, select, threads])
+    restore(preference.model)
+  }, [preference, revision, models, restore])
   const links = useBookmarks(threads, chat, open, navigation)
   const close = () => setPanel(undefined)
   const hide = useCallback(() => show(false), [show])
@@ -194,7 +193,9 @@ function Kepos({ credential }: { credential: string }) {
     ? ''
     : privateGpu
       ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
-      : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
+      : models.length
+        ? 'Выберите модель в списке сверху.'
+        : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   return (
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
@@ -225,13 +226,19 @@ function Kepos({ credential }: { credential: string }) {
           <select
             id="model"
             aria-label="Локальная модель"
-            value={model}
-            disabled={busy}
-            onChange={(e) => select(e.target.value)}
+            value={hub.selection}
+            disabled={busy || !!hub.loading}
+            onChange={(e) => void hub.choose(e.target.value)}
           >
+            {!hub.selection && (
+              <option value="" disabled>
+                Выберите модель
+              </option>
+            )}
             {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
+                {m.load && (hub.selection === m.id ? ' · загрузка…' : ' · загрузить')}
               </option>
             ))}
           </select>
@@ -240,20 +247,11 @@ function Kepos({ credential }: { credential: string }) {
             className="icon"
             title="Обновить список моделей"
             aria-label="Обновить список моделей"
-            disabled={busy}
+            disabled={busy || !!hub.loading}
             onClick={refresh}
           >
             ↻
           </button>
-          {hub.canLaunch && (
-            <button
-              id="start"
-              disabled={working || hub.loading}
-              onClick={() => hub.load().catch((e) => threads.notice(describe(e)))}
-            >
-              Запустить Qwen
-            </button>
-          )}
           <div className="spacer" />
           <button hidden={privateGpu} id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
@@ -371,7 +369,8 @@ function Kepos({ credential }: { credential: string }) {
             void threads.send({ model, allowMultiple })
           }}
           stop={threads.stop}
-          notice={notice || missing}
+          notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
+          sendDisabled={!model}
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
           enqueue={!busy && working}
@@ -419,6 +418,8 @@ function Kepos({ credential }: { credential: string }) {
                 }
           }
           {...{ model, models, allowMultiple, power, replyLength, close }}
+          choose={hub.choose}
+          loading={hub.loading}
           save={(turns) => api.call('/tree/import', { action: 'saveTemporary', turns })}
           visit={async (target, draft, selected) => {
             await threads.refresh()

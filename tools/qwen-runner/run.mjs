@@ -8,6 +8,7 @@ import {join,resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
 import {destination,generate,matches,publish} from './project.mjs'
+import {startTaskModel} from './library.mjs'
 import {Model,ready} from './model.mjs'
 import {Reader} from './browser.mjs'
 import {ask} from './dialog.mjs'
@@ -112,9 +113,9 @@ for(const sig of ['SIGINT','SIGTERM','SIGHUP']) process.once(sig,pause)
 process.on('uncaughtException',()=>{report('failed');process.exit(1)})
 process.on('unhandledRejection',()=>{report('failed');process.exit(1)})
 async function waitForModel(started) {
-  if(!started&&args.includes('--start')) {
+  if(!started&&!ollama&&args.includes('--start')) {
     const start=process.env.QWEN_START_COMMAND||join(homedir(),'Library/Application Support/QwenRunner/start.command')
-    if(start&&existsSync(start)) spawnSync('/usr/bin/open',[start],{stdio:'ignore'})
+    startTaskModel(start)
   }
   report('waiting_model')
   await delay(5000)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.72.0 — 2026-12-27
+
+- Choose a configured GGUF, Qwen with its configured LoRA, or an installed Ollama model in one desktop picker. A manual selection takes precedence over conversation history in the open tab.
+- Start Qwen directly without Terminal. After a confirmed memory release Kepos resumes the pending load. Sending waits for a verified llama.cpp identity and a failed switch leaves the draft intact.
+
 ## 0.71.0 — 2026-12-27
 
 - Made more room for history. Open a conversation's **…** menu to export it or import a copy. An empty library offers a direct import button.

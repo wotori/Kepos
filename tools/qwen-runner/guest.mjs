@@ -45,9 +45,12 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
                                    lifetime=30*60000,qr=qrCode}){
   if(!network)throw Error('Подключите Mac к домашней сети Wi-Fi или Ethernet.')
   const state=await memory.snapshot()
-  const chosen=state.rows.find(row=>row.id===model)
+  const readyModels=await models()
+  if(model==='llama')model=readyModels.find(m=>m.id.startsWith('llama:'))?.id??model
   const ollama=model?.startsWith('ollama:')
-  if((!ollama&&!(model==='llama'&&chosen))||!(await models()).some(m=>m.id===model))
+  const chosen=state.rows.find(row=>row.id==='llama')
+  const llama=model==='llama'||model?.startsWith('llama:')
+  if((!ollama&&!(llama&&chosen))||!readyModels.some(m=>m.id===model))
     throw Error('Выберите доступную локальную модель.')
   const name=ollama?model.slice(7):'llama.cpp'
   const ceiling=defaultChatTokens(model)

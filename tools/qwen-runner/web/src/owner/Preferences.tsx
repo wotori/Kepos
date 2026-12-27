@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import type { OwnerApi, Settings } from '../api/owner'
-import { describe } from '../api/transport'
 import type { Models } from './useModels'
 
 type Props = { api: OwnerApi; hub: Models; close: () => void; memory: () => void }
@@ -15,6 +14,7 @@ export function Preferences({ api, hub, close, memory }: Props) {
     try {
       const data = await api.call('/settings', { roots: paths })
       set(data)
+      await hub.refresh()
       update(data.roots.join('\n'))
       report(
         [
@@ -32,18 +32,6 @@ export function Preferences({ api, hub, close, memory }: Props) {
   useEffect(() => {
     void inspect()
   }, [])
-  async function load(id: string, active: boolean) {
-    if (active) {
-      hub.select('llama')
-      close()
-      return
-    }
-    try {
-      if (await hub.load(id)) close()
-    } catch (error) {
-      report(describe(error))
-    }
-  }
   return (
     <>
       <strong>Ollama</strong>
@@ -97,11 +85,20 @@ export function Preferences({ api, hub, close, memory }: Props) {
       </div>
       <div id="files">
         {settings?.models.map((file) => {
-          const active = hub.models.some((m) => m.id === 'llama' && m.name.endsWith(' · ' + file.name))
+          const entry = hub.models.find((m) => m.file === file.id || m.load === file.id)
           return (
-            <button key={file.id} disabled={busy || hub.loading} onClick={() => load(file.id, active)}>
+            <button
+              key={file.id}
+              disabled={busy || !!hub.loading || !entry}
+              onClick={() => {
+                if (entry) {
+                  close()
+                  void hub.choose(entry.id)
+                }
+              }}
+            >
               {file.name}
-              {active && '  •  загружена'}
+              {entry && !entry.load && '  •  загружена'}
               <small>{file.path}</small>
             </button>
           )
@@ -109,7 +106,7 @@ export function Preferences({ api, hub, close, memory }: Props) {
       </div>
       <p>
         Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Выгрузить работающую модель можно в
-        панели «Память». Для моделей с адаптером используйте их штатный запуск.
+        панели «Память». Для Qwen с настроенным профилем запуска сохранится адаптер LoRA.
       </p>
     </>
   )

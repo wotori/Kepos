@@ -66,7 +66,7 @@ export type GraphData = {
   })[]
   branches: (Pick<Branch, 'id' | 'title'> & Omit<Anchor, 'start'> & { start?: number })[]
 }
-export type Model = { id: string; name: string }
+export type Model = { id: string; name: string; file?: string; load?: string }
 export type Settings = {
   defaults: string[]
   roots: string[]
@@ -121,8 +121,8 @@ export type Routes = {
   '/theme': [{ theme: Theme }, { theme: Theme }]
   '/settings': [{ roots?: string[] }, Settings]
   '/memory': [undefined, Memory]
-  '/load': [Policy & { id: string }, unknown]
-  '/start': [Policy, unknown]
+  '/load': [Policy & { id: string }, { model: Model }]
+  '/start': [Policy, { model: Model }]
   '/release': [{ id: string; key: string; confirm: true }, unknown]
   '/guest': [{ action: 'status' | 'open' | 'close'; model?: string }, Invitation]
 }

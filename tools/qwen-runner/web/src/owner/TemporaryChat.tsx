@@ -1,3 +1,4 @@
+import type { Models } from './useModels'
 import { Voice } from './Voice'
 import { useFollowStream } from '../components/useFollowStream'
 import { Usage, LiveUsage } from '../components/Energy'
@@ -17,6 +18,8 @@ type Props = {
   request: ReturnType<typeof ownerApi>['temporary']
   model: string
   models: Model[]
+  choose: Models['choose']
+  loading: string
   save: (turns: TemporaryTurn[]) => Promise<Target>
   visit: (target: Target, draft: string, model: string) => Promise<boolean>
   allowMultiple: boolean
@@ -30,6 +33,8 @@ export function TemporaryChat({
   guard,
   model: initial,
   models,
+  choose,
+  loading,
   save,
   visit,
   allowMultiple,
@@ -39,7 +44,8 @@ export function TemporaryChat({
 }: Props) {
   const [turns, setTurns] = useState<TemporaryTurn[]>([])
   const [selection, select] = useState(initial)
-  const model = models.some((item) => item.id === selection) ? selection : (models[0]?.id ?? '')
+  const current = models.find((item) => item.id === selection)
+  const model = current && !current.load ? current.id : ''
   const [saving, setSaving] = useState(false)
   const [savedTarget, setSavedTarget] = useState<Target>()
   const [pending, show] = useState<{ question: string; live: Answer }>()
@@ -117,18 +123,23 @@ export function TemporaryChat({
       <div className="temporary-controls">
         <select
           aria-label="Модель временного чата"
-          value={model}
-          disabled={!models.length || !!pending || locked}
-          onChange={(e) => select(e.target.value)}
+          value={current?.id ?? ''}
+          disabled={!models.length || !!pending || locked || !!loading}
+          onChange={(e) => void choose(e.target.value, { select, notice: report, guard })}
         >
-          {!models.length && <option value="">Нет доступных моделей</option>}
+          {!current && (
+            <option value="" disabled>
+              {models.length ? 'Выберите модель' : 'Нет доступных моделей'}
+            </option>
+          )}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
+              {m.load && ' · загрузить'}
             </option>
           ))}
         </select>
-        <button disabled={saving || !!pending || !turns.length} onClick={() => void keep()}>
+        <button disabled={saving || !!loading || !!pending || !turns.length} onClick={() => void keep()}>
           {saving ? 'Сохраняю…' : savedTarget ? 'Открыть беседу' : 'Сохранить в историю'}
         </button>
       </div>
@@ -154,7 +165,7 @@ export function TemporaryChat({
           ))}
         </div>
       </Visuals.Provider>
-      <p role="status">{notice}</p>
+      <p role="status">{loading ? 'Загрузка · ' + loading + '…' : notice}</p>
       <div className="temporary-input">
         {voice && model && !pending && !draft && !locked && (
           <Voice result={(text, submit) => (submit ? void send(text) : change(text))} />

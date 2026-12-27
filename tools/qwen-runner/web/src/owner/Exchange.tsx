@@ -15,7 +15,8 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
     ? (turn.model === '' ? 'ИМПОРТ  /  ' : 'ВЫ  /  ') + String(index + 1).padStart(2, '0')
     : turn.model === 'llama'
       ? 'LLAMA.CPP'
-      : turn.model?.replace('ollama:', 'OLLAMA · ') || 'ОТВЕТ ИЗ ФАЙЛА'
+      : turn.model?.replace(/^llama:[a-f0-9]{24}:/, 'LLAMA.CPP · ').replace('ollama:', 'OLLAMA · ') ||
+        'ОТВЕТ ИЗ ФАЙЛА'
   function anchor(): Anchor {
     const text = host.current!.textContent
     return {

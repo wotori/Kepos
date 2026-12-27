@@ -30,13 +30,13 @@ import {themePreference} from './kepos/preferences.mjs'
 export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
-  const models=library(dir)
+  const models=library(dir,launcher)
   const token=randomBytes(32).toString('hex')
   const chats=history(dir),diagram=diagramAssets()
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
-  const runtime=modelRuntime({chats,models,memory,generate,invite,discover,launcher})
+  const runtime=modelRuntime({chats,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,stop,occupied}=runtime
   const server=createServer(async(req,res)=>{
     const send=(status,body)=>json(res,status,body)
@@ -123,10 +123,10 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         if(!res.destroyed)send(200,result)
         return
       }
-      const {status,error,streamed}=await runtime.foreground(req.url,data,controller.signal,()=>stream(res))
+      const {status,error,streamed,body}=await runtime.foreground(req.url,data,controller.signal,()=>stream(res))
       if(res.destroyed)return
       if(streamed)res.end()
-      else send(status,error?{error}:{})
+      else send(status,error?{error}:body??{})
     }catch(error){failure(res,error)}
   })
   server.once('close',()=>{stop();chats.close()})

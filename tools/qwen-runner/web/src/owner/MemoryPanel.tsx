@@ -34,10 +34,12 @@ export function MemoryPanel({ api, hub, message, edit, close }: Props) {
         'Убедитесь, что другие программы не используют эти модели.',
       submit: async (_, signal) => {
         const results = []
+        let released = 0
         for (const { id, key, name } of rows) {
           if (signal.aborted) break
           try {
             await api.call('/release', { id, key, confirm: true })
+            released++
             results.push(name + ' · выгружена')
           } catch (error) {
             results.push(name + ' · ' + describe(error))
@@ -45,11 +47,22 @@ export function MemoryPanel({ api, hub, message, edit, close }: Props) {
         }
         set(results.join('\n'))
         await Promise.all([hub.refresh(), scan()])
+        if (!signal.aborted && hub.waiting && released === rows.length) {
+          close()
+          void hub.resume()
+        }
       },
     })
   }
   return (
-    <Modal id="ram" title="Модели в памяти" close={close}>
+    <Modal
+      id="ram"
+      title="Модели в памяти"
+      close={() => {
+        hub.cancel()
+        close()
+      }}
+    >
       {m && (
         <>
           <strong id="capacity">
@@ -102,6 +115,16 @@ export function MemoryPanel({ api, hub, message, edit, close }: Props) {
         Разрешить загрузку нескольких моделей в этой вкладке
       </label>
       <div className="actions">
+        {hub.waiting && hub.allowMultiple && !m?.rows.some((r) => r.id === 'llama') && (
+          <button
+            onClick={() => {
+              close()
+              void hub.resume()
+            }}
+          >
+            Продолжить загрузку
+          </button>
+        )}
         <button id="rescan" onClick={scan}>
           Обновить
         </button>

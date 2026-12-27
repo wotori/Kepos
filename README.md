@@ -28,6 +28,12 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 **By default, reloading clears the tab's chats, notes and local key.** In the current local web build, **Сохранять беседы в браузере → Открыть историю браузера** opens an opt-in IndexedDB library. Use the same action after reloading. Other pages on that origin and users of that browser profile can access it. Server keys stay in memory. Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
 
+## Selecting a model in desktop Kepos
+
+Use **Settings → Models** to add GGUF folders. The chat picker lists those files alongside installed Ollama models. A manual choice stays selected as you move between conversations in the tab. Ollama loads on the first request. Choosing a GGUF starts llama.cpp and enables sending once the server confirms the model. If prompted, confirm the previous model’s release to continue loading. Refresh and reselect after replacing an external server.
+
+On macOS a matching configured Qwen launcher (`~/Library/Application Support/QwenRunner/start.command` or `QWEN_START_COMMAND`) runs directly with its adapter settings. Kepos stops the GGUF server it starts when the local app exits.
+
 ## Kepos on a Linux desktop
 
 Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Press Enter in that terminal to reopen it, or Ctrl+C to stop the UI. The owner session key stays out of terminal output.

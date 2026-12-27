@@ -2,7 +2,6 @@
 // model, its memory probe, generation and a read-only owner occupancy check.
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
-import {spawn} from 'node:child_process'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
@@ -10,8 +9,10 @@ import {titleMessages} from '../titles.mjs'
 import {reflectionLimit,reflectionTokens,reflectionError,reflectionProgress} from './reflection.mjs'
 import {ideaLimit,ideaTokens} from './ideas.mjs'
 
-export function modelRuntime({chats,models,memory,generate,invite,discover,launcher}){
-  let opened=0,busy=false,guest,naming,extracting,recentTurn,stopped=false
+const residentId=model=>model?.startsWith('llama:')?'llama':model
+
+export function modelRuntime({chats,models,memory,generate,invite,discover,launcher,desktop}){
+  let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   const occupied=()=>busy||!!guest?.busy
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
@@ -37,7 +38,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     const signal=AbortSignal.any([disconnected,cancel.signal,AbortSignal.timeout(12000)])
     try{
       const job=chats.titleRequest(data)
-      if(!job||!(await memory.snapshot()).rows.some(r=>r.id===job.model)||signal.aborted)return {}
+      if(!job||!(await memory.snapshot()).rows.some(r=>r.id===residentId(job.model))||signal.aborted)return {}
       let raw=''
       await generate(job.model,titleMessages(job),signal,chunk=>{
         raw+=chunk
@@ -61,8 +62,8 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     const signal=AbortSignal.any([shutdown.signal,disconnected,cancel.signal,AbortSignal.timeout(120000)])
     try{
       const state=await memory.snapshot()
-      if(auto&&!state.rows.some(row=>row.id===model))return {status:409}
-      if(data.allowMultiple!==true&&needsConfirmation(state,model))return {status:412}
+      if(auto&&!state.rows.some(row=>row.id===residentId(model)))return {status:409}
+      if(data.allowMultiple!==true&&needsConfirmation(state,residentId(model)))return {status:412}
       signal.throwIfAborted()
       const progress=reflect&&report?reflectionProgress(job.pending,report):null
       let raw=''
@@ -130,17 +131,27 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     if(confirm!==true||typeof key!=='string'||typeof id!=='string')return {status:400}
     try{
       await memory.release(data)
-      if(guest?.model===id)guest.close()
-      if(id==='llama')opened=0
+      if(residentId(guest?.model)===id)guest.close()
       return {status:200}
     }catch(error){return {status:200,error:error.message}}
   }
 
-  async function load(data){
-    try{await models.start(data.id);return {status:202}}
-    catch(e){return {status:200,error:e.message==='occupied'?
-      'Порт 8080 занят. Остановите текущий сервер перед загрузкой другого GGUF.':
-      'Проверьте файл и установку llama-server.'}}
+  async function load(id,disconnected){
+    try{
+      const model=await models.start(id,AbortSignal.any([disconnected,shutdown.signal]))
+      return {status:200,body:{model}}
+    }catch(error){
+      const messages=new Map([
+        ['occupied','Порт 8080 занят. Выгрузите текущую модель llama.cpp и повторите выбор.'],
+        ['model','Модель не найдена. Проверьте папки в настройках и обновите список.'],
+        ['binary','Не удалось запустить llama-server. Проверьте установку и права на запуск.'],
+        ['memory','Для запуска модели недостаточно памяти. Выгрузите другие модели.'],
+        ['missing','Не найден файл модели, часть GGUF или адаптер. Проверьте пути.'],
+        ['timeout','Модель не загрузилась за три минуты. Проверьте память и повторите выбор.'],
+        ['mismatch','Сервер сообщил о другой модели. Проверьте файл и настройки запуска.'],
+      ])
+      return {status:200,error:messages.get(error.message)??'Сервер модели завершился при запуске. Проверьте GGUF и параметры запуска.'}
+    }
   }
 
   async function foreground(route,data,disconnected,openStream){
@@ -154,16 +165,16 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       if(route==='/release')return await release(data)
       const loading=route==='/load'||route==='/start'
       const switching=loading||typeof data.model==='string'&&data.model.startsWith('ollama:')
-      if(switching&&data.allowMultiple!==true&&needsConfirmation(await memory.snapshot(),loading?'llama':data.model))
-        return {status:412}
+      if(switching){
+        const state=await memory.snapshot()
+        if(loading&&state.rows.some(row=>row.id==='llama'))return {status:412}
+        if(data.allowMultiple!==true&&needsConfirmation(state,loading?'llama':data.model))return {status:412}
+      }
       if(disconnected.aborted||stopped)return {status:400}
       if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
-      if(route==='/load')return await load(data)
-      if(!canLaunch()||Date.now()-opened<=120000)return {status:400}
-      if((await discover()).some(m=>m.id==='llama'))return {status:200}
-      opened=Date.now()
-      spawn('/usr/bin/open',[launcher],{stdio:'ignore'})
-      return {status:202}
+      if(route==='/start'&&!canLaunch())return {status:400}
+      if(route==='/load'&&typeof data.id!=='string')return {status:400}
+      return await load(route==='/load'?data.id:undefined,disconnected)
     }finally{busy=false}
   }
 
@@ -179,7 +190,10 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   return {
     share,stop,occupied,title,analyze,foreground,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
-    catalog:async()=>({models:await discover(),canLaunch:canLaunch(),guest:!!guest?.active}),
+    catalog:async()=>{
+      const ready=await discover()
+      return {models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
+    },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
   }
 }

@@ -93,11 +93,13 @@ export function Sharing({ api, hub, close, badge }: Props) {
         <section id="shareSetup">
           <label htmlFor="shareModel">Модель гостя</label>
           <select id="shareModel" value={model} onChange={(e) => select(e.target.value)}>
-            {hub.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
+            {hub.models
+              .filter((m) => !m.load)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
           </select>
           <p>
             Ollama может загрузить выбранную модель при первом вопросе. Гостевой диалог хранится в памяти до

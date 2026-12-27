@@ -2,6 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
 import type { Memory, Model, OwnerApi } from '../api/owner'
 
+// Save only explicit main-chat choices, never private chat selections.
+// A blank value means a switch failed or was interrupted. Reloading must
+// neither auto-start a model nor send to the first model in the catalog.
+const tabChoice = 'kepos.selectedModel'
+
+type Destination = {
+  select: (id: string) => void
+  notice: (message: string) => void
+  guard?: (message: string) => void
+}
+type Switch = { entry: Model; destination?: Destination }
+
 export function useModels(
   api: OwnerApi,
   notice: (text: string) => void,
@@ -10,15 +22,33 @@ export function useModels(
   onGuard: (message: string) => void,
 ) {
   const [models, setModels] = useState<Model[]>([])
-  const [model, select] = useState('')
-  const [canLaunch, enable] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [initial] = useState(() => sessionStorage.getItem(tabChoice))
+  const [selection, setSelection] = useState(initial ?? '')
+  const [loading, setLoading] = useState('')
+  const [waiting, wait] = useState<Switch>()
+  const explicit = useRef(initial !== null)
+  const launching = useRef(false)
+  // Never send a file id or quietly fall back to a different engine.
+  const model = models.find((m) => !m.load && m.id === selection)?.id ?? ''
+  const select = useCallback((id: string) => {
+    explicit.current = true
+    sessionStorage.setItem(tabChoice, id.startsWith('gguf:') || id === 'launcher' ? '' : id)
+    setSelection(id)
+  }, [])
+  const restore = useCallback(
+    (id: string) => {
+      if (explicit.current) return
+      const saved = models.find((m) => !m.load && m.id === id)
+      setSelection(saved?.id ?? '')
+      if (!saved) notice('Предыдущая модель недоступна. Выберите другую.')
+    },
+    [models, notice],
+  )
   const [allowMultiple, permit] = useState(false)
   const [memory, setMemory] = useState<Memory>()
   const [scanError, report] = useState('')
   const listing = useRef(0)
   const scanning = useRef(0)
-  const timer = useRef<number>(undefined)
   const scan = useCallback(async () => {
     const version = ++scanning.current
     try {
@@ -40,9 +70,12 @@ export function useModels(
       const catalog = await api.call('/catalog')
       if (version !== listing.current) return
       setModels(catalog.models)
-      select((prior) => (catalog.models.some((m) => m.id === prior) ? prior : (catalog.models[0]?.id ?? '')))
+      setSelection((prior) => {
+        if (catalog.models.some((m) => m.id === prior)) return prior
+        if (explicit.current || prior) return ''
+        return catalog.models.find((m) => !m.load)?.id ?? ''
+      })
       onGuest(catalog.guest)
-      enable(catalog.canLaunch && !catalog.models.some((m) => m.id === 'llama'))
       return catalog.models
     } catch (error) {
       if (version === listing.current) notice(describe(error))
@@ -50,7 +83,9 @@ export function useModels(
   }, [api, notice, onGuest])
   useEffect(() => {
     void refresh()
-    return () => clearTimeout(timer.current)
+    return () => {
+      listing.current++
+    }
   }, [refresh])
   useEffect(() => {
     void scan()
@@ -62,43 +97,55 @@ export function useModels(
     )
     return () => clearInterval(id)
   }, [memoryOpen, scan])
-  async function load(id?: string) {
-    setLoading(true)
+  async function choose(id: string, destination?: Destination) {
+    const entry = models.find((m) => m.id === id)
+    if (!entry || launching.current) return
+    const target = destination ?? { select, notice, guard: onGuard }
+    target.select(entry.id)
+    target.notice('')
+    wait(undefined)
+    if (!entry.load) return
+    launching.current = true
+    setLoading(entry.name)
     try {
-      if (id) await api.call('/load', { id, allowMultiple })
-      else await api.call('/start', { allowMultiple })
-      notice('Запускаю llama.cpp. Подождите загрузки модели…')
-      let count = 0
-      const poll = async () => {
-        if ((await refresh())?.some((m) => m.id === 'llama')) {
-          select('llama')
-          notice('Модель готова.')
-          setLoading(false)
-          void scan()
-        } else if (++count < 40) timer.current = window.setTimeout(poll, 3000)
-        else {
-          notice('Проверьте окно запуска и обновите список.')
-          setLoading(false)
-        }
-      }
-      timer.current = window.setTimeout(poll, 3000)
-      return true
+      const { model: ready } =
+        entry.load === 'launcher'
+          ? await api.call('/start', { allowMultiple })
+          : await api.call('/load', { id: entry.load, allowMultiple })
+      if (!ready?.id.startsWith('llama:') || (entry.load !== 'launcher' && ready.file !== entry.load))
+        throw Error('Сервер не подтвердил выбранную модель. Обновите список.')
+      // A catalog requested before startup must not overwrite this receipt.
+      listing.current++
+      setModels((list) => [ready, ...list.filter((m) => m.id !== entry.id && !m.id.startsWith('llama:'))])
+      target.select(ready.id)
+      target.notice('Готова · ' + ready.name)
+      void scan()
     } catch (error) {
-      setLoading(false)
-      if (error instanceof RequestError && error.status === 412) {
-        onGuard(error.message)
-        return false
-      }
-      throw error
+      target.select('')
+      if (error instanceof RequestError && error.status === 412 && target.guard) {
+        wait({ entry, destination })
+        target.guard(
+          'Для запуска ' +
+            entry.name +
+            ' выгрузите текущую модель. Затем загрузка продолжится автоматически.',
+        )
+      } else target.notice(describe(error))
+    } finally {
+      launching.current = false
+      setLoading('')
     }
   }
   return {
     models,
     model,
+    selection,
     select,
-    canLaunch,
+    restore,
     loading,
-    load,
+    choose,
+    waiting,
+    cancel: () => wait(undefined),
+    resume: () => waiting && choose(waiting.entry.id, waiting.destination),
     allowMultiple,
     permit,
     memory,

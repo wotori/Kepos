@@ -17,6 +17,7 @@ type Props = ReplyProps & {
   enqueue?: boolean
   label?: string
   disabled?: boolean
+  sendDisabled?: boolean
   focus?: number
 }
 export function Composer({
@@ -33,6 +34,7 @@ export function Composer({
   notice,
   label,
   disabled,
+  sendDisabled,
   focus,
   children,
   voice,
@@ -52,7 +54,7 @@ export function Composer({
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        if (!disabled) (busy ? stop : send)()
+        if (!disabled && (busy || !sendDisabled)) (busy ? stop : send)()
       }}
     >
       <div className="wrap">
@@ -94,7 +96,7 @@ export function Composer({
                 disabled,
               }}
             />
-            <button id="send" disabled={disabled} className={busy ? 'stop' : ''}>
+            <button id="send" disabled={disabled || (!busy && sendDisabled)} className={busy ? 'stop' : ''}>
               {queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь ↑' : 'Отправить ↑'}
             </button>
           </div>

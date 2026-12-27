@@ -33,6 +33,7 @@ export function failure(res,error){
   }
   const message=['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
     error.message==='context'?'Сократите вопрос или начните новую беседу.':
+    error.message==='model_changed'?'Модель llama.cpp была выгружена или заменена. Обновите список и выберите модель заново.':
     error.message==='compute'?'Ошибка вычисления. Перезапустите локальный сервер модели.':
     'Модель не ответила. Проверьте сервер и доступность модели.'
   res.end(JSON.stringify({error:message})+'\n')

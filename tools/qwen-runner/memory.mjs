@@ -6,7 +6,7 @@ import {promisify} from 'node:util'
 import {createHash} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
-import {installed,localRequest} from './local.mjs'
+import {installed,localRequest,llamaDescriptor} from './local.mjs'
 
 const run=promisify(execFile)
 const options={timeout:2000,maxBuffer:4*1024*1024,env:{LC_ALL:'C',PATH:'/usr/bin:/bin:/usr/sbin:/sbin'}}
@@ -65,7 +65,7 @@ export function memoryService({request=localRequest,inspect=processes,terminate=
         if(!Array.isArray(slots)||!slots.length||!slots.every(s=>typeof s?.is_processing==='boolean'))reason=unknown
         else if(slots.some(s=>s.is_processing))reason=busy
       }
-      rows.push({id:'llama',key:key(['llama',owner?.identity,m.id]),name:short(m.id),engine:'llama.cpp · 8080',
+      rows.push({id:'llama',key:key(['llama',owner?.identity,m.id]),name:llamaDescriptor(m.id).name.slice('llama.cpp · '.length),engine:'llama.cpp · 8080',
         bytes:owner?.rss||null,weights:size(m.meta?.size),basis:'RSS процесса',reason})
     }
     for(const p of procs||[]){

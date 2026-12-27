@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto'
+import {basename} from 'node:path'
 import {measured} from './kepos/power.mjs'
 import {defaultChatTokens} from './kepos/prompt.mjs'
 export {defaultChatTokens}
@@ -20,13 +22,23 @@ export function installed(rows) {
     (!m.capabilities||m.capabilities.includes('completion'))).map(m=>m.name)
 }
 
+// The port is not a model identity. Bind new requests to the advertised server
+// model. Old saved turns can still have the legacy "llama" identifier.
+export function llamaDescriptor(raw) {
+  const alias = /^kepos-([a-f0-9]{24})-(.+)$/.exec(raw)
+  const name = (alias?.[2] || basename(raw).replace(/(?:-\d+-of-\d+)?\.gguf$/i,''))
+    .replace(/[\x00-\x1f\x7f]/g,'').slice(0,125)
+  const key = createHash('sha256').update(raw).digest('hex').slice(0,24)
+  return {id:'llama:'+key+':'+name,name:'llama.cpp · '+name,...(alias?{file:alias[1]}:{})}
+}
+
 export async function available() {
   const [list,tags]=await Promise.all([
     localRequest('/v1/models',null,2500).catch(()=>null),
     localRequest('/api/tags',null,2500).catch(()=>null)
   ])
   return [
-    ...(list?.data||[]).slice(0,1).map(m=>({id:'llama',name:'llama.cpp · '+m.id.replace(/-\d{5}-of-\d{5}\.gguf$/i,'')})),
+    ...(list?.data||[]).slice(0,1).filter(m=>typeof m?.id==='string').map(m=>llamaDescriptor(m.id)),
     ...installed(tags?.models||[]).map(name=>({id:'ollama:'+name,name:'Ollama · '+name}))
   ]
 }
@@ -55,8 +67,9 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads
   } else {
-    if(id!=='llama') throw Error('not_installed')
-    const model=(await localRequest('/v1/models')).data[0].id
+    if(id!=='llama'&&!id.startsWith('llama:')) throw Error('not_installed')
+    const model=(await localRequest('/v1/models').catch(()=>null))?.data?.[0]?.id
+    if(!model || (id!=='llama' && llamaDescriptor(model).id!==id))throw Error('model_changed')
     const ctx=(await localRequest('/props')).default_generation_settings.n_ctx
     const count=async()=> (await localRequest('/tokenize',{content:messages.map(m=>m.content).join('\n')})).tokens.length+16*messages.length+80
     let room=ctx-await count()
