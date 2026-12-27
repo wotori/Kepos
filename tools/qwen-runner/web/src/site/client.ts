@@ -40,6 +40,7 @@ export function siteClient() {
         case '/directions':
         case '/rename':
         case '/delete':
+        case '/delete-turn':
           return store.edit(path, data)
         default:
           throw Error('Операция доступна только в настольной версии Kepos.')

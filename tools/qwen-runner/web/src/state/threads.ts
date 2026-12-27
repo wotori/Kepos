@@ -16,7 +16,7 @@ import type {
   Turn,
   WorkingFile,
 } from '../api/owner'
-import { describe, readAnswer } from '../api/transport'
+import { describe, readAnswer, RequestError } from '../api/transport'
 import type { MapView } from './graph'
 import { Answer, type Trace } from './answer'
 
@@ -24,7 +24,7 @@ export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], b
 const key = ({ id, branch }: Target) => id + '/' + branch
 type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
-export type Pending = Turn & { stream?: Answer; trace?: Trace }
+export type Pending = Turn & { stream?: Answer; trace?: Trace; rowKey?: string }
 export type ThreadState = {
   chats: Summary[]
   projects: Project[]
@@ -95,6 +95,8 @@ export class Threads {
   private inactive = new Map<string, Local>()
   private newDrafts = new Map<string, string>()
   private jobs: Job[] = []
+  private deletingTurn = false
+  private rowSequence = 0
   private analysis?: AbortController
   private writes = 0
   private reading = 0
@@ -285,6 +287,46 @@ export class Threads {
     if (!('deleted' in result)) this.syncNotes(target, result.notes)
   }
 
+  async deleteTurn(target: Target, turn: string, notes: string[], last: boolean) {
+    if (this.jobs.length) throw Error('Дождитесь завершения ответа.')
+    if (this.deletingTurn || key(target) !== key(this.state.chat) || !turn)
+      throw Error('Откройте нужную беседу и повторите попытку.')
+    this.deletingTurn = true
+    this.analysis?.abort()
+    try {
+      const { id, branch } = target
+      const result = await this.api.call('/delete-turn', { id, branch, turn, notes, last, confirm: true })
+      this.writes++
+      this.traces.delete(id + '/' + turn)
+      const { chat, draft } = this.state
+      if ('deleted' in result) {
+        if (chat.id === id) {
+          this.show({ ...empty(), project: chat.project }, true)
+          this.update({ draft })
+        }
+        this.inactive.delete(key(target))
+      } else if (key(chat) === key(target)) {
+        // Keep open disclosures attached to their original rows even when
+        // the server returns a fresh copy with new ordinal positions.
+        const keys = new Map(chat.turns.map((row: Pending) => [row.id, row.rowKey]))
+        const turns = result.turns.map((row) => ({ ...row, rowKey: keys.get(row.id) }))
+        this.update({ chat: { ...result, turns }, notice: '' })
+      } else if (chat.id === id && chat.turns.some((item) => item.id === turn)) {
+        await this.open(this.target())
+      }
+      await this.refresh()
+    } catch (error) {
+      if (
+        (error instanceof RequestError && error.status === 409) ||
+        (error instanceof Error && ['stale', 'branch', 'anchored'].includes(error.message))
+      )
+        throw Error('Беседа или заметки изменились. Откройте беседу заново и проверьте, что нужно удалить.')
+      throw error
+    } finally {
+      this.deletingTurn = false
+    }
+  }
+
   // Bind an editor to the exact turn it was opened on. Its answer may finish
   // before the user clicks Save, while waiting for a fork, or after a stop.
   capture({ at, side, start, quote }: Anchor, forkTarget?: Target) {
@@ -447,6 +489,7 @@ export class Threads {
     job.resolve()
   }
   send(options: SendOptions) {
+    if (this.deletingTurn) return
     const question = this.state.draft.trim()
     if (!question || this.activeJob()) return
     if (!options.model) {
@@ -502,6 +545,9 @@ export class Threads {
       controller: { signal },
     } = job
     const stream = new Answer()
+    // Preserve an open disclosure from streaming to completion, but never
+    // transfer it to a different reply when an earlier row is removed.
+    const rowKey = 'live:' + ++this.rowSequence
     let saved: Saved | undefined
     const waiting = queued && this.local(target)?.pending
     this.patch(target, {
@@ -528,6 +574,7 @@ export class Threads {
         signal,
       )
       const pending = {
+        rowKey,
         id: 'pending',
         question,
         branch: target.branch,
@@ -546,7 +593,8 @@ export class Threads {
       saved = { id: result.saved.id, turn: result.saved.turn }
       this.remember(saved, target.branch, stream.trace())
       const { chat } = this.state
-      const turn: Turn = {
+      const turn: Pending = {
+        rowKey,
         question,
         model: options.model,
         branch: target.branch,

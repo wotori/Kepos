@@ -291,6 +291,34 @@ article .minor {
 article .minor:hover {
   color: var(--ink);
 }
+article .delete-turn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 5px;
+}
+article .delete-turn:is(:hover, :focus-visible) {
+  color: var(--marker-red);
+  background: var(--hover);
+}
+@media (pointer: coarse) {
+  article .delete-turn {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 360px) {
+  article.user .meta {
+    gap: 0;
+  }
+  #feed article.user .meta small {
+    font-size: 11px;
+    letter-spacing: normal;
+  }
+  article.user .meta .minor {
+    padding-inline: 3px;
+  }
+}
 #workspace,
 #conversationMap {
   --branch-a: #edbd83;

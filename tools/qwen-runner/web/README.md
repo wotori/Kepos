@@ -16,6 +16,12 @@ Only a permanent local owner conversation has a [workspace](../kepos/workspace.m
 
 The optional `agent` field on local owner requests contains a [validated snapshot](../kepos/strategy-settings.mjs) such as `{"strategy":"repair","maxRepairs":1,"checkSeconds":2}`. The owner keeps it in browser storage under `kepos.agent.v1`. Each queued job retains its own snapshot. `chat` skips automatic tools, `once` stops on the first error, and `repair` allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
 
+## Removing an exchange
+
+The owner client posts `{id, branch, turn, confirm: true, notes, last}` to `/delete-turn`. The browser-only client uses the same conversation operation. Never fall back to `/delete` on older hosts because that route can remove a whole branch or chat. The request includes every attached note ID and whether the confirmation covers deleting the only pair in the chat. The transaction verifies both, checks the turn belongs to this branch and rejects fork anchors. It returns the updated branch view or `{deleted: true}`.
+
+The next prompt uses the surviving path. Generation that started on a different path cannot commit. Pruning drops topics whose source questions disappeared. Handwritten labels and older titles of unknown origin are preserved.
+
 ## Live generation details
 
 The local owner UI adds `thinking: true` to the `agent` snapshot by default. Older three-field preferences retain their strategy and limits. Requests without an explicit true value keep their previous behavior. The server skips thinking for budgets below 1,024 tokens. It keeps internal generators, temporary chats, guests and remote sessions separate.

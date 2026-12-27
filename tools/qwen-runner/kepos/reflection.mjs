@@ -184,7 +184,10 @@ export function pruneTopics(chat, visible) {
   chat.topics = chat.topics
     .filter((topic) => (topic.sources ?? topic.turns).every((id) => visible.has(id)))
     .map((topic) => ({ ...topic, turns: topic.turns.filter((id) => visible.has(id)) }))
-  if (!chat.topics.length || chat.turns.length < 2) delete chat.topics
+  if (!chat.topics.length || chat.turns.length < 2) {
+    delete chat.topics
+    if (chat.treeView?.structure === 'topics') chat.treeView.structure = 'original'
+  }
 }
 
 export function reflectionRequest(load, save, { id }) {

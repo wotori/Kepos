@@ -48,6 +48,118 @@ async function saved(page: Page) {
   await expect(page.locator('.answer .content').last()).not.toHaveAttribute('data-at', 'pending')
 }
 
+test('delete one exchange from the middle and keep the draft, later replies and navigation', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(4)
+  const chat = app.read(id)
+  chat.turns[1].question = 'Ненужная проверка'
+  chat.turns[1].answer = 'Служебный ответ'
+  chat.notes.push({
+    ...chat.notes[0],
+    at: 't1',
+    id: 'star',
+    side: 'question',
+    quote: chat.turns[1].question,
+    insight: true,
+  })
+  app.save(chat)
+  await enter(page, app.url)
+  await page.goto(new URL(app.url).origin + '/?chat=' + id + '&branch=root&turn=t1&side=question')
+  const remove = page.locator('article.user').nth(1).getByRole('button', { name: 'Удалить вопрос и ответ' })
+  await page.fill('#input', 'Черновик продолжения')
+  await remove.click()
+  await expect(page.locator('#actionTitle')).toHaveText('Удалить вопрос и ответ?')
+  await expect(page.locator('#snippet')).toHaveText('Ненужная проверка')
+  await expect(page.locator('#caption')).toContainText('выделения (1)')
+  await expect(page.locator('#cancel')).toBeFocused()
+  await page.keyboard.press('Escape')
+  expect(app.read(id).turns).toHaveLength(4)
+  await remove.click()
+  await page.click('#apply')
+  await expect(page.locator('#map button')).toHaveCount(3)
+  await expect(page.locator('#map [data-insight]')).toHaveCount(0)
+  await expect(page.locator('article.user').nth(1)).toContainText('датчика 2?')
+  await expect(page.locator('article.answer')).toHaveCount(3)
+  await expect(page.locator('#input')).toHaveValue('Черновик продолжения')
+  await expect(page).toHaveURL(new URL(app.url).origin + '/?chat=' + id + '&branch=root')
+  await page.press('#input', 'Enter')
+  await saved(page)
+  expect(JSON.stringify(app.calls.at(-1)!.messages)).not.toMatch(/Ненужная|Служебный/)
+  await page.reload()
+  await expect(page.locator('article.user')).toHaveCount(4)
+  await expect(page.locator('#messages')).not.toContainText('Ненужная проверка')
+  await expect(page.locator('article.user').last()).toContainText('Черновик продолжения')
+})
+
+test('delete one exchange protects the fork point and leaves an empty branch usable', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(2)
+  const chat = app.read(id)
+  chat.branches.push({
+    id: 'child',
+    parent: 'root',
+    at: 't1',
+    title: 'Детали',
+    quote: 'Разберём',
+    side: 'answer',
+    start: 0,
+  })
+  chat.turns.push({ id: 't2', branch: 'child', question: 'Удаляемый тест', answer: 'OK', model: 'llama' })
+  app.save(chat)
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  const remove = page.locator('.delete-turn')
+  await remove.last().click()
+  await expect(page.locator('#notice')).toContainText('отходит ветка')
+  await page.locator('.tree .title').last().click()
+  await expect(remove).toHaveCount(3)
+  await remove.first().click()
+  await expect(page.locator('#notice')).toContainText('исходную ветку')
+  await page.setViewportSize({ width: 360, height: 720 })
+  await remove.last().click()
+  await expect(page.locator('#caption')).toContainText('Ветка сохранится')
+  await page.click('#apply')
+  await expect(remove).toHaveCount(2)
+  await expect(page.locator('#fork')).toBeVisible()
+  await ask(page, 'Новый вопрос')
+  await saved(page)
+  expect(app.read(id).turns.map((t: { branch: string }) => t.branch)).toEqual(['root', 'root', 'child'])
+  expect(JSON.stringify(app.calls.at(-1)!.messages)).not.toContain('Удаляемый тест')
+})
+
+test('delete one exchange refuses a stale confirmation before removing the last pair', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await expect(page.locator('.delete-turn')).toBeVisible()
+  await page.fill('#input', 'Новый черновик')
+  await page.click('.delete-turn')
+  await expect(page.locator('#apply')).toHaveText('Удалить беседу')
+  const chat = app.read(id)
+  chat.notes.push({ ...chat.notes[0], id: 'later' })
+  app.save(chat)
+  await page.click('#apply')
+  await expect(page.locator('#feedback')).toContainText('изменились')
+  expect(app.count()).toBe(1)
+  await page.click('#cancel')
+  await page.click('.tree .title')
+  await expect(page.locator('#input')).toHaveValue('Новый черновик')
+  await page.click('.delete-turn')
+  await expect(page.locator('#caption')).toContainText('выделения (2)')
+  await page.click('#apply')
+  await expect(page.locator('#empty')).toBeVisible()
+  await expect(page.locator('.tree')).toHaveCount(0)
+  expect(app.count()).toBe(0)
+  await expect(page.locator('#input')).toHaveValue('Новый черновик')
+})
+
 test('five persistent palettes, models, chart controls and settings', async ({ page, app }) => {
   await enter(page, app.url)
   await expect(page.locator('#history #swatches, #history #textLevel, #history #theme')).toHaveCount(0)

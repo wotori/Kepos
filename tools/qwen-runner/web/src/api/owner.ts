@@ -171,6 +171,10 @@ export type Routes = {
     Conversation,
   ]
   '/delete': [Target & { confirm: true; note?: string; cut?: BranchCut }, Conversation | { deleted: true }]
+  '/delete-turn': [
+    Target & { confirm: true; turn: string; notes: string[]; last: boolean },
+    Conversation | { deleted: true },
+  ]
   '/title': [Target & { turn: string }, { title?: string }]
   '/theme': [{ theme: Theme }, { theme: Theme }]
   '/settings': [{ roots?: string[] }, Settings]

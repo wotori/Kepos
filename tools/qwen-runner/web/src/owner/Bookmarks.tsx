@@ -70,6 +70,24 @@ export function useBookmarks(
   const [feedback, setFeedback] = useState('')
   const [manual, setManual] = useState('')
   const initialized = useRef(false)
+  const previous = useRef(chat)
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = chat
+    // Remove a stale fragment only for a message that was actually here.
+    // Opening a bad link must still go through follow() and show its warning.
+    if (before.id !== id || before.branch !== branch || before.turns === chat.turns) return
+    const target = readBookmark(location.search)
+    if (
+      target?.turn &&
+      target.id === id &&
+      target.branch === branch &&
+      before.turns.some((turn) => turn.id === target.turn) &&
+      !chat.turns.some((turn) => turn.id === target.turn)
+    ) {
+      history.replaceState(null, '', bookmarkPath({ id, branch }))
+    }
+  }, [id, branch, chat])
   useLayoutEffect(() => {
     if (!initialized.current) {
       initialized.current = true

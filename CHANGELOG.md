@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.85.0 — 2026-12-28
+
+- Remove a saved question and its answer from the question header. Confirmation shows the affected annotations and warns separately if the whole chat would disappear. Later replies and the current draft stay in place.
+- Remove the pair from search, the tree, future prompts and new exports. Preserve forks by protecting their source questions. Deleting the last local question in a fork leaves the fork ready for a new question.
+- Recheck the selected turn, branch, note IDs and last-pair confirmation in the storage transaction. A reply based on a deleted part of the conversation can no longer publish.
+
 ## 0.84.0 — 2026-12-28
 
 - Expand **Thinking…** above the response timer to read the separate reasoning stream from a compatible local model. **Настройки → Агент → Размышления модели** controls the feature. It starts enabled for ordinary local chats with a generation budget of at least 1,024 tokens.

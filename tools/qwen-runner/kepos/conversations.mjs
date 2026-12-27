@@ -50,6 +50,40 @@ function displayBranches(chat){
   })
 }
 
+// Never reparent a fork or interpret an inherited exchange as belonging to
+// the branch where the reader happened to open it. Deleting the last pair
+// removes the chat only when the confirmation was for that exact outcome.
+function pruneTurn(chat,{branch,turn,notes,last},item){
+  const matches=chat.turns.filter(t=>t.id===turn)
+  if(matches.length!==1||matches[0].branch!==branch)throw Error('stale')
+  if(chat.branches.some(b=>b.at===turn))throw Error('anchored')
+  const attached=chat.notes.filter(n=>n.at===turn)
+  const confirmed=new Set(notes)
+  if(notes.length!==attached.length||confirmed.size!==notes.length||
+     attached.some(n=>!confirmed.has(n.id))||last!==(chat.turns.length===1&&chat.branches.length===0))
+    throw Error('stale')
+  if(last)return
+
+  const first=chat.turns.find(t=>t.branch===branch)===matches[0]
+  chat.turns=chat.turns.filter(t=>t.id!==turn)
+  chat.notes=chat.notes.filter(n=>n.at!==turn)
+  pruneTopics(chat,new Set(chat.turns.map(t=>t.id)))
+  // Only replace a generated label. Older chat titles of unknown origin
+  // and manually renamed branches must survive a change to the first pair.
+  const target=item??chat
+  if(first&&(target.titleMode==='summary'||target.titleMode==='auto')){
+    if(item){
+      const next=chat.turns.find(t=>t.branch===branch)
+      const origin=chat.turns.find(t=>t.id===item.at)
+      item.title=shortTitle(next?.question??item.quote,item.quote,origin?.question)
+      item.titleMode='auto'
+    }else{
+      delete chat.title
+      delete chat.titleMode
+    }
+  }
+}
+
 function summary(chat){
   // A crown needs only branch-local counts and the ordinal of each fork.
   // Keep the cached index proportional to the number of branches.
@@ -139,6 +173,10 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
   }
   function edit(route,data){
     const {id,branch='root',parent='',note}=data
+    if(route==='/delete-turn'&&(data.confirm!==true||typeof id!=='string'||!id||
+       typeof data.branch!=='string'||!data.branch||typeof data.turn!=='string'||!data.turn||
+       typeof data.last!=='boolean'||!Array.isArray(data.notes)||data.notes.some(n=>typeof n!=='string'||!n)||
+       Object.keys(data).some(k=>!['id','branch','turn','confirm','notes','last'].includes(k))))throw Error('action')
     const chat=load(id)
     const turns=path(chat,branch)
     if(route==='/read')return view(chat,branch)
@@ -150,10 +188,16 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       save(chat)
       return {}
     }
-    if(route==='/rename'){
-      const title=text(data.title,100)
-      if(item){item.title=title;item.titleMode='manual'}
-      else chat.title=title
+    if(route==='/delete-turn'){
+      pruneTurn(chat,data,item)
+      if(data.last){
+        remove(id)
+        return {deleted:true}
+      }
+    }else if(route==='/rename'){
+      const entry=item??chat
+      entry.title=text(data.title,100)
+      entry.titleMode='manual'
     }else if(route==='/branch'){
       if(chat.branches.length>=200)throw Error('context')
       const a=anchor(turns,data)
@@ -196,6 +240,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         chat.notes.push(entry)
       }
     }else if(route==='/delete'&&data.confirm===true){
+      // A misrouted single-pair request must never erase a chat or branch.
+      if('turn' in data||'notes' in data||'last' in data)throw Error('action')
       // An invalid note identifier must never fall through to branch/chat deletion.
       if(note!==undefined&&(typeof note!=='string'||!note))throw Error('note')
       // Never turn a stale branch confirmation into a whole chat deletion.
@@ -241,7 +287,9 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     return {messages,maxTokens,finish(answer,energy){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
-      if(path(latest,branch).at(-1)?.id!==turns.at(-1)?.id||latest.turns.length>=200)throw Error('stale')
+      const current=path(latest,branch)
+      if(current.length!==turns.length||current.some((t,i)=>t.id!==turns[i].id)||latest.turns.length>=200)
+        throw Error('stale')
       // A local action can publish its checked file only after the stale-turn guard.
       if(typeof answer==='function')answer=answer({id:latest.id,branch})
       const turn={id:randomUUID(),branch,model,question,answer}
@@ -269,7 +317,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         const latest=load(id),entry=pending(latest)
         if(!entry)return
         entry.target.title=title
-        if(branch!=='root')entry.target.titleMode='summary'
+        entry.target.titleMode='summary'
         save(latest)
         return title
       }}

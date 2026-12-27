@@ -126,6 +126,9 @@ Use **Основная беседа** above the input to continue the original t
 a branch to resume it. You can switch during a reply. Questions for another
 branch wait for the model, and each branch keeps its own draft in this tab.
 Kepos sends the question immediately and suggests a short title automatically.
+
+**Remove a question and its answer.** Click the trash icon beside **Ветка** on the original question and review the confirmation. This also removes its annotations, insights and extracted ideas. Later answers stay unchanged, including any quotations. A fork point is protected while a branch depends on it. Removing a fork’s last local question keeps the fork open. Removing the only pair in a conversation requires confirming **Удалить беседу**. Files, earlier exports and backups are unaffected.
+
 Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate the conversation and replay its growth. Switch between **Линии** (questions on continuous lines with separate idea leaves) and **Крона** (the original spreading crown with questions on shoots). Both use the same saved forks. In the history and the path above the composer, new forks appear under the branch you were reading. The graph and the model context still follow the quoted message.
 
 **Find conversations by project or start date.** The history shows every chat once, newest start first, grouped by local day. The time under each title is the start or import time. An ≈ marks a date estimated from a legacy file. Drag a conversation onto a project or use **… → Метка проекта…** to label the whole tree. Click the label to filter and **Все чаты** to return to the full timeline. Removing a project keeps its chats.

@@ -86,7 +86,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         return
       }
       if(req.url==='/files'&&!files)return send(403,{})
-      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:32000)
+      // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
+      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
       if(req.url==='/files')return send(200,await files.request(data))
       if(data.activeFile!==undefined&&(!files||req.url!=='/send'))return send(403,{})
       if(data.file!==undefined&&req.url==='/send'&&!files)return send(403,{})
@@ -96,6 +97,15 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/tree/export')return send(200,chats.exportTree(data.id,data.view))
       const {model,roots}=data
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
+      // A dedicated route fails closed against an older host whose /delete
+      // without a note would otherwise remove the entire conversation.
+      if(req.url==='/delete-turn'){
+        try{return send(200,chats.edit(req.url,data))}
+        catch(error){
+          if(['stale','anchored','branch'].includes(error.message)||error.code==='ENOENT')return send(409,{})
+          throw error
+        }
+      }
       if(['/read','/branch','/note','/rename','/delete','/directions'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
       if(req.url==='/guest'){

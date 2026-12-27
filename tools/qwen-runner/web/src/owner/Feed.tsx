@@ -37,7 +37,10 @@ type Props = {
 // Keep the question map complete. Only mount a page of expensive answers
 // until the reader requests adjacent history or jumps to another question.
 export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }: Props) {
-  const turns = useMemo(() => (pending ? [...chat.turns, pending] : chat.turns), [chat.turns, pending])
+  const turns = useMemo<Pending[]>(
+    () => (pending ? [...chat.turns, pending] : chat.turns),
+    [chat.turns, pending],
+  )
   const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns])
   const insights = useMemo(() => {
     const grouped = new Map<string, Note[]>()
@@ -60,7 +63,8 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
   const thoughts = useRef(new Map<Note, Range>())
   useFollowStream(feed, pending?.stream)
   const timeout = useRef<number>(undefined)
-  const { from, to } = page
+  const { to } = page
+  const from = page.from < turns.length ? page.from : Math.max(0, turns.length - batch)
   const end = Math.min(turns.length, to)
   const reading = useRef<{ width: number; pinnedAt?: number }>({ width: 0 })
   const locate = useCallback(() => {
@@ -251,7 +255,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
                 )}
                 {turns.slice(first, last).map((turn, i) => (
                   <Exchange
-                    key={first + i}
+                    key={turn.rowKey ?? turn.id}
                     insights={insights.get(turn.id)}
                     turn={turn}
                     trace={traceFor?.(chat.id, turn.id)}

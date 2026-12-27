@@ -234,6 +234,45 @@ test('web projects are local to the current tab and never reach a provider', asy
   }
 })
 
+test('delete one exchange in the offline browser library without contacting a provider', async ({ page }) => {
+  const app = await site()
+  const library = async () => {
+    await page.locator('.browser-library summary').click()
+    await page.getByRole('button', { name: 'Открыть историю браузера' }).click()
+    await expect(page.locator('#sessions')).toBeVisible()
+  }
+  try {
+    await page.goto(app.url)
+    await library()
+    await page.click('#connection')
+    await page.getByLabel('Порт', { exact: true }).fill(String(app.model.port))
+    await page.locator('.connect .primary').click()
+    await expect(page.locator('#model')).toHaveValue('demo')
+    for (const question of ['Черновая проверка', 'Оставить']) {
+      await page.fill('#input', question)
+      await page.press('#input', 'Enter')
+      await expect(
+        page.locator('article.user').filter({ hasText: question }).locator('.delete-turn'),
+      ).toBeVisible()
+    }
+    await page.reload()
+    await library()
+    await page.click('.tree .title')
+    const calls = app.calls.length
+    await page.locator('.delete-turn').first().click()
+    await page.click('#apply')
+    await expect(page.locator('article.user')).toHaveCount(1)
+    await page.reload()
+    await library()
+    await page.click('.tree .title')
+    await expect(page.locator('article.user')).toHaveCount(1)
+    await expect(page.locator('article.user')).toContainText('Оставить')
+    expect(app.calls).toHaveLength(calls)
+  } finally {
+    app.close()
+  }
+})
+
 test('IndexedDB is opt-in, restores projects and replies offline and never stores a model key', async ({
   page,
   context,

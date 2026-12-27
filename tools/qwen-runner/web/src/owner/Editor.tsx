@@ -289,6 +289,47 @@ export function useActions(
         },
       })
     }
+    function removeTurn(turn: string) {
+      const { chat, chats, activity } = threads.snapshot()
+      const { id, branch, turns, branches } = chat
+      const item = turns.find((t) => t.id === turn)
+      if (!item || !id) return
+      if (activity.length) return threads.notice('Дождитесь завершения ответа.')
+      if (item.branch !== branch) {
+        const origin = branches.find((b) => b.id === item.branch)?.title ?? 'Основная беседа'
+        return threads.notice('Чтобы удалить этот вопрос, откройте исходную ветку «' + origin + '».')
+      }
+      const fork = branches.find((b) => b.at === turn)
+      if (fork) {
+        return threads.notice(
+          'От этого вопроса отходит ветка «' +
+            fork.title +
+            '». Пока от него растут ветки, удалить пару нельзя.',
+        )
+      }
+      const linked = chat.notes.filter((n) => n.at === turn).map((n) => n.id)
+      const last = branch === 'root' && turns.length === 1 && branches.length === 0
+      const emptyBranch = branch !== 'root' && !turns.some((t) => t.branch === branch && t.id !== turn)
+      const reflected = chats.find((c) => c.id === id)?.topicSizes?.length
+      const effect = last
+        ? 'Это единственный вопрос. Беседа будет удалена целиком.'
+        : emptyBranch
+          ? 'Ветка сохранится. Вы сможете задать в ней новый вопрос.'
+          : 'Остальная переписка, включая последующие ответы, сохранится.'
+      show({
+        title: 'Удалить вопрос и ответ?',
+        quote: item.question.length > 180 ? item.question.slice(0, 180) + '…' : item.question,
+        caption:
+          effect +
+          (linked.length
+            ? ' Связанные заметки и выделения (' + linked.length + ') тоже будут удалены.'
+            : '') +
+          (reflected ? ' Темы, основанные на этом вопросе, придётся извлечь заново.' : '') +
+          ' Отменить удаление нельзя.',
+        label: last ? 'Удалить беседу' : 'Удалить',
+        submit: () => threads.deleteTurn({ id, branch }, turn, linked, last),
+      })
+    }
     function selection(anchor: Anchor, target?: Target) {
       getSelection()?.removeAllRanges()
       if (anchor.quote) return threads.capture(anchor, target)
@@ -387,6 +428,7 @@ export function useActions(
       manage,
       project,
       prune,
+      removeTurn,
       annotate,
       fork,
       remember,
