@@ -838,3 +838,61 @@ progress::-moz-progress-bar {
 #openMap svg {
   color: var(--accent);
 }
+.branch-bar,
+.branch-bar > div,
+.branch-bar button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.branch-bar {
+  margin-bottom: 6px;
+}
+.branch-bar > div {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 3px;
+}
+.branch-bar button {
+  flex: none;
+  white-space: nowrap;
+  padding: 5px 9px;
+  font-size: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  max-width: min(100%, 320px);
+}
+.branch-bar > button {
+  max-width: 48%;
+}
+.branch-bar button:focus-visible {
+  outline-offset: -2px;
+}
+.branch-bar button:hover {
+  background: var(--hover);
+}
+.branch-bar button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--card);
+  border-color: var(--soft);
+}
+.branch-bar span:last-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.branch-bar small {
+  letter-spacing: 0;
+  font: 11px var(--mono);
+  color: var(--dim);
+}
+@media (max-width: 640px) {
+  .branch-bar button {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .branch-bar small {
+    font-size: 10px;
+  }
+}

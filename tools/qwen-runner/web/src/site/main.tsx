@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Model, Theme, Target } from '../api/owner'
+import { BranchBar } from '../owner/BranchBar'
 import { Composer } from '../components/Composer'
 import { Modal } from '../components/Modal'
 import { Visuals } from '../markdown/Markdown'
@@ -33,10 +34,8 @@ const narrow = matchMedia('(max-width:920px)')
 function Site() {
   const [client] = useState(siteClient)
   const [threads] = useState(() => new Threads(client.api))
-  const { chat, chats, busy, notice, draft, pending, revision, focus, temporary } = useSyncExternalStore(
-    threads.subscribe,
-    threads.snapshot,
-  )
+  const { chat, chats, activity, busy, notice, draft, pending, revision, focus, temporary } =
+    useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [provider, setProvider] = useState<Provider>()
   const [models, setModels] = useState<Model[]>([])
   const [model, select] = useState('')
@@ -45,6 +44,7 @@ function Site() {
   const [edit, editor] = useState<Edit>()
   const [notes, notebook] = useState(false)
   const [panel, setPanel] = useState<'connect' | 'map' | GraphRequest>()
+  const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
   const actions = useActions(threads, editor, notebook, model, false)
   const visuals = useMemo(
@@ -92,7 +92,7 @@ function Site() {
         onClick={() => show(false)}
       />
       <History
-        {...{ chats, theme, choose, open, busy, actions }}
+        {...{ chats, theme, choose, open, busy: working, actions }}
         hide={() => show(false)}
         fresh={threads.fresh}
         guest={false}
@@ -117,7 +117,7 @@ function Site() {
               </option>
             ))}
           </select>
-          <button disabled={busy} id="connection" onClick={() => setPanel('connect')}>
+          <button disabled={working} id="connection" onClick={() => setPanel('connect')}>
             Сервер
           </button>
           <div className="spacer" />
@@ -138,8 +138,12 @@ function Site() {
           stop={threads.stop}
           notice={notice || 'История исчезнет при перезагрузке вкладки.'}
           busy={busy}
+          queued={activity.indexOf(chat.branch) > 0}
+          enqueue={!busy && working}
           focus={focus}
-        />
+        >
+          <BranchBar chat={chat} activity={activity} open={open} />
+        </Composer>
         {notes && (
           <Notebook
             notes={chat.notes}

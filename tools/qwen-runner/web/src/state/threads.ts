@@ -14,11 +14,24 @@ export type ThreadState = {
   notice: string
   pending?: Pending
   busy: boolean
+  // First branch is generating, the others are waiting for the same model slot.
+  activity: string[]
   focus: number
   revision: number
   temporary: Temporary[]
 }
 type SendOptions = { model: string; allowMultiple: boolean }
+
+type Local = Pick<ThreadState, 'draft' | 'pending' | 'temporary' | 'notice'>
+type Job = {
+  target: Target
+  question: string
+  first: boolean
+  options: SendOptions
+  controller: AbortController
+  done: Promise<Saved | undefined>
+  resolve: (saved?: Saved) => void
+}
 
 // A per-tab store. API calls own data, React owns presentation, and a stream
 // publishes token updates separately from the history and composer snapshots.
@@ -29,16 +42,17 @@ export class Threads {
     draft: '',
     notice: '',
     busy: false,
+    activity: [],
     revision: 0,
     focus: 1,
     temporary: [],
   }
   private listeners = new Set<() => void>()
-  private drafts = new Map<string, string>()
+  private inactive = new Map<string, Local>()
+  private jobs: Job[] = []
+  private writes = 0
   private reading = 0
   private listing = 0
-  private controller?: AbortController
-  private inflight?: Promise<Saved | undefined>
 
   constructor(
     readonly api: OwnerApi,
@@ -52,7 +66,13 @@ export class Threads {
   }
   snapshot = () => this.state
   private update(patch: Partial<ThreadState>) {
-    this.state = { ...this.state, ...patch }
+    const chat = patch.chat ?? this.state.chat
+    this.state = {
+      ...this.state,
+      ...patch,
+      busy: this.jobs.some((j) => key(j.target) === key(chat)),
+      activity: this.jobs.map((j) => j.target.branch),
+    }
     for (const listener of this.listeners) listener()
   }
   notice = (notice: string) => this.update({ notice })
@@ -62,32 +82,49 @@ export class Threads {
     const { id, branch } = this.state.chat
     return { id, branch }
   }
+  private local(target: Target): Local | undefined {
+    return key(this.state.chat) === key(target) ? this.state : this.inactive.get(key(target))
+  }
+  private patch(target: Target, change: Partial<Local>) {
+    if (key(this.state.chat) === key(target)) this.update(change)
+    else {
+      const local = this.inactive.get(key(target))
+      if (local) this.inactive.set(key(target), { ...local, ...change })
+    }
+  }
   private show(chat: Conversation, focus = false) {
     this.reading++
-    const prior = key(this.state.chat)
-    if (this.state.chat.id && this.state.draft) this.drafts.set(prior, this.state.draft)
-    else this.drafts.delete(prior)
+    const { chat: prior, draft, pending, temporary, notice } = this.state
+    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice })
+    const restored = this.inactive.get(key(chat))
+    this.inactive.delete(key(chat))
     this.update({
       chat,
-      notice: '',
-      draft: this.drafts.get(key(chat)) ?? '',
-      pending: undefined,
-      temporary: [],
+      notice: restored?.notice ?? '',
+      draft: restored?.draft ?? '',
+      pending: restored?.pending,
+      temporary: restored?.temporary ?? [],
       revision: this.state.revision + 1,
       focus: focus ? this.state.focus + 1 : this.state.focus,
     })
   }
   fresh = () => {
-    if (!this.state.busy) this.show(empty(), true)
+    if (!this.jobs.length) this.show(empty(), true)
   }
   async open(target: Target) {
-    if (this.state.busy) return
+    if (this.jobs.length && target.id !== this.state.chat.id) return
     const version = ++this.reading
     try {
-      const data = await this.api.call('/read', target)
-      if (version !== this.reading) return
-      this.show(data)
-      return data
+      // A background reply can finish between the server read and navigation.
+      // In that case read the saved path again before mounting the feed.
+      while (version === this.reading) {
+        const before = this.writes
+        const data = await this.api.call('/read', target)
+        if (version !== this.reading) return
+        if (before !== this.writes) continue
+        this.show(data)
+        return data
+      }
     } catch (error) {
       if (version === this.reading) this.notice(describe(error))
     }
@@ -102,11 +139,11 @@ export class Threads {
         keys.add(chat.id + '/root')
         for (const branch of chat.branches) keys.add(chat.id + '/' + branch.id)
       }
-      for (const draft of this.drafts.keys()) if (!keys.has(draft)) this.drafts.delete(draft)
+      for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.inactive.delete(draft)
       const active = this.state.chat
-      if (!this.state.busy && active.id && !keys.has(key(active))) {
+      if (!this.jobs.length && active.id && !keys.has(key(active))) {
         this.fresh()
-        this.drafts.delete(key(active))
+        this.inactive.delete(key(active))
         this.notice('Эта беседа или ветка удалена.')
       }
       this.update({ chats })
@@ -128,13 +165,13 @@ export class Threads {
       else if (chat.branch !== 'root' && !result.branches.some((b) => b.id === chat.branch)) this.show(result)
       else this.update({ chat: { ...chat, branches: result.branches } })
     }
-    for (const code of this.drafts.keys()) {
+    for (const code of this.inactive.keys()) {
       const [id, branch] = code.split('/')
       if (
         id === target.id &&
         ('deleted' in result || (branch !== 'root' && !result.branches.some((b) => b.id === branch)))
       )
-        this.drafts.delete(code)
+        this.inactive.delete(code)
     }
     await this.refresh()
   }
@@ -149,7 +186,9 @@ export class Threads {
   // before the user clicks Save, while waiting for a fork, or after a stop.
   capture({ at, side, start, quote }: Anchor, forkTarget?: Target) {
     const anchor = { at, side, start, quote }
-    const pending = this.inflight
+    const job = this.activeJob()
+    const target = job?.target ?? this.target()
+    const pending = job?.done
     const resolve = async () => {
       if (pending) {
         const saved = await pending
@@ -164,7 +203,7 @@ export class Threads {
       fork: async (question: string, options: SendOptions, signal: AbortSignal) => {
         const source = await resolve()
         if (signal.aborted) return
-        const data = await this.api.call('/branch', { ...(forkTarget ?? this.target()), ...source, question })
+        const data = await this.api.call('/branch', { ...(forkTarget ?? target), ...source, question })
         if (signal.aborted) {
           await this.refresh()
           return
@@ -175,36 +214,41 @@ export class Threads {
         void this.send(options)
       },
       note: async (text: string, edit?: Pick<Note, 'id'>, parent?: string) => {
-        if (at === 'pending' && pending && pending === this.inflight && this.state.pending?.stream) {
+        if (at === 'pending' && pending && job === this.activeJob() && this.state.pending?.stream) {
           this.update({ temporary: [...this.state.temporary, { ...anchor, text, waiting: true }] })
           return
         }
         const source = at === 'pending' ? await resolve() : anchor
-        await this.saveNote(source, text, edit?.id, parent)
+        await this.saveNote(target, source, text, edit?.id, parent)
       },
     }
   }
   discard = (item: Temporary) => this.update({ temporary: this.state.temporary.filter((n) => n !== item) })
-  private async saveNote(anchor: Anchor, text: string, note?: string, parent?: string) {
-    const target = this.target()
+  private async saveNote(target: Target, anchor: Anchor, text: string, note?: string, parent?: string) {
     const result = await this.api.call('/note', { ...target, ...anchor, note, parent, text })
+    this.writes++
     if (key(this.state.chat) === key(target))
       this.update({ chat: { ...this.state.chat, notes: result.notes } })
   }
-  private async settle(saved?: Saved) {
-    for (const item of this.state.temporary) {
-      if (!item.waiting || !this.state.temporary.includes(item)) continue
+  private async settle(target: Target, saved?: Saved) {
+    for (const item of this.local(target)?.temporary ?? []) {
+      if (!item.waiting || !this.local(target)?.temporary.includes(item)) continue
       if (saved) {
         try {
           const { quote, side, start, text } = item
-          await this.saveNote({ at: saved.turn, quote, side, start }, text)
-          this.discard(item)
+          await this.saveNote(target, { at: saved.turn, quote, side, start }, text)
+          this.patch(target, { temporary: this.local(target)?.temporary.filter((n) => n !== item) ?? [] })
           continue
         } catch {
-          this.notice('Не удалось сохранить заметку. Откройте «Заметки» и скопируйте текст.')
+          this.patch(target, {
+            notice: 'Не удалось сохранить заметку. Откройте «Заметки» и скопируйте текст.',
+          })
         }
       }
-      this.update({ temporary: this.state.temporary.map((n) => (n === item ? { ...n, waiting: false } : n)) })
+      this.patch(target, {
+        temporary:
+          this.local(target)?.temporary.map((n) => (n === item ? { ...n, waiting: false } : n)) ?? [],
+      })
     }
   }
   private async suggest(target: Target, turn: string) {
@@ -225,24 +269,68 @@ export class Threads {
       /* Keep the server's immediate title if generation is unavailable. */
     }
   }
-  stop = () => this.controller?.abort()
+  private activeJob() {
+    return this.jobs.find((j) => key(j.target) === key(this.state.chat))
+  }
+  stop = () => {
+    const job = this.activeJob()
+    if (!job) return
+    if (job === this.jobs[0]) return job.controller.abort()
+    this.jobs.splice(this.jobs.indexOf(job), 1)
+    const { draft, pending } = this.state
+    // Leave the cancelled text available to copy if the input is already in use.
+    this.update({
+      pending: draft && pending ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' } : undefined,
+      draft: draft || job.question,
+      notice: 'Вопрос снят с очереди.',
+    })
+    job.resolve()
+  }
   send(options: SendOptions) {
     const question = this.state.draft.trim()
-    if (!question || this.state.busy) return
+    if (!question || this.activeJob()) return
     if (!options.model) {
       this.notice('Сначала выберите локальную модель.')
       return
     }
     this.reading++
-    this.controller = new AbortController()
-    this.inflight = this.run(question, options, this.controller.signal)
-    return this.inflight
-  }
-  private async run(question: string, options: SendOptions, signal: AbortSignal) {
     const target = this.target()
+    let resolve!: (saved?: Saved) => void
+    const done = new Promise<Saved | undefined>((finish) => {
+      resolve = finish
+    })
+    const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
+    const job = { target, options, question, first, controller: new AbortController(), done, resolve }
+    this.jobs.push(job)
+    if (this.jobs.length === 1) void this.run(job)
+    else
+      this.update({
+        draft: '',
+        notice: 'Вопрос в очереди. Модель ответит после предыдущего запроса.',
+        pending: {
+          id: 'unsaved',
+          branch: target.branch,
+          question,
+          model: options.model,
+          answer: 'В очереди…',
+        },
+      })
+    return done
+  }
+  private async run(job: Job, queued = false) {
+    const {
+      target,
+      question,
+      options,
+      controller: { signal },
+    } = job
     const stream = new Answer()
     let saved: Saved | undefined
-    this.update({ busy: true, notice: 'Проверяю модель…', pending: undefined })
+    const waiting = queued && this.local(target)?.pending
+    this.patch(target, {
+      notice: 'Проверяю модель…',
+      pending: waiting ? { ...waiting, answer: 'Отправляю…' } : undefined,
+    })
     try {
       const response = await this.api.send({ ...target, ...options, question }, signal)
       const pending = {
@@ -253,10 +341,14 @@ export class Threads {
         model: options.model,
         stream,
       }
-      const draft = this.state.draft.trim() === question ? '' : this.state.draft
-      this.update({ pending, draft, notice: 'Модель готовит ответ…' })
+      const draft = this.local(target)?.draft ?? ''
+      this.patch(target, {
+        pending,
+        draft: draft.trim() === question ? '' : draft,
+        notice: 'Модель готовит ответ…',
+      })
       const result = await readAnswer(response, (text) => {
-        if (!stream.snapshot()) this.notice('')
+        if (!stream.snapshot()) this.patch(target, { notice: '' })
         stream.append(text)
       })
       if (!result.saved.turn) throw Error('Ответ прерван.')
@@ -269,27 +361,34 @@ export class Threads {
         id: saved.turn,
         answer: result.answer,
       }
+      this.writes++
       this.listing++
-      this.update({ chat: { ...chat, id: saved.id, turns: [...chat.turns, turn] }, pending: undefined })
+      if (key(chat) === key(target)) {
+        target.id = saved.id
+        const turns = chat.turns.some((t) => t.id === turn.id) ? chat.turns : [...chat.turns, turn]
+        this.update({ chat: { ...chat, id: saved.id, turns }, pending: undefined })
+      } else this.patch(target, { pending: undefined })
       void this.refresh()
-      if (!chat.turns.some((t) => t.branch === turn.branch)) void this.suggest(this.target(), turn.id)
+      if (job.first && this.jobs.length === 1) void this.suggest(target, turn.id)
     } catch (error) {
-      const pending = this.state.pending
-      this.update({
+      const local = this.local(target)
+      const pending = local?.pending
+      this.patch(target, {
         notice: signal.aborted ? 'Генерация остановлена.' : describe(error),
-        draft: this.state.draft || question,
+        draft: local?.draft || question,
         pending: pending
           ? { ...pending, id: 'unsaved', stream: undefined, answer: stream.snapshot() + ' [не сохранено]' }
           : undefined,
       })
-      this.onFailure(error)
+      if (key(this.state.chat) === key(target)) this.onFailure(error)
     } finally {
       stream.finish()
-      await this.settle(saved)
-      this.controller = undefined
-      this.inflight = undefined
-      this.update({ busy: false })
+      await this.settle(target, saved)
+      this.jobs.shift()
+      this.update({})
+      job.resolve(saved)
+      const next = this.jobs[0]
+      if (next) void this.run(next, true)
     }
-    return saved
   }
 }

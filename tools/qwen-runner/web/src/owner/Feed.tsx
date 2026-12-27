@@ -50,27 +50,29 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
     mark(bottom && host.scrollTop > 0 && end === turns.length ? end - 1 : current)
   }, [from, end, turns.length])
 
-  // A new question scrolls once. Neither tokens nor the final receipt scroll.
+  // Reveal the question as soon as it is queued, before a stream exists.
+  // Starting that stream, receiving tokens and saving must not chase the reader.
+  const pendingQuestion = pending?.question
   useLayoutEffect(() => {
-    if (pending?.stream) setPage({ from: Math.max(0, turns.length - batch), to: turns.length })
-  }, [pending?.stream, turns.length])
-  const revealed = useRef<Pending['stream'] | null>(null)
+    if (pendingQuestion) setPage({ from: Math.max(0, turns.length - batch), to: turns.length })
+  }, [pendingQuestion, turns.length])
+  const revealed = useRef<string | undefined | null>(null)
   useLayoutEffect(() => {
     const host = feed.current!
     if (
       revealed.current === null ||
-      (pending?.stream && end === turns.length && revealed.current !== pending.stream)
+      (pendingQuestion && end === turns.length && revealed.current !== pendingQuestion)
     ) {
       host.scrollTop = host.scrollHeight
-      revealed.current = pending?.stream
+      revealed.current = pendingQuestion
     }
-    if (!pending?.stream) revealed.current = undefined
+    if (!pendingQuestion) revealed.current = undefined
     locate()
     const observer = new ResizeObserver(locate)
     observer.observe(messages.current!)
     observer.observe(host)
     return () => observer.disconnect()
-  }, [locate, turns.length, end, pending?.stream])
+  }, [locate, turns.length, end, pendingQuestion])
 
   useLayoutEffect(() => {
     if (!CSS.highlights) return

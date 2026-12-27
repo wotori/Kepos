@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.3 — 2026-12-27
+
+- Switch between the main conversation and its branches above the Kepos composer, even during a reply. Each path keeps its own draft and stream. Questions sent on other paths wait for the model and can be cancelled before they start.
+
 ## 0.37.2 — 2026-12-27
 
 - Removed the generic graph button from both Kepos chat headers. Plot a function directly from a reply containing a `plot` block, or open the math panel with `make math`.

@@ -78,7 +78,10 @@ Guest traffic is plain HTTP for trusted LANs only.
 The server emits one JSON object per line. Each `text` event is a delta.
 A final `id` with `turn` confirms owner persistence. A guest receipt only
 has `id`. A request that ends without a receipt remains unsaved. Use one
-foreground operation per server. An annotation on a pending answer waits for
+foreground operation per server. Within a conversation, the tab queues at most
+one question per path. Each job owns its target, model options and stream even
+when the reader switches branches. Returning to a path restores its local draft
+and pending reply, and reads completed turns from storage. An annotation on a pending answer waits for
 its permanent turn ID. Creating a branch reuses the normal send path, including
 the model memory guard. A rejected question stays in the input for retry.
 

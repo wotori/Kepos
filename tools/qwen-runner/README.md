@@ -78,6 +78,12 @@ branch and send it together with the quote. Shift+Enter adds a line. The parent
 draft stays in the current tab until you return. If generation is in progress,
 Kepos waits for the source turn before sending the new question.
 
+After a fork, select **Основная беседа** or a branch name above the input to
+continue either path during a reply. Each branch has its own draft. If the model
+is busy on another path, press Enter to queue one question for this branch.
+**Снять с очереди** cancels that question without stopping the current reply.
+Drafts and queued questions are local to the tab and disappear on reload.
+
 New conversations and branches show an immediate topic label. After the first
 answer, Kepos can ask the same resident model for a two- or three-word title
 using excerpts of the question, quote and answer. This background request is

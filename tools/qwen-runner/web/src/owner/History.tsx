@@ -59,7 +59,7 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
             className="title"
             title={originalTitle || title}
             aria-current={active === branch || undefined}
-            disabled={busy}
+            disabled={busy && active === undefined}
             onClick={() => open(target)}
           >
             {title}

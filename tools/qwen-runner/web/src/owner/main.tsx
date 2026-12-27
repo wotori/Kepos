@@ -14,6 +14,7 @@ import { ownerApi, type Theme, type Target } from '../api/owner'
 import { RequestError, describe } from '../api/transport'
 import { Threads } from '../state/threads'
 import { Visuals } from '../markdown/Markdown'
+import { BranchBar } from '../owner/BranchBar'
 import { Composer } from '../components/Composer'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Diagram } from './Diagram'
@@ -86,13 +87,12 @@ function Kepos({ credential }: { credential: string }) {
         if (error instanceof RequestError && error.status === 412) memory(error.message)
       }),
   )
-  const { chat, chats, notice, busy, draft, pending, temporary, revision, focus } = useSyncExternalStore(
-    threads.subscribe,
-    threads.snapshot,
-  )
+  const { chat, chats, activity, notice, busy, draft, pending, temporary, revision, focus } =
+    useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [guest, badge] = useState(false)
   const [notes, notebook] = useState(false)
   const [edit, editor] = useState<Edit>()
+  const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
   const { theme, choose, visible, show } = useAppearance(threads)
   const hub = useModels(api, threads.notice, panel === 'memory', badge, memory)
@@ -124,8 +124,8 @@ function Kepos({ credential }: { credential: string }) {
     return () => clearInterval(timer)
   }, [guest, panel])
   useEffect(() => {
-    if (!busy && chat.id) void hub.scan()
-  }, [busy, chat.id, hub.scan])
+    if (!working && chat.id) void hub.scan()
+  }, [working, chat.id, hub.scan])
   const open = useCallback(
     async (target: Target) => {
       const result = await threads.open(target)
@@ -154,7 +154,7 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
-        {...{ chats, theme, choose, hide, fresh, guest, invite, busy, actions, open }}
+        {...{ chats, theme, choose, hide, fresh, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}
         id={chat.id}
         branch={chat.branch}
@@ -196,7 +196,7 @@ function Kepos({ credential }: { credential: string }) {
           {hub.canLaunch && (
             <button
               id="start"
-              disabled={busy || hub.loading}
+              disabled={working || hub.loading}
               onClick={() => hub.load().catch((e) => threads.notice(describe(e)))}
             >
               Запустить Qwen
@@ -208,7 +208,7 @@ function Kepos({ credential }: { credential: string }) {
           </button>
           <button
             id="settings"
-            disabled={busy}
+            disabled={working}
             aria-label="Настройки моделей"
             onClick={() => setPanel('preferences')}
           >
@@ -253,8 +253,12 @@ function Kepos({ credential }: { credential: string }) {
           stop={threads.stop}
           notice={notice || missing}
           busy={busy}
+          queued={activity.indexOf(chat.branch) > 0}
+          enqueue={!busy && working}
           focus={focus}
-        />
+        >
+          <BranchBar chat={chat} activity={activity} open={open} />
+        </Composer>
         {notes && (
           <Notebook
             notes={chat.notes}

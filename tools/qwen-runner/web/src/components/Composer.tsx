@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 type Props = {
   value: string
@@ -7,11 +7,27 @@ type Props = {
   send: () => void
   stop: () => void
   notice: string
+  children?: ReactNode
+  queued?: boolean
+  enqueue?: boolean
   label?: string
   disabled?: boolean
   focus?: number
 }
-export function Composer({ value, change, busy, send, stop, notice, label, disabled, focus }: Props) {
+export function Composer({
+  value,
+  change,
+  busy,
+  send,
+  stop,
+  notice,
+  label,
+  disabled,
+  focus,
+  children,
+  queued,
+  enqueue,
+}: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const field = input.current!
@@ -29,6 +45,7 @@ export function Composer({ value, change, busy, send, stop, notice, label, disab
       }}
     >
       <div className="wrap">
+        {children}
         <div id="notice" role="status">
           {notice}
         </div>
@@ -53,7 +70,7 @@ export function Composer({ value, change, busy, send, stop, notice, label, disab
           <div id="bar">
             <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
             <button id="send" disabled={disabled} className={busy ? 'stop' : ''}>
-              {busy ? 'Стоп' : 'Отправить ↑'}
+              {queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь ↑' : 'Отправить ↑'}
             </button>
           </div>
         </div>

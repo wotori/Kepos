@@ -49,7 +49,7 @@ export async function start(personal = false) {
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request })
-    if (request === 'Поток') {
+    if (request === 'Поток' || request.endsWith('\n\nПоток')) {
       return new Promise((resolve) => {
         stream = { emit, finish: () => resolve(undefined) }
         signal.addEventListener('abort', stream.finish, { once: true })
