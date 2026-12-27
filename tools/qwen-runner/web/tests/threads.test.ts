@@ -80,3 +80,20 @@ test('HTTP failure before a stream preserves a newer draft and suppresses double
   assert.match(state.snapshot().notice, /занята/)
   assert.equal(state.snapshot().busy, false)
 })
+
+test('saving a temporary chat parks the unsent draft of an ordinary new chat in its project', async (t) => {
+  const { fetch, pending } = pendingRequests()
+  t.mock.method(globalThis, 'fetch', fetch)
+  const state = new Threads(ownerApi('test'))
+  state.fresh('work')
+  state.type('ordinary draft')
+  const saved = { ...empty(), id: 'new' }
+  const visiting = state.openSavedTemporary(saved, 'next question')
+  pending[0](saved)
+  assert.ok(await visiting)
+  assert.equal(state.snapshot().draft, 'next question')
+  state.fresh()
+  assert.equal(state.snapshot().draft, '')
+  state.fresh('work')
+  assert.equal(state.snapshot().draft, 'ordinary draft')
+})

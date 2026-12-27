@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.71.0 — 2026-12-27
+
+- Made more room for history. Open a conversation's **…** menu to export it or import a copy. An empty library offers a direct import button.
+- Start a temporary chat from the upper-right icon, change models and explicitly save completed exchanges as a new conversation. Closing without saving discards the chat.
+- Expand the response time to see available energy and performance readings. Theme controls now update the settings dialog while you adjust the text.
+
 ## 0.70.0 — 2026-12-27
 
 - Follow reflection from the history menu or conversation map. Kepos shows elapsed time and the number of questions grouped so far, counting only new questions on subsequent runs. Older hosts show an activity indicator and timer until the result arrives.

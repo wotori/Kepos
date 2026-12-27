@@ -47,8 +47,27 @@ export function MessageSearch({
   }
   return (
     <>
-      <button className="minor" id="openSearch" aria-haspopup="dialog" onClick={() => show(true)}>
-        Поиск по сообщениям
+      <button
+        className="minor"
+        id="openSearch"
+        aria-label="Поиск по сообщениям"
+        title="Поиск по сообщениям"
+        aria-haspopup="dialog"
+        onClick={() => show(true)}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="1.8"
+          aria-hidden
+        >
+          <circle cx="10" cy="10" r="6.8" />
+          <path d="m15 15 6 6M7.5 8.5h5m-5 3h3" />
+        </svg>
       </button>
       {opened && (
         <Modal id="messageSearch" title="Поиск по сообщениям" close={close}>

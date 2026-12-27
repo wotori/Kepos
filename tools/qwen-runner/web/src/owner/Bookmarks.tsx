@@ -152,6 +152,8 @@ export function OpenBookmark({ visit, disabled }: { visit: (target: Bookmark) =>
     <>
       <button
         id="openBookmark"
+        aria-label="Открыть по ссылке"
+        title="Открыть по ссылке"
         className="minor"
         aria-haspopup="dialog"
         disabled={disabled}
@@ -160,7 +162,18 @@ export function OpenBookmark({ visit, disabled }: { visit: (target: Bookmark) =>
           set(true)
         }}
       >
-        Открыть по ссылке
+        <svg
+          width="17"
+          height="17"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="1.8"
+          aria-hidden
+        >
+          <path d="M10 7l3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8 16l8-8" />
+        </svg>
       </button>
       {open && (
         <Modal id="openLink" title="Открыть по ссылке" close={() => set(false)}>

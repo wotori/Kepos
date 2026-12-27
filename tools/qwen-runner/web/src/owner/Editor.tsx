@@ -12,6 +12,7 @@ export type Edit = {
   quote?: string
   caption?: string
   projects?: Project[]
+  transfer?: () => void
   move?: () => void
   reflection?: ReflectionTarget
   descendants?: string[]
@@ -104,6 +105,33 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           running={reflecting}
           setRunning={setReflecting}
         />
+      )}
+      {edit.transfer && (
+        <button
+          id="transfer"
+          className="minor"
+          disabled={busy}
+          aria-haspopup="dialog"
+          onClick={() => {
+            close()
+            edit.transfer?.()
+          }}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M5 16V3L1.5 6.5M5 3l3.5 3.5M15 4v13l-3.5-3.5M15 17l3.5-3.5" />
+          </svg>
+          Импорт и экспорт дерева
+        </button>
       )}
       <p id="feedback" role="status">
         {error || (busy && edit.waiting ? 'Отправлю после окончания ответа…' : '')}
@@ -203,12 +231,13 @@ export function useActions(
           : undefined,
       })
     }
-    function manage(target: Target, title: string) {
+    function manage(target: Target, title: string, transfer: () => void) {
       const root = target.branch === 'root'
       const { projects, chats } = threads.snapshot()
       const folder = chats.find((c) => c.id === target.id)?.project
       show({
         title: root ? 'Настройки беседы' : 'Название ветки',
+        transfer: root ? transfer : undefined,
         reflection: root ? { id: target.id, threads, model, allowMultiple } : undefined,
         move:
           root && projects.length

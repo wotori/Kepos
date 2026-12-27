@@ -37,11 +37,46 @@
   min-width: 44px;
   height: 44px;
 }
-#history:has(#openTemporary) {
-  gap: 15px;
+body:not(.reading) header #openTemporary {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 6px;
+  min-height: 34px;
+  min-width: 34px;
 }
-#openTemporary {
-  margin: -5px 0 -8px;
-  padding-left: 14px;
-  text-align: left;
+.temporary-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.temporary-controls select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.temporary-controls button {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  header #openTemporary {
+    order: -1;
+    margin-left: auto;
+  }
+  header:has(#openTemporary) #model {
+    flex-basis: calc(100% - 211px);
+  }
+  .temporary-controls :is(select, button) {
+    font-size: 13px;
+    padding: 7px;
+  }
+}
+@media (max-width: 410px) {
+  .temporary-controls {
+    flex-wrap: wrap;
+  }
+  .temporary-controls select {
+    flex-basis: 100%;
+  }
 }

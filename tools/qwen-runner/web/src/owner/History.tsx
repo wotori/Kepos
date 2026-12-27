@@ -12,6 +12,7 @@ import type { Actions } from './Editor'
 
 type TreeProps = {
   summary: Summary
+  transfer: (id: string) => void
   canDrag: boolean
   active?: string
   busy: boolean
@@ -19,7 +20,7 @@ type TreeProps = {
   open: (target: Target) => void
 }
 
-const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open }: TreeProps) {
+const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open, transfer }: TreeProps) {
   const [collapsed, set] = useState(new Set<string>())
   const { id, branches, label } = summary
   const { children, byId } = useMemo(() => navigationTree(branches), [branches])
@@ -79,7 +80,7 @@ const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open 
             title={menu}
             aria-label={menu}
             disabled={busy}
-            onClick={() => actions.manage(target, originalTitle || title)}
+            onClick={() => actions.manage(target, originalTitle || title, () => transfer(id))}
           >
             …
           </button>
@@ -126,7 +127,7 @@ export const History = memo(function History({
     setGarden(!garden)
   }
   useShortcut('G', toggleGarden, garden ? 'garden' : undefined)
-  const [transfer, setTransfer] = useState(false)
+  const [transfer, setTransfer] = useState<string>()
   const [query, search] = useState('')
   const library = useLibraryFilter(chats)
   function clear() {
@@ -139,14 +140,27 @@ export const History = memo(function History({
   }
   return (
     <aside id="history">
-      <div className="brand">
-        <span className="kepos-mark" aria-hidden />
-        <span className="wordmark">Kepos</span>
-        <button className="icon" id="hideHistory" aria-label="Скрыть историю" onClick={hide}>
-          ‹
-        </button>
-      </div>
       <div className="history-actions">
+        <button
+          className="icon"
+          id="hideHistory"
+          aria-label="Скрыть историю"
+          title="Скрыть историю"
+          onClick={hide}
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden
+          >
+            <rect x="1.75" y="3" width="16.5" height="14" rx="2.5" />
+            <path d="M7 3v14" />
+          </svg>
+        </button>
         <button id="fresh" disabled={tree.busy} onClick={() => fresh()}>
           ＋ Новая беседа
         </button>
@@ -194,30 +208,34 @@ export const History = memo(function History({
           />
         </Suspense>
       )}
-      <button
-        className="minor"
-        id="transfer"
-        aria-haspopup="dialog"
-        disabled={tree.busy}
-        onClick={() => setTransfer(true)}
-      >
-        Импорт и экспорт дерева
-      </button>
-      {bookmark}
-      {transfer && (
-        <TreeTransfer threads={threads} id={id} close={() => setTransfer(false)} imported={clear} />
+      {(bookmark || chats.length > 12 || projects.length > 0 || query) && (
+        <div className="history-tools">
+          <input
+            id="search"
+            aria-label="Поиск по названиям"
+            placeholder="Поиск по названию"
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          {bookmark}
+        </div>
+      )}
+      {!chats.length && (
+        <button
+          className="minor"
+          id="importTree"
+          aria-haspopup="dialog"
+          disabled={tree.busy}
+          onClick={() => setTransfer('')}
+        >
+          Импортировать дерево
+        </button>
+      )}
+      {transfer !== undefined && (
+        <TreeTransfer threads={threads} id={transfer} close={() => setTransfer(undefined)} imported={clear} />
       )}
       <LibraryFilter filter={library} />
-      {(chats.length > 12 || projects.length > 0 || query) && (
-        <input
-          id="search"
-          aria-label="Поиск по названиям"
-          placeholder="Поиск по названиям"
-          type="search"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-      )}
       <ProjectList
         {...{ projects, fresh, query, clear }}
         chats={library.visible}
@@ -230,6 +248,7 @@ export const History = memo(function History({
         render={(summary) => (
           <Tree
             key={summary.id}
+            transfer={setTransfer}
             summary={summary}
             canDrag={projects.length > 0 && !tree.busy}
             active={summary.id === id ? branch : undefined}
@@ -237,7 +256,11 @@ export const History = memo(function History({
           />
         )}
       />
-      <footer>
+      <footer title="В контексте до 12 последних пар сообщений">
+        <div className="brand">
+          <span className="kepos-mark" aria-hidden />
+          <span className="wordmark">Kepos</span>
+        </div>
         {lock ? (
           <button id="remoteLock" onClick={lock}>
             {ekzaTransport() ? 'К моим компьютерам' : 'Заблокировать вкладку'}
@@ -249,7 +272,7 @@ export const History = memo(function History({
             </button>
           )
         )}
-        <p>
+        <p className="history-location">
           {lock
             ? ekzaTransport()
               ? 'Личный GPU · Ekza'
@@ -260,8 +283,7 @@ export const History = memo(function History({
               ? 'На этом компьютере'
               : persistent
                 ? 'В этом браузере'
-                : 'До перезагрузки вкладки'}{' '}
-          · контекст до 12 последних пар сообщений
+                : 'До перезагрузки вкладки'}
         </p>
       </footer>
     </aside>

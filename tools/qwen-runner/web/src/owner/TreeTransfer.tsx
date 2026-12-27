@@ -30,7 +30,11 @@ export function TreeTransfer({ threads, id, close, imported }: Props) {
   const preview = useMemo(() => file && sceneSvg(treeScene(file)), [file])
   async function save(id: string) {
     const current = threads.mapViews.get(id)
-    const source = threads.snapshot().chat.treeView
+    const active = threads.snapshot().chat
+    const source =
+      shareView && id !== active.id
+        ? (await threads.api.call('/read', { id, branch: 'root' })).treeView
+        : active.treeView
     const view: TreeView | undefined = shareView
       ? {
           layout: current?.layout ?? source?.layout ?? 'lines',
@@ -69,7 +73,7 @@ export function TreeTransfer({ threads, id, close, imported }: Props) {
     >
       {id && !file && (
         <section>
-          <h3>Текущая беседа</h3>
+          <h3>{threads.snapshot().chats.find((chat) => chat.id === id)?.label ?? 'Выбранная беседа'}</h3>
           <p>
             Файл содержит все ветки, вопросы, полные ответы, названия и цитаты. Перед отправкой проверьте
             личные данные. Личные заметки, имена моделей и настройки подключения в файл не попадут.

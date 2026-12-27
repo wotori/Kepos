@@ -94,6 +94,19 @@ test('only the paired owner can access remote chats. No guest invites or public 
   assert.equal(chats.length,1)
   const view=await (await post('/read',{id:chats[0].id},session)).json()
   assert.equal(view.turns[0].answer,'remote reply')
+  const turn={model:'llama',question:'Q',answer:'A',id:view.turns[0].id,branch:'bad',energy:{
+    mode:'standard',seconds:3,samples:4,tokens:10,private:'skip'
+  }}
+  const keep={action:'saveTemporary',id:view.id,turns:[turn]}
+  assert.equal((await post('/tree/import',keep)).status,403)
+  assert.equal((await post('/tree/import',{...keep,turns:[turn,{...turn,answer:42}]},session)).status,400)
+  assert.equal((await (await post('/sessions',{},session)).json()).chats.length,1)
+  const target=await (await post('/tree/import',keep,session)).json()
+  assert.notEqual(target.id,view.id)
+  const copy=await (await post('/read',target,session)).json()
+  assert.notEqual(copy.turns[0].id,turn.id)
+  assert.equal(copy.turns[0].branch,'root')
+  assert.deepEqual(copy.turns[0].energy,{mode:'standard',seconds:3,samples:4,tokens:10})
 })
 
 test('foreground Serve receives only a loopback target and its exit closes Kepos',async t=>{

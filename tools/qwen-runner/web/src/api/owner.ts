@@ -17,6 +17,7 @@ export type Turn = Target & {
   model: string
   ideas?: Idea[]
 }
+export type TemporaryTurn = Pick<Turn, 'question' | 'answer' | 'model' | 'energy'>
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
@@ -108,7 +109,7 @@ export type Routes = {
   '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
   '/directions': [{ id: string; value: Directions | null }, {}]
   '/projects': [ProjectChange, { project?: Project }]
-  '/tree/import': [TreeDocument, Target]
+  '/tree/import': [TreeDocument | { action: 'saveTemporary'; turns: TemporaryTurn[] }, Target]
   '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]
   '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
   '/read': [Target, Conversation]

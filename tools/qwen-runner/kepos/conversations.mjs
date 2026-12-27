@@ -8,6 +8,7 @@ import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
 import {pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
+import {temporaryConversation} from './temporary.mjs'
 
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
@@ -224,6 +225,11 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       }}
   }
   return {list,sessions,project:projects.change,edit,begin,titleRequest,graph,
+    saveTemporary:turns=>{
+      const chat=temporaryConversation(turns,randomUUID)
+      save(chat)
+      return {id:chat.id,branch:'root'}
+    },
     exportTree:(id,view)=>exportTree(load(id),view),
     importTree:input=>{
       const chat=importTree(input,randomUUID)

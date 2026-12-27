@@ -1,4 +1,7 @@
-/* Keep controls legible even if the chosen reading color matches the paper. */
+/* Swatches and reset controls retain their palette even for a low-contrast reading color. */
+dialog:is(#preferences, #serverSettings),
+#temporaryChat .temporary-log .content,
+#temporaryChat textarea,
 #feed article .content,
 .garden-reading article,
 #input,
@@ -9,9 +12,17 @@
   font-family: var(--reader-font, inherit);
   font-weight: var(--reader-weight, 400);
 }
+dialog:is(#preferences, #serverSettings) h2,
 #feed article.user .content,
 .text-preview > div {
   font-weight: min(900, calc(var(--reader-weight, 400) + 150));
+}
+dialog:is(#preferences, #serverSettings) .settings-sections [aria-pressed='true'],
+dialog:is(#preferences, #serverSettings) .model-settings p {
+  color: inherit;
+}
+.appearance-actions button {
+  color: var(--ink);
 }
 .settings-sections {
   display: flex;
@@ -30,7 +41,6 @@
 }
 .settings-sections button[aria-pressed='true'] {
   border-color: var(--accent);
-  color: var(--ink);
 }
 .appearance {
   display: grid;
@@ -46,7 +56,7 @@
   display: grid;
   text-align: left;
   gap: 4px;
-  font-size: 12px;
+  font: 400 12px/1.5 system-ui;
   padding: 10px;
   background: var(--bg);
   border: 1px solid var(--soft);

@@ -79,7 +79,8 @@ function useAppearance(threads: Threads) {
   return { theme, choose, visible, show }
 }
 
-type Panel = 'temporary' | 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
+type Panel =
+  'temporary' | 'temporary-memory' | 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
 function Kepos({ credential }: { credential: string }) {
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
@@ -123,7 +124,13 @@ function Kepos({ credential }: { credential: string }) {
   const navigation = useRef<Navigation>(null)
   const { theme, choose, visible, show } = useAppearance(threads)
   const appearance = useTypography(theme, choose, true)
-  const hub = useModels(api, threads.notice, panel === 'memory', badge, memory)
+  const hub = useModels(
+    api,
+    threads.notice,
+    panel === 'memory' || panel === 'temporary-memory',
+    badge,
+    memory,
+  )
   const { model, select, models, allowMultiple } = hub
   const actions = useActions(threads, editor, notebook, model, allowMultiple)
   const visuals = useMemo(
@@ -194,15 +201,6 @@ function Kepos({ credential }: { credential: string }) {
       <History
         bookmark={
           <>
-            <button
-              className="minor"
-              id="openTemporary"
-              disabled={working}
-              aria-haspopup="dialog"
-              onClick={() => setPanel('temporary')}
-            >
-              Чат без истории
-            </button>
             <OpenBookmark visit={links.visit} disabled={working} />
             <MessageSearch api={api} chats={chats} visit={links.visit} busy={working} />
           </>
@@ -260,8 +258,28 @@ function Kepos({ credential }: { credential: string }) {
           <button hidden={privateGpu} id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
-          <button id="settings" aria-haspopup="dialog" onClick={() => setPanel('preferences')}>
-            Настройки
+          <button
+            id="settings"
+            aria-label="Настройки"
+            title="Настройки"
+            aria-haspopup="dialog"
+            onClick={() => setPanel('preferences')}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              aria-hidden
+            >
+              <path d="M3 6h8m4 0h2M3 14h2m4 0h8" />
+              <circle cx="13" cy="6" r="2.2" />
+              <circle cx="7" cy="14" r="2.2" />
+            </svg>
+            <span>Настройки</span>
           </button>
           {chat.id && (
             <button
@@ -295,6 +313,30 @@ function Kepos({ credential }: { credential: string }) {
             Заметки <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
           <ReadingControls openTree={chat.id && !busy ? () => setPanel('tree') : undefined} />
+          <button
+            id="openTemporary"
+            className="icon"
+            aria-label="Чат без истории"
+            title="Чат без истории"
+            disabled={working}
+            aria-haspopup="dialog"
+            onClick={() => setPanel('temporary')}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M4.6 16.8A9.2 9.2 0 1 1 9 20.6" strokeDasharray="3 3.2" />
+              <path d="m4.6 16.8-1 4.5L9 20.6M8 11.7h.2m3.7 0h.2m3.7 0h.2" />
+            </svg>
+          </button>
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
@@ -363,15 +405,39 @@ function Kepos({ credential }: { credential: string }) {
           />
         </Suspense>
       )}
-      {panel === 'temporary' && (
+      {(panel === 'temporary' || panel === 'temporary-memory') && (
         <TemporaryChat
           voice={voice}
           request={api.temporary}
-          {...{ model, allowMultiple, power, replyLength, close }}
+          guard={
+            privateGpu
+              ? undefined
+              : (message) => {
+                  warn(message)
+                  setPanel('temporary-memory')
+                  void hub.scan()
+                }
+          }
+          {...{ model, models, allowMultiple, power, replyLength, close }}
+          save={(turns) => api.call('/tree/import', { action: 'saveTemporary', turns })}
+          visit={async (target, draft, selected) => {
+            await threads.refresh()
+            if (!(await threads.openSavedTemporary(target, draft))) return false
+            select(selected)
+            close()
+            return true
+          }}
         />
       )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
-      {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}
+      {(panel === 'memory' || panel === 'temporary-memory') && (
+        <MemoryPanel
+          {...{ api, hub }}
+          close={panel === 'temporary-memory' ? () => setPanel('temporary') : close}
+          message={guard}
+          edit={editor}
+        />
+      )}
       {panel === 'preferences' && (
         <SettingsDialog appearance={appearance} close={close} working={working}>
           {privateGpu ? (

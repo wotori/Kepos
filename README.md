@@ -66,7 +66,7 @@ branch wait for the model, and each branch keeps its own draft in this tab.
 Kepos sends the question immediately and suggests a short title automatically.
 Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate the conversation and replay its growth. Switch between **Линии** (questions on continuous lines with separate idea leaves) and **Крона** (the original spreading crown with questions on shoots). Both use the same saved forks. In the history and the path above the composer, new forks appear under the branch you were reading. The graph and the model context still follow the quoted message.
 
-**Move a tree between apps.** In the sidebar, **Импорт и экспорт дерева** saves all branches, questions, answers, titles and quotes as plain JSON. Check for personal content before sharing. The default v1 file works in older clients. Enable **Включить тезисы, темы и вид дерева** for a [v2 snapshot](tools/qwen-runner/tree/example-v2.tree.json) with cited ideas, topic groups and the author's tree layout. Personal notes, connection settings and model IDs stay local. Preview the file and import a separate conversation. With `make kepos-web` you can open the [sample file](tools/qwen-runner/tree/example.tree.json) before connecting a model. Use `make kepos-tree` to build the [standalone tree and visualization API](tools/qwen-runner/tree/README.md). See the [JSON Schema](tools/qwen-runner/tree/tree.schema.json) and [custom renderer](tools/qwen-runner/tree/examples/render.mjs).
+**Move a tree between apps.** In the sidebar, open **…** next to the conversation you want to share. **Импорт и экспорт дерева** saves all branches, questions, answers, titles and quotes as plain JSON. Check for personal content before sharing. The default v1 file works in older clients. Enable **Включить тезисы, темы и вид дерева** for a [v2 snapshot](tools/qwen-runner/tree/example-v2.tree.json) with cited ideas, topic groups and the author's tree layout. Personal notes, connection settings and model IDs stay local. Preview the file and import a separate conversation. With `make kepos-web` you can open the [sample file](tools/qwen-runner/tree/example.tree.json) before connecting a model. Use `make kepos-tree` to build the [standalone tree and visualization API](tools/qwen-runner/tree/README.md). See the [JSON Schema](tools/qwen-runner/tree/tree.schema.json) and [custom renderer](tools/qwen-runner/tree/examples/render.mjs).
 
 Select text and choose **Мысль** to save a leaf. **Карта → Извлечь тезисы** asks the selected model for up to three cited ideas per answer. Hover to preview, click to pin, then use **К источнику** to jump to the quote or **Углубиться** to fork. See the [Kepos guide](tools/qwen-runner/README.md) for limits and privacy. Run `make help` for all targets.
 Chat and graphs use Node.js 22.12+ and npm. First launch builds the three
@@ -100,8 +100,9 @@ with an owner-only Access policy and MFA before creating the DNS route.
 
 Build the [Android and iPhone apps](mobile/README.md) on the home Mac with
 `make kepos-android-install` or `make kepos-iphone`. The app uses that same
-remote server. Choose **Чат без истории** for a separate conversation that
-Kepos keeps out of the database. Tailscale still checks the owner's identity.
+remote server. Use the dashed chat icon at the top right to open **Чат без истории**.
+Choose a model in the dialog and close it to discard the conversation, or choose
+**Сохранить в историю** to continue it as a new saved chat. Tailscale still checks the owner's identity.
 
 Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a
 trusted LAN. The one-use QR code or link grants access to one model. The guest

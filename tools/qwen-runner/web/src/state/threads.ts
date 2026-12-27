@@ -78,6 +78,7 @@ export class Threads {
   private listeners = new Set<() => void>()
   readonly mapViews = new Map<string, MapView>()
   private inactive = new Map<string, Local>()
+  private newDrafts = new Map<string, string>()
   private jobs: Job[] = []
   private analysis?: AbortController
   private writes = 0
@@ -141,7 +142,21 @@ export class Threads {
     })
   }
   fresh = (project?: string) => {
-    if (!this.jobs.length) this.show(project ? { ...empty(), project } : empty(), true)
+    if (this.jobs.length) return
+    this.show(project ? { ...empty(), project } : empty(), true)
+    const draft = this.newDrafts.get(project ?? '')
+    if (draft) {
+      this.newDrafts.delete(project ?? '')
+      this.prefill(draft)
+    }
+  }
+  async openSavedTemporary(target: Target, draft: string) {
+    const { chat: prior, draft: original } = this.state
+    if (!(await this.open(target))) return false
+    // A brand new ordinary chat has no ID under which to park its unfinished message.
+    if (!prior.id && original) this.newDrafts.set(prior.project ?? '', original)
+    if (draft) this.prefill(draft)
+    return true
   }
   async open(target: Target) {
     if (this.jobs.length && target.id !== this.state.chat.id) return
