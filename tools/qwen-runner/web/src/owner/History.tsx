@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useLayoutEffect } from 'react'
+import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
@@ -84,6 +84,7 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
   return row({ id: 'root', parent: '', title: label }, 0)
 })
 
+const Garden = lazy(() => import('./Garden'))
 const batch = 60
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
@@ -113,6 +114,7 @@ export const History = memo(function History({
   invite,
   ...tree
 }: Props) {
+  const [garden, setGarden] = useState(false)
   const [transfer, setTransfer] = useState(false)
   const [limit, setLimit] = useState(batch)
   const [query, search] = useState('')
@@ -140,16 +142,58 @@ export const History = memo(function History({
           ‹
         </button>
       </div>
-      <button
-        id="fresh"
-        disabled={tree.busy}
-        onClick={() => {
-          search('')
-          fresh()
-        }}
-      >
-        ＋ Новая беседа
-      </button>
+      <div className="history-actions">
+        <button
+          id="fresh"
+          disabled={tree.busy}
+          onClick={() => {
+            search('')
+            fresh()
+          }}
+        >
+          ＋ Новая беседа
+        </button>
+        <button
+          id="openGarden"
+          aria-haspopup="dialog"
+          title="Все беседы в саду"
+          onClick={() => {
+            setGarden(true)
+            void threads.refresh()
+          }}
+        >
+          <svg
+            width="17"
+            height="18"
+            viewBox="0 0 18 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+          >
+            <path d="M9 19V4M9 16C9 11 3 13 3 8M9 12C9 8 15 11 15 5" />
+            <circle cx="3" cy="7" r="1.5" />
+            <circle cx="9" cy="3" r="1.5" />
+            <circle cx="15" cy="4" r="1.5" />
+          </svg>
+          Сад
+        </button>
+      </div>
+      {garden && (
+        <Suspense fallback={null}>
+          <Garden
+            chats={chats}
+            current={{ id, branch }}
+            busy={tree.busy}
+            close={() => setGarden(false)}
+            visit={(target) => {
+              setGarden(false)
+              search('')
+              tree.open(target)
+            }}
+          />
+        </Suspense>
+      )}
       <button
         className="minor"
         id="transfer"

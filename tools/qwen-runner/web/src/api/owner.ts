@@ -9,7 +9,12 @@ export type Turn = Target & { question: string; answer: string; model: string; i
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
-export type Summary = { id: string; label: string; branches: Branch[] }
+export type Summary = {
+  id: string
+  label: string
+  questions: number
+  branches: (Branch & { questions: number; forkAt: number })[]
+}
 export type Conversation = Target & {
   turns: Turn[]
   branches: (Branch & Anchor)[]

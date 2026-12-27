@@ -1040,3 +1040,70 @@ test('a clean bookmark carries no authority and a launch on a new session opens 
   await expect(page.getByLabel('Ссылка', { exact: true })).toHaveValue(bookmark)
   expect(app.calls).toHaveLength(0)
 })
+
+test('garden shows all sessions, filters by fork, and opens the selected branch without inference', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(3, 'Дерево протоколов')
+  const file = join(app.dir, id + '.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const branch = randomUUID()
+  data.branches.push({
+    id: branch,
+    parent: 'root',
+    at: 't1',
+    title: 'Витая пара',
+    side: 'answer',
+    start: 0,
+    quote: 'Разберём',
+  })
+  data.turns.push({
+    id: 'q',
+    branch,
+    question: 'Зачем скручивают провода?',
+    answer: 'Для защиты от помех',
+    model: 'llama',
+  })
+  writeFileSync(file, JSON.stringify(data))
+  for (let i = 0; i < 61; i++) app.seed(1, 'Чат ' + i)
+  const reads: string[] = []
+  page.on('request', (req) => {
+    if (['/graph', '/read', '/send'].includes(new URL(req.url()).pathname)) reads.push(req.url())
+  })
+  await enter(page, app.url)
+  await page.getByRole('button', { name: 'Сад', exact: true }).click()
+  const trees = page.locator('.garden-tree')
+  await expect(trees).toHaveCount(62)
+  await page.getByRole('button', { name: 'Весь сад' }).click()
+  await expect(page.locator('.garden-tree svg')).toHaveCount(62)
+  await page.setViewportSize({ width: 375, height: 810 })
+  await expect(page.locator('#garden')).toBeVisible()
+  await expect
+    .poll(() =>
+      page
+        .locator('.garden-view')
+        .evaluate((n) => n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1),
+    )
+    .toBe(true)
+  const search = page.getByLabel('Поиск в саду')
+  await search.fill('ничего')
+  await expect(page.locator('#garden')).toContainText('Нет совпадений')
+  await search.fill('витая')
+  await expect(trees).toHaveCount(1)
+  await expect(page.locator('.garden-details')).toContainText('Вопросов 4')
+  const choice = page.getByLabel('Ветка беседы', { exact: true })
+  await expect(choice).toHaveValue(branch)
+  await choice.selectOption('root')
+  await expect(choice).toHaveValue('root')
+  await choice.selectOption(branch)
+  expect(reads).toEqual([])
+  await page.locator('.garden-details .primary').click()
+  await expect(page.locator('.answer .content').last()).toHaveText('Для защиты от помех')
+  await page.click('#showHistory')
+  await page.click('#openGarden')
+  await expect(choice).toHaveValue(branch)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#garden')).toHaveCount(0)
+  expect(app.calls).toHaveLength(0)
+})

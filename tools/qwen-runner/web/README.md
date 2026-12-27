@@ -116,6 +116,16 @@ before saving `turn.ideas`. An empty array means processed. No generated
 summaries or note bodies enter chat prompts. The tree attaches separate
 leaf geometry to existing edges without changing question or fork counts.
 
+## Conversation garden
+
+The history button loads [Garden](src/owner/Garden.tsx) on demand. The owner and
+standalone clients share the same summary format. Each summary includes the total
+question count. Each branch adds its own question count and `forkAt`, the one-based
+position in its actual parent. [Garden layout](src/owner/gardenLayout.ts) reconstructs
+the topology and projects the map's crown geometry without fetching individual
+messages, graphs or notes. The optional sidebar folder never changes a fork position.
+Only nearby rows draw SVGs at normal zoom. **Весь сад** fits the whole collection.
+
 ## Data and limits
 
 The existing per-conversation JSON stays in

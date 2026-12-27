@@ -1,0 +1,250 @@
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { Summary, Target } from '../api/owner'
+import { Modal } from '../components/Modal'
+import { arrangement, seed, silhouette } from './gardenLayout'
+import './garden.css'
+
+type Props = {
+  chats: Summary[]
+  current: Target
+  busy: boolean
+  close: () => void
+  visit: (target: Target) => void
+}
+
+const Crown = memo(function Crown({ chat }: { chat: Summary }) {
+  const shape = silhouette(chat)
+  if (!shape) return <small>Нет данных о ветках</small>
+  const { stems, twigs, dots, buds, junctions } = shape
+  return (
+    <svg viewBox="-100 -162 200 178" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+      <g fill="none" stroke="currentColor">
+        <ellipse cx="0" cy="0" rx="27" ry="6" opacity=".36" strokeDasharray="1 4" />
+        <ellipse cx="0" cy="0" rx="17" ry="3.5" opacity=".28" />
+        <path d={stems} strokeWidth="1.5" opacity=".92" />
+        <path d={twigs} strokeWidth="1.1" opacity=".7" />
+        <path d={junctions} strokeWidth="1" />
+        <path d={buds} strokeWidth="1.3" />
+      </g>
+      <path fill="currentColor" d={dots} />
+    </svg>
+  )
+})
+
+// Keep native buttons for keyboard navigation but draw only nearby rows.
+function Grove({
+  children,
+  index,
+  height,
+  width,
+}: {
+  children: (visible: boolean) => React.ReactNode
+  index: number
+  height: number
+  width: number
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  const [visible, show] = useState(false)
+  useLayoutEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => show(entry.isIntersecting), {
+      rootMargin: '300px',
+    })
+    observer.observe(row.current!)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div ref={row} className="garden-row" style={{ height }}>
+      <svg
+        className="garden-contour"
+        viewBox="0 0 1000 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        style={{ transform: index % 2 ? 'scaleX(-1)' : undefined }}
+      >
+        {Array.from({ length: 6 }, (_, i) => (
+          <path
+            key={i}
+            d={`M0 ${50 + i * 3} Q160 ${8 + i * 7} 350 ${41 + i * 4} T690 ${42 + i * 6} T1000 ${45 + i * 5}`}
+            opacity={0.28 - i * 0.04}
+          />
+        ))}
+      </svg>
+      <div
+        className="garden-grove"
+        style={{ transform: 'translateX(' + (index % 2 ? 1 : -1) * width * 0.095 + 'px)' }}
+      >
+        {children(visible)}
+      </div>
+    </div>
+  )
+}
+
+export default function Garden({ chats, current, busy, close, visit }: Props) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const [size, resize] = useState({ width: 0, height: 0 })
+  const [query, search] = useState('')
+  const [picked, pick] = useState(current)
+  const [zoom, scale] = useState<number | 'fit'>(0)
+  const pattern = query.toLowerCase().trim()
+  const results = useMemo(
+    () =>
+      chats.flatMap((chat) => {
+        if (chat.label.toLowerCase().includes(pattern)) return [{ chat, branch: 'root' }]
+        const match = chat.branches.find((b) => b.title.toLowerCase().includes(pattern))
+        return match ? [{ chat, branch: match.id }] : []
+      }),
+    [chats, pattern],
+  )
+  const selected = results.find(({ chat }) => chat.id === picked.id) ?? results[0]
+  const active = selected?.chat
+  const branch =
+    active?.id === picked.id &&
+    (picked.branch === 'root' || active.branches.some((b) => b.id === picked.branch))
+      ? picked.branch
+      : selected?.branch
+  const { columns, rows, spacing, rise } = arrangement(results.length, size.width, size.height, zoom)
+  const fit = zoom === 'fit'
+  const level = fit ? 0 : zoom
+  const blocked = busy && active?.id !== current.id
+  useLayoutEffect(() => {
+    const node = viewport.current!
+    const observer = new ResizeObserver(([entry]) =>
+      resize({ width: entry.contentRect.width, height: entry.contentRect.height }),
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    viewport.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [columns, rise, pattern, active?.id])
+
+  return createPortal(
+    <Modal
+      id="garden"
+      title="Сад"
+      close={close}
+      tools={
+        <>
+          <span className="garden-count">
+            {pattern ? results.length + ' / ' : ''}
+            {chats.length}
+            <span>
+              {' '}
+              · вопросов {chats.reduce((n, c) => n + c.questions, 0)} · ответвлений{' '}
+              {chats.reduce((n, c) => n + c.branches.length, 0)}
+            </span>
+          </span>
+          <input
+            type="search"
+            placeholder="Найти беседу или ветку"
+            aria-label="Поиск в саду"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value)
+              pick({ id: '', branch: 'root' })
+            }}
+          />
+        </>
+      }
+    >
+      <div className="garden-tools">
+        <span>
+          Дерево — беседа · точка — вопрос<span> · кольцо — развилка</span>
+        </span>
+        <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
+          Весь сад
+        </button>
+        <button aria-label="Уменьшить деревья" disabled={fit || level <= -2} onClick={() => scale(level - 1)}>
+          −
+        </button>
+        <button aria-label="Исходный масштаб" onClick={() => scale(0)}>
+          {fit ? '1:1' : Math.round(100 * 1.4 ** level) + '%'}
+        </button>
+        <button
+          aria-label="Увеличить деревья"
+          disabled={level >= 2}
+          onClick={() => scale(fit ? 0 : level + 1)}
+        >
+          ＋
+        </button>
+      </div>
+      <div
+        className="garden-view"
+        role="group"
+        aria-label="Деревья бесед"
+        tabIndex={-1}
+        data-focus
+        data-compact={spacing < 105 || rise < 105 || undefined}
+        ref={viewport}
+      >
+        {!active && (
+          <p>{chats.length ? 'Нет совпадений.' : 'После первого ответа здесь вырастет дерево беседы.'}</p>
+        )}
+        {size.width > 0 &&
+          Array.from({ length: rows }, (_, i) => (
+            <Grove key={i} index={i} height={rise} width={columns === 1 ? 0 : spacing}>
+              {(visible) =>
+                results.slice(i * columns, (i + 1) * columns).map(({ chat, branch: target }) => {
+                  const chosen = active.id === chat.id
+                  const sway = seed(chat.id + 'soil') - 0.5
+                  return (
+                    <button
+                      key={chat.id}
+                      className="garden-tree"
+                      aria-pressed={chosen}
+                      aria-label={chat.label}
+                      title={
+                        chat.label + ' · вопросов ' + chat.questions + ' · веток ' + chat.branches.length
+                      }
+                      style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
+                      onClick={() => {
+                        if (!chosen) pick({ id: chat.id, branch: target })
+                      }}
+                      onDoubleClick={() => {
+                        if (!busy || current.id === chat.id)
+                          visit({ id: chat.id, branch: chosen ? branch : target })
+                      }}
+                    >
+                      {visible && <Crown chat={chat} />}
+                      <span>{chat.label}</span>
+                    </button>
+                  )
+                })
+              }
+            </Grove>
+          ))}
+      </div>
+      {active && (
+        <div className="garden-details">
+          <div>
+            <strong title={active.label}>{active.label}</strong>
+            <p>
+              {blocked
+                ? 'Дождитесь завершения ответа в открытой беседе.'
+                : 'Вопросов ' + active.questions + ' · Ответвлений ' + active.branches.length}
+            </p>
+          </div>
+          {!!active.branches.length && (
+            <select
+              aria-label="Ветка беседы"
+              value={branch}
+              onChange={(e) => pick({ id: active.id, branch: e.target.value })}
+            >
+              <option value="root">Основная линия</option>
+              {active.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title} · {b.questions}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="primary" disabled={blocked} onClick={() => visit({ id: active.id, branch })}>
+            {branch === 'root' ? 'Открыть беседу' : 'Открыть ветку'} ↗
+          </button>
+        </div>
+      )}
+    </Modal>,
+    document.body,
+  )
+}

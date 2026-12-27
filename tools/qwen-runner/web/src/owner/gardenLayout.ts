@@ -1,0 +1,85 @@
+import { topology } from '../../../tree/topology'
+import { growCrown } from '../../../tree/crown'
+import type { Point3, Spline } from '../../../tree/visualizers'
+import type { Summary } from '../api/owner'
+
+// Reconstruct only the shape. The folder used for navigation can differ from
+// the actual parent when the selected quote was inherited from another branch.
+export function gardenTopology(chat: Summary) {
+  const turns: { id: string; branch: string }[] = []
+  const add = (branch: string, count: number) => {
+    for (let i = 1; i <= count; i++) turns.push({ id: branch + '/' + i, branch })
+  }
+  add('root', chat.questions - chat.branches.reduce((n, b) => n + b.questions, 0))
+  const lengths = new Map([['root', turns.length]])
+  for (const b of chat.branches) {
+    // A damaged fork in a legacy file must not prevent opening other trees.
+    if (!Number.isInteger(b.forkAt) || b.forkAt < 1 || b.forkAt > (lengths.get(b.parent) ?? 0)) return
+    lengths.set(b.id, b.questions)
+  }
+  const branches = chat.branches.map(({ id, questions, parent, forkAt }) => {
+    add(id, questions)
+    return { id, at: parent + '/' + forkAt }
+  })
+  return topology({ turns, branches }).nodes
+}
+
+export function seed(id: string) {
+  let n = 0
+  for (const c of id) n = (Math.imul(n, 31) + c.charCodeAt(0)) | 0
+  return (n >>> 0) / 4294967296
+}
+
+function circle(r: number) {
+  return `m-${r},0a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 -${2 * r},0`
+}
+
+// Project the same crown as the map, with a stable viewing angle for each chat.
+export function silhouette(chat: Summary) {
+  const nodes = gardenTopology(chat)
+  if (!nodes) return
+  const shape = growCrown(nodes)
+  const angle = seed(chat.id) * 2 - 1
+  const horizontal = ([x, y, z]: Point3) => x + angle * (z * 0.55 + y * 0.11)
+  const tips = [...shape.values()].map((g) => g.leaf)
+  const height = Math.min(152, 34 + 26 * Math.log2(nodes.size + 1))
+  const dy = height / Math.max(1, ...tips.map((p) => p[1]))
+  const dx = Math.min(dy * 1.4, 91 / Math.max(1, ...tips.map((p) => Math.abs(horizontal(p)))))
+  const xy = (p: Point3) => (horizontal(p) * dx).toFixed(1) + ',' + (-p[1] * dy).toFixed(1)
+  const curve = (s: Spline) => 'M' + xy(s[0]) + 'C' + s.slice(1).map(xy).join(' ')
+  const r = nodes.size < 12 ? 2.7 : nodes.size < 42 ? 2 : 1.25
+  const dot = circle(r)
+  const ring = circle(r * 2)
+  const forks = new Set([...nodes.values()].filter((n) => n.fork).map((n) => n.parent))
+  let stems = '',
+    twigs = '',
+    dots = '',
+    buds = '',
+    junctions = ''
+  for (const [id, g] of shape) {
+    stems += curve(g.stem)
+    if (g.twig) twigs += curve(g.twig)
+    const tip = 'M' + xy(g.leaf) + dot
+    if (forks.has(id)) junctions += 'M' + xy(g.leaf) + ring
+    if (nodes.get(id)!.empty) buds += tip
+    else dots += tip
+  }
+  return { stems, twigs, dots, buds, junctions }
+}
+
+export function arrangement(count: number, width: number, height: number, zoom: number | 'fit') {
+  const ideal = Math.max(1, Math.ceil(Math.sqrt((count * width) / Math.max(1, height))))
+  const scale = zoom === 'fit' ? 1 : 1.4 ** zoom
+  const base = Math.max(width < 600 ? 142 : 172, Math.min(335, width / ideal))
+  const unit = base * scale
+  const capacity = zoom === 'fit' ? ideal : Math.floor(width / unit + 0.001)
+  const columns = Math.max(1, Math.min(count, capacity))
+  const rows = Math.ceil(count / columns)
+  const spacing = Math.min(zoom === 'fit' ? 370 : unit * 1.1, width / (columns + 0.24))
+  const available = Math.max(0, height - 1) / Math.max(1, rows)
+  const rise =
+    zoom === 'fit'
+      ? Math.min(available, spacing + 42)
+      : Math.min(spacing + 42, Math.max(unit * 0.85, Math.min(unit * 1.08, available)))
+  return { columns, rows, spacing, rise }
+}

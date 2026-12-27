@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.42.0 — 2026-12-27
+
+- Open **Сад** beside New conversation to see a tree for every saved chat. Search by conversation or fork, fit the collection on screen and open a selected branch. The standalone web client shows only trees from the current tab.
+- Draw crowns from question counts and fork positions in the history index. The garden needs no model, individual graph requests or changes to saved conversations.
+
 ## 0.41.0 — 2026-12-27
 
 - Choose automatic, short, medium or detailed replies in the Kepos composer. Owner, guest and standalone web chats keep the choice until reload. Queued questions keep the setting selected at submission. Guest replies stay within the existing model limits.

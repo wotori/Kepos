@@ -60,3 +60,18 @@ test('deleting an organizational subtree removes all descendants and preserves o
   assert.deepEqual(h.edit('/read',{id,branch:sibling}).turns.map(q=>q.id),[first])
   assert.throws(()=>pending.finish('Other example'),/branch/)
 })
+
+test('garden summaries retain fork positions without indexing private content',t=>{
+  const {h,id,topic,first,ask,fork}=setup(t)
+  const second=ask(topic,'Later in fork')
+  const sub=fork(topic,second,'Nested')
+  fork(topic,first,'Inherited')
+  ask(sub,'Private question')
+  const [row]=h.list()
+  assert.equal(row.questions,5)
+  assert.deepEqual(row.branches.map(b=>[b.forkAt,b.questions]),[[1,2],[2,1],[1,0]])
+  assert.doesNotMatch(JSON.stringify(row),/Private question|Answer|RTU|Later root question|RS-485/)
+  assert.equal(row.branches[2].parent,'root')
+  assert.equal(row.branches[2].folder,topic)
+  assert.equal(row.id,id)
+})

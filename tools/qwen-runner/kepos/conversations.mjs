@@ -38,9 +38,18 @@ function displayBranches(chat){
 }
 
 function summary(chat){
-  const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle})=>
-    Object.freeze({id,parent,folder,title,originalTitle}))
-  return Object.freeze({id:chat.id,label:chat.title||shortTitle(chat.turns[0].question),branches:Object.freeze(branches)})
+  // A crown needs only branch-local counts and the ordinal of each fork.
+  // Keep the cached index proportional to the number of branches.
+  const counts=new Map(),position=new Map()
+  for(const {id,branch} of chat.turns){
+    const n=(counts.get(branch)||0)+1
+    counts.set(branch,n)
+    position.set(id,n)
+  }
+  const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle,at})=>
+    Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at)}))
+  return Object.freeze({id:chat.id,label:chat.title||shortTitle(chat.turns[0].question),
+    questions:chat.turns.length,branches:Object.freeze(branches)})
 }
 
 export function conversations({load,save,remove,list:scan},randomUUID){

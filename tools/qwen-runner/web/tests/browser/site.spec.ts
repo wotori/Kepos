@@ -138,6 +138,12 @@ test('static viewer opens an imported branch offline and continues on the chosen
         buffer: Buffer.from(JSON.stringify(doc)),
       })
     await page.getByText('Импортировать как новую беседу').click()
+    await page.click('#showHistory')
+    await page.click('#openGarden')
+    await expect(page.locator('.garden-tree svg')).toHaveCount(1)
+    await expect(page.locator('.garden-details')).toContainText('Вопросов 3')
+    await page.keyboard.press('Escape')
+    await page.click('#hideHistory')
     await page.click('#openMap')
     await page.getByRole('button', { name: 'Дерево 3D' }).click()
     await expect(page.locator('.tree-leaf')).toHaveCount(3)
