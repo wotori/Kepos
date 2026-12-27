@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.1 — 2026-12-27
+
+- Compare the original **Крона** layout and the current **Линии** layout in the same Kepos 3D tree. Switching keeps your question, selected idea, viewing angle and zoom. The tab remembers the layout until reload.
+- Keep the last question selected when narrowing a completed chat that was already at the bottom.
+
 ## 0.38.0 — 2026-12-27
 
 - Kepos nests new forks under the branch you were reading, even for inherited text. The map and model context still follow the exact source question. Navigate by the clickable path above the input.

@@ -58,7 +58,7 @@ test runners and types are development tools.
 | Owner composition, theme, dialogs and model selection | [owner/main.tsx](src/owner/main.tsx), [useModels.ts](src/owner/useModels.ts) |
 | Thread navigation, drafts, note queue and interrupted requests | [state/threads.ts](src/state/threads.ts) |
 | Conversation map, branch layout and viewport | [graph.ts](src/state/graph.ts), [ConversationMap.tsx](src/owner/ConversationMap.tsx), [MapCanvas.tsx](src/owner/MapCanvas.tsx) |
-| 3D tree, camera and projected SVG curves | [growth.ts](src/state/growth.ts), [TreeCanvas.tsx](src/owner/TreeCanvas.tsx), [treeCamera.ts](src/owner/treeCamera.ts), [treeView.ts](src/owner/treeView.ts) |
+| 3D tree, camera and projected SVG curves | [growth.ts](src/state/growth.ts), [crown.ts](src/state/crown.ts), [TreeCanvas.tsx](src/owner/TreeCanvas.tsx), [treeCamera.ts](src/owner/treeCamera.ts), [treeView.ts](src/owner/treeView.ts) |
 | Question rail, selective rendering and range restoration | [Feed.tsx](src/owner/Feed.tsx), [selection.tsx](src/owner/selection.tsx) |
 | Typed owner operations and stream decoding | [api/owner.ts](src/api/owner.ts), [api/transport.ts](src/api/transport.ts) |
 | Guest UI and invitation exchange | [guest/main.tsx](src/guest/main.tsx), [guest/client.ts](src/guest/client.ts) |

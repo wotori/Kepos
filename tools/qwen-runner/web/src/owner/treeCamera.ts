@@ -55,12 +55,13 @@ export function orbit(
     x = y = 0
     render()
   }
-  const size = new ResizeObserver(() => {
+  function resize() {
     w = svg.clientWidth
     h = svg.clientHeight
     scale = Math.max(1, Math.min((w - Math.max(60, w * 0.13)) / (2 * radius), (h - 109) / (height * 1.1)))
     render()
-  })
+  }
+  const size = new ResizeObserver(resize)
   size.observe(svg)
   svg.addEventListener(
     'wheel',
@@ -117,6 +118,7 @@ export function orbit(
     zoomBy,
     reset,
     reveal(point: Point3) {
+      if (!w || !h) resize()
       if (!w || !h) return
       const [a, b] = project(point)
       if (a < 30 || b < 40 || a > w - 40 || b > h - 45) {

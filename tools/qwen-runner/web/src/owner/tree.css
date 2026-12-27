@@ -25,6 +25,7 @@
   outline-offset: -3px;
 }
 .tree-lines,
+.tree-twigs,
 .tree-ground {
   fill: none;
   stroke: var(--dim);
@@ -41,9 +42,11 @@
 .tree-ground path:nth-child(2) {
   opacity: 0.48;
 }
+.tree-twigs path,
 .tree-lines path {
   stroke-width: 1.35;
 }
+.tree-twigs .lit,
 .tree-lines .lit {
   stroke: var(--accent);
   stroke-width: 1.9;
@@ -228,5 +231,36 @@
 @media (pointer: coarse) {
   .idea-target {
     r: clamp(4px, calc(var(--tree-gap) * 0.34), 16px);
+  }
+}
+.tree-layout {
+  display: flex;
+  margin-left: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 2px;
+}
+.tree-layout button {
+  font: 12px/1.5 var(--mono);
+  padding: 4px 11px;
+  min-height: 28px;
+  color: var(--dim);
+  border-radius: 6px;
+}
+.tree-layout button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--hover);
+}
+.tree-view:has(.tree-layout) .tree-preview {
+  max-width: calc(100% - 340px);
+}
+@media (max-width: 1000px) {
+  .tree-view:has(.tree-layout) .tree-preview {
+    top: 50px;
+    max-width: 88%;
+  }
+  .tree-layout button {
+    padding-inline: 8px;
   }
 }

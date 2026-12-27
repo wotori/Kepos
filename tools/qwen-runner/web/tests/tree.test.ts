@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { layout } from '../src/state/graph'
+import { growCrown } from '../src/state/crown'
 import { growTree } from '../src/state/growth'
 
 function turn(id: string, branch = 'root') {
@@ -105,4 +106,32 @@ test('only real thoughts sprout leaves, anchored between the question and its pa
     const mid = (stem[0][i] + 3 * stem[1][i] + 3 * stem[2][i] + stem[3][i]) / 8
     assert.ok(Math.abs(petioles[1][0][i] - mid) < 1e-9)
   }
+})
+
+test('the original crown grows question twigs, keeping fork junctions and empty branches attached', () => {
+  const { nodes } = layout({
+    title: 'test',
+    turns: [turn('a'), turn('b'), turn('c'), turn('d', 'side'), turn('e', 'side'), turn('f', 'side')],
+    branches: [fork('side', 'b'), fork('empty', 'e')],
+  })
+  nodes.get('a')!.ideas = [{ kind: 'note', side: 'answer', text: 'личное', quote: 'ответ', start: 0 }]
+  const lines = growTree(nodes)
+  const crown = growCrown(nodes)
+  assert.deepEqual([...lines.keys()], [...crown.keys()])
+  assert.equal(lines.get('a')!.petioles.length, 1)
+  assert.deepEqual(crown.get('a')!.petioles, [])
+  for (const [id, shoot] of crown) {
+    assert.equal(shoot.step, nodes.get(id))
+    if (shoot.step.parent) assert.deepEqual(shoot.stem[0], crown.get(shoot.step.parent)!.stem[3])
+    if (id === 'a' || id === 'd') {
+      assert.deepEqual(shoot.twig![0], shoot.stem[3])
+      assert.deepEqual(shoot.leaf, shoot.twig![3])
+      assert.notDeepEqual(shoot.leaf, shoot.stem[3])
+    } else {
+      assert.equal(shoot.twig, undefined)
+      assert.deepEqual(shoot.leaf, shoot.stem[3])
+    }
+  }
+  assert.deepEqual(growTree(nodes), lines)
+  assert.deepEqual(growCrown(nodes), crown)
 })

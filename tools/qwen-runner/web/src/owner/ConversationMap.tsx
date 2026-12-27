@@ -18,6 +18,7 @@ import { layout, type Step } from '../state/graph'
 import type { Threads } from '../state/threads'
 import type { Actions } from './Editor'
 import type { Navigation } from './Feed'
+import type { LayoutChoice } from './TreeCanvas'
 import { MapCanvas } from './MapCanvas'
 import { ExtractIdeas } from './ExtractIdeas'
 import './conversation-map.css'
@@ -25,6 +26,7 @@ import './conversation-map.css'
 const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
 type Props = {
+  treeLayout: LayoutChoice
   threads: Threads
   chat: Conversation
   model: string
@@ -44,6 +46,7 @@ function source(step: Step, thought?: Thought): Anchor {
 }
 
 export default function ConversationMap({
+  treeLayout,
   threads,
   chat,
   model,
@@ -193,7 +196,13 @@ export default function ConversationMap({
         <div className={tree ? 'map-layout map-tree' : 'map-layout'}>
           {tree ? (
             <Suspense fallback={<span role="status">Загружаю дерево…</span>}>
-              <TreeCanvas {...view} ideaIndex={focus?.index} chooseIdea={chooseIdea} preview={preview} />
+              <TreeCanvas
+                {...view}
+                treeLayout={treeLayout}
+                ideaIndex={focus?.index}
+                chooseIdea={chooseIdea}
+                preview={preview}
+              />
             </Suspense>
           ) : (
             <MapCanvas {...view} />

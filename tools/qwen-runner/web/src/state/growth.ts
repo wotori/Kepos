@@ -2,7 +2,8 @@ import type { Step } from './graph'
 
 export type Point3 = [number, number, number]
 export type Spline = [Point3, Point3, Point3, Point3]
-export type Shoot = { step: Step; stem: Spline; leaf: Point3; petioles: Spline[] }
+export type TreeLayout = 'lines' | 'crown'
+export type Shoot = { step: Step; stem: Spline; twig?: Spline; leaf: Point3; petioles: Spline[] }
 
 // Sample the actual cubic, including the bend at the start of a fork. A
 // thought belongs to the interval ending at its own question. Adding one

@@ -93,6 +93,11 @@ test('mobile browser builds a cited leaf locally and keeps extraction manual', a
     await page.locator('.idea-target').click()
     await expect(page.locator('.idea-quote')).toBeInViewport()
     await expect(page.locator('.idea-quote')).toHaveText('**Тест** завершён')
+    await page.getByRole('button', { name: 'Крона', exact: true }).click()
+    await expect(page.locator('.tree-idea')).toHaveCount(0)
+    await expect(page.locator('.idea-quote')).toHaveText('**Тест** завершён')
+    await page.getByRole('button', { name: 'Линии', exact: true }).click()
+    await expect(page.locator('.tree-idea')).toHaveAttribute('aria-pressed', 'true')
     expect(app.calls).toHaveLength(3)
     expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
   } finally {

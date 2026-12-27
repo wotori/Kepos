@@ -37,9 +37,17 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const timeout = useRef<number>(undefined)
   const { from, to } = page
   const end = Math.min(turns.length, to)
+  const reading = useRef({ width: 0, atEnd: false })
   const locate = useCallback(() => {
     const host = feed.current!
-    const bottom = host.scrollHeight - host.scrollTop - host.clientHeight < 50
+    // A width change rewraps old answers. Keep the last question current
+    // only if the reader was already at the end of a completed conversation.
+    const width = host.clientWidth
+    if (reading.current.atEnd && width !== reading.current.width && !pending)
+      host.scrollTop = host.scrollHeight
+    const remaining = host.scrollHeight - host.scrollTop - host.clientHeight
+    reading.current = { width, atEnd: remaining <= 1 && end === turns.length && !pending }
+    const bottom = remaining < 50
     setBelow(!bottom || end < turns.length)
     const top = host.getBoundingClientRect().top + 40
     let current = from
@@ -48,7 +56,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
       current = Number(user.dataset.index)
     }
     mark(bottom && host.scrollTop > 0 && end === turns.length ? end - 1 : current)
-  }, [from, end, turns.length])
+  }, [from, end, turns.length, pending])
 
   // Reveal the question as soon as it is queued, before a stream exists.
   // Starting that stream, receiving tokens and saving must not chase the reader.

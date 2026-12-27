@@ -1,11 +1,14 @@
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
 import { ancestry, type MapProps, type Step } from '../state/graph'
-import { growTree } from '../state/growth'
+import { growTree, type TreeLayout } from '../state/growth'
+import { growCrown } from '../state/crown'
 import type { Position } from './treeCamera'
 import { attachView } from './treeView'
 import './tree.css'
 
+export type LayoutChoice = readonly [TreeLayout, (layout: TreeLayout) => void]
 type Props = MapProps & {
+  treeLayout?: LayoutChoice
   ideaIndex?: number
   chooseIdea?: (step: Step, index: number) => void
   preview?: (step?: Step, index?: number) => void
@@ -18,6 +21,7 @@ function short(text: string) {
 
 export default function TreeCanvas({
   nodes,
+  treeLayout,
   selected,
   current,
   select,
@@ -26,7 +30,8 @@ export default function TreeCanvas({
   chooseIdea,
   ideaIndex,
 }: Props) {
-  const shoots = useMemo(() => [...growTree(nodes).values()], [nodes])
+  const crown = treeLayout?.[0] === 'crown'
+  const shoots = useMemo(() => [...(crown ? growCrown : growTree)(nodes).values()], [nodes, crown])
   const path = useMemo(() => ancestry(nodes, selected), [nodes, selected])
   const [hover, setHover] = useState<string>()
   const [zoom, setZoom] = useState(100)
@@ -37,14 +42,18 @@ export default function TreeCanvas({
   const questions = shoots.filter(({ step }) => !step.empty).length
   const active = shoots[index]
   const hasIdeas = shoots.some((shoot) => shoot.petioles.length > 0)
-  const animated = useRef(false)
+  const lastLayout = useRef<TreeLayout | undefined>(undefined)
   const position = useRef<Position | undefined>(undefined)
 
   useLayoutEffect(() => {
     const view = attachView(svg.current!, shoots, setZoom, position.current)
     controls.current = view
-    if (!animated.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
-    animated.current = true
+    const layout = crown ? 'crown' : 'lines'
+    if (!lastLayout.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
+    // Switching geometry can move a zoomed-in question outside the viewport.
+    if (lastLayout.current && lastLayout.current !== layout && position.current && position.current.zoom > 1)
+      view.reveal(index, crown ? undefined : ideaIndex)
+    lastLayout.current = layout
     return () => {
       position.current = view.position()
       view.dispose()
@@ -54,7 +63,8 @@ export default function TreeCanvas({
 
   // The reading pane can also select a thought while the camera is zoomed.
   useLayoutEffect(() => {
-    if (ideaIndex !== undefined && active.petioles[ideaIndex]) controls.current?.reveal(index, ideaIndex)
+    if (ideaIndex !== undefined)
+      controls.current?.reveal(index, active.petioles[ideaIndex] ? ideaIndex : undefined)
   }, [active, ideaIndex, index])
   function clear() {
     setHover(undefined)
@@ -76,7 +86,7 @@ export default function TreeCanvas({
     }
   }
   function moveIdea(direction: number) {
-    const n = active.petioles.length
+    const n = active.step.ideas?.length ?? 0
     if (!n) return
     const i = ((ideaIndex ?? (direction === 1 ? -1 : 0)) + direction + n) % n
     clear()
@@ -96,7 +106,12 @@ export default function TreeCanvas({
         ref={svg}
         tabIndex={0}
         role="group"
-        aria-label="Кружок — вопрос, ответвление — созданная вручную ветка. Стрелки переключают вопросы, Shift и стрелки переключают мысли. Enter открывает чат."
+        aria-label={
+          (crown
+            ? 'Крона. Кружки на концах побегов и развилках — вопросы.'
+            : 'Линии. На линии — вопрос, на листе — мысль.') +
+          ' Стрелки переключают вопросы, Shift и стрелки переключают мысли. Enter открывает чат.'
+        }
         onKeyDown={(e) => {
           if (e.shiftKey && e.key === 'ArrowRight') moveIdea(1)
           else if (e.shiftKey && e.key === 'ArrowLeft') moveIdea(-1)
@@ -134,34 +149,45 @@ export default function TreeCanvas({
             />
           ))}
         </g>
+        {crown && (
+          <g className="tree-twigs" aria-hidden="true">
+            {shoots.map(
+              ({ step, twig }) =>
+                twig && <path key={step.id} className={step.id === selected ? 'lit' : ''} pathLength="1" />,
+            )}
+          </g>
+        )}
         <g className="tree-strokes" aria-hidden="true">
           {shoots.map(({ step }) => (
             <path key={step.id} className="tree-segment" data-turn={step.id} {...interact(step)} />
           ))}
         </g>
         <g className="tree-ideas">
-          {shoots.map(({ step }) =>
-            step.ideas?.map((idea, i) => (
-              <g
-                key={step.id + ':' + i}
-                className="tree-idea"
-                data-turn={step.id}
-                data-index={i}
-                data-kind={idea.kind}
-                data-active={step.id === selected || undefined}
-                role="button"
-                aria-label={(idea.kind === 'note' ? 'Заметка · ' : 'Тезис · ') + idea.text}
-                aria-pressed={step.id === selected && ideaIndex === i}
-                {...interact(step, i)}
-              >
-                <path className="idea-stalk" pathLength="1" />
-                <g className="idea-tip">
-                  <circle className="idea-target" r="10" fill="transparent" />
-                  <circle className="idea-dot" r="3.5" />
-                  <text y="4">{short(idea.text)}</text>
+          {shoots.map(({ step, petioles }) =>
+            petioles.map((_, i) => {
+              const idea = step.ideas![i]
+              return (
+                <g
+                  key={step.id + ':' + i}
+                  className="tree-idea"
+                  data-turn={step.id}
+                  data-index={i}
+                  data-kind={idea.kind}
+                  data-active={step.id === selected || undefined}
+                  role="button"
+                  aria-label={(idea.kind === 'note' ? 'Заметка · ' : 'Тезис · ') + idea.text}
+                  aria-pressed={step.id === selected && ideaIndex === i}
+                  {...interact(step, i)}
+                >
+                  <path className="idea-stalk" pathLength="1" />
+                  <g className="idea-tip">
+                    <circle className="idea-target" r="10" fill="transparent" />
+                    <circle className="idea-dot" r="3.5" />
+                    <text y="4">{short(idea.text)}</text>
+                  </g>
                 </g>
-              </g>
-            )),
+              )
+            }),
           )}
         </g>
         <g className="tree-leaves">
@@ -210,6 +236,26 @@ export default function TreeCanvas({
         >
           ›
         </button>
+        {treeLayout && (
+          <div className="tree-layout" role="group" aria-label="Форма дерева">
+            <button
+              type="button"
+              aria-pressed={!crown}
+              title="Вопросы на линии, заметки и тезисы на листьях"
+              onClick={() => treeLayout[1]('lines')}
+            >
+              Линии
+            </button>
+            <button
+              type="button"
+              aria-pressed={crown}
+              title="Первоначальный вид с вопросами на побегах и развилках"
+              onClick={() => treeLayout[1]('crown')}
+            >
+              Крона
+            </button>
+          </div>
+        )}
       </div>
       {hover && <div className="tree-preview">{hover}</div>}
       <div className="tree-actions">
@@ -236,7 +282,11 @@ export default function TreeCanvas({
         </button>
       </div>
       <span className="tree-hint">
-        {hasIdeas ? 'На линии — вопрос · На листе — мысль' : 'Кружок — вопрос · Линия — ветка'}
+        {crown
+          ? 'Кружок — вопрос · Развилка — новая ветка'
+          : hasIdeas
+            ? 'На линии — вопрос · На листе — мысль'
+            : 'Кружок — вопрос · Линия — ветка'}
       </span>
     </div>
   )

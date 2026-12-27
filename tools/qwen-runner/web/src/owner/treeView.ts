@@ -26,12 +26,15 @@ export function attachView(
   prior?: Position,
 ) {
   const stems = svg.querySelectorAll<SVGPathElement>('.tree-lines > path')
+  const twigs = svg.querySelectorAll<SVGPathElement>('.tree-twigs > path')
+  let twigIndex = 0
   const leaves = svg.querySelectorAll<SVGGElement>('.tree-leaves > g')
   const strokes = svg.querySelectorAll<SVGPathElement>('.tree-segment')
   const thoughts = svg.querySelectorAll<SVGGElement>('.tree-idea')
   let next = 0
   const ground = svg.querySelectorAll<SVGPathElement>('.tree-ground path')
-  const layers = shoots.map(({ stem, leaf, step, petioles }, i) => ({
+  const layers = shoots.map(({ stem, leaf, step, petioles, twig }, i) => ({
+    twig: twig && { curve: twig, element: twigs[twigIndex++] },
     stem,
     leaf,
     depth: step.depth,
@@ -49,7 +52,7 @@ export function attachView(
       }
     }),
   }))
-  const points = shoots.flatMap(({ stem, petioles }) => [...stem, ...petioles.flat()])
+  const points = shoots.flatMap(({ stem, petioles, twig }) => [...stem, ...(twig ?? []), ...petioles.flat()])
   const height = Math.max(...shoots.map((s) => s.leaf[1]))
   // Fit the whole crown on mobile, including one-sided nested conversations.
   const bounds = (axis: number) => {
@@ -85,19 +88,20 @@ export function attachView(
         const [x, y] = project(v)
         return x.toFixed(2) + ',' + y.toFixed(2)
       }
-      function curve(el: SVGPathElement, points: Spline, hit?: SVGPathElement) {
+      function curve(el: SVGPathElement, points: Spline) {
         const d = 'M' + xy(points[0]) + 'C' + xy(points[1]) + ' ' + xy(points[2]) + ' ' + xy(points[3])
         el.setAttribute('d', d)
-        hit?.setAttribute('d', d)
         el.style.opacity = String(0.58 + 0.28 * project(points[3])[2])
+        return d
       }
       plane.forEach((paths, i) =>
         ground[i].setAttribute('d', paths.map((p) => 'M' + p.map(xy).join('L')).join('')),
       )
       // Reserve space around every question. Labels are optional, targets are not.
       const occupied: { x: number; y: number; end: number }[] = []
-      for (const { stem, leaf, branch, node, hit } of layers) {
-        curve(branch, stem, hit)
+      for (const { stem, leaf, branch, node, hit, twig } of layers) {
+        const line = curve(branch, stem)
+        hit.setAttribute('d', twig ? line + curve(twig.element, twig.curve) : line)
         const [x, y, z] = project(leaf)
         node.setAttribute('transform', 'translate(' + x + ',' + y + ')')
         node.style.opacity = String(0.79 + 0.2 * z)
@@ -134,10 +138,9 @@ export function attachView(
   function grow() {
     stop()
     const duration = Math.min(310, 1480 / (depth + 2))
-    for (const { depth: d, branch, node, ideas } of layers) {
-      const delay = duration * d
+    function draw(path: SVGPathElement, delay: number) {
       animations.push(
-        branch.animate(
+        path.animate(
           [
             { strokeDasharray: '1', strokeDashoffset: '1' },
             { strokeDasharray: '1', strokeDashoffset: '0' },
@@ -145,6 +148,11 @@ export function attachView(
           { duration, delay, fill: 'backwards' },
         ),
       )
+    }
+    for (const { depth: d, branch, node, ideas, twig } of layers) {
+      const delay = duration * d
+      draw(branch, delay)
+      if (twig) draw(twig.element, delay + duration)
       for (const { item } of ideas) {
         animations.push(
           item.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -156,7 +164,7 @@ export function attachView(
       }
       animations.push(
         node.animate([{ visibility: 'hidden' }, { visibility: 'visible' }], {
-          delay: delay + duration,
+          delay: delay + duration * (twig ? 2 : 1),
           duration: 1,
           fill: 'backwards',
         }),

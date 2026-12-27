@@ -20,6 +20,7 @@ import { History } from '../owner/History'
 import { Feed, type Navigation } from '../owner/Feed'
 import { Notebook } from '../owner/Notebook'
 import { Threads } from '../state/threads'
+import type { TreeLayout } from '../state/growth'
 import { siteClient } from './client'
 import type { Config, Provider } from './local'
 import { Connect } from './Connect'
@@ -46,6 +47,7 @@ function Site() {
   const [panel, setPanel] = useState<'connect' | 'map' | GraphRequest>()
   const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
+  const treeLayout = useState<TreeLayout>('lines')
   const actions = useActions(threads, editor, notebook, model, false)
   const visuals = useMemo(
     () => ({
@@ -183,7 +185,7 @@ function Site() {
       {panel === 'map' && (
         <Suspense fallback={null}>
           <ConversationMap
-            {...{ threads, chat, model, actions, open, navigation, close }}
+            {...{ threads, chat, model, actions, open, navigation, close, treeLayout }}
             allowMultiple={false}
           />
         </Suspense>
