@@ -1,0 +1,24 @@
+name: Kepos
+options:
+  deploymentTarget:
+    iOS: "16.4"
+targets:
+  Kepos:
+    type: application
+    platform: iOS
+    sources:
+      - path: Kepos
+        excludes:
+          - Info.template.plist
+          - Info.plist
+    settings:
+      base:
+        INFOPLIST_FILE: Kepos/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kepos.mobile
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SUPPORTS_MACCATALYST: NO

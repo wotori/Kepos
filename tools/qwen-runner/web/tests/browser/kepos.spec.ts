@@ -2436,3 +2436,35 @@ test('history reflection can be stopped and retried without leaving a false indi
   await run.click()
   await expect(page.locator('.tree .reflection-mark')).toHaveCount(1)
 })
+
+test('temporary chat keeps only its own context and leaves saved conversations and drafts intact', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1, 'Сохранённое')
+  const original = app.read(id)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await expect(page.locator('.tree.active')).toHaveCount(1)
+  await page.fill('#input', 'Обычный черновик')
+  await page.click('#openTemporary')
+  const send = async (text: string) => {
+    await page.getByLabel('Временное сообщение').fill(text)
+    await page.getByLabel('Отправить без сохранения').click()
+    await expect(page.getByLabel('Отправить без сохранения')).toBeVisible()
+  }
+  await send('Как устроено дерево?')
+  await send('Ещё пример')
+  await expect(page.locator('#temporaryChat .answer')).toHaveCount(2)
+  expect(app.calls[0].messages).toHaveLength(2)
+  expect(app.calls[1].messages).toHaveLength(4)
+  expect(app.calls[1].messages[1].content).toBe('Как устроено дерево?')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#input')).toHaveValue('Обычный черновик')
+  await page.click('#openTemporary')
+  await expect(page.locator('.temporary-log article')).toHaveCount(0)
+  await send('Сначала')
+  expect(app.calls[2].messages).toHaveLength(2)
+  expect(app.count()).toBe(1)
+  expect(app.read(id)).toEqual(original)
+})

@@ -148,6 +148,15 @@ export function ownerApi(token: string, remote = false) {
       if (result.error) throw Error(result.error)
       return result
     },
+    temporary: (
+      data: Policy & {
+        question: string
+        model: string
+        replyLength: ReplyLength
+        turns: { question: string; answer: string }[]
+      },
+      signal: AbortSignal,
+    ) => request('/temporary', token, data, signal),
     send: (
       data: Target &
         Policy & { question: string; model: string; replyLength?: ReplyLength; project?: string },
@@ -155,4 +164,4 @@ export function ownerApi(token: string, remote = false) {
     ) => request('/send', token, data, signal),
   }
 }
-export type OwnerApi = ReturnType<typeof ownerApi>
+export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary'>

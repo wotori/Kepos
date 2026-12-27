@@ -51,8 +51,9 @@ test('pairing has a cooldown and forwarded identities require a loopback proxy',
 test('only the paired owner can access remote chats. No guest invites or public proxy',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'kepos-personal-'))
   const access=personalAccess(remoteConfig(status,{}))
+  const rows=[]
   const app=conversationServer(dir,async(_model,_messages,_signal,emit)=>emit('remote reply'),
-    '',{snapshot:async()=>({rows:[]})},()=>assert.fail('guest listener'),async()=>[],access)
+    '',{snapshot:async()=>({rows})},()=>assert.fail('guest listener'),async()=>[],access)
   app.server.listen(0,'127.0.0.1')
   await once(app.server,'listening')
   t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
@@ -78,6 +79,15 @@ test('only the paired owner can access remote chats. No guest invites or public 
   assert.equal((await post('/guest',{action:'open'},session)).status,403)
   assert.equal((await post('/sessions',{},{...session,'Tailscale-User-Login':'other'})).status,403)
   assert.equal((await post('/sessions',{},{...session,origin:base})).status,403)
+  const request={question:'temporary',model:'llama',turns:[]}
+  assert.equal((await post('/temporary',request)).status,403)
+  assert.equal((await post('/temporary',{...request,turns:[{role:'system',content:'bad'}]},session)).status,400)
+  rows.push({id:'ollama:ready'})
+  assert.equal((await post('/temporary',{...request,model:'ollama:other'},session)).status,412)
+  const temp=await (await post('/temporary',{...request,model:'ollama:ready'},session)).text()
+  rows.pop()
+  assert.match(temp,/remote reply/)
+  assert.deepEqual((await (await post('/sessions',{},session)).json()).chats,[])
   const lines=await (await post('/send',{question:'hello',model:'llama'},session)).text()
   assert.match(lines,/remote reply/)
   const {chats}=await (await post('/sessions',{},session)).json()

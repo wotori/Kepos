@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.0 — 2026-12-27
+
+- Build personal Android and iPhone clients from [mobile](mobile/README.md). Each opens the home Mac's Kepos interface over Tailscale, including saved trees, new conversations and model controls. The address is set at build time. Pairing still requires the code from the Mac.
+- **Чат без истории** keeps a separate conversation in the open window and sends up to 12 recent exchanges for context. Kepos skips history, search indexing and title generation for this mode. It still requires owner authentication.
+- Verified native startup to the pairing screen on Android Emulator and iOS Simulator. Physical device installation depends on local signing and device setup.
+
 ## 0.60.0 — 2026-12-27
 
 - Start reflection from a conversation’s **…** menu in history. The current conversation and its draft stay open. A filled circle marks a complete tree, a ring indicates new questions, and unprocessed trees have no marker. The menu uses the same incremental reflection and cancellation as the map.

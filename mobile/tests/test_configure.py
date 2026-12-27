@@ -1,0 +1,60 @@
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import configure
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_one_exact_host_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            ios = root / "ios/Kepos"
+            ios.mkdir(parents=True)
+            shutil.copy(configure.HERE / "ios/Kepos/Info.template.plist", ios)
+            for scheme in ["http", "https"]:
+                address = scheme + "://home.tail-example.ts.net:8787/"
+                for target in ["android", "ios"]:
+                    self.assertEqual(configure.configure(target, address, root), address)
+                info = plistlib.loads((ios / "Info.plist").read_bytes())
+                self.assertEqual(info["KeposServer"], address)
+                resources = root / "android/app/src/main/res"
+                android = ElementTree.parse(resources / "xml/transport.xml")
+                self.assertEqual(android.find("base-config").get("cleartextTrafficPermitted"), "false")
+                self.assertEqual(ElementTree.parse(resources / "values/server.xml").find("string").text, address)
+                if scheme == "https":
+                    self.assertNotIn("NSAppTransportSecurity", info)
+                    self.assertIsNone(android.find("domain-config"))
+                else:
+                    domain = "home.tail-example.ts.net"
+                    self.assertEqual(info["NSAppTransportSecurity"], {
+                        "NSExceptionDomains": {domain: {"NSExceptionAllowsInsecureHTTPLoads": True}}
+                    })
+                    self.assertEqual(android.find("domain-config/domain").text, domain)
+                    self.assertEqual(android.find("domain-config/domain").get("includeSubdomains"), "false")
+
+    def test_reject_credentials_query_and_other_destinations(self):
+        home = "http://mac.tail123.ts.net:8787"
+        for value in ["https://example.com", "http://localhost:8787", "http://10.0.0.1:8787",
+                      home + "/?chat=hello", home + "/#token", home + "/path", home + "@example.org",
+                      home.replace("mac.", "me@mac."), home.replace("8787", "8080"), home + "\n"]:
+            with self.assertRaises(ValueError):
+                configure.configure("ios", value)
+
+    def test_automatic_address_matches_serve(self):
+        data = {"BackendState": "Running", "Self": {"Online": True, "DNSName": "mac.tail123.ts.net."},
+                "CurrentTailnet": {"MagicDNSEnabled": True}}
+        with patch("configure.subprocess.check_output", side_effect=lambda *a, **kw: json.dumps(data)):
+            self.assertEqual(configure.discover(), "http://mac.tail123.ts.net:8787")
+            data["CertDomains"] = ["mac.tail123.ts.net"]
+            self.assertEqual(configure.discover(), "https://mac.tail123.ts.net:8787")
+            data["BackendState"] = "Stopped"
+            with self.assertRaises(ValueError):
+                configure.discover()

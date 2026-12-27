@@ -57,7 +57,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
-      const data=await readBody(req,req.url==='/tree/import'?maxBytes:32000)
+      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:32000)
       if(req.url==='/tree/import')return send(200,chats.importTree(data))
       if(req.url==='/tree/export')return send(200,chats.exportTree(data.id,data.view))
       const {model,roots}=data

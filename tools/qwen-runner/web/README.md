@@ -263,6 +263,21 @@ current state inside a new write transaction. SQLite uses `BEGIN IMMEDIATE` and
 a five-second busy timeout. The browser acknowledges a completed stream only
 after the storage promise resolves.
 
+### Mobile clients and temporary chats
+
+The [Android and iOS clients](../../../mobile/README.md) load the same owner
+build from the personal Tailscale listener. They reuse its pairing flow, session
+header and streamed responses. The configured origin is part of each build.
+The pairing code and the conversation database stay out of the packages.
+
+The owner-only `POST /temporary` accepts a question, model, reply length,
+memory policy and up to 12 previous question/answer pairs from this dialog.
+The runtime builds the roles itself and uses the same generation lock and
+memory checks as `/send`. The stream ends with a temporary receipt. It never
+starts a repository turn, writes a title or updates the search index. Closing
+the modal aborts the request and unmounts the transcript. A model provider or
+input method could keep its own logs.
+
 ### Migration and recovery
 
 Stop all older owner and remote processes before launching the new version.

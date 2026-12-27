@@ -3,6 +3,7 @@
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {spawn} from 'node:child_process'
+import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
 import {reflectionLimit,reflectionTokens,reflectionError} from './reflection.mjs'
@@ -77,13 +78,28 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     }finally{extracting=undefined}
   }
 
-  async function answer(data,disconnected,openStream){
+  // One owner request, with context supplied by the temporary window only.
+  // This path never opens a conversation or starts title or idea generation.
+  function temporaryJob({turns,question,replyLength}){
+    if(!Array.isArray(turns)||turns.length>12)throw Error('turns')
+    const {system,maxTokens}=replySettings(question,replyLength)
+    const messages=[{role:'system',content:system}]
+    for(const item of turns){
+      if(typeof item?.question!=='string'||typeof item.answer!=='string'||
+         item.question.length>8000||item.answer.length>64000)throw Error('turn')
+      messages.push({role:'user',content:item.question},{role:'assistant',content:item.answer})
+    }
+    messages.push({role:'user',content:question})
+    return {messages,maxTokens}
+  }
+
+  async function answer(data,disconnected,openStream,temporary){
     const {model,question}=data
     if(typeof question!=='string'||!question.trim()||question.length>8000||
        typeof model!=='string'||model.length>170)return {status:400}
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
-    const {messages,maxTokens,finish}=chats.begin(data)
+    const {messages,maxTokens,finish}=temporary?temporaryJob(data):chats.begin(data)
     const emit=openStream()
     let text=''
     await generate(model,messages,signal,chunk=>{
@@ -93,6 +109,10 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       emit({text:chunk})
     },maxTokens)
     if(!text.trim()||signal.aborted)throw Error('aborted')
+    if(temporary){
+      emit({id:'temporary'})
+      return {streamed:true}
+    }
     const saved=finish(text)
     recentTurn=saved.turn
     emit(saved)
@@ -118,7 +138,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   }
 
   async function foreground(route,data,disconnected,openStream){
-    if(!['/release','/load','/start','/send'].includes(route))return {status:400}
+    if(!['/release','/load','/start','/send','/temporary'].includes(route))return {status:400}
     if(occupied()||stopped)return {status:409}
     naming?.abort()
     extracting?.abort()
@@ -126,12 +146,12 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     busy=true
     try{
       if(route==='/release')return await release(data)
-      const loading=route!=='/send'
+      const loading=route==='/load'||route==='/start'
       const switching=loading||typeof data.model==='string'&&data.model.startsWith('ollama:')
       if(switching&&data.allowMultiple!==true&&needsConfirmation(await memory.snapshot(),loading?'llama':data.model))
         return {status:412}
       if(disconnected.aborted||stopped)return {status:400}
-      if(route==='/send')return await answer(data,disconnected,openStream)
+      if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
       if(route==='/load')return await load(data)
       if(!canLaunch()||Date.now()-opened<=120000)return {status:400}
       if((await discover()).some(m=>m.id==='llama'))return {status:200}

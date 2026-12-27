@@ -59,6 +59,11 @@ devices to Tailscale as the same user and run `make kepos-remote` on the home
 Mac. Open the printed URL and enter the code from the terminal. Keep the lid
 open and the terminal running. Ctrl+C ends the session. See [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
 
+Build the [Android and iPhone apps](mobile/README.md) on the home Mac with
+`make kepos-android-install` or `make kepos-iphone`. The app uses that same
+remote server. Choose **Чат без истории** for a separate conversation that
+Kepos keeps out of the database. Tailscale still checks the owner's identity.
+
 Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a
 trusted LAN. The one-use QR code or link grants access to one model. The guest
 has no access to owner data or controls. Local HTTP traffic is unencrypted.

@@ -1,0 +1,47 @@
+#temporaryChat[open] {
+  display: flex;
+  flex-direction: column;
+  height: 90dvh;
+  width: min(760px, 96vw);
+}
+#temporaryChat p {
+  font-size: 13px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#temporaryChat .row {
+  margin-bottom: 8px;
+}
+.temporary-log {
+  margin: 12px 0;
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.temporary-log article {
+  padding: 12px;
+}
+.temporary-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.temporary-input textarea {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+.temporary-input button {
+  min-width: 44px;
+  height: 44px;
+}
+#history:has(#openTemporary) {
+  gap: 15px;
+}
+#openTemporary {
+  margin: -5px 0 -8px;
+  padding-left: 14px;
+  text-align: left;
+}

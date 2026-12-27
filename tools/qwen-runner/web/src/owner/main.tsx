@@ -32,6 +32,7 @@ import { Editor, useActions, type Edit } from './Editor'
 import { useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
 import { OwnerSession, lockRemote } from './Remote'
+import { TemporaryChat } from './TemporaryChat'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
 import { SettingsDialog } from './Appearance'
@@ -75,7 +76,7 @@ function useAppearance(threads: Threads) {
   return { theme, choose, visible, show }
 }
 
-type Panel = 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
+type Panel = 'temporary' | 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
 function Kepos({ credential }: { credential: string }) {
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
@@ -184,6 +185,15 @@ function Kepos({ credential }: { credential: string }) {
       <History
         bookmark={
           <>
+            <button
+              className="minor"
+              id="openTemporary"
+              disabled={working}
+              aria-haspopup="dialog"
+              onClick={() => setPanel('temporary')}
+            >
+              Чат без истории
+            </button>
             <OpenBookmark visit={links.visit} disabled={working} />
             <MessageSearch api={api} chats={chats} visit={links.visit} busy={working} />
           </>
@@ -323,6 +333,9 @@ function Kepos({ credential }: { credential: string }) {
             autoAvailable
           />
         </Suspense>
+      )}
+      {panel === 'temporary' && (
+        <TemporaryChat request={api.temporary} {...{ model, allowMultiple, replyLength, close }} />
       )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}

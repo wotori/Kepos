@@ -5,6 +5,12 @@ help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
+	  '  make kepos-android  Собрать APK для личного доступа через Tailscale' \
+	  '  make kepos-android-install  Собрать, установить и запустить на Android по USB' \
+	  '  make kepos-iphone   Открыть проект в Xcode для запуска на iPhone' \
+	  '  make kepos-ios      Собрать приложение для симулятора iPhone' \
+	  '  make kepos-ipa TEAM_ID=...  Собрать IPA с действующим профилем разработки' \
+	  '  make kepos-mobile   Собрать Android APK и приложение для симулятора iPhone' \
 	  '  make guest    Выбрать модель и открыть гостевой чат на 30 минут в своей сети' \
 	  '  make math     Открыть интерактивную математику' \
 	  '  make plasma   Запустить Plasma Reactor на вкладке «Агент»' \
@@ -77,3 +83,5 @@ kepos-browser: kepos-build
 test: kepos-test
 	@python3 -m unittest discover -s tests
 	@cargo test --locked -p plasma-reactor
+
+include mobile/targets.mk
