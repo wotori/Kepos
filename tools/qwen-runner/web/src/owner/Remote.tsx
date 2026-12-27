@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
+const privateGpu = document.documentElement.dataset.privateGpu === 'true'
 const storage = 'kepos.remote'
 export function lockRemote() {
   sessionStorage.removeItem(storage)
@@ -78,7 +79,9 @@ export function OwnerSession({
       if (!response.ok) {
         report(
           response.status === 429
-            ? 'Слишком много попыток. Подождите минуту.'
+            ? privateGpu
+              ? 'Запросите новый код на компьютере.'
+              : 'Слишком много попыток. Подождите минуту.'
             : 'Проверьте код и учётную запись Tailscale.',
         )
         return
@@ -88,7 +91,7 @@ export function OwnerSession({
       sessionStorage.setItem(storageKey, session.token)
       unlock(session.token)
     } catch {
-      report('Проверьте подключение к Tailscale и домашнему Mac.')
+      report('Проверьте подключение к Tailscale и домашнему компьютеру.')
     } finally {
       wait(false)
     }
@@ -105,8 +108,14 @@ export function OwnerSession({
           <span className="kepos-mark" aria-hidden />
           <span className="wordmark">Kepos</span>
         </div>
-        <h1>Вход на домашний Mac</h1>
-        <p>Введите 12 цифр из окна терминала, в котором запущен Kepos.</p>
+        <h1>Вход на домашний компьютер</h1>
+        {privateGpu ? (
+          <p>
+            Ekza GPU · На компьютере выполните <code>node ekza-gpu.mjs --code</code> в папке загрузки. Код действует пять минут.
+          </p>
+        ) : (
+          <p>Введите 12 цифр из окна терминала, в котором запущен Kepos.</p>
+        )}
         <label htmlFor="pairCode">Код входа</label>
         <input
           autoFocus

@@ -42,6 +42,7 @@ import './style.css'
 
 const ConversationMap = lazy(() => import('./ConversationMap'))
 const start = new URLSearchParams(location.search).get('view')
+const privateGpu = document.documentElement.dataset.privateGpu === 'true'
 const remote = document.documentElement.dataset.remote === 'true'
 const launch = !remote && /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
 if (launch) sessionStorage.setItem('token', launch)
@@ -179,7 +180,11 @@ function Kepos({ credential }: { credential: string }) {
     void hub.refresh()
     void hub.scan()
   }
-  const missing = !model ? 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.' : ''
+  const missing = model
+    ? ''
+    : privateGpu
+      ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
+      : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   return (
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
@@ -249,7 +254,7 @@ function Kepos({ credential }: { credential: string }) {
             </button>
           )}
           <div className="spacer" />
-          <button id="memory" onClick={() => memory()}>
+          <button hidden={privateGpu} id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
           <button id="settings" aria-haspopup="dialog" onClick={() => setPanel('preferences')}>
@@ -347,7 +352,14 @@ function Kepos({ credential }: { credential: string }) {
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}
       {panel === 'preferences' && (
         <SettingsDialog appearance={appearance} close={close} working={working}>
-          <Preferences {...{ api, hub, close, memory }} />
+          {privateGpu ? (
+            <p>
+              Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения
+              откройте «Чат без истории».
+            </p>
+          ) : (
+            <Preferences {...{ api, hub, close, memory }} />
+          )}
         </SettingsDialog>
       )}
       {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64.0 — 2026-12-27
+
+- Added the optional [Ekza GPU adapter](README.md#ekza-gpu) for the personal Kepos web client on Linux. Pair a phone through Tailscale and use a local Gemma 4 26B host. Saved conversations live in a separate library on the host. Temporary chat stays out of that library.
+- The Ekza host owns model selection and login. Private sessions cannot launch or unload models, change directories or invite guests. Tested with a Linux RTX 4070 and mobile browser emulation. A physical phone on a second network remains unverified.
+
 ## 0.63.0 — 2026-12-27
 
 - Added [power profiles and per-answer energy estimates](tools/power/README.md) to the Mac owner chat and the AirLLM launcher. Compare elapsed time, token rate, power, CPU load and temperature where available. Saved turns keep their readings.

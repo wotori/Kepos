@@ -28,6 +28,18 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 **By default, reloading clears the tab's chats, notes and local key.** In the current local web build, **Сохранять беседы в браузере → Открыть историю браузера** opens an opt-in IndexedDB library. Use the same action after reloading. Other pages on that origin and users of that browser profile can access it. Server keys stay in memory. Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
 
+## Ekza GPU
+
+Use Kepos from a phone with a personal Linux host. Put both devices on the same personal Tailscale account with MagicDNS. On the host use Node.js 22.13+ and a loopback Ollama instance with cloud access disabled. Install the Ekza build of `gemma4:26b-a4b-it-q4_K_M`. Build this checkout with `make kepos-build` and download [ekza-gpu.mjs](https://space.ekza.io/ekza-gpu.mjs) from [Ekza Space](https://space.ekza.io/space/1#compute-guide).
+
+```sh
+node ekza-gpu.mjs /absolute/path/to/vibe-reactor-console 11434
+```
+
+Keep it running. In another terminal run `node ekza-gpu.mjs --code`. Open the printed address in the phone browser and enter the one-time code within five minutes. The host uses HTTP inside Tailscale on port 8787. Never expose it publicly. Stop the process to revoke access. Sessions last up to twelve hours. Use a trusted checkout since the host loads the adapter as local code.
+
+Paired devices can edit the whole personal library at `~/.local/share/ekza-kepos/history`. Use temporary chat for questions you want excluded from the library. Private inference stays on this host and earns no community credit. There is no model management over this connection.
+
 ## Kepos · local chat on macOS
 
 Double-click [Kepos.command](Kepos.command) in Finder or run `make kepos` from the checkout.

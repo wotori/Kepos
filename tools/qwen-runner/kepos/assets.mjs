@@ -30,10 +30,10 @@ export function webAssets(app,theme){
     files.set('/katex.js',mathRenderer())
     files.set('/diagram.js',readFileSync(join(runner,'web/dist/frame/diagram.js')))
   }
-  return (url,res,remote=false)=>{
+  return (url,res,remote=false,restricted=false)=>{
     if(url==='/'||owner&&(url==='/?view=math'||url==='/?view=guest'||url.startsWith('/?chat='))){
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
-      const shell=remote?page.replace('<html ','<html data-remote="true" '):page
+      const shell=remote?page.replace('<html ','<html data-remote="true" '+(restricted?'data-private-gpu="true" ':'')):page
       res.end(owner?shell.replace('data-theme="oled"','data-theme="'+theme()+'"'):page)
     }else if(files.has(url)){
       res.writeHead(200,{'Content-Type':types[url.split('.').pop()]+'; charset=utf-8'})

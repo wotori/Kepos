@@ -41,18 +41,25 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-    const trusted=remote?remote.accepts(req):'http://'+req.headers.host===address()
+    let trusted
+    try{trusted=remote?await remote.accepts(req):'http://'+req.headers.host===address()}
+    catch{return send(403,{})}
     if(!trusted)return send(403,{})
     if(req.method==='GET'&&diagram(req.url,address(),res))return
-    if(req.method==='GET'&&assets(req.url,res,!!remote))return
+    if(req.method==='GET'&&assets(req.url,res,!!remote,remote?.restricted))return
     if(req.method!=='POST'||req.headers.origin!==address())return send(403,{})
     if(remote&&req.url==='/pair'){
       try{
-        const status=remote.pair((await readBody(req,128)).code)
+        const result=remote.pair((await readBody(req,128)).code,req)
+        if(remote.restricted)return send(result.status,result.status===200?{token:result.token}:{})
+        const status=result
         return send(status,status===200?{token}:{})
       }catch{return send(400,{})}
     }
-    if(req.headers['x-session']!==token)return send(403,{})
+    if(remote?.restricted){
+      if(!remote.authenticated(req))return send(403,{})
+      if(['/guest','/settings','/release','/load','/start'].includes(req.url))return send(403,{})
+    }else if(req.headers['x-session']!==token)return send(403,{})
     if(req.url==='/session')return send(200,{})
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
