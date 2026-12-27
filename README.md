@@ -19,7 +19,14 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 ## [Kepos Web](https://wotori.github.io/vibe-reactor-console/)
 
-Connect to Ollama, LM Studio or llama.cpp on the visitor's computer. Chat and key material stay in tab memory and reset on reload. The browser may ask for local network permission. See [connection instructions](README.ru.md) or run `make kepos-web` and open [the static site locally](http://127.0.0.1:4173/).
+**Each visitor connects to a model on the device running the browser.** The page downloads from GitHub Pages. Clicking **Подключить модели** requests a model list from `127.0.0.1`. The browser sends each prompt directly to that server and displays the streamed reply. On a phone, this address points to the phone. For your home Mac and its saved chats, use [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
+
+1. Start a local model server. For [Ollama](https://ollama.com/download), run `ollama list` and, if needed, `ollama pull gemma3:1b`.
+2. Use `make kepos-web` from the repository and open [the loopback site](http://127.0.0.1:4173/), or use the public link above. For public access, configure CORS only if you trust **every project on `https://wotori.github.io`**. A URL path cannot narrow the [origin](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy). Quit any running Ollama instance first. On macOS or Linux, start it with `OLLAMA_ORIGINS=https://wotori.github.io ollama serve`. In PowerShell, set `$env:OLLAMA_ORIGINS="https://wotori.github.io"` and run `ollama serve`. [Ollama FAQ](https://docs.ollama.com/faq)
+3. Select Ollama (11434), LM Studio (1234) or llama.cpp (8080). Match your server's port and keep it bound to `127.0.0.1`. For LM Studio or llama.cpp, allow CORS and use the local server's access key if configured. Use authentication if the server accepts all origins. Choose a backend that processes requests locally.
+4. Click **Подключить модели**, grant local network permission if prompted, pick a model and send a question. If [Ollama's model list](http://127.0.0.1:11434/api/tags) loads but connection fails, check CORS and the browser's site permissions.
+
+**Reloading clears the tab's chats, notes and local key.** Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
 
 ## Kepos · local chat on macOS
 

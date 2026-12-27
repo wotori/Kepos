@@ -55,6 +55,8 @@ retries an access denial or a failed certificate check automatically.
 
 ## Conversations
 
+For the public browser client, see [Kepos Web setup](../../README.md#kepos-web) and the [loopback API routes](web/README.md#public-site). The instructions below cover the local owner server.
+
 **Kepos** is the local conversation app. It requires Node.js 22.12+ and npm.
 The first launch prepares a locked React and TypeScript build. Later starts
 reuse the local assets. See [web development and architecture](web/README.md)

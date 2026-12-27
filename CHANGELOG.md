@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.1 — 2026-12-27
+
+- Expanded the Russian and English Kepos Web guides with local server setup, browser permissions, per-device routing, context sharing when switching servers and troubleshooting. The deployed site is unchanged.
+
 ## 0.37.0 — 2026-12-27
 
 - Added a static Kepos Web application for connecting directly to a visitor's own Ollama, LM Studio or llama.cpp server. It includes a sample tree, streaming chat, notes, branches, React Flow and the 3D map.

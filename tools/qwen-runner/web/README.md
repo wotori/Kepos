@@ -11,6 +11,14 @@ server-side rendering, client-side router or CDN.
 
 The [browser adapter](src/site/client.ts) shares [conversation operations](../kepos/conversations.mjs) with the local server. A per-tab in-memory map replaces the filesystem. The [transport](src/site/local.ts) restricts requests to 127.0.0.1, omits cookies and refuses redirects. No local model requests occur before connection. The API server must allow the exact page origin. Trust all projects on that origin before granting access. Browser local network rules may also require a permission prompt. Use a local server you trust, since a proxy can forward prompts elsewhere. The desktop-only KaTeX and Mermaid runtimes are absent from this bundle.
 
+| Server | Default loopback port | Model discovery | Streaming reply |
+| --- | ---: | --- | --- |
+| Ollama | 11434 | `GET /api/tags` | `POST /api/chat` (NDJSON) |
+| LM Studio | 1234 | `GET /v1/models` | `POST /v1/chat/completions` (SSE) |
+| llama.cpp | 8080 | `GET /v1/models` | `POST /v1/chat/completions` (SSE) |
+
+The public client accepts ports 1024–65535. Only the two Chat Completions adapters accept a local bearer key. The first request lists models. Sending a question includes the system prompt and up to 12 earlier exchanges on the selected path. Switching backends preserves that context until the visitor starts a fresh conversation. See [setup](../../../README.md#kepos-web).
+
 ## Development loop
 
 From the repository root on macOS with Node.js 22.12+ and npm, run
