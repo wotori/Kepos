@@ -1,4 +1,4 @@
-import { requestedFile } from '../../../kepos/file-request.mjs'
+import { requestedFile, programFile } from '../../../kepos/file-request.mjs'
 import { FileTool, FileDialog } from './Workspace'
 import { WriteCode, type Snippet } from '../markdown/CodeBlock'
 import { useVoiceSupport, Voice } from './Voice'
@@ -96,7 +96,7 @@ function Kepos({ credential }: { credential: string }) {
   const [dialog, openFile] = useState<{ snippet?: Snippet }>()
   const writeCode = useCallback((snippet: Snippet) => openFile({ snippet }), [])
   const localFiles = !remote && !privateGpu && !ekzaTransport()
-  const voice = useVoiceSupport()
+  const voice = useVoiceSupport(localFiles || ekzaTransport() ? api.voice : undefined)
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
     warn(message)
@@ -143,12 +143,13 @@ function Kepos({ credential }: { credential: string }) {
   function sendMessage() {
     const state = threads.snapshot()
     if (localFiles && model && !state.busy) {
-      const name = requestedFile(state.draft)
+      const name = state.file ? requestedFile(state.draft) : programFile(state.draft)
       if (name && state.file && name !== state.file.name) {
         threads.notice('Для создания ' + name + ' отключите текущий файл кнопкой ×.')
         return
       }
-      if (name && !state.file) threads.attach({ name, version: null, source: null })
+      if (name && !state.file)
+        threads.attach({ name, version: null, source: null, automatic: !name.includes('/') })
     }
     void threads.send({ model, allowMultiple })
   }
@@ -214,7 +215,7 @@ function Kepos({ credential }: { credential: string }) {
     : privateGpu
       ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
       : models.length
-        ? 'Выберите модель в списке сверху.'
+        ? 'Выберите модель под полем ввода.'
         : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   return (
     <Visuals.Provider value={visuals}>
@@ -242,35 +243,6 @@ function Kepos({ credential }: { credential: string }) {
             onClick={() => show(true)}
           >
             ☰<span className="kepos-mark" aria-hidden />
-          </button>
-          <select
-            id="model"
-            aria-label="Локальная модель"
-            value={hub.selection}
-            disabled={busy || !!hub.loading}
-            onChange={(e) => void hub.choose(e.target.value)}
-          >
-            {!hub.selection && (
-              <option value="" disabled>
-                Выберите модель
-              </option>
-            )}
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-                {m.load && (hub.selection === m.id ? ' · загрузка…' : ' · загрузить')}
-              </option>
-            ))}
-          </select>
-          <button
-            id="refresh"
-            className="icon"
-            title="Обновить список моделей"
-            aria-label="Обновить список моделей"
-            disabled={busy || !!hub.loading}
-            onClick={refresh}
-          >
-            ↻
           </button>
           <div className="spacer" />
           <button hidden={privateGpu} id="memory" onClick={() => memory()}>
@@ -362,22 +334,67 @@ function Kepos({ credential }: { credential: string }) {
           </WriteCode.Provider>
         </BookmarkContext.Provider>
         <Composer
+          model={{
+            name:
+              models.find((m) => m.id === hub.selection)?.name.replace(/^(?:Ollama|llama\.cpp) · /, '') ||
+              'Выберите модель',
+            picker: (
+              <>
+                <select
+                  id="model"
+                  aria-label="Локальная модель"
+                  value={hub.selection}
+                  disabled={busy || !!hub.loading}
+                  onChange={(e) => void hub.choose(e.target.value)}
+                >
+                  {!hub.selection && (
+                    <option value="" disabled>
+                      Выберите модель
+                    </option>
+                  )}
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                      {m.load && (hub.selection === m.id ? ' · загрузка…' : ' · загрузить')}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  id="refresh"
+                  className="icon"
+                  title="Обновить список моделей"
+                  aria-label="Обновить список моделей"
+                  disabled={busy || !!hub.loading}
+                  onClick={refresh}
+                >
+                  ↻
+                </button>
+              </>
+            ),
+          }}
           fileTool={
             localFiles && !file ? (
               <FileTool open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
             ) : null
           }
           voice={
-            voice && model && !draft && !working && !panel && !edit && !dialog ? (
+            voice && !working && !panel && !edit && !dialog ? (
               <Voice
+                request={voice}
                 key={revision}
                 result={(text, send) => {
                   const state = threads.snapshot()
-                  if (state.revision !== revision || state.draft || state.busy) return
-                  if (send) {
-                    threads.type(text)
+                  if (state.revision !== revision || state.busy) return
+                  const combined = [state.draft.trimEnd(), text].filter(Boolean).join(' ')
+                  if (combined.length > 8000) {
+                    threads.notice('Недостаточно места для диктовки. Сократите сообщение.')
+                    return
+                  }
+                  if (send && model) {
+                    threads.type(combined)
                     sendMessage()
-                  } else threads.prefill(text)
+                  } else threads.prefill(combined)
                 }}
               />
             ) : null

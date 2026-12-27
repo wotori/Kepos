@@ -1,9 +1,3 @@
-#box:has(.voice-mic) {
-  position: relative;
-}
-#box:has(.voice-mic) textarea {
-  padding-right: 48px;
-}
 button.voice-mic {
   color: var(--ink);
   height: 44px;
@@ -15,11 +9,6 @@ button.voice-mic {
   border-radius: 50%;
   border: 1px solid var(--soft);
   background: var(--card);
-}
-#box .voice-mic {
-  position: absolute;
-  right: 12px;
-  top: 10px;
 }
 .temporary-input .voice-mic {
   order: 1;
@@ -79,7 +68,8 @@ button.voice-mic {
   width: 100%;
   margin: 0;
 }
-#box:has(.voice-active) > :is(textarea, #bar),
+#box:has(.voice-active) > textarea,
+#box #bar:has(.voice-active) > :not(.voice-active),
 .temporary-input:has(.voice-active) > :not(.voice-active) {
   display: none;
 }

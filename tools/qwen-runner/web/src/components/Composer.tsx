@@ -1,9 +1,11 @@
+import { ComposerOptions, type ModelControl } from './ComposerOptions'
 import { PowerSelector, type PowerControl } from './Energy'
 import { ceiling } from '../state/energy'
 import { ReplyControl, type ReplyProps } from './ReplyControl'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 type Props = ReplyProps & {
+  model?: ModelControl
   power?: PowerControl
   value: string
   change: (text: string) => void
@@ -22,6 +24,7 @@ type Props = ReplyProps & {
   focus?: number
 }
 export function Composer({
+  model,
   power,
   replyLength,
   setReplyLength,
@@ -52,6 +55,13 @@ export function Composer({
   useLayoutEffect(() => {
     if (focus) input.current!.focus({ preventScroll: true })
   }, [focus])
+  const reply = {
+    replyLength,
+    setReplyLength,
+    autoTokens,
+    tokenCeiling: power ? ceiling(power.mode, power.engine === 'airllm') : tokenCeiling,
+  }
+  const action = queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь' : 'Отправить'
   return (
     <form
       onSubmit={(event) => {
@@ -64,9 +74,7 @@ export function Composer({
         <div id="notice" role="status">
           {notice}
         </div>
-        <div id="box">
-          {fileTool}
-          {voice}
+        <div id="box" className={model ? 'compact' : undefined}>
           <textarea
             ref={input}
             id="input"
@@ -74,9 +82,9 @@ export function Composer({
             value={value}
             disabled={disabled}
             onChange={(event) => change(event.target.value)}
-            rows={2}
+            rows={model ? 1 : 2}
             maxLength={label ? 4000 : 8000}
-            placeholder={label ? 'Задайте вопрос…' : 'Напишите или продиктуйте сообщение…'}
+            placeholder={label ? 'Задайте вопрос…' : 'Напишите сообщение…'}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
@@ -85,22 +93,50 @@ export function Composer({
             }}
           />
           <div id="bar">
-            {power ? (
-              <PowerSelector {...power} />
+            {fileTool}
+            {model ? (
+              <ComposerOptions {...reply} power={power} model={model} />
             ) : (
-              <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
+              <>
+                {power ? (
+                  <PowerSelector {...power} />
+                ) : (
+                  <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
+                )}
+                <ReplyControl {...reply} disabled={disabled} />
+              </>
             )}
-            <ReplyControl
-              {...{
-                replyLength,
-                setReplyLength,
-                autoTokens,
-                tokenCeiling: power ? ceiling(power.mode, power.engine === 'airllm') : tokenCeiling,
-                disabled,
-              }}
-            />
-            <button id="send" disabled={disabled || (!busy && sendDisabled)} className={busy ? 'stop' : ''}>
-              {queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь ↑' : 'Отправить ↑'}
+            {voice}
+            <button
+              id="send"
+              aria-label={action}
+              title={action}
+              disabled={disabled || (!busy && sendDisabled)}
+              className={busy ? 'stop' : ''}
+            >
+              <span className={model ? 'action-label' : ''}>
+                {action}
+                {!busy && !model && ' ↑'}
+              </span>
+              {model && (
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  {busy ? (
+                    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+                  ) : (
+                    <path d={enqueue ? 'M5 4h14M12 20V8m-6 6 6-6 6 6' : 'M12 20V4M5 11l7-7 7 7'} />
+                  )}
+                </svg>
+              )}
             </button>
           </div>
         </div>

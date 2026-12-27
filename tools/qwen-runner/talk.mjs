@@ -1,5 +1,6 @@
 // The local owner may explicitly review and save a text file. Remote and
 // temporary conversations never gain access to this workspace.
+import {localVoice,voiceLimit} from './kepos/voice.mjs'
 import {workspace} from './kepos/workspace.mjs'
 import {createServer} from 'node:http'
 import {createInterface} from 'node:readline'
@@ -39,6 +40,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
+  const voice=remote?null:localVoice()
   const files=remote?null:workspace(dir,chats,home)
   const runtime=modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,stop,occupied}=runtime
@@ -73,6 +75,16 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
+      if(req.url==='/voice'||req.url==='/voice/status'){
+        if(!voice)return send(403,{})
+        if(req.url==='/voice/status')return send(200,{available:voice.available})
+        const {pcm}=await readBody(req,voiceLimit)
+        const cancel=new AbortController()
+        res.once('close',()=>cancel.abort())
+        const {status,body}=await voice.recognize(pcm,cancel.signal)
+        if(!res.destroyed)send(status,body)
+        return
+      }
       if(req.url==='/files'&&!files)return send(403,{})
       const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:32000)
       if(req.url==='/files')return send(200,await files.request(data))

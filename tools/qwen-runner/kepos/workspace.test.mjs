@@ -183,3 +183,40 @@ test('home creation requires a confirmed basename and never opens unrelated file
   assert.ok(files.request({ ...data, version: updated.version }).error)
   assert.equal(readFileSync(path, 'utf8'), 'changed')
 })
+
+test('only an explicit local program request creates a new chat file from one complete fence', (t) => {
+  const { target, files } = setup(t)
+  const data = {
+    ...target,
+    question: 'Напиши программу на Python',
+    file: { name: 'main.py', version: null, automatic: true },
+  }
+  const prepare = (request) => files.prepare(request, [{}, { content: request.question }])
+  const draft = prepare(data)
+  assert.equal(draft.automatic, true)
+  assert.equal(prepare({ ...data, question: 'Что такое Python?' }).automatic, undefined)
+  assert.equal(prepare({ ...data, file: { ...data.file, name: '~/main.py' } }).automatic, undefined)
+  const reply = '```python\nprint(1)\n```'
+  for (const text of [reply.slice(0, -3), reply + '\n' + reply, 'Ответ без кода']) {
+    assert.equal(files.complete(data, target, draft, text).created, undefined)
+    assert.deepEqual(files.request({ ...target, action: 'list' }).names, [])
+  }
+  const saved = files.complete(data, target, draft, reply)
+  assert.ok(saved.created)
+  assert.ok(files.complete(data, target, draft, reply.replace('1', '2')).warning)
+  assert.equal(files.request({ ...target, action: 'read', name: saved.name }).file.source, 'print(1)\n')
+})
+
+test('a reviewed custom location must be an existing unlinked subfolder inside home', (t) => {
+  const { dir, chats, create } = setup(t)
+  const home = mkdtempSync(join(dir, 'home-'))
+  const folder = mkdtempSync(join(home, 'folder-'))
+  const files = workspace(dir, chats, home)
+  const save = (name) => files.request({ ...create, name, confirmHome: name })
+  symlinkSync(folder, join(home, 'link'))
+  assert.ok(save('~/link/test.js').error)
+  assert.ok(save(join(dir, 'outside.js')).error)
+  assert.ok(save('~' + folder.slice(home.length) + '/demo.js').file)
+  assert.ok(save(join(folder, 'more.js')).file)
+  assert.equal(readFileSync(join(folder, 'demo.js'), 'utf8'), create.source)
+})

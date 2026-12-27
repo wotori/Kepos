@@ -28,7 +28,7 @@ cd ~/git/dev-os
 make kepos-lite
 ```
 
-Pick a GGUF from the top menu. Keep the terminal open. Press Enter there to reopen the tab or Ctrl+C to stop Kepos and the model server it started. Your models and local history stay on disk. For an older checkout, run `git pull --ff-only` once to get the new targets.
+Click the model name below the message field and choose a GGUF. Keep the terminal open. Press Enter there to reopen the tab or Ctrl+C to stop Kepos and the model server it started. Your models and local history stay on disk. For an older checkout, run `git pull --ff-only` once to get the new targets.
 
 **First install on Fedora** with [Node.js](https://developer.fedoraproject.org/tech/languages/nodejs/nodejs.html) 22.13+ and npm, on x86_64 or ARM64 Linux with glibc. Use equivalent packages on other distributions.
 
@@ -60,15 +60,19 @@ Repeat the setup command to resume an interrupted model download. Setup checks S
 
 ## Selecting a model in desktop Kepos
 
-Use **Settings → Models** to add GGUF folders. The chat picker lists those files alongside installed Ollama models. A manual choice stays selected as you move between conversations in the tab. Ollama loads on the first request. Choosing a GGUF starts llama.cpp and enables sending once the server confirms the model. If prompted, confirm the previous model’s release to continue loading. Refresh and reselect after replacing an external server.
+Use **Settings → Models** to add GGUF folders. Click the model name beside Send to switch between GGUF and Ollama, set reply length, adjust the token cap or change power mode. A manual choice stays selected as you move between conversations in the tab. Ollama loads on the first request. Choosing a GGUF starts llama.cpp and enables sending once the server confirms the model. If prompted, confirm the previous model’s release to continue loading. Refresh and reselect after replacing an external server.
 
 On macOS a matching configured Qwen launcher (`~/Library/Application Support/QwenRunner/start.command` or `QWEN_START_COMMAND`) runs directly with its adapter settings. Kepos stops the GGUF server it starts when the local app exits.
 
-## Editing a file in a local chat
+## Local dictation and files
 
-In `make kepos`, ask “Create a file ~/example.py with a countdown timer” to start a draft. Use **Файл** to select a name manually or **В файл** on a completed code block. Review and confirm the write. Keep the file connected and describe the next change or paste an error. Kepos rereads the file before each request and checks for conflicting edits when saving. Use **Показать папку** to locate it. Disconnect with **×**. Reconnect from the branch file list after reloading the page.
+The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cache/whisper/ggml-base.bin` exists. Set `KEPOS_WHISPER_MODEL` to use another local whisper.cpp model. Allow microphone access, then dictate up to 90 seconds. Append to your draft or send the combined text. Local dictation pipes the recording to Whisper without saving an audio file.
 
-The workspace accepts one UTF-8 file at a time, up to 16,384 characters. A bare name goes to `conversations/files/<chat>/<branch>/`. The `~/` prefix creates a new file directly in the home folder, with no subdirectories or replacement of existing files. Only the creating branch can edit that home file during the current server run. Files survive chat deletion. The local owner is the only client with file access. Kepos does not execute the generated code.
+Ask “Write a Python program for a countdown timer”. A single complete code block is saved as a new `main.py` in `conversations/files/<chat>/<branch>/`. You can specify a different filename. Click the filename above the composer and choose **Показать папку** to locate it. To save a previous answer use **В файл** on a code block. Use **＋** for manual file selection.
+
+For a custom destination, ask “Create a timer in ~/Desktop/example.py”. Review and confirm writes outside the chat folder. Use a new name inside an existing, non-hidden home subfolder without symlinks. Library and AppData are excluded. Only the creating branch can edit that home file during the current server run.
+
+Keep the file connected and describe the next change or paste an error. Kepos rereads the file, checks for conflicting edits and asks before replacing the code. Disconnect with **×**. One UTF-8 file up to 16,384 characters is supported at a time. Files survive chat deletion. Only the local owner has file access. Kepos does not execute generated code.
 
 ## Kepos on a Linux desktop
 

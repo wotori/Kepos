@@ -128,7 +128,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     }
     const saved=finish(text,result?.energy)
     recentTurn=saved.turn
-    emit(file?{...saved,file}:saved)
+    emit(file?{...saved,file:files.complete(data,saved,file,text)}:saved)
     return {streamed:true}
   }
 

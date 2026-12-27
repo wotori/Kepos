@@ -41,7 +41,12 @@ export function transport(header: string, errors: Record<number, string>, offlin
   }
 }
 
-export type Receipt = { file?: import('./owner').DiskFile; energy?: Energy; id: string; turn?: string }
+export type Receipt = {
+  file?: import('./owner').DiskFile & { created?: boolean; warning?: string }
+  energy?: Energy
+  id: string
+  turn?: string
+}
 const interrupted = 'Ответ прерван.'
 export async function* readEvents(response: Response, allowSingleJSON = false) {
   if (!response.body) throw Error(interrupted)

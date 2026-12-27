@@ -1,29 +1,3 @@
-#box:has(.file-open) {
-  position: relative;
-}
-#box .file-open {
-  position: absolute;
-  top: 10px;
-  left: 8px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--dim);
-}
-#box .file-open:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-#box:has(.file-open) #input {
-  padding-left: 32px;
-}
-#box:has(.voice-active) .file-open {
-  display: none;
-}
 .file-chip,
 .file-chip button {
   display: flex;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.81.0 — 2026-12-28
+
+- The personal chat composer shows the active model and reply style. Click to switch models or adjust length, token limit and power mode. Local dictation uses an existing whisper.cpp installation and model.
+- A direct request to write a program can create a new file from a single complete code block in the chat folder. Revisions and custom paths under the home directory still require review. Code stays on disk without execution.
+
 ## 0.80.0 — 2026-12-28
 
 - A local chat can recognize a direct request to create a single named file. Review the proposed code before saving. The code block action also suggests a name from the original question on older answers.

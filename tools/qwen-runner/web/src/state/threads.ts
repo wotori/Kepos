@@ -52,7 +52,7 @@ type Job = {
   question: string
   first: boolean
   project?: string
-  file?: Pick<WorkingFile, 'name' | 'version'>
+  file?: Pick<WorkingFile, 'name' | 'version' | 'automatic'>
   options: SendOptions
   replyLength: ReplyLength
   controller: AbortController
@@ -428,7 +428,9 @@ export class Threads {
     const file = this.state.file
     const job = {
       target,
-      file: file ? { name: file.name, version: file.version } : undefined,
+      file: file
+        ? { name: file.name, version: file.version, ...(file.automatic ? { automatic: true } : {}) }
+        : undefined,
       options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength: this.state.replyLength,
@@ -516,11 +518,12 @@ export class Threads {
         this.patch(target, {
           file: { ...base, proposal: proposal?.trim() && proposal !== base.source ? proposal : undefined },
           notice:
-            blocks.length > 1
+            base.warning ||
+            (blocks.length > 1
               ? 'Выберите нужный блок кнопкой «В файл».'
               : base.version === null && !proposal?.trim()
                 ? 'Файл ещё не создан. Попросите модель вернуть весь код одним блоком.'
-                : '',
+                : ''),
         })
       }
       this.writes++

@@ -24,6 +24,9 @@ async function enter(page: Page, url: string) {
   await expect(page.locator('#model')).toHaveValue('llama')
   expect(new URL(page.url()).hash).toBe('')
 }
+async function options(page: Page) {
+  if (!(await page.locator('#generationOptions').isVisible())) await page.click('.options-toggle')
+}
 async function ask(page: Page, value: string) {
   await page.locator('#input').fill(value)
   await page.locator('#input').press('Enter')
@@ -122,6 +125,7 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   await page.keyboard.press('Escape')
   await expect(page.locator('details')).toHaveCount(1)
   await page.fill('#input', 'Мой черновик')
+  await options(page)
   await page.selectOption('#model', 'ollama:local')
   await select(page, '.answer strong')
   await page.click('#forkHere')
@@ -245,6 +249,7 @@ test('abort restores the question and marks unsaved notes', async ({ page, app }
 test('memory refusal preserves the prompt, release requires confirmation', async ({ page, app }) => {
   app.resident()
   await enter(page, app.url)
+  await options(page)
   await page.selectOption('#model', 'ollama:local')
   await ask(page, 'Без второй модели')
   await expect(page.locator('#memoryStatus')).toContainText('другая модель')
@@ -398,6 +403,7 @@ test('mobile navigation, model errors, compatibility with a second tab', async (
     await second.click('#remove')
     await second.click('#apply')
     await expect(second.locator('.tree')).toHaveCount(0)
+    await options(page)
     await page.click('#refresh')
     await expect(page.locator('#notice')).toContainText('удалена')
     await expect(page.locator('.content')).toHaveCount(0)
@@ -710,6 +716,7 @@ test('a fork can stream in the background while the original conversation contin
   await ask(page, 'Как работает Modbus?')
   await saved(page)
   await expect(page.locator('.branch-bar')).toHaveCount(0)
+  await options(page)
   const length = page.getByRole('slider', { name: 'Длина ответа' })
   await expect(length).toHaveValue('0')
   expect(app.calls[0].limit).toBeUndefined()
@@ -745,12 +752,14 @@ test('a fork can stream in the background while the original conversation contin
   await expect(root).toContainText('В очереди')
   await page.click('#send')
   expect(app.calls[1].limit).toBe(4096)
+  await options(page)
   await length.press('Home')
   await length.press('ArrowRight')
   await page.getByLabel('Лимит токенов').fill('440')
   await expect(page.locator('#input')).toHaveValue('Продолжим про Modbus')
   await page.press('#input', 'Enter')
   await expect(root).toContainText('В очереди')
+  await options(page)
   await length.press('ArrowRight')
   await page.fill('#input', 'Основной черновик')
   await page.locator('.tree .title').last().click()
@@ -1869,6 +1878,7 @@ test('reply slider selects instructions and permits a separate per-request token
   app,
 }) => {
   await enter(page, app.url)
+  await options(page)
   const slider = page.getByRole('slider', { name: 'Длина ответа' })
   const limit = page.getByRole('spinbutton', { name: 'Лимит токенов' })
   await expect(limit).toHaveValue('3000')
@@ -1882,6 +1892,7 @@ test('reply slider selects instructions and permits a separate per-request token
   await expect(limit).toHaveValue('4096')
   await expect(slider).toHaveAttribute('aria-valuetext', /Подробно/)
   await page.fill('#input', 'Что такое RS-485?')
+  await options(page)
   await limit.fill('1500')
   await limit.press('Enter')
   await expect(page.locator('#input')).toBeFocused()
@@ -1890,6 +1901,7 @@ test('reply slider selects instructions and permits a separate per-request token
   await saved(page)
   expect(app.calls[0].limit).toBe(1500)
   expect(app.calls[0].messages[0].content).toContain('подробно')
+  await options(page)
   await limit.fill('')
   await limit.blur()
   await expect(limit).toHaveValue('4096')
@@ -1899,6 +1911,7 @@ test('reply slider selects instructions and permits a separate per-request token
   await saved(page)
   expect(app.calls[1].limit).toBe(777)
   expect(app.calls[1].messages[0].content).not.toContain('подробно')
+  await options(page)
   await slider.press('End')
   await expect(limit).toHaveValue('4096')
   for (const width of [320, 375, 430, 500, 768, 1120, 1440]) {
@@ -2587,6 +2600,7 @@ test('history reflects an inactive tree without opening it, keeps drafts and mar
   const updated = app.read(id)
   updated.turns.push({ ...updated.turns[8], id: 't9', question: 'Ещё один вопрос' })
   app.save(updated)
+  await options(page)
   await page.click('#refresh')
   await expect(mark).toHaveAttribute('data-partial', 'true')
   await expect(mark).toHaveAttribute('title', 'Рефлексия · новых вопросов 1')
@@ -2675,6 +2689,7 @@ test('power modes cap new answers, show live readings and persist per-turn total
   await enter(page, app.url)
   await page.click('.tree .title')
   await expect(page.locator('.answer')).toHaveCount(1)
+  await options(page)
   const mode = page.getByLabel('Режим энергопотребления')
   await mode.selectOption('eco')
   await expect(page.getByLabel('Лимит токенов')).toHaveValue('64')
@@ -2684,6 +2699,7 @@ test('power modes cap new answers, show live readings and persist per-turn total
   await summary.click()
   await expect(page.locator('.answer-energy')).toContainText('18 Вт')
   expect(app.calls[0].limit).toBe(64)
+  await options(page)
   await mode.selectOption('fast')
   app.end()
   await saved(page)
@@ -2700,6 +2716,7 @@ test('power modes cap new answers, show live readings and persist per-turn total
   await expect(page.locator('.answer-energy')).toContainText('55 °C')
   await expect(page.locator('.answer-energy dl')).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 375, height: 760 })
+  await options(page)
   await expect(mode).toBeVisible()
   expect(await page.locator('#bar').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 })
@@ -2786,6 +2803,7 @@ test('history exports the selected inactive chat and keeps import available in a
   const inactive = app.seed(3, 'Другое дерево')
   app.save({ ...app.read(inactive), treeView: { layout: 'crown', structure: 'original' } })
   app.seed(1, 'Текущая беседа')
+  await options(page)
   await page.click('#refresh')
   await page.getByText('Текущая беседа', { exact: true }).click()
   await expect(page.locator('#history #transfer,#history #importTree,#history #openTemporary')).toHaveCount(0)
@@ -2905,6 +2923,7 @@ test('Qwen selection waits for a verified startup and overrides an older chat mo
     await route.fulfill({ json: { model: ready } })
   })
   await page.goto(app.url)
+  await options(page)
   await page.selectOption('#model', gguf.id)
   await expect(page.locator('#notice')).toContainText('Загрузка')
   await ask(page, 'Дождаться запуска')
@@ -2937,6 +2956,7 @@ test('Qwen loading resumes only after a confirmed release, with the original dra
   )
   await page.goto(app.url)
   await page.fill('#input', 'Оставь черновик')
+  await options(page)
   await page.selectOption('#model', gguf.id)
   await expect(page.locator('#memoryStatus')).toContainText('Qwen')
   await page.click('#releaseAll')
@@ -2959,6 +2979,7 @@ test('failed or mismatched startup cannot silently send to another model', async
   )
   await page.goto(app.url)
   for (const error of ['Недостаточно памяти', 'не подтвердил']) {
+    await options(page)
     await page.selectOption('#model', gguf.id)
     await expect(page.locator('#notice')).toContainText(error)
     await expect(page.locator('#model')).toHaveValue('')
@@ -2967,6 +2988,7 @@ test('failed or mismatched startup cannot silently send to another model', async
     await expect(page.locator('#send')).toBeDisabled()
     expect(app.calls).toHaveLength(0)
   }
+  await options(page)
   await page.selectOption('#model', 'ollama:local')
   await expect(page.locator('#send')).toBeEnabled()
 })
@@ -2992,6 +3014,7 @@ test('settings select the exact GGUF and the temporary picker keeps its own sele
   await page.getByRole('button', { name: 'Модели', exact: true }).click()
   await page.click('#files button')
   await expect(page.locator('#model')).toHaveValue(ready.id)
+  await options(page)
   await page.selectOption('#model', 'ollama:local')
   await page.click('#refresh')
   await expect(page.locator('#model option[value="gguf:file1"]')).toHaveCount(1)
@@ -3429,4 +3452,79 @@ test('one chronological history keeps labeled chats visible on their start day',
   await expect(titles).toHaveText(['Питание', 'Новый заголовок'])
   expect(app.read(latest).createdAt).toBe(new Date(2026, 0, 12, 12, 7).getTime())
   expect(app.calls).toHaveLength(0)
+})
+
+test('the composer keeps one model picker and hides fine adjustments until requested', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.fill('#input', 'Черновик')
+  const control = page.locator('.options-toggle')
+  await expect(control).toContainText('Тестовая модель')
+  await expect(control).toContainText('Авто')
+  await expect(page.locator('.reply-length')).toBeHidden()
+  await options(page)
+  await page.selectOption('#model', 'ollama:local')
+  await page.getByRole('slider', { name: 'Длина ответа' }).press('End')
+  await page.getByLabel('Лимит токенов').fill('1520')
+  await page.keyboard.press('Escape')
+  await expect(control).toBeFocused()
+  await expect(control).toContainText('Подробно')
+  await expect(control).toContainText('1520')
+  await options(page)
+  await page.click('#input')
+  await expect(page.locator('#generationOptions')).toBeHidden()
+  await expect(page.locator('#input')).toHaveValue('Черновик')
+  expect(app.calls).toHaveLength(0)
+})
+
+test('dictation appends to an existing draft without sending or reading a real microphone', async ({
+  page,
+  app,
+}) => {
+  await page.route('**/voice/status', (route) => route.fulfill({ json: { available: true } }))
+  await page.route('**/voice', (route) => route.fulfill({ json: { text: 'программу на Python' } }))
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const context = new AudioContext()
+        const wave = context.createOscillator()
+        const out = context.createMediaStreamDestination()
+        wave.connect(out)
+        wave.start()
+        return out.stream
+      },
+    })
+  })
+  await enter(page, app.url)
+  await page.fill('#input', 'Напиши')
+  await page.click('.voice-mic')
+  await expect(page.locator('.voice-time')).toContainText('0:01')
+  await page.getByRole('button', { name: 'В черновик' }).click()
+  await expect(page.locator('#input')).toHaveValue('Напиши программу на Python')
+  expect(app.calls).toHaveLength(0)
+})
+
+test('asking for a program saves it in the current chat then reviews the next revision', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await ask(page, 'Напиши программу на Python')
+  await saved(page)
+  const chip = page.locator('.file-chip button').first()
+  await expect(chip).toContainText('Сохранён в папке чата')
+  await expect(chip).toContainText('main.py')
+  const id = new URL(page.url()).searchParams.get('chat')!
+  const path = app.dir + '/files/' + id + '/root/main.py'
+  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
+  await ask(page, 'Исправь ошибку')
+  await expect(chip).toContainText('Проверить изменения')
+  expect(JSON.parse(app.calls[1].request).source).toBe('print(1)\n')
+  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
+  await chip.click()
+  await page.getByRole('button', { name: 'Сохранить изменения' }).click()
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(path, 'utf8').trim()).toBe('print(2)')
 })

@@ -13,7 +13,7 @@ import { Answer } from '../state/answer'
 import './temporary.css'
 
 type Props = {
-  voice?: boolean
+  voice?: ReturnType<typeof ownerApi>['voice']
   guard?: (message: string) => void
   request: ReturnType<typeof ownerApi>['temporary']
   model: string
@@ -168,7 +168,7 @@ export function TemporaryChat({
       <p role="status">{loading ? 'Загрузка · ' + loading + '…' : notice}</p>
       <div className="temporary-input">
         {voice && model && !pending && !draft && !locked && (
-          <Voice result={(text, submit) => (submit ? void send(text) : change(text))} />
+          <Voice request={voice} result={(text, submit) => (submit ? void send(text) : change(text))} />
         )}
         <textarea
           aria-label="Временное сообщение"

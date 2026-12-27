@@ -1,23 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ekzaTransport } from '../api/access'
+import type { VoiceRequest } from '../api/owner'
+import { RequestError } from '../api/transport'
 import processor from './voice-worklet.js?worker&url'
 import './voice.css'
 
-export function useVoiceSupport() {
+export function useVoiceSupport(request?: VoiceRequest) {
   const [available, set] = useState(false)
   useEffect(() => {
-    const host = ekzaTransport()
-    if (!host) return
+    if (!request) return
     const control = new AbortController()
-    void host
-      .request('/voice/status', {}, control.signal)
+    void request('/voice/status', {}, control.signal)
       .then(async (response) => {
         if (response.ok && (await response.json()).available === true && !control.signal.aborted) set(true)
       })
       .catch(() => {}) // Older workers have no voice endpoint.
     return () => control.abort()
-  }, [])
-  return available
+  }, [request])
+  return available ? request : undefined
 }
 
 function encode(clip: Int16Array) {
@@ -44,7 +43,13 @@ function release(current: Recording) {
   if (current.context.state !== 'closed') void current.context.close().catch(() => {})
 }
 
-export function Voice({ result }: { result: (text: string, send: boolean) => void }) {
+export function Voice({
+  request,
+  result,
+}: {
+  request: VoiceRequest
+  result: (text: string, send: boolean) => void
+}) {
   const current = useRef<Recording | null>(null)
   const [phase, set] = useState<'idle' | 'asking' | 'recording' | 'recognizing'>('idle')
   const [seconds, time] = useState(0)
@@ -96,11 +101,8 @@ export function Voice({ result }: { result: (text: string, send: boolean) => voi
     set('recognizing')
     active.timer = window.setTimeout(() => cancel('Whisper не ответил вовремя.'), 190000)
     try {
-      const response = await ekzaTransport()!.request('/voice', { pcm: encode(clip) }, active.control.signal)
+      const response = await request('/voice', { pcm: encode(clip) }, active.control.signal)
       if (current.current !== active) return
-      if (response.status === 422) return cancel('Не удалось разобрать речь. Попробуйте ещё раз.')
-      if (response.status === 429) return cancel('Whisper занят. Попробуйте чуть позже.')
-      if (!response.ok) throw Error()
       const text = (await response.json()).text
       if (current.current !== active) return
       if (typeof text !== 'string' || !text.trim() || text.length > 8000) throw Error()
@@ -109,8 +111,13 @@ export function Voice({ result }: { result: (text: string, send: boolean) => voi
       set('idle')
       // The time limit always returns a draft. Only an explicit send submits it.
       result(text.trim(), active.action === 'send')
-    } catch {
-      if (current.current === active) cancel('Ошибка распознавания. Проверьте подключение к компьютеру.')
+    } catch (error) {
+      if (current.current !== active) return
+      if (error instanceof RequestError && error.status === 422)
+        return cancel('Не удалось разобрать речь. Попробуйте ещё раз.')
+      if (error instanceof RequestError && error.status === 429)
+        return cancel('Whisper занят. Попробуйте чуть позже.')
+      cancel('Ошибка распознавания. Проверьте подключение к компьютеру.')
     }
   }
   async function start() {

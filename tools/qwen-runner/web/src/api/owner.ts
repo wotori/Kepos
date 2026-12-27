@@ -8,7 +8,7 @@ import { readEvents, transport } from './transport'
 export type { Marker }
 export type BranchCut = { branches: string[]; questions: number }
 export type DiskFile = { name: string; source: string | null; version: string | null }
-export type WorkingFile = DiskFile & { proposal?: string }
+export type WorkingFile = DiskFile & { proposal?: string; automatic?: boolean; created?: boolean }
 export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
@@ -179,6 +179,8 @@ export function ownerApi(token: string, remote = false) {
     reopen,
   )
   return {
+    voice: (path: '/voice/status' | '/voice', data: object, signal: AbortSignal) =>
+      request(path, token, data, signal),
     async call<K extends keyof Routes>(
       path: K,
       ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
@@ -221,10 +223,11 @@ export function ownerApi(token: string, remote = false) {
           model: string
           replyLength?: ReplyLength
           project?: string
-          file?: Pick<DiskFile, 'name' | 'version'>
+          file?: Pick<WorkingFile, 'name' | 'version' | 'automatic'>
         },
       signal: AbortSignal,
     ) => request('/send', token, data, signal),
   }
 }
-export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary'>
+export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
+export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary' | 'voice'>

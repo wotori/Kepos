@@ -49,8 +49,8 @@ export function FileTool({
       >
         <svg
           viewBox="0 0 24 24"
-          width="19"
-          height="19"
+          width="22"
+          height="22"
           fill="none"
           stroke="currentColor"
           strokeWidth="1.6"
@@ -58,7 +58,7 @@ export function FileTool({
           strokeLinejoin="round"
           aria-hidden
         >
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8L14 2Zm0 0v6h6M9 15h6m-3-3v6" />
+          <path d="M4 12h16M12 4v16" />
         </svg>
       </button>
     )
@@ -66,7 +66,15 @@ export function FileTool({
     <div className="file-chip">
       <button type="button" onClick={open} disabled={busy} title={file.name}>
         <strong>{file.name}</strong>
-        <span>{file.proposal ? 'Проверить изменения' : file.version ? 'Файл подключён' : 'Новый файл'}</span>
+        <span>
+          {file.proposal
+            ? 'Проверить изменения'
+            : file.created
+              ? 'Сохранён в папке чата'
+              : file.version
+                ? 'Файл подключён'
+                : 'Новый файл'}
+        </span>
       </button>
       <button
         type="button"
@@ -102,7 +110,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
   const changed = source !== undefined
   const existing = current?.version != null
   const filename = existing ? current!.name : name.trim()
-  const home = filename.startsWith('~/')
+  const home = filename.includes('/')
   useEffect(() => {
     if (!id) return
     let cancelled = false
@@ -202,7 +210,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
                   : 'Проверьте код и имя. Для домашней папки укажите ~/имя.py, для папки ветки — только имя.'
               : existing
                 ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
-                : 'Укажите имя файла или напишите прямо в чате «Создай файл ~/example.py». Модель предложит содержимое, а вы решите, сохранять ли его.'}
+                : 'По запросу «Напиши программу на Python» Kepos сам создаст main.py в папке чата. Здесь можно задать другое имя или выбрать файл для правок.'}
           </p>
           {!changed && !existing && (
             <div className="file-example">
@@ -218,9 +226,9 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
               подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
             </p>
             <p>
-              Без пути файл хранится в папке ветки. Путь ~/имя.py создаёт новый файл в домашней папке без
-              вложенных папок. Такой файл можно редактировать до перезапуска сервера. Файлы остаются на диске
-              после удаления чата. Kepos не запускает код.
+              Без пути файл хранится в папке ветки. Для записи по своему пути укажите существующую папку,
+              например ~/Desktop/example.py. Такой файл можно редактировать до перезапуска сервера. Файлы
+              остаются на диске после удаления чата. Kepos не запускает код.
             </p>
           </details>
         </>
@@ -248,7 +256,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             aria-label="Имя нового файла"
             value={name}
             onFocus={(e) => e.currentTarget.select()}
-            maxLength={98}
+            maxLength={512}
             disabled={busy}
             onChange={(e) => rename(e.target.value)}
           />
