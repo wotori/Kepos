@@ -42,7 +42,8 @@ export function transport(header: string, errors: Record<number, string>, offlin
 }
 
 export type Receipt = {
-  file?: import('./owner').DiskFile & { created?: boolean; warning?: string }
+  file?: import('./owner').DiskFile
+  activeFile?: { name: string; version: string }
   energy?: Energy
   id: string
   turn?: string
@@ -72,11 +73,13 @@ export async function readAnswer(
   response: Response,
   onChunk: (text: string) => void,
   onMeter?: (meter: Energy) => void,
+  onStage?: (stage: string) => void,
 ) {
   let answer = '',
     saved: Receipt | undefined
   for await (const event of readEvents(response)) {
     if (event.error) throw Error(event.error)
+    if (typeof event.stage === 'string') onStage?.(event.stage)
     if (event.meter) onMeter?.(event.meter)
     if (typeof event.id === 'string') saved = event
     if (typeof event.text === 'string') {

@@ -1,3 +1,4 @@
+import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
 import type { Marker } from '../../../kepos/markers.mjs'
 import { ekzaTransport } from './access'
 import type { Energy, PowerMode } from '../state/energy'
@@ -8,7 +9,8 @@ import { readEvents, transport } from './transport'
 export type { Marker }
 export type BranchCut = { branches: string[]; questions: number }
 export type DiskFile = { name: string; source: string | null; version: string | null }
-export type WorkingFile = DiskFile & { proposal?: string; automatic?: boolean; created?: boolean }
+export type AgentSettings = ReturnType<typeof agentSettings>
+export type WorkingFile = DiskFile & { proposal?: string; managed?: boolean }
 export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
@@ -223,7 +225,9 @@ export function ownerApi(token: string, remote = false) {
           model: string
           replyLength?: ReplyLength
           project?: string
-          file?: Pick<WorkingFile, 'name' | 'version' | 'automatic'>
+          file?: Pick<DiskFile, 'name' | 'version'>
+          agent?: AgentSettings
+          activeFile?: Pick<DiskFile, 'name' | 'version'>
         },
       signal: AbortSignal,
     ) => request('/send', token, data, signal),

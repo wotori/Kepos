@@ -120,33 +120,55 @@ type Props = {
   children: ReactNode
   site?: boolean
   startWithModels?: boolean
+  agent?: ReactNode
 }
 
-export function SettingsDialog({ appearance, close, working, children, site, startWithModels }: Props) {
-  const [models, showModels] = useState(!!startWithModels && !working)
-  const [visited, visit] = useState(models)
+export function SettingsDialog({
+  appearance,
+  close,
+  working,
+  children,
+  site,
+  startWithModels,
+  agent,
+}: Props) {
+  const [section, select] = useState<'appearance' | 'models' | 'agent'>(
+    startWithModels && !working ? 'models' : 'appearance',
+  )
+  const [visited, visit] = useState(section === 'models')
   return (
     <Modal id={site ? 'serverSettings' : 'preferences'} title="Настройки" close={close}>
       <div className="settings-sections" role="group" aria-label="Раздел настроек">
-        <button type="button" aria-pressed={!models} onClick={() => showModels(false)}>
+        <button type="button" aria-pressed={section === 'appearance'} onClick={() => select('appearance')}>
           Оформление
         </button>
         <button
           type="button"
-          aria-pressed={models}
+          aria-pressed={section === 'models'}
           disabled={working}
           title={working ? 'Дождитесь завершения ответа' : undefined}
           onClick={() => {
             visit(true)
-            showModels(true)
+            select('models')
           }}
         >
           {site ? 'Сервер' : 'Модели'}
         </button>
+        {agent && (
+          <button
+            className="agent-tab"
+            type="button"
+            aria-pressed={section === 'agent'}
+            onClick={() => select('agent')}
+          >
+            Агент
+          </button>
+        )}
       </div>
-      {!models && <AppearancePanel {...appearance} />}
+      {section === 'appearance' && <AppearancePanel {...appearance} />}
+      {section === 'agent' && agent}
       {visited && (
-        <div className="model-settings" hidden={!models}>
+        <div className="model-settings" hidden={section !== 'models'}>
           {children}
         </div>
       )}

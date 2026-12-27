@@ -204,6 +204,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       if(path(latest,branch).at(-1)?.id!==turns.at(-1)?.id||latest.turns.length>=200)throw Error('stale')
+      // A local action can publish its checked file only after the stale-turn guard.
+      if(typeof answer==='function')answer=answer({id:latest.id,branch})
       const turn={id:randomUUID(),branch,model,question,answer}
       if(energy)turn.energy=energy
       latest.turns.push(turn)

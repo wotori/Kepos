@@ -41,6 +41,8 @@ const sources = digest([
   '../kepos/projects.mjs',
   '../kepos/subtree.mjs',
   '../kepos/prompt.mjs',
+  '../kepos/file-request.mjs',
+  '../kepos/strategy-settings.mjs',
   '../../power/profiles.json',
   '../kepos/reflection.mjs',
   '../titles.mjs',

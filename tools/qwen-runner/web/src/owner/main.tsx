@@ -1,4 +1,3 @@
-import { requestedFile, programFile } from '../../../kepos/file-request.mjs'
 import { FileTool, FileDialog } from './Workspace'
 import { WriteCode, type Snippet } from '../markdown/CodeBlock'
 import { useVoiceSupport, Voice } from './Voice'
@@ -40,6 +39,7 @@ import { OwnerSession, lockRemote } from './Remote'
 import { TemporaryChat } from './TemporaryChat'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
+import { AgentPanel, agentPreferences } from './AgentSettings'
 import { SettingsDialog } from './Appearance'
 import { useTypography } from './useTypography'
 import '../style.css'
@@ -102,11 +102,16 @@ function Kepos({ credential }: { credential: string }) {
     warn(message)
     setPanel('memory')
   }, [])
+  const [agent] = useState(() => (localFiles ? agentPreferences() : undefined))
   const [threads] = useState(
     () =>
-      new Threads(api, (error) => {
-        if (error instanceof RequestError && error.status === 412) memory(error.message)
-      }),
+      new Threads(
+        api,
+        (error) => {
+          if (error instanceof RequestError && error.status === 412) memory(error.message)
+        },
+        agent?.read,
+      ),
   )
   const {
     chat,
@@ -141,16 +146,6 @@ function Kepos({ credential }: { credential: string }) {
   const { model, select, restore, models, allowMultiple } = hub
   const actions = useActions(threads, editor, notebook, model, allowMultiple)
   function sendMessage() {
-    const state = threads.snapshot()
-    if (localFiles && model && !state.busy) {
-      const name = state.file ? requestedFile(state.draft) : programFile(state.draft)
-      if (name && state.file && name !== state.file.name) {
-        threads.notice('Для создания ' + name + ' отключите текущий файл кнопкой ×.')
-        return
-      }
-      if (name && !state.file)
-        threads.attach({ name, version: null, source: null, automatic: !name.includes('/') })
-    }
     void threads.send({ model, allowMultiple })
   }
   const visuals = useMemo(
@@ -485,7 +480,12 @@ function Kepos({ credential }: { credential: string }) {
         />
       )}
       {panel === 'preferences' && (
-        <SettingsDialog appearance={appearance} close={close} working={working}>
+        <SettingsDialog
+          appearance={appearance}
+          close={close}
+          working={working}
+          agent={agent && <AgentPanel preferences={agent} />}
+        >
           {privateGpu ? (
             <p>
               Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения

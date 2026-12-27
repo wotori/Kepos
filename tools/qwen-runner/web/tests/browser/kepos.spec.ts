@@ -434,8 +434,14 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
     await expect(page.locator('#invite, .file-open, .write-code')).toHaveCount(0)
     await expect(page.locator('.answer .content')).toBeInViewport()
     expect(new URL(page.url()).searchParams.get('turn')).toBe('t0')
+    await page.click('#settings')
+    await expect(page.locator('#preferences')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Агент', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const send = page.waitForRequest('**/send')
     await ask(page, 'Создай файл ~/remote.py')
     await saved(page)
+    expect((await send).postDataJSON()).not.toHaveProperty('agent')
     expect(app.calls.at(-1)?.request).toBe('Создай файл ~/remote.py')
     await expect(page.locator('.file-chip, .write-code')).toHaveCount(0)
     await page.reload()
@@ -2673,7 +2679,9 @@ test('temporary chat keeps only its own context and leaves saved conversations a
     await page.getByLabel('Отправить без сохранения').click()
     await expect(page.getByLabel('Отправить без сохранения')).toBeVisible()
   }
+  const temporary = page.waitForRequest('**/temporary')
   await send('Как устроено дерево?')
+  expect((await temporary).postDataJSON()).not.toHaveProperty('agent')
   await send('Ещё пример')
   await expect(page.locator('#temporaryChat .answer')).toHaveCount(2)
   expect(app.calls[0].messages).toHaveLength(2)
@@ -3085,48 +3093,112 @@ test('copy an individual code block while streaming and after saving without cha
   await expect(manual).toHaveCount(0)
 })
 
-test('a direct home file request offers creation, then rereads and updates only after approval', async ({
+test('agent settings persist the retry budget and switch between repair, one-shot and chat', async ({
   page,
   app,
 }) => {
-  const name = '~/main-game-life.py'
-  const path = app.dir + '/main-game-life.py'
-  const prompt =
-    'можешь на питоне написать мини игру с готовой визуалзацией игра жизни чтобы я запустил и в консоли посомтрел как она рабттает? файлик создай в ' +
-    name
   await enter(page, app.url)
+  const strategy = page.getByLabel('Стратегия', { exact: true })
+  const repairs = page.getByRole('slider', { name: 'Исправлений после ошибки' })
+  const seconds = page.getByLabel('Время проверки запуска')
+  const reset = page.getByRole('button', { name: 'Вернуть по умолчанию' })
+  async function settings() {
+    await page.click('#settings')
+    await page.getByRole('button', { name: 'Агент', exact: true }).click()
+  }
+  async function send() {
+    await page.keyboard.press('Escape')
+    const before = app.calls.length
+    const pending = page.waitForResponse('**/send')
+    await ask(page, 'Создай сломанный скрипт ~/broken.py')
+    await saved(page)
+    expect(existsSync(app.dir + '/broken.py')).toBe(false)
+    await expect(page.locator('.file-chip')).toHaveCount(0)
+    const result = await pending
+    return {
+      agent: result.request().postDataJSON().agent,
+      calls: app.calls.slice(before),
+      stream: await result.text(),
+    }
+  }
+  await settings()
+  await expect(reset).toBeDisabled()
+  await repairs.fill('3')
+  await seconds.selectOption('5')
+  await page.reload()
+  await settings()
+  await expect(repairs).toHaveValue('3')
+  await expect(seconds).toHaveValue('5')
+  const repair = await send()
+  expect(repair.agent).toEqual({ strategy: 'repair', maxRepairs: 3, checkSeconds: 5 })
+  // One routing decision plus the first draft and exactly three corrections.
+  expect(repair.calls).toHaveLength(5)
+  expect(repair.stream).toContain('Исправляю · 3 из 3')
+  await settings()
+  await strategy.selectOption('once')
+  await expect(repairs).toHaveCount(0)
+  const once = await send()
+  expect(once.agent.strategy).toBe('once')
+  expect(once.calls).toHaveLength(2)
+  expect(once.stream).not.toContain('Исправляю')
+  await settings()
+  await strategy.selectOption('chat')
+  await expect(seconds).toHaveCount(0)
+  const chat = await send()
+  expect(chat.agent.strategy).toBe('chat')
+  expect(chat.calls).toHaveLength(1)
+  await expect(page.locator('.answer .content').last()).toContainText('Интерфейс')
+  await settings()
+  await reset.click()
+  await page.reload()
+  await settings()
+  await expect(strategy).toHaveValue('repair')
+  await expect(repairs).toHaveValue('1')
+  await expect(seconds).toHaveValue('2')
+  await expect(reset).toBeDisabled()
+})
+
+test('a direct home action saves and edits without streaming source or asking for approval', async ({
+  page,
+  app,
+}) => {
+  const name = '~/game-of-life.py'
+  const path = app.dir + '/game-of-life.py'
+  const prompt = 'а ты можешь создать файлик и туда положить игру в ~/game-of-life.py ?'
+  await enter(page, app.url)
+  const response = page.waitForResponse('**/send')
   await ask(page, prompt)
+  await saved(page)
+  const stream = await (await response).text()
+  expect(stream).toContain('Проверяю запуск')
+  expect(stream).not.toContain('print(1)')
+  expect(app.calls[0].request).toBe(prompt)
+  expect(JSON.parse(app.calls[1].request)).toMatchObject({ request: prompt, file: name })
   const chip = page.locator('.file-chip button').first()
-  await expect(chip).toContainText('Проверить изменения')
+  await expect(chip).toContainText('Открыть файл')
   await expect(chip).toContainText(name)
-  expect(JSON.parse(app.calls[0].request)).toEqual({ request: prompt, source: null, file: name })
-  expect(app.calls[0].messages[0].content).toContain('Kepos сам покажет код')
-  expect(existsSync(path)).toBe(false)
+  await expect(page.locator('.answer .content')).toContainText('Создан')
+  await expect(page.locator('.answer pre, .write-code, #workFile')).toHaveCount(0)
+  const id = new URL(page.url()).searchParams.get('chat')!
+  expect(app.read(id).turns[0].answer).not.toContain('print(1)')
+  expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
   await chip.click()
-  await expect(page.getByLabel('Имя нового файла')).toHaveValue(name)
   await expect(page.locator('#workFile pre')).toHaveText('print(1)')
   await page.keyboard.press('Escape')
-  expect(existsSync(path)).toBe(false)
+  await ask(page, 'Исправь код без запуска')
+  await saved(page)
+  expect(JSON.parse(app.calls.at(-1)!.request).source).toBe('print(1)\n')
+  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  expect(readFileSync(path, 'utf8')).toBe('print(2)\n')
   await chip.click()
-  await page.getByRole('button', { name: 'Создать в домашней папке' }).click()
-  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
-  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
+  await expect(page.locator('#workFile pre')).toHaveText('print(2)')
   await page.click('#workFile .primary')
   writeFileSync(path, 'print(3)')
-  await ask(page, 'Исправь код')
-  await expect(chip).toContainText('Проверить изменения')
-  expect(JSON.parse(app.calls[1].request).source).toBe('print(3)')
+  await ask(page, 'Исправь ошибку')
+  await saved(page)
+  await expect(page.locator('.answer .content').last()).toContainText('изменился на диске')
+  expect(JSON.stringify(app.calls)).not.toContain('print(3)')
   expect(readFileSync(path, 'utf8')).toBe('print(3)')
-  await chip.click()
-  await expect(page.locator('#workFile pre')).toHaveText('print(2)')
-  await page.getByRole('button', { name: 'Сохранить изменения' }).click()
-  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
-  expect(readFileSync(path, 'utf8').trim()).toBe('print(2)')
-  await page.click('#workFile .primary')
-  await page.reload()
-  await page.click('.file-open')
-  await page.getByLabel('Файлы ветки').selectOption(name)
-  await expect(page.locator('#workFile pre')).toHaveText('print(2)')
 })
 
 test('an older answer uses the original question for a filename and cannot replace an unrelated home file', async ({
@@ -3167,8 +3239,10 @@ test('local file mode proposes, rereads external edits and writes only approved 
   await page.getByLabel('Имя нового файла').fill('answer.js')
   await page.click('#workFile .primary')
   await expect(page.locator('.file-chip')).toContainText('answer.js')
+  const manual = page.waitForRequest('**/send')
   await ask(page, 'Напиши код')
   await expect(page.locator('.file-chip')).toContainText('Проверить изменения')
+  expect((await manual).postDataJSON()).not.toHaveProperty('agent')
   expect(JSON.parse(app.calls[0].request)).toEqual({ file: 'answer.js', source: null, request: 'Напиши код' })
   const id = new URL(page.url()).searchParams.get('chat')!
   const path = app.dir + '/files/' + id + '/root/answer.js'
@@ -3511,7 +3585,7 @@ test('dictation appends to an existing draft without sending or reading a real m
   expect(app.calls).toHaveLength(0)
 })
 
-test('asking for a program saves it in the current chat then reviews the next revision', async ({
+test('asking for a program saves it in the current branch and lets the owner test it again', async ({
   page,
   app,
 }) => {
@@ -3519,19 +3593,22 @@ test('asking for a program saves it in the current chat then reviews the next re
   await ask(page, 'Напиши программу на Python')
   await saved(page)
   const chip = page.locator('.file-chip button').first()
-  await expect(chip).toContainText('Сохранён в папке чата')
+  await expect(chip).toContainText('Открыть файл')
   await expect(chip).toContainText('main.py')
   const id = new URL(page.url()).searchParams.get('chat')!
   const path = app.dir + '/files/' + id + '/root/main.py'
-  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
-  await ask(page, 'Исправь ошибку')
-  await expect(chip).toContainText('Проверить изменения')
-  expect(JSON.parse(app.calls[1].request).source).toBe('print(1)\n')
-  expect(readFileSync(path, 'utf8').trim()).toBe('print(1)')
-  await chip.click()
-  await page.getByRole('button', { name: 'Сохранить изменения' }).click()
-  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
-  expect(readFileSync(path, 'utf8').trim()).toBe('print(2)')
+  expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
+  const calls = app.calls.length
+  await ask(page, 'Запусти его')
+  await saved(page)
+  expect(app.calls).toHaveLength(calls + 1)
+  await expect(page.locator('.answer .content').last()).toContainText(/кодом 0|запуск недоступен/)
+  expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
+  await ask(page, 'Обычный вопрос')
+  await saved(page)
+  expect(app.calls.at(-1)?.request).toBe('Обычный вопрос')
+  expect(JSON.stringify(app.calls.at(-1)?.messages)).not.toContain('print(1)')
+  await expect(chip).toContainText('main.py')
 })
 
 test('3D leaves render the thesis and its Markdown citation on hover and preserve the original source', async ({

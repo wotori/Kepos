@@ -2,6 +2,7 @@ import { markdownParts } from '../markdown/parser'
 import type { PowerMode } from './energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type {
+  AgentSettings,
   Anchor,
   BranchCut,
   Conversation,
@@ -52,8 +53,8 @@ type Job = {
   question: string
   first: boolean
   project?: string
-  file?: Pick<WorkingFile, 'name' | 'version' | 'automatic'>
-  options: SendOptions
+  file?: Pick<WorkingFile, 'name' | 'version' | 'managed'>
+  options: SendOptions & { agent?: AgentSettings }
   replyLength: ReplyLength
   controller: AbortController
   done: Promise<Saved | undefined>
@@ -93,6 +94,7 @@ export class Threads {
   constructor(
     readonly api: OwnerApi,
     private onFailure: (error: unknown) => void = () => {},
+    private readonly agent?: () => AgentSettings,
   ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -428,10 +430,12 @@ export class Threads {
     const file = this.state.file
     const job = {
       target,
-      file: file
-        ? { name: file.name, version: file.version, ...(file.automatic ? { automatic: true } : {}) }
-        : undefined,
-      options: { ...options, power: this.state.power },
+      file: file ? { name: file.name, version: file.version, managed: file.managed } : undefined,
+      options: {
+        ...options,
+        power: this.state.power,
+        ...(this.agent && (!file || file.managed) ? { agent: this.agent() } : {}),
+      },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength: this.state.replyLength,
       question,
@@ -479,7 +483,14 @@ export class Threads {
           question,
           replyLength: job.replyLength,
           project: job.project,
-          ...(job.file ? { file: job.file } : {}),
+          ...(job.file
+            ? {
+                [job.file.managed ? 'activeFile' : 'file']: {
+                  name: job.file.name,
+                  version: job.file.version,
+                },
+              }
+            : {}),
         },
         signal,
       )
@@ -497,7 +508,7 @@ export class Threads {
         draft: draft.trim() === question ? '' : draft,
         notice: '',
       })
-      const result = await readAnswer(response, stream.append, stream.meter)
+      const result = await readAnswer(response, stream.append, stream.meter, stream.stage)
       if (!result.saved.turn) throw Error('Ответ прерван.')
       saved = { id: result.saved.id, turn: result.saved.turn }
       const { chat } = this.state
@@ -509,7 +520,9 @@ export class Threads {
         answer: result.answer,
         ...(result.saved.energy ? { energy: result.saved.energy } : {}),
       }
-      if (job.file && result.saved.file) {
+      if (result.saved.activeFile) {
+        this.patch(target, { file: { ...result.saved.activeFile, source: null, managed: true } })
+      } else if (job.file && result.saved.file) {
         const base = result.saved.file
         const blocks = [...markdownParts(result.answer.replace(/\r\n/g, '\n'), false)].filter(
           (p) => p.type === 'pre' && p.end !== undefined,
@@ -518,12 +531,11 @@ export class Threads {
         this.patch(target, {
           file: { ...base, proposal: proposal?.trim() && proposal !== base.source ? proposal : undefined },
           notice:
-            base.warning ||
-            (blocks.length > 1
+            blocks.length > 1
               ? 'Выберите нужный блок кнопкой «В файл».'
               : base.version === null && !proposal?.trim()
                 ? 'Файл ещё не создан. Попросите модель вернуть весь код одним блоком.'
-                : ''),
+                : '',
         })
       }
       this.writes++

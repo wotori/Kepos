@@ -1,0 +1,57 @@
+.agent-settings {
+  display: grid;
+  gap: 18px;
+  font-size: 14px;
+}
+.agent-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.agent-option select {
+  max-width: 100%;
+}
+.agent-summary {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.agent-summary strong {
+  display: block;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.agent-repairs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+.agent-repairs output {
+  font: 14px var(--mono);
+  color: var(--accent);
+}
+.agent-repairs input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  height: 24px;
+  cursor: pointer;
+}
+.agent-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dim);
+}
+@media (max-width: 450px) {
+  #preferences .settings-sections:has(.agent-tab) {
+    gap: 15px;
+    flex-wrap: wrap;
+  }
+  .agent-option select {
+    width: 100%;
+  }
+}

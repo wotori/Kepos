@@ -5,6 +5,17 @@ The existing Node HTTP listeners own the local model and filesystem APIs.
 They serve the built pages directly. There is no additional web service,
 server-side rendering, client-side router or CDN.
 
+## Local file actions
+
+Only a permanent local owner conversation has a [workspace](../kepos/workspace.mjs). The owner sends an ordinary `/send` request. An optional `activeFile` carries the previous name and version. The older `file` field selects manual review. Other clients cannot grant themselves those capabilities.
+
+1. [Intent checks](../kepos/action-intent.mjs) bound the allowed operation and path to the current user message. The [harness](../kepos/harness.mjs) asks the selected local model to choose that operation or ordinary chat. The model returns typed JSON. Neither the generated text nor previous turns can select a path or a shell command.
+2. A tool prepares a synchronous publication callback. For create and edit, a private generation supplies the whole source. [Launch checks](../kepos/smoke.mjs) run a disposable copy under macOS sandbox-exec. The runner limits output to 128 KiB, samples resident memory every 100 ms against 256 MiB and stops after the chosen 1, 2, 3 or 5 seconds. Memory sampling is best effort. A failed check can feed a diagnostic and draft back to the generator.
+3. The server streams `stage` events separately from answer text. After the stale-turn guard, the callback publishes a checked version and returns a short receipt. Only the receipt goes into the answer. The client fetches source on demand through the local file API. Filesystem publication and the SQLite commit are separate operations.
+4. To extend the registry, add a user intent rule, a routing description and a bounded handler. Test refusal, cancellation, conflicts and output redaction. Run `make kepos-test` and `make kepos-browser` from the repository root.
+
+The optional `agent` field on local owner requests contains a [validated snapshot](../kepos/strategy-settings.mjs) such as `{"strategy":"repair","maxRepairs":1,"checkSeconds":2}`. The owner keeps it in browser storage under `kepos.agent.v1`. Each queued job retains its own snapshot. `chat` skips automatic tools, `once` stops on the first error, and `repair` allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
+
 ## Optional AirLLM host
 
 The [CPU launcher](../../air-runner/README.md) serves the same static site on

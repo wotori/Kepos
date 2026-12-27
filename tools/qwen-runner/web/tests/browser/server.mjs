@@ -50,7 +50,7 @@ export async function start(personal = false) {
     },
   }
   let stream, pauseAt, reflectionGate
-  async function generate(model, messages, signal, emit, limit, metrics) {
+  async function generate(model, messages, signal, emit, limit, metrics, schema) {
     if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
       if (messages[1].content.startsWith('{')) {
         const { topics, questions } = JSON.parse(messages[1].content)
@@ -80,7 +80,7 @@ export async function start(personal = false) {
       emit(output.slice(split))
       return
     }
-    if (limit === 384) {
+    if (!schema && limit === 384) {
       ideas.push(messages)
       if (ideas.length === pauseAt) {
         await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
@@ -90,12 +90,23 @@ export async function start(personal = false) {
       emit(JSON.stringify([{ text: 'Сигнал RS-485', quote }]))
       return
     }
-    if (limit === 32) {
+    if (!schema && limit === 32) {
       emit('Обмен данными')
       return
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
+    if (schema?.properties.tool) {
+      emit(JSON.stringify({ tool: schema.properties.tool.enum.find((name) => name !== 'chat') }))
+      return
+    }
+    if (schema?.properties.source) {
+      const { source, request: task } = JSON.parse(request)
+      // Fail before the platform-dependent launch check on every attempt.
+      const draft = task.includes('сломанный скрипт') ? '' : source ? 'print(2)\n' : 'print(1)\n'
+      emit(JSON.stringify({ source: draft }))
+      return
+    }
     if (messages[0].content.startsWith('Ты помогаешь редактировать один локальный файл')) {
       const { source, file } = JSON.parse(request)
       if (file.endsWith('.py')) {

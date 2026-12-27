@@ -68,11 +68,19 @@ On macOS a matching configured Qwen launcher (`~/Library/Application Support/Qwe
 
 The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cache/whisper/ggml-base.bin` exists. Set `KEPOS_WHISPER_MODEL` to use another local whisper.cpp model. Allow microphone access, then dictate up to 90 seconds. Append to your draft or send the combined text. Local dictation pipes the recording to Whisper without saving an audio file.
 
-Ask “Write a Python program for a countdown timer”. A single complete code block is saved as a new `main.py` in `conversations/files/<chat>/<branch>/`. You can specify a different filename. Click the filename above the composer and choose **Показать папку** to locate it. To save a previous answer use **В файл** on a code block. Use **＋** for manual file selection.
+### Local file actions
 
-For a custom destination, ask “Create a timer in ~/Desktop/example.py”. Review and confirm writes outside the chat folder. Use a new name inside an existing, non-hidden home subfolder without symlinks. Library and AppData are excluded. Only the creating branch can edit that home file during the current server run.
+In a regular local owner chat, ask “Write a Python countdown program” or “Create a timer in ~/Desktop/timer.py”. Kepos can act immediately. The model selects an action and generates the file privately. The chat shows progress and a short result. To get an example in chat, ask “Show me the code for a timer”. For a manual review use **＋** or **В файл** on an earlier code block.
 
-Keep the file connected and describe the next change or paste an error. Kepos rereads the file, checks for conflicting edits and asks before replacing the code. Disconnect with **×**. One UTF-8 file up to 16,384 characters is supported at a time. Files survive chat deletion. Only the local owner has file access. Kepos does not execute generated code.
+- With no path, look in `conversations/files/<chat>/<branch>/`. Click the name above the composer and choose **Показать папку**. A new program gets a free name such as `main.py` or `main-2.py`.
+- A path in your message can create a new file under your home directory. Specify an existing, non-hidden folder without symlinks. Library and AppData are excluded. Existing names are never replaced on creation.
+- Try “Add a pause button”, “Run it” or “Покажи файлы этой ветки”. Automatic edits and launch checks apply only to unchanged files made by the agent in this branch during this server session. **×** disconnects the current file. One UTF-8 file up to 16,384 characters per operation. Files survive chat deletion and stay out of tree exports.
+
+On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .mjs, Node) get a brief launch check in a temporary read-only sandbox. The runner blocks network access and subprocesses. It stops after two seconds by default. First output from a long-running program confirms startup only. When creation or editing exhausts all attempts, the target stays untouched. “Run it” checks without editing. Say “without running” to skip execution. Other file types are saved without running. If isolation is unavailable, Kepos reports it, saves a new file without running it and declines an edit that required a check.
+
+**Settings → Agent (Настройки → Агент).** Choose a single attempt, retry until a check passes or chat only. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
+
+No arbitrary shell commands or package installations are available. Temporary, guest, remote and static web sessions have no local file tools. See the [action workflow](tools/qwen-runner/web/README.md#local-file-actions).
 
 ## Kepos on a Linux desktop
 

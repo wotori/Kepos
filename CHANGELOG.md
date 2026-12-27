@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.82.0 — 2026-12-28
+
+- Local Kepos can create a file, revise its own work, check a program or list the files in a branch. Direct requests show progress and a short result in chat. Open the file above the composer to inspect its contents.
+- On supported Macs, Kepos tests a temporary Python or JavaScript copy before saving. A failed final check leaves the destination unchanged. Other hosts skip execution and label unverified new files. Manual review remains available through **＋**.
+- **Настройки → Агент** lets you compare one attempt, bounded repairs or chat alone. Choose 1–5 additional attempts and a launch window of 1, 2, 3 or 5 seconds. The default is one repair and two seconds per check. A documented strategy interface separates draft selection from execution.
+
 ## 0.81.1 — 2026-12-28
 
 - The 3D tree and conversation map render Markdown in leaf titles and cited passages. Hover previews and the fork dialog show formatted text. Source navigation and forks retain the original citation.

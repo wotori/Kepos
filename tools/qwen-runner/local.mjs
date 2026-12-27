@@ -57,7 +57,7 @@ export async function ollamaCompletion(body,features,timeout) {
   return {choices:[{message:out.message,finish_reason:out.done_reason||'stop'}]}
 }
 
-export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter) {
+export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter,schema) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
   let url,body
@@ -65,6 +65,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     const model=id.slice(7)
     url=ollama+'/api/chat'
     body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
+    if(schema){body.format=schema;body.options.temperature=0}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads
   } else {
     if(id!=='llama'&&!id.startsWith('llama:')) throw Error('not_installed')
@@ -80,6 +81,10 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     if(!Number.isSafeInteger(room)||room<160) throw Error('context')
     url=llama+'/v1/chat/completions'
     body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:false}}
+    if(schema){
+      body.response_format={type:'json_schema',json_schema:{name:'kepos_action',strict:true,schema}}
+      body.temperature=0
+    }
   }
   const run=()=>completion(url,body,signal,emit,isOllama)
   if(meter)return measured(meter.power,meter.report,run)

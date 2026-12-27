@@ -2,6 +2,8 @@
 // model, its memory probe, generation and a read-only owner occupancy check.
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
+import {candidate,harness} from './harness.mjs'
+import {agentSettings} from './strategy-settings.mjs'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
@@ -103,6 +105,8 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const {model,question}=data
     if(typeof question!=='string'||!question.trim()||question.length>8000||
        typeof model!=='string'||model.length>170)return {status:400}
+    if(data.agent!==undefined&&(temporary||!files||data.file!==undefined))return {status:403}
+    const agent=agentSettings(data.agent)
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const {messages,maxTokens,finish}=temporary?temporaryJob(data):chats.begin(data)
@@ -114,6 +118,22 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     }
     const power=budget(data.power,maxTokens)
     const emit=openStream()
+    const intent=!temporary && files && !file && agent.strategy!=='chat' && candidate(data)
+    if(intent){
+      const task=await harness({data,files,intent,messages,generate,signal,emit,power,agent})
+      if(task){
+        signal.throwIfAborted()
+        let result
+        const saved=finish(target=>{
+          result=task.finish(target)
+          return result.text
+        },task.energy)
+        recentTurn=saved.turn
+        emit({text:result.text})
+        emit({...saved,activeFile:result.activeFile})
+        return {streamed:true}
+      }
+    }
     let text=''
     const result=await generate(model,messages,signal,chunk=>{
       signal.throwIfAborted()
@@ -128,7 +148,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     }
     const saved=finish(text,result?.energy)
     recentTurn=saved.turn
-    emit(file?{...saved,file:files.complete(data,saved,file,text)}:saved)
+    emit(file?{...saved,file}:saved)
     return {streamed:true}
   }
 

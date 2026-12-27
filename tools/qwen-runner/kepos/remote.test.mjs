@@ -88,7 +88,13 @@ test('only the paired owner can access remote chats. No guest invites or public 
   rows.pop()
   assert.match(temp,/remote reply/)
   assert.deepEqual((await (await post('/sessions',{},session)).json()).chats,[])
-  const lines=await (await post('/send',{question:'hello',model:'llama'},session)).text()
+  const fileTask={question:'Создай скрипт demo.py',model:'llama'}
+  for(const route of ['/send','/temporary']){
+    const forged={...fileTask,turns:[],activeFile:{name:'demo.py',version:'x'}}
+    assert.equal((await post(route,forged,session)).status,403)
+  }
+  const lines=await (await post('/send',fileTask,session)).text()
+  assert.doesNotMatch(lines,/stage|activeFile/)
   assert.match(lines,/remote reply/)
   const {chats}=await (await post('/sessions',{},session)).json()
   assert.equal(chats.length,1)

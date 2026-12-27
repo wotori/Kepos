@@ -184,27 +184,51 @@ test('home creation requires a confirmed basename and never opens unrelated file
   assert.equal(readFileSync(path, 'utf8'), 'changed')
 })
 
-test('only an explicit local program request creates a new chat file from one complete fence', (t) => {
-  const { target, files } = setup(t)
-  const data = {
-    ...target,
-    question: 'Напиши программу на Python',
-    file: { name: 'main.py', version: null, automatic: true },
-  }
-  const prepare = (request) => files.prepare(request, [{}, { content: request.question }])
-  const draft = prepare(data)
-  assert.equal(draft.automatic, true)
-  assert.equal(prepare({ ...data, question: 'Что такое Python?' }).automatic, undefined)
-  assert.equal(prepare({ ...data, file: { ...data.file, name: '~/main.py' } }).automatic, undefined)
-  const reply = '```python\nprint(1)\n```'
-  for (const text of [reply.slice(0, -3), reply + '\n' + reply, 'Ответ без кода']) {
-    assert.equal(files.complete(data, target, draft, text).created, undefined)
-    assert.deepEqual(files.request({ ...target, action: 'list' }).names, [])
-  }
-  const saved = files.complete(data, target, draft, reply)
-  assert.ok(saved.created)
-  assert.ok(files.complete(data, target, draft, reply.replace('1', '2')).warning)
-  assert.equal(files.request({ ...target, action: 'read', name: saved.name }).file.source, 'print(1)\n')
+test('an action can only update its own unchanged file in its originating branch', (t) => {
+  const { target, files, chats } = setup(t)
+  const name = 'main.py'
+  const intent = { operation: 'create', name, explicit: true }
+  const first = files.action(target, intent)
+  const activeFile = first.commit(target, 'print(1)')
+  assert.deepEqual(Object.keys(activeFile), ['name', 'version'])
+  assert.throws(() => files.action(target, intent), /существует/)
+  assert.equal(files.action(target, { ...intent, explicit: false }).name, 'main-2.py')
+  const update = { operation: 'edit', name }
+  const other = chats.begin({ question: 'other', model: 'llama' }).finish('ok')
+  assert.throws(() => files.action({ ...target, id: other.id, activeFile }, update), /в этой ветке/)
+  assert.throws(() => files.action({ ...target, activeFile: { name, version: 'old' } }, update), /изменился/)
+  const task = files.action({ ...target, activeFile }, update)
+  assert.equal(task.source, 'print(1)')
+  assert.throws(() => task.commit({ ...target, id: other.id }, 'print(2)'), /изменился/)
+  const path = join(files.request({ ...target, action: 'list' }).path, name)
+  writeFileSync(path, 'user edit')
+  assert.throws(() => task.commit(target, 'print(3)'), /изменился/)
+  assert.throws(() => files.action(target, update), /изменился/)
+  assert.equal(readFileSync(path, 'utf8'), 'user edit')
+})
+
+test('a home action never overwrites an unrelated file or a replacement with identical bytes', (t) => {
+  const { dir, chats, target } = setup(t)
+  const home = mkdtempSync(join(dir, 'home-'))
+  const files = workspace(dir, chats, home)
+  const name = '~/test.py',
+    path = join(home, 'test.py')
+  const make = () => files.action(target, { operation: 'create', name })
+  const task = make()
+  writeFileSync(path, 'user')
+  assert.throws(() => task.commit(target, 'print(0)'), /уже есть/)
+  assert.throws(make, /существует/)
+  assert.equal(readFileSync(path, 'utf8'), 'user')
+  renameSync(path, join(home, 'original.py'))
+  const activeFile = make().commit(target, 'print(1)')
+  const edit = () => files.action({ ...target, activeFile }, { operation: 'edit' })
+  const next = edit()
+  const replacement = join(home, 'replacement.py')
+  writeFileSync(replacement, 'print(1)')
+  renameSync(replacement, path)
+  assert.throws(edit, /изменился/)
+  assert.throws(() => next.commit(target, 'print(2)'), /изменился/)
+  assert.equal(readFileSync(path, 'utf8'), 'print(1)')
 })
 
 test('a reviewed custom location must be an existing unlinked subfolder inside home', (t) => {

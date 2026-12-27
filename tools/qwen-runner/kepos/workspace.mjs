@@ -1,5 +1,6 @@
-// New programs can be created in a chat folder. Other writes require review.
-// Only the owner can supply a destination. Model output is never executed.
+// The manual editor and the local action harness share these versioned files.
+// An action can create a new file or update a file it created in this branch.
+// Paths come from the current user request, never from generated output.
 import { createHash, randomUUID } from 'node:crypto'
 import {
   constants,
@@ -20,13 +21,13 @@ import { join, extname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { Script } from 'node:vm'
 import { homedir } from 'node:os'
-import { supported, programFile } from './file-request.mjs'
+import { supported } from './file-request.mjs'
 
 const max = 16384
 const missing = 'Файл больше не найден. Выберите его заново.'
 const stale = 'Файл изменился на диске. Откройте свежую версию и повторите запрос.'
 const unsafe = 'Доступны только обычные текстовые файлы этой ветки без ссылок.'
-class FileError extends Error {}
+export class FileError extends Error {}
 function checkName(name) {
   if (typeof name !== 'string' || !supported.test(name) || Buffer.byteLength(name) > 240)
     throw new FileError('Введите имя с расширением без пути, например index.html, app.py или main.js.')
@@ -119,6 +120,7 @@ export function workspace(dir, chats, home = homedir()) {
   // A home file is available only to the branch that created it, for this
   // server lifetime. Never list the home directory or follow linked folders.
   const created = new Map()
+  const managed = new Map()
   const homeName = (name) => typeof name === 'string' && (name.startsWith('~/') || name.startsWith('/'))
   function homeTarget(target, name, fresh) {
     const local = name.startsWith('~/')
@@ -145,7 +147,7 @@ export function workspace(dir, chats, home = homedir()) {
     return { leaf, key, identity, parent }
   }
   const root = realpathSync(dir)
-  function folder({ id, branch }, create = false) {
+  function folder({ id, branch }, create = false, inTurn = false) {
     if (
       typeof id !== 'string' ||
       !/^[a-f0-9-]{36}$/.test(id) ||
@@ -153,7 +155,8 @@ export function workspace(dir, chats, home = homedir()) {
       !/^[\w-]{1,80}$/.test(branch)
     )
       throw new FileError('Сначала откройте беседу.')
-    chats.edit('/read', { id, branch })
+    // finish() already checked this branch inside its transaction. Do not open a nested one.
+    if (!inTurn) chats.edit('/read', { id, branch })
     let current = root
     for (const segment of ['files', id, branch]) {
       current = join(current, segment)
@@ -184,7 +187,83 @@ export function workspace(dir, chats, home = homedir()) {
     if (file.version !== null && current.version === null) throw new FileError(missing)
     return current
   }
+  function store(target, data, inTurn = false, identity) {
+    if (!homeName(data.name)) return save(folder(target, true, inTurn), data, identity)
+    folder(target, false, inTurn)
+    const place = homeTarget(target, data.name, data.version === null)
+    const saved = save(place.parent, { ...data, name: place.leaf }, identity ?? place.identity)
+    if (!created.has(place.key)) created.set(place.key, new Map())
+    created.get(place.key).set(data.name, saved.identity)
+    saved.file.name = data.name
+    return saved
+  }
+  function action(data, intent) {
+    const fresh = intent.operation === 'create'
+    const branch = data.branch ?? 'root'
+    let name = intent.name || data.activeFile?.name
+    const id = data.id
+    if (!name) throw new FileError('Укажите имя файла, созданного в этой ветке.')
+    const path = id ? folder({ id, branch }) : undefined
+    const external = homeName(name)
+    if (!external) checkName(name)
+    const ref = managed.get(id + '/' + branch + '/' + name)
+    let source = null,
+      version = null
+    if (fresh) {
+      if (external) {
+        const { parent, leaf } = homeTarget({ id, branch }, name, true)
+        if (info(join(parent, leaf))) throw new FileError('Файл уже существует. Выберите другое имя.')
+      } else if (path) {
+        // Give each unnamed program a fresh slot without opening an existing file.
+        const ext = extname(name),
+          stem = name.slice(0, -ext.length)
+        for (let i = 2; info(join(path, name)); i++) {
+          if (intent.explicit || i > 200) throw new FileError('Файл уже существует. Выберите другое имя.')
+          name = stem + '-' + i + ext
+        }
+      }
+    } else {
+      if (!ref || !path)
+        throw new FileError(
+          'Можно работать только с файлами, созданными агентом в этой ветке за текущий запуск Kepos.',
+        )
+      if (data.activeFile?.name === name && data.activeFile.version !== ref.version)
+        throw new FileError(stale)
+      const place = external ? homeTarget({ id, branch }, name, false) : { parent: path, leaf: name }
+      const current = read(place.parent, place.leaf, ref.identity)
+      if (current.version !== ref.version) throw new FileError(stale)
+      source = current.source
+      version = current.version
+    }
+    return {
+      name,
+      source,
+      version,
+      validate(value) {
+        validate(value)
+        if (!value.trim()) throw new FileError('Пустой файл.')
+        syntax(name, value)
+      },
+      // Synchronous commit after the conversation checks for a stale/deleted turn.
+      commit(target, value) {
+        if (intent.operation === 'run' || (id && target.id !== id) || target.branch !== branch)
+          throw new FileError(stale)
+        const saved = store(
+          target,
+          { name, source: value, version, confirm: true },
+          true,
+          fresh ? undefined : ref.identity,
+        )
+        managed.set(target.id + '/' + branch + '/' + name, {
+          identity: saved.identity,
+          version: saved.file.version,
+        })
+        return { name, version: saved.file.version }
+      },
+    }
+  }
   return {
+    action,
     request(data) {
       try {
         switch (data.action) {
@@ -207,14 +286,9 @@ export function workspace(dir, chats, home = homedir()) {
               file: snapshot(data, { name: data.name, version: 'existing' }),
             }
           case 'save': {
-            if (!homeName(data.name)) return { file: save(folder(data, true), data).file }
-            folder(data)
-            if (data.confirmHome !== data.name) throw new FileError('Подтвердите путь в домашней папке.')
-            const { leaf, key, identity, parent } = homeTarget(data, data.name, data.version === null)
-            const saved = save(parent, { ...data, name: leaf }, identity)
-            if (!created.has(key)) created.set(key, new Map())
-            created.get(key).set(data.name, saved.identity)
-            return { file: { ...saved.file, name: data.name } }
+            if (homeName(data.name) && data.confirmHome !== data.name)
+              throw new FileError('Подтвердите путь в домашней папке.')
+            return { file: store(data, data).file }
           }
           case 'show': {
             let path = folder(data)
@@ -242,43 +316,15 @@ export function workspace(dir, chats, home = homedir()) {
         }
       }
     },
-    // A completed local turn may create one new file, never replace one.
-    // Derive the name again from the question, ignoring any path in the answer.
-    complete(data, saved, file, text) {
-      if (!file.automatic) return file
-      const { automatic, ...draft } = file
-      const parts = text.replace(/\r\n/g, '\n').split('\x60\x60\x60')
-      if (parts.length !== 3 || !parts[1].includes('\n')) return draft
-      const source = parts[1].slice(parts[1].indexOf('\n') + 1)
-      try {
-        return {
-          ...save(folder({ id: saved.id, branch: data.branch }, true), { ...draft, source, confirm: true })
-            .file,
-          created: true,
-        }
-      } catch (error) {
-        return {
-          ...draft,
-          warning: error instanceof FileError ? error.message : 'Не удалось создать файл в папке чата.',
-        }
-      }
-    },
     prepare(data, messages) {
       const file = snapshot(data, data.file)
-      const automatic =
-        data.file.automatic === true &&
-        file.version === null &&
-        !file.name.includes('/') &&
-        programFile(data.question) === file.name
       const task = messages.at(-1)
       messages[0] = {
         role: 'system',
         content:
           'Ты помогаешь редактировать один локальный файл в Kepos. Отвечай на языке пользователя. ' +
           'Задача указана в поле request, имя файла в file, актуальный текст в source. Если source равен null, файл ещё не создан. ' +
-          (automatic
-            ? 'Kepos автоматически сохранит новый файл в папке чата. '
-            : 'Kepos сам покажет код пользователю и запишет файл после подтверждения. ') +
+          'Kepos сам покажет код пользователю и запишет файл после подтверждения. ' +
           'Не отказывайся из-за отсутствия доступа к диску, не предлагай копировать код или открывать редактор. ' +
           'Не утверждай, что файл уже записан или запущен. Не запускай команды. ' +
           'При создании или исправлении верни полное содержимое файла одним блоком кода Markdown с тройными обратными кавычками, без пропусков и многоточий. Если нужна команда запуска, дай её одной строкой вне блока. ' +
@@ -291,7 +337,7 @@ export function workspace(dir, chats, home = homedir()) {
         source: file.source,
         request: task.content,
       })
-      return automatic ? { ...file, automatic: true } : file
+      return file
     },
   }
 }

@@ -11,7 +11,12 @@ export class Answer {
   }
   private listeners = new Set<() => void>()
   private frame?: number
-  snapshot = () => this.text
+  private status = ''
+  stage = (status: string) => {
+    this.status = status
+    for (const listener of this.listeners) listener()
+  }
+  snapshot = () => this.text || this.status
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {

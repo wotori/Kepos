@@ -69,8 +69,8 @@ export function FileTool({
         <span>
           {file.proposal
             ? 'Проверить изменения'
-            : file.created
-              ? 'Сохранён в папке чата'
+            : file.managed
+              ? 'Открыть файл'
               : file.version
                 ? 'Файл подключён'
                 : 'Новый файл'}
@@ -116,10 +116,14 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
     let cancelled = false
     void api
       .call('/files', { id, branch, action: 'list' })
-      .then((data) => {
+      .then(async (data) => {
         if (cancelled) return
         list(data.names ?? [])
         setPath(data.path ?? '')
+        if (file?.managed) {
+          const current = await api.call('/files', { id, branch, action: 'read', name: file.name })
+          if (!cancelled) select(current.file)
+        }
       })
       .catch((e) => {
         if (!cancelled) fail(describe(e))
@@ -130,7 +134,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
     return () => {
       cancelled = true
     }
-  }, [api, id, branch])
+  }, [api, id, branch, file])
   async function run(task: () => Promise<void>) {
     wait(true)
     fail('')
@@ -208,9 +212,11 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
                 : home
                   ? 'Проверьте код перед записью в домашнюю папку. Если такое имя уже занято, Kepos ничего не заменит.'
                   : 'Проверьте код и имя. Для домашней папки укажите ~/имя.py, для папки ветки — только имя.'
-              : existing
-                ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
-                : 'По запросу «Напиши программу на Python» Kepos сам создаст main.py в папке чата. Здесь можно задать другое имя или выбрать файл для правок.'}
+              : file?.managed
+                ? 'Файл создан агентом в этой ветке. Можно попросить исправить его или проверить запуск прямо в чате.'
+                : existing
+                  ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
+                  : 'Здесь можно подключить файл для ручной проверки изменений. Чтобы Kepos сам создал и проверил программу, просто опишите задачу в чате.'}
           </p>
           {!changed && !existing && (
             <div className="file-example">
@@ -219,21 +225,23 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
               паузы».
             </div>
           )}
-          <details className="file-info">
-            <summary>Что видит модель и где хранится файл?</summary>
-            <p>
-              Пока файл подключён, с каждым запросом в этой ветке модель получает его текущий текст. Можно
-              подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
-            </p>
-            <p>
-              Без пути файл хранится в папке ветки. Для записи по своему пути укажите существующую папку,
-              например ~/Desktop/example.py. Такой файл можно редактировать до перезапуска сервера. Файлы
-              остаются на диске после удаления чата. Kepos не запускает код.
-            </p>
-          </details>
+          {!file?.managed && (
+            <details className="file-info">
+              <summary>Что видит модель и где хранится файл?</summary>
+              <p>
+                Пока файл подключён, с каждым запросом в этой ветке модель получает его текущий текст. Можно
+                подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
+              </p>
+              <p>
+                Без пути файл хранится в папке ветки. Для записи по своему пути укажите существующую папку,
+                например ~/Desktop/example.py. Такой файл можно редактировать до перезапуска сервера. Файлы
+                остаются на диске после удаления чата. В ручном режиме Kepos не запускает код.
+              </p>
+            </details>
+          )}
         </>
       )}
-      {!saved && !current?.proposal && names.length > 0 && (
+      {!file?.managed && !saved && !current?.proposal && names.length > 0 && (
         <select
           aria-label="Файлы ветки"
           disabled={busy}
@@ -300,7 +308,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             Показать папку
           </button>
         )}
-        {existing && current && !snippet && !saved && (!changed || error) && (
+        {!file?.managed && existing && current && !snippet && !saved && (!changed || error) && (
           <button disabled={busy} onClick={() => choose(current.name)}>
             Перечитать с диска
           </button>
@@ -316,7 +324,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
             Уточнить в чате
           </button>
         )}
-        {saved ? (
+        {saved || (file?.managed && !snippet) ? (
           <button className="primary" onClick={close}>
             Продолжить в чате
           </button>
