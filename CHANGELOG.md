@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.0 — 2026-12-27
+
+- Organize Kepos conversations into projects. Create chats from a folder, move entire conversations with their forks, search across folders, and filter the 2D and 3D garden. Removing a project returns its chats to general history. Project metadata stays out of model prompts and exported trees. Standalone Web keeps projects only in the current tab.
+
 ## 0.53.0 — 2026-12-27
 
 - Cut a fork from the branch bar, garden or original conversation map (including the 3D tree). The confirmation shows its title, total question count and a list of nested forks. After deletion Kepos keeps the parent and siblings, removes the fork’s messages and their notes, and clears the derived topic grouping. The server rejects a cut if the set of affected branches or number of questions has changed since confirmation opened.

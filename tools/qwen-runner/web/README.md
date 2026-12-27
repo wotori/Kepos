@@ -128,6 +128,23 @@ topic titles and local turn IDs. The garden receives counts only.
 [Topic layout](src/state/graph.ts) keeps original turn and branch IDs for
 navigation while projecting separate columns from a common geometric base.
 
+## Projects
+
+[Project folders](src/owner/Projects.tsx) group complete conversations. The
+[shared catalog](../kepos/projects.mjs) uses the owner-only `POST /projects`
+route or an in-memory implementation for the standalone tab. The operations
+are `create` (name), `rename` (id, name), `move` (chat, id, with an empty id
+to unfile), and `remove` (id). The first send in a new conversation may
+supply a project ID. The saved conversation keeps that ID across all forks.
+`/sessions` returns the project list and conversation summaries together.
+
+The owner stores an atomically replaced JSON catalog called `projects`
+alongside conversation files. Names never become paths. Deleting a folder
+removes its catalog entry only. A conversation with a missing or unknown
+project ID appears in general history, including on older installations or
+when the catalog is unreadable. Recreating a name gets a new ID.
+Projects are excluded from model context and portable tree documents.
+
 ## Conversation garden
 
 The history button loads [Garden](src/owner/Garden.tsx) on demand. The owner and

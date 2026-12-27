@@ -1,0 +1,199 @@
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Project, Summary } from '../api/owner'
+import type { Actions } from './Editor'
+import './projects.css'
+
+function FolderIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    >
+      <path d="M2.5 6a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" />
+    </svg>
+  )
+}
+
+export function ProjectBadge({ projects, project }: { projects: Project[]; project?: string }) {
+  const current = project && projects.find((p) => p.id === project)
+  return current ? (
+    <div className="project-badge">
+      <FolderIcon />
+      <span>{current.name}</span>
+    </div>
+  ) : null
+}
+
+type Props = {
+  projects: Project[]
+  chats: Summary[]
+  branch: string
+  active: string
+  query: string
+  busy: boolean
+  manage: Actions['project']
+  fresh: (project: string) => void
+  clear: () => void
+  render: (chat: Summary) => ReactNode
+}
+
+const batch = 60
+function Rows({ rows, active, render }: Pick<Props, 'active' | 'render'> & { rows: Summary[] }) {
+  const [limit, setLimit] = useState(batch)
+  const shown = rows.slice(0, limit)
+  const selected = rows.find((c) => c.id === active)
+  if (selected && !shown.includes(selected)) shown.unshift(selected)
+  return (
+    <>
+      {shown.map(render)}
+      {rows.length > shown.length && (
+        <button className="more" onClick={() => setLimit(limit + batch)}>
+          Ещё беседы · {rows.length - shown.length}
+        </button>
+      )}
+    </>
+  )
+}
+
+export function ProjectList({
+  projects,
+  chats,
+  active,
+  branch,
+  query,
+  busy,
+  manage,
+  fresh,
+  clear,
+  render,
+}: Props) {
+  const pattern = query.trim().toLowerCase()
+  const [expanded, setExpanded] = useState(new Set<string>())
+  const list = useRef<HTMLElement>(null)
+  const { groups, current } = useMemo(() => {
+    const folders = new Map(projects.map((p) => [p.id, p.name.toLowerCase()]))
+    const groups = new Map<string, Summary[]>([['', []]])
+    for (const p of projects) if (p.name.toLowerCase().includes(pattern)) groups.set(p.id, [])
+    let current = ''
+    for (const chat of chats) {
+      const key = chat.project && folders.has(chat.project) ? chat.project : ''
+      if (chat.id === active) current = key
+      if (
+        pattern &&
+        !folders.get(key)?.includes(pattern) &&
+        !chat.label.toLowerCase().includes(pattern) &&
+        !chat.branches.some((b) => b.title.toLowerCase().includes(pattern))
+      )
+        continue
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(chat)
+    }
+    return { groups, current }
+  }, [projects, chats, pattern, active])
+  function expand(id: string) {
+    setExpanded((old) => (old.has(id) ? old : new Set(old).add(id)))
+  }
+  useLayoutEffect(() => {
+    if (current) expand(current)
+  }, [active, current])
+  const open = expanded.has(current)
+  useLayoutEffect(() => {
+    if (active && (!current || open))
+      list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, branch, current, open, pattern])
+  const other = groups.get('')!
+  return (
+    <nav id="sessions" ref={list} aria-label="Беседы">
+      <button
+        className="new-project"
+        disabled={busy}
+        onClick={() =>
+          manage(undefined, (id) => {
+            clear()
+            expand(id)
+            if (list.current) list.current.scrollTop = 0
+          })
+        }
+      >
+        <FolderIcon /> Новый проект <span aria-hidden>＋</span>
+      </button>
+      {projects.map((p) => {
+        const rows = groups.get(p.id)
+        if (!rows) return null
+        const show = !!pattern || expanded.has(p.id)
+        return (
+          <section className="project" key={p.id}>
+            <div className="project-row">
+              <button
+                className="folder-name"
+                aria-expanded={show}
+                title={p.name}
+                onClick={() => {
+                  if (pattern) clear()
+                  setExpanded((old) => {
+                    const next = new Set(old)
+                    if (show) next.delete(p.id)
+                    else next.add(p.id)
+                    return next
+                  })
+                }}
+              >
+                <svg className="folder-caret" width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
+                  <path d="M3 2 7 6 3 10" stroke="currentColor" strokeWidth="1.4" fill="none" />
+                </svg>
+                <FolderIcon />
+                <span>{p.name}</span>
+                <small>{rows.length}</small>
+              </button>
+              <button
+                disabled={busy}
+                aria-label={'Новая беседа в проекте «' + p.name + '»'}
+                title={'Новая беседа в проекте «' + p.name + '»'}
+                onClick={() => {
+                  expand(p.id)
+                  fresh(p.id)
+                }}
+              >
+                ＋
+              </button>
+              <button
+                disabled={busy}
+                aria-label={'Настройки проекта «' + p.name + '»'}
+                title={'Настройки проекта «' + p.name + '»'}
+                onClick={() => manage(p)}
+              >
+                …
+              </button>
+            </div>
+            {show && (
+              <div className="project-items">
+                {rows.length ? (
+                  <Rows key={pattern} {...{ rows, active, render }} />
+                ) : (
+                  <button className="minor" disabled={busy} onClick={() => fresh(p.id)}>
+                    Начать беседу
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )
+      })}
+      {other.length > 0 && (
+        <>
+          <div className="tag">{projects.length ? 'БЕЗ ПРОЕКТА' : 'ИСТОРИЯ'}</div>
+          <Rows key={pattern} rows={other} {...{ active, render }} />
+        </>
+      )}
+      {!other.length && groups.size === 1 && (
+        <p>{pattern ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>
+      )}
+    </nav>
+  )
+}

@@ -2,7 +2,7 @@ import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { OwnerApi, Summary, Target } from '../api/owner'
+import type { OwnerApi, Project, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
 import { arrangement, seed, silhouette } from './gardenLayout'
 import { GardenPreview } from './GardenPreview'
@@ -15,6 +15,7 @@ import './garden.css'
 type Props = {
   prune: Actions['prune']
   api: OwnerApi
+  projects: Project[]
   chats: Summary[]
   current: Target
   busy: boolean
@@ -89,7 +90,7 @@ function Grove({
   )
 }
 
-export default function Garden({ api, prune, chats, current, busy, close, visit }: Props) {
+export default function Garden({ api, prune, projects, chats, current, busy, close, visit }: Props) {
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -107,15 +108,18 @@ export default function Garden({ api, prune, chats, current, busy, close, visit 
   const [space, setSpace] = useState(false)
   const [reflected, reflect] = useState(false)
   const [day, setDay] = useState('')
+  const [project, setProject] = useState('')
+  const hasTopics = chats.some((chat) => chat.topicSizes?.length)
   const camera = useRef<ReturnType<typeof orbit> | null>(null)
   const matches = useMemo(
     () =>
       chats.flatMap((chat) => {
+        if (project && (chat.project ?? 'none') !== project) return []
         if (chat.label.toLowerCase().includes(pattern)) return [{ chat, branch: 'root' }]
         const match = chat.branches.find((b) => b.title.toLowerCase().includes(pattern))
         return match ? [{ chat, branch: match.id }] : []
       }),
-    [chats, pattern],
+    [chats, pattern, project],
   )
   const days = useMemo(() => calendar(matches), [matches])
   const filter = space && days.has(day) ? day : ''
@@ -169,7 +173,7 @@ export default function Garden({ api, prune, chats, current, busy, close, visit 
       tools={
         <>
           <span className="garden-count">
-            {pattern || filter ? results.length + ' / ' : ''}
+            {pattern || filter || project ? results.length + ' / ' : ''}
             {chats.length}
             <span>
               {' '}
@@ -192,19 +196,43 @@ export default function Garden({ api, prune, chats, current, busy, close, visit 
         </>
       }
     >
-      {chats.some((chat) => chat.topicSizes?.length) && (
+      {(hasTopics || projects.length > 0) && (
         <div className="garden-structure">
-          <div className="garden-mode" role="group" aria-label="Структура деревьев">
-            <button aria-pressed={!reflected} onClick={() => reflect(false)}>
-              Оригинал
-            </button>
-            <button aria-pressed={reflected} onClick={() => reflect(true)}>
-              После рефлексии
-            </button>
-          </div>
-          <span>
-            {reflected ? 'Для бесед без рефлексии показан оригинал' : 'Деревья по реальным ответвлениям'}
-          </span>
+          {!!projects.length && (
+            <select
+              className="garden-project"
+              aria-label="Проект в саду"
+              value={project}
+              onChange={(e) => {
+                hidePreview()
+                setDay('')
+                setProject(e.target.value)
+              }}
+            >
+              <option value="">Все проекты</option>
+              <option value="none">Без проекта</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {hasTopics && (
+            <>
+              <div className="garden-mode" role="group" aria-label="Структура деревьев">
+                <button aria-pressed={!reflected} onClick={() => reflect(false)}>
+                  Оригинал
+                </button>
+                <button aria-pressed={reflected} onClick={() => reflect(true)}>
+                  После рефлексии
+                </button>
+              </div>
+              <span>
+                {reflected ? 'Для бесед без рефлексии показан оригинал' : 'Деревья по реальным ответвлениям'}
+              </span>
+            </>
+          )}
         </div>
       )}
       <div className="garden-tools">

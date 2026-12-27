@@ -1,5 +1,16 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
-import type { Anchor, BranchCut, Conversation, Note, OwnerApi, Summary, Target, Turn } from '../api/owner'
+import type {
+  Anchor,
+  BranchCut,
+  Conversation,
+  Note,
+  OwnerApi,
+  Project,
+  ProjectChange,
+  Summary,
+  Target,
+  Turn,
+} from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
 import type { MapView } from './graph'
 import { Answer } from './answer'
@@ -11,6 +22,7 @@ type Saved = { id: string; turn: string }
 export type Pending = Turn & { stream?: Answer }
 export type ThreadState = {
   chats: Summary[]
+  projects: Project[]
   chat: Conversation
   draft: string
   replyLength: ReplyLength
@@ -33,6 +45,7 @@ type Job = {
   target: Target
   question: string
   first: boolean
+  project?: string
   options: SendOptions
   replyLength: ReplyLength
   controller: AbortController
@@ -45,6 +58,7 @@ type Job = {
 export class Threads {
   private state: ThreadState = {
     chats: [],
+    projects: [],
     chat: empty(),
     draft: '',
     replyLength: 'auto',
@@ -122,8 +136,8 @@ export class Threads {
       focus: focus ? this.state.focus + 1 : this.state.focus,
     })
   }
-  fresh = () => {
-    if (!this.jobs.length) this.show(empty(), true)
+  fresh = (project?: string) => {
+    if (!this.jobs.length) this.show(project ? { ...empty(), project } : empty(), true)
   }
   async open(target: Target) {
     if (this.jobs.length && target.id !== this.state.chat.id) return
@@ -146,7 +160,7 @@ export class Threads {
   refresh = async () => {
     const version = ++this.listing
     try {
-      const { chats } = await this.api.call('/sessions')
+      const { chats, projects = [], projectError } = await this.api.call('/sessions')
       if (version !== this.listing) return
       const keys = new Set<string>()
       for (const chat of chats) {
@@ -161,10 +175,24 @@ export class Threads {
         this.inactive.delete(key(active))
         this.notice('Эта беседа или ветка удалена.')
       }
-      this.update({ chats })
+      const current = this.state.chat
+      const project = current.id
+        ? chats.find((c) => c.id === current.id)?.project
+        : projects.find((p) => p.id === current.project)?.id
+      this.update({
+        chats,
+        projects,
+        chat: current.project === project ? current : { ...current, project },
+      })
+      if (projectError) this.notice('Не удалось прочитать проекты. Все беседы доступны в общей истории.')
     } catch (error) {
       if (version === this.listing) this.notice(describe(error))
     }
+  }
+  async changeProject(change: ProjectChange) {
+    const { project } = await this.api.call('/projects', change)
+    await this.refresh()
+    return project
   }
   async rename(target: Target, title: string) {
     const data = await this.api.call('/rename', { ...target, title })
@@ -346,6 +374,7 @@ export class Threads {
     const job = {
       target,
       options,
+      project: !target.id ? this.state.chat.project : undefined,
       replyLength: this.state.replyLength,
       question,
       first,
@@ -386,7 +415,7 @@ export class Threads {
     })
     try {
       const response = await this.api.send(
-        { ...target, ...options, question, replyLength: job.replyLength },
+        { ...target, ...options, question, replyLength: job.replyLength, project: job.project },
         signal,
       )
       const pending = {

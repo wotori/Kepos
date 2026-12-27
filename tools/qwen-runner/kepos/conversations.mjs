@@ -1,3 +1,4 @@
+import {projectCatalog} from './projects.mjs'
 import {subtreeIds} from './subtree.mjs'
 import {context,path} from '../tree/document.mjs'
 import {exportTree,importTree} from './tree-transfer.mjs'
@@ -44,13 +45,29 @@ function summary(chat){
   const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle,at})=>
     Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at)}))
   return Object.freeze({id:chat.id,createdAt:chat.createdAt,
+    ...(chat.project?{project:chat.project}:{}),
     ...(chat.topics?.length?{topicSizes:Object.freeze(chat.topics.map(t=>t.turns.length))}:{}),
     ...(chat.estimatedDate?{estimatedDate:true}:{}),label:chat.title||shortTitle(chat.turns[0].question),
     questions:chat.turns.length,branches:Object.freeze(branches)})
 }
 
-export function conversations({load,save,remove,list:scan},randomUUID){
+export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
+  const projects=projectCatalog(storage,randomUUID,load,save)
   const list=()=>scan(summary)
+  function sessions(){
+    const chats=list()
+    let folders,projectError
+    try{folders=projects.list()}
+    catch{folders=[];projectError=true}
+    const valid=new Set(folders.map(p=>p.id))
+    // Keep cached summaries immutable even when their folder has gone.
+    const visible=chats.map(row=>{
+      if(!row.project||valid.has(row.project))return row
+      const {project,...rest}=row
+      return rest
+    })
+    return {chats:visible,projects:folders,projectError}
+  }
   // Only the owner's detailed map asks for note texts. Never include
   // annotations in the sidebar, inference prompts or the compact graph.
   function graph(id,withThoughts=false){
@@ -146,9 +163,13 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     save(chat)
     return view(chat,target)
   }
-  /** @param {{id?:string,branch?:string,model:string,question:string,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function begin({id,branch='root',model,question,replyLength}){
+  /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyLength?:import('./prompt.mjs').ReplyLength}} data */
+  function begin({id,branch='root',project,model,question,replyLength}){
     const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
+    if(!id&&project!==undefined){
+      projects.requireProject(project)
+      chat.project=project
+    }
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
@@ -186,7 +207,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         return title
       }}
   }
-  return {list,edit,begin,titleRequest,graph,
+  return {list,sessions,project:projects.change,edit,begin,titleRequest,graph,
     exportTree:(id,view)=>exportTree(load(id),view),
     importTree:input=>{
       const chat=importTree(input,randomUUID)

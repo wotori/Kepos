@@ -25,8 +25,13 @@ export function transport(header: string, errors: Record<number, string>, offlin
       if (signal?.aborted) throw signal.reason
       throw new RequestError(0, offline)
     }
-    if (!response.ok)
+    if (!response.ok) {
+      if (path === '/projects' && response.status === 400) {
+        const info = await response.json().catch(() => null)
+        if (info?.error) throw new RequestError(response.status, info.error)
+      }
       throw new RequestError(response.status, errors[response.status] ?? 'Не удалось выполнить запрос.')
+    }
     return response
   }
 }

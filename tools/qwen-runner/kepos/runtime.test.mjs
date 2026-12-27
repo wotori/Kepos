@@ -18,7 +18,7 @@ test('summaries, model discovery and legacy clients have independent authenticat
   const {origin,hash}=new URL(app.url())
   const post=(path,body='{}',token=hash.slice(1))=>fetch(origin+path,{method:'POST',
     headers:{Origin:origin,'X-Session':token},body})
-  for(const path of ['/sessions','/catalog','/list']){
+  for(const path of ['/sessions','/projects','/catalog','/list']){
     assert.equal((await post(path,'{}','wrong')).status,403)
     assert.equal((await post(path,'[]')).status,400)
     assert.equal((await post(path,' '.repeat(33000))).status,413)

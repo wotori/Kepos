@@ -200,3 +200,27 @@ test('static viewer opens an imported branch offline and continues on the chosen
     app.close()
   }
 })
+
+test('web projects are local to the current tab and never reach a provider', async ({ page }) => {
+  const app = await site()
+  try {
+    await page.goto(app.url)
+    await page.getByLabel('Порт').fill(String(app.model.port))
+    await page.locator('.connect .primary').click()
+    await page.getByRole('button', { name: 'Новый проект' }).click()
+    await page.fill('#value', 'Личный проект')
+    await page.click('#apply')
+    await page.getByLabel('Новая беседа в проекте «Личный проект»').click()
+    await page.fill('#input', 'Привет')
+    await page.press('#input', 'Enter')
+    await expect(page.locator('.project .tree')).toHaveCount(1)
+    expect(app.calls[1].body).not.toContain('Личный проект')
+    await page.reload()
+    await page.getByLabel('Порт').fill(String(app.model.port))
+    await page.locator('.connect .primary').click()
+    await expect(page.locator('.new-project')).toBeVisible()
+    await expect(page.locator('.project')).toHaveCount(0)
+  } finally {
+    app.close()
+  }
+})

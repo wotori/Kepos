@@ -1,6 +1,7 @@
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
-import type { Branch, Summary, Target } from '../api/owner'
+import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
+import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -86,14 +87,13 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
 })
 
 const Garden = lazy(() => import('./Garden'))
-const batch = 60
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
     bookmark?: React.ReactNode
     threads: Threads
     chats: Summary[]
     hide: () => void
-    fresh: () => void
+    projects: Project[]
     lock?: () => void
     guest: boolean
     invite?: () => void
@@ -105,40 +105,24 @@ export const History = memo(function History({
   id,
   branch,
   hide,
-  fresh,
+  projects,
   guest,
   lock,
   invite,
   ...tree
 }: Props) {
   const [garden, setGarden] = useState(false)
-  useLayoutEffect(() => {
-    // A tree can be far below the current sidebar scroll position.
-    if (id) document.querySelector('#sessions [aria-current=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [id, branch])
   function toggleGarden() {
     if (!garden) void threads.refresh()
     setGarden(!garden)
   }
   useShortcut('G', toggleGarden, garden ? 'garden' : undefined)
   const [transfer, setTransfer] = useState(false)
-  const [limit, setLimit] = useState(batch)
   const [query, search] = useState('')
-  const filtered = useMemo(() => {
-    const pattern = query.trim().toLowerCase()
-    if (!pattern) return chats
-    return chats.filter(
-      (c) =>
-        c.label.toLowerCase().includes(pattern) ||
-        c.branches.some((b) => b.title.toLowerCase().includes(pattern)),
-    )
-  }, [chats, query])
-  // A search may open an old thread. Pin just that row when the filter
-  // clears instead of mounting the entire intervening history.
-  const shown = filtered.slice(0, limit)
-  const selected = filtered.find((c) => c.id === id)
-  if (selected && !shown.includes(selected)) shown.unshift(selected)
-  const remaining = filtered.length - shown.length
+  function fresh(project?: string) {
+    search('')
+    threads.fresh(project)
+  }
   return (
     <aside id="history">
       <div className="brand">
@@ -149,14 +133,7 @@ export const History = memo(function History({
         </button>
       </div>
       <div className="history-actions">
-        <button
-          id="fresh"
-          disabled={tree.busy}
-          onClick={() => {
-            search('')
-            fresh()
-          }}
-        >
+        <button id="fresh" disabled={tree.busy} onClick={() => fresh()}>
           ＋ Новая беседа
         </button>
         <button
@@ -186,6 +163,7 @@ export const History = memo(function History({
       {garden && (
         <Suspense fallback={null}>
           <Garden
+            projects={projects}
             api={threads.api}
             prune={tree.actions.prune}
             chats={chats}
@@ -218,37 +196,32 @@ export const History = memo(function History({
           imported={() => search('')}
         />
       )}
-      {chats.length > 12 || query ? (
+      {(chats.length > 12 || projects.length > 0 || query) && (
         <input
           id="search"
           aria-label="Поиск по названиям"
           placeholder="Поиск по названиям"
           type="search"
           value={query}
-          onChange={(e) => {
-            setLimit(batch)
-            search(e.target.value)
-          }}
+          onChange={(e) => search(e.target.value)}
         />
-      ) : (
-        <div className="tag">ИСТОРИЯ</div>
       )}
-      <nav id="sessions" aria-label="Беседы">
-        {shown.map((summary) => (
+      <ProjectList
+        {...{ projects, chats, fresh, query }}
+        clear={() => search('')}
+        branch={branch}
+        active={id}
+        busy={tree.busy}
+        manage={tree.actions.project}
+        render={(summary) => (
           <Tree
             key={summary.id}
             summary={summary}
             active={summary.id === id ? branch : undefined}
             {...tree}
           />
-        ))}
-        {remaining > 0 && (
-          <button className="more" onClick={() => setLimit(limit + batch)}>
-            Ещё беседы · {remaining}
-          </button>
         )}
-        {!filtered.length && <p>{chats.length ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>}
-      </nav>
+      />
       <footer>
         {lock ? (
           <button id="remoteLock" onClick={lock}>

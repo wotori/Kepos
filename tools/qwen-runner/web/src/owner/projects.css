@@ -1,0 +1,109 @@
+#sessions .tag {
+  margin: 17px 8px 7px;
+}
+#sessions .new-project,
+.project-row,
+.folder-name,
+.project-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#sessions .new-project,
+.project-row button {
+  font-size: 14px;
+  background: transparent;
+  border: none;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--dim);
+}
+#sessions .new-project {
+  width: 100%;
+  margin-bottom: 4px;
+  text-align: left;
+}
+.new-project span {
+  margin-left: auto;
+  font-size: 17px;
+}
+.project-row {
+  gap: 0;
+  min-width: 0;
+}
+.project-row button:not(.folder-name) {
+  flex: none;
+  padding-inline: 6px;
+  font-size: 17px;
+}
+#sessions .new-project:hover,
+.project-row button:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.project-row .folder-name {
+  min-width: 0;
+  flex: 1;
+  color: var(--ink);
+  text-align: left;
+}
+.folder-name svg,
+.project-badge svg {
+  flex: none;
+}
+.folder-name .folder-caret {
+  color: var(--dim);
+}
+.folder-name[aria-expanded='true'] .folder-caret {
+  transform: rotate(90deg);
+}
+.folder-name[aria-expanded='true'] svg:not(.folder-caret) {
+  color: var(--accent);
+  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.folder-name small {
+  margin-left: auto;
+  font: 11px var(--mono);
+  color: var(--dim);
+}
+.folder-name span,
+.project-badge span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-items {
+  border-left: 1px solid var(--line);
+  margin: 0 0 6px 25px;
+  padding-left: 6px;
+}
+.project-items > .minor {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.project-badge {
+  margin: 4px 0 8px;
+  color: var(--dim);
+  font-size: 13px;
+}
+body.reading .project-badge {
+  display: none;
+}
+#action select#value {
+  display: block;
+  margin-top: 10px;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+#action .actions {
+  flex-wrap: wrap;
+}
+
+.garden-project {
+  min-width: 0;
+  padding: 6px 9px;
+  max-width: min(280px, 36vw);
+  margin-right: 12px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}

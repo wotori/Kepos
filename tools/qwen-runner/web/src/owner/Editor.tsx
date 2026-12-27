@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Anchor, Note, Target } from '../api/owner'
+import type { Anchor, Note, Project, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
 import { describe } from '../api/transport'
 import { subtreeIds } from '../../../kepos/subtree.mjs'
@@ -10,6 +10,8 @@ export type Edit = {
   label: string
   quote?: string
   caption?: string
+  projects?: Project[]
+  move?: () => void
   descendants?: string[]
   initial?: string
   max?: number
@@ -21,6 +23,7 @@ export type Edit = {
 
 export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   const [value, set] = useState(edit.initial ?? '')
+  const singleLine = !!edit.max && edit.max <= 100
   const [error, show] = useState('')
   const [busy, setBusy] = useState(false)
   const [controller] = useState(() => new AbortController())
@@ -54,12 +57,22 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           </ul>
         </details>
       )}
+      {edit.projects && (
+        <select id="value" data-focus value={value} onChange={(e) => set(e.target.value)}>
+          <option value="">Без проекта</option>
+          {edit.projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
       {edit.max && (
         <textarea
           id="value"
           data-focus
           maxLength={edit.max}
-          rows={edit.max === 100 ? 1 : 4}
+          rows={singleLine ? 1 : 4}
           value={value}
           placeholder={edit.question ? 'Что хотите уточнить?' : ''}
           enterKeyHint={edit.question ? 'send' : 'enter'}
@@ -69,7 +82,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
             if (
               event.key === 'Enter' &&
               !event.nativeEvent.isComposing &&
-              (edit.max === 100 || event.metaKey || event.ctrlKey || (edit.question && !event.shiftKey))
+              (singleLine || event.metaKey || event.ctrlKey || (edit.question && !event.shiftKey))
             ) {
               event.preventDefault()
               void submit()
@@ -87,6 +100,11 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
         {edit.remove && (
           <button id="remove" disabled={busy} onClick={edit.remove}>
             Удалить
+          </button>
+        )}
+        {edit.move && (
+          <button id="moveProject" disabled={busy} onClick={edit.move}>
+            В проект…
           </button>
         )}
         <button id="cancel" data-focus={!edit.max || undefined} onClick={close}>
@@ -142,10 +160,54 @@ export function useActions(
         },
       })
     }
+    function project(item?: Project, created?: (id: string) => void) {
+      show({
+        title: item ? 'Настройки проекта' : 'Новый проект',
+        caption: 'Название проекта',
+        initial: item?.name,
+        max: 80,
+        label: item ? 'Сохранить' : 'Создать',
+        submit: async (name) => {
+          const saved = await threads.changeProject(
+            item ? { action: 'rename', id: item.id, name } : { action: 'create', name },
+          )
+          if (saved) created?.(saved.id)
+        },
+        remove: item
+          ? () =>
+              show({
+                title: 'Удалить проект?',
+                quote: item.name,
+                caption: 'Все беседы и их ветки сохранятся в истории без проекта.',
+                label: 'Удалить папку',
+                submit: async () => {
+                  await threads.changeProject({ action: 'remove', id: item.id })
+                },
+              })
+          : undefined,
+      })
+    }
     function manage(target: Target, title: string) {
       const root = target.branch === 'root'
+      const { projects, chats } = threads.snapshot()
+      const folder = chats.find((c) => c.id === target.id)?.project
       show({
         title: root ? 'Название беседы' : 'Название ветки',
+        move:
+          root && projects.length
+            ? () =>
+                show({
+                  title: 'Переместить беседу',
+                  quote: title,
+                  caption: 'Проект для беседы и всех её веток',
+                  projects,
+                  initial: projects.some((p) => p.id === folder) ? folder : '',
+                  label: 'Переместить',
+                  submit: async (id) => {
+                    await threads.changeProject({ action: 'move', id, chat: target.id })
+                  },
+                })
+            : undefined,
         initial: title,
         caption: 'Название',
         max: 100,
@@ -238,6 +300,6 @@ export function useActions(
         (error) => threads.notice(describe(error)),
       )
     }
-    return { manage, prune, annotate, fork, remember }
+    return { manage, project, prune, annotate, fork, remember }
   }, [threads, show, notes, model, allowMultiple])
 }

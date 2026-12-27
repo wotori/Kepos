@@ -39,7 +39,9 @@ export function siteClient() {
       const data = args[0]
       switch (path) {
         case '/sessions':
-          return { chats: store.list() }
+          return store.sessions()
+        case '/projects':
+          return store.project(data as Routes['/projects'][0])
         case '/tree/import':
           return store.importTree(data)
         case '/tree/export': {

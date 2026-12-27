@@ -19,6 +19,7 @@ import { useTypography } from '../owner/useTypography'
 import { Visuals } from '../markdown/Markdown'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Editor, useActions, type Edit } from '../owner/Editor'
+import { ProjectBadge } from '../owner/Projects'
 import { History } from '../owner/History'
 import { Feed, type Navigation } from '../owner/Feed'
 import { Notebook } from '../owner/Notebook'
@@ -38,8 +39,20 @@ const narrow = matchMedia('(max-width:920px)')
 function Site() {
   const [client] = useState(siteClient)
   const [threads] = useState(() => new Threads(client.api))
-  const { chat, chats, replyLength, activity, busy, notice, draft, pending, revision, focus, temporary } =
-    useSyncExternalStore(threads.subscribe, threads.snapshot)
+  const {
+    chat,
+    chats,
+    projects,
+    replyLength,
+    activity,
+    busy,
+    notice,
+    draft,
+    pending,
+    revision,
+    focus,
+    temporary,
+  } = useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [importing, setImporting] = useState(false)
   const [offline, setOffline] = useState(false)
   const [provider, setProvider] = useState<Provider>()
@@ -113,9 +126,8 @@ function Site() {
       />
       <History
         threads={threads}
-        {...{ chats, open, busy: working, actions }}
+        {...{ chats, projects, open, busy: working, actions }}
         hide={() => show(false)}
-        fresh={threads.fresh}
         guest={false}
         id={chat.id}
         branch={chat.branch}
@@ -180,6 +192,7 @@ function Site() {
           enqueue={!busy && working}
           focus={focus}
         >
+          <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
         </Composer>
         {notes && (

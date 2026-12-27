@@ -21,6 +21,7 @@ import {inviteGuest} from './guest.mjs'
 
 import {webAssets} from './kepos/assets.mjs'
 import {personalAccess,readRemoteConfig,runRemote} from './kepos/remote.mjs'
+import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
 export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null) {
@@ -73,7 +74,14 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/graph')return send(200,chats.graph(data.id,data.withThoughts===true))
-      if(req.url==='/sessions')return send(200,{chats:chats.list()})
+      if(req.url==='/sessions')return send(200,chats.sessions())
+      if(req.url==='/projects'){
+        try{return send(200,chats.project(data))}
+        catch(error){
+          const message=error instanceof ProjectError?error.message:'Не удалось изменить проект. Проверьте историю.'
+          return send(400,{error:message})
+        }
+      }
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
         return send(200,req.url==='/list'?{...catalog,chats:chats.list(),theme:theme()}:catalog)

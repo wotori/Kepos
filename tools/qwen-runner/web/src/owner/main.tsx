@@ -23,6 +23,7 @@ import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Diagram } from './Diagram'
+import { ProjectBadge } from '../owner/Projects'
 import { History } from './History'
 import { Feed, type Navigation } from './Feed'
 import { Notebook } from './Notebook'
@@ -94,8 +95,20 @@ function Kepos({ credential }: { credential: string }) {
         if (error instanceof RequestError && error.status === 412) memory(error.message)
       }),
   )
-  const { chat, chats, replyLength, activity, notice, busy, draft, pending, temporary, revision, focus } =
-    useSyncExternalStore(threads.subscribe, threads.snapshot)
+  const {
+    chat,
+    chats,
+    projects,
+    replyLength,
+    activity,
+    notice,
+    busy,
+    draft,
+    pending,
+    temporary,
+    revision,
+    focus,
+  } = useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [guest, badge] = useState(false)
   const [notes, notebook] = useState(false)
   const [edit, editor] = useState<Edit>()
@@ -154,9 +167,6 @@ function Kepos({ credential }: { credential: string }) {
     else threads.notice('Предыдущая модель недоступна. Выберите другую.')
   }, [preference, revision, models, select, threads])
   const links = useBookmarks(threads, chat, open, navigation)
-  const fresh = useCallback(() => {
-    threads.fresh()
-  }, [threads])
   const close = () => setPanel(undefined)
   const hide = useCallback(() => show(false), [show])
   const invite = useCallback(() => setPanel('sharing'), [])
@@ -173,7 +183,7 @@ function Kepos({ credential }: { credential: string }) {
       <History
         bookmark={<OpenBookmark visit={links.visit} disabled={working} />}
         threads={threads}
-        {...{ chats, hide, fresh, guest, invite, busy: working, actions, open }}
+        {...{ chats, projects, hide, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}
         id={chat.id}
         branch={chat.branch}
@@ -280,6 +290,7 @@ function Kepos({ credential }: { credential: string }) {
           enqueue={!busy && working}
           focus={focus}
         >
+          <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
         </Composer>
         {notes && (

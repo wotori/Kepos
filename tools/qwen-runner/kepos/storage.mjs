@@ -36,15 +36,31 @@ export function conversationFiles(dir){
       return chat
     }finally{closeSync(fd)}
   }
-  function save(chat){
-    const path=file(chat.id),json=JSON.stringify(chat)
+  function write(path,value){
+    const json=JSON.stringify(value)
     if(Buffer.byteLength(json)>limit)throw Error('context')
     const tmp=join(dir,'.'+randomUUID()+'.tmp')
     try{
       writeFileSync(tmp,json,{flag:'wx',mode:0o600})
       renameSync(tmp,path)
-      index.delete(chat.id)
     }finally{if(lstatSync(tmp,{throwIfNoEntry:false}))unlinkSync(tmp)}
+  }
+  function save(chat){
+    write(file(chat.id),chat)
+    index.delete(chat.id)
+  }
+  const catalog=join(dir,'projects')
+  const projects={
+    read(){
+      if(!lstatSync(catalog,{throwIfNoEntry:false}))return []
+      const fd=openSync(catalog,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+      try{
+        const stat=fstatSync(fd)
+        if(!stat.isFile()||stat.size>limit)throw Error('projects')
+        return JSON.parse(readFileSync(fd,'utf8'))
+      }finally{closeSync(fd)}
+    },
+    write(rows){write(catalog,rows)}
   }
   function remove(id){
     unlinkSync(file(id))
@@ -73,5 +89,5 @@ export function conversationFiles(dir){
     for(const id of index.keys())if(!seen.has(id))index.delete(id)
     return rows.sort((a,b)=>b.time-a.time).map(entry=>entry.summary)
   }
-  return {load,save,remove,list}
+  return {load,save,remove,list,projects}
 }

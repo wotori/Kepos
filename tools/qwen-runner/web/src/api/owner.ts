@@ -10,7 +10,14 @@ export type Turn = Target & { question: string; answer: string; model: string; i
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
+export type Project = { id: string; name: string }
+export type ProjectChange =
+  | { action: 'create'; name: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'remove'; id: string }
+  | { action: 'move'; id: string; chat: string }
 export type Summary = {
+  project?: string
   createdAt?: number
   estimatedDate?: boolean
   topicSizes?: number[]
@@ -20,6 +27,7 @@ export type Summary = {
   branches: (Branch & { questions: number; forkAt: number })[]
 }
 export type Conversation = Target & {
+  project?: string
   treeView?: TreeView
   turns: Turn[]
   branches: (Branch & Anchor)[]
@@ -78,7 +86,8 @@ type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
 type Policy = { allowMultiple: boolean }
 export type Routes = {
   '/catalog': [undefined, Catalog]
-  '/sessions': [undefined, { chats: Summary[] }]
+  '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
+  '/projects': [ProjectChange, { project?: Project }]
   '/tree/import': [TreeDocument, Target]
   '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]
   '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
@@ -134,7 +143,8 @@ export function ownerApi(token: string, remote = false) {
       return result
     },
     send: (
-      data: Target & Policy & { question: string; model: string; replyLength?: ReplyLength },
+      data: Target &
+        Policy & { question: string; model: string; replyLength?: ReplyLength; project?: string },
       signal: AbortSignal,
     ) => request('/send', token, data, signal),
   }
