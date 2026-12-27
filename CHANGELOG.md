@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.1 — 2026-12-27
+
+- Fixed the Kepos pairing page returning 403 when Tailscale Serve omits the forwarded protocol on HTTP. This case requires both host headers to match the configured address. Owner identity, loopback proxy checks, Funnel rejection and pairing are unchanged. HTTPS still requires an explicit matching protocol.
+
 ## 0.59.0 — 2026-12-27
 
 - The Kepos garden now has a gentle breeze in 2D and 3D. The trunk bends more near the top, with each twig, leaf and fork staying connected. Roots, controls and labels stay still. **Ветер** toggles the effect without moving the camera. The garden starts still when the system requests reduced motion.

@@ -24,6 +24,19 @@ test('personal mode requires an online untagged owner and an unused Serve port',
   for(const config of [conflict,{Foreground:{a:conflict}}])assert.throws(()=>remoteConfig(status,config),/8787/)
 })
 
+test('HTTP Serve may omit the protocol only with matching authorities and owner',()=>{
+  const access=personalAccess(remoteConfig({...status,CertDomains:null},{}))
+  const headers={host:access.host,'x-forwarded-host':access.host,'tailscale-user-login':access.login}
+  const accepted=(override={},remoteAddress='127.0.0.1')=>access.accepts({socket:{remoteAddress},headers:{...headers,...override}})
+  assert.equal(accepted(),true)
+  assert.equal(accepted({},'192.168.1.2'),false)
+  for(const override of [{host:'other'},{'x-forwarded-host':undefined},{'x-forwarded-proto':'https'},
+    {'x-forwarded-proto':''},{'tailscale-user-login':'other'},{'tailscale-funnel-request':'?1'}])
+    assert.equal(accepted(override),false)
+  const https=personalAccess(remoteConfig(status,{}))
+  assert.equal(https.accepts({socket:{remoteAddress:'127.0.0.1'},headers}),false)
+})
+
 test('pairing has a cooldown and forwarded identities require a loopback proxy',()=>{
   let clock=0
   const access=personalAccess(remoteConfig(status,{}),()=>clock)

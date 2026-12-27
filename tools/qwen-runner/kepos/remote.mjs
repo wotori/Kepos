@@ -31,9 +31,14 @@ export function personalAccess(config,now=Date.now){
     ...config,code,
     accepts(req){
       const h=req.headers
+      // Serve can omit X-Forwarded-Proto for plain HTTP. In that case
+      // require the original Host as well as the forwarded authority.
+      const proto=h['x-forwarded-proto']
+      const protocolMatches=proto===config.scheme||
+        (config.scheme==='http'&&proto===undefined&&h.host===config.host)
       return req.socket.remoteAddress==='127.0.0.1'&&
         h['tailscale-funnel-request']===undefined&&h['tailscale-user-login']===config.login&&
-        h['x-forwarded-host']===config.host&&h['x-forwarded-proto']===config.scheme
+        h['x-forwarded-host']===config.host&&protocolMatches
     },
     pair(value){
       const time=now()
