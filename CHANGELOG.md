@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.0 — 2026-12-27
+
+- Added **Карта → Дерево 3D** in Kepos. Each question has one circular leaf. Curves split at the source of each fork. Rotate, zoom, replay the growth or choose a question to read or branch from it.
+- The 3D view loads on demand, shares selection with the React Flow diagram and respects reduced motion. Both views use the same saved history and owner permissions.
+
 ## 0.35.0 — 2026-12-27
 
 - Added **Карта** in Kepos. Follow saved questions from top to bottom, explore parallel branches from the exact question or quoted answer, preview a reply and jump back into the chat. Start a new branch from any question on the map.

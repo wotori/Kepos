@@ -12,15 +12,8 @@ import {
   type BuiltInEdge,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ancestry, type Step } from '../state/graph'
+import { ancestry, type Step, type MapProps } from '../state/graph'
 
-type Props = {
-  nodes: Map<string, Step>
-  current?: string
-  selected: string
-  select: (id: string) => void
-  visit: (step: Step) => void
-}
 type QuestionNode = Node<{ step: Step; active: boolean; here: boolean }, 'question'>
 const width = 244,
   height = 102
@@ -76,7 +69,7 @@ function ZoomTools({ selected }: { selected: Step }) {
   )
 }
 
-function Canvas({ nodes, current, selected, select, visit }: Props) {
+function Canvas({ nodes, current, selected, select, visit }: MapProps) {
   const { setViewport, viewportInitialized, setCenter } = useReactFlow()
   const host = useRef<HTMLDivElement>(null)
   const focus = useRef(selected)
@@ -184,7 +177,7 @@ function Canvas({ nodes, current, selected, select, visit }: Props) {
   )
 }
 
-export function MapCanvas(props: Props) {
+export function MapCanvas(props: MapProps) {
   return (
     <ReactFlowProvider>
       <Canvas {...props} />

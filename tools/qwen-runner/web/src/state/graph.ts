@@ -74,3 +74,10 @@ export function ancestry(nodes: Map<string, Step>, id: string) {
   }
   return path
 }
+export type MapProps = {
+  nodes: Map<string, Step>
+  current?: string
+  selected: string
+  select: (id: string) => void
+  visit: (step: Step) => void
+}

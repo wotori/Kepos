@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import type { Conversation, GraphData, OwnerApi } from '../api/owner'
 import { describe } from '../api/transport'
 import { Markdown, Visuals } from '../markdown/Markdown'
@@ -6,6 +6,8 @@ import { Modal } from '../components/Modal'
 import { layout, type Step } from '../state/graph'
 import { MapCanvas } from './MapCanvas'
 import './conversation-map.css'
+
+const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
 type Props = {
   api: OwnerApi
@@ -22,6 +24,7 @@ export default function ConversationMap(props: Props) {
     chat: { id },
     close,
   } = props
+  const [tree, showTree] = useState(false)
   const [graph, setGraph] = useState<GraphData>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -45,27 +48,55 @@ export default function ConversationMap(props: Props) {
       close={close}
       tools={
         graph && (
-          <span className="map-summary">
-            {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length}
-          </span>
+          <>
+            <span className="map-summary">
+              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length}
+            </span>
+            <div className="map-mode" role="group" aria-label="Вид карты">
+              <button aria-pressed={!tree} onClick={() => showTree(false)}>
+                Схема
+              </button>
+              <button aria-pressed={tree} onClick={() => showTree(true)}>
+                Дерево 3D
+              </button>
+            </div>
+          </>
         )
       }
     >
-      {graph ? <MapContent {...props} graph={graph} /> : <p role="status">{error || 'Загружаю вопросы…'}</p>}
+      {graph ? (
+        <MapContent {...props} graph={graph} tree={tree} />
+      ) : (
+        <p role="status">{error || 'Загружаю вопросы…'}</p>
+      )}
     </Modal>
   )
 }
 
-function MapContent({ graph, chat, current, visit, fork }: Props & { graph: GraphData }) {
+function MapContent({
+  graph,
+  chat,
+  current,
+  visit,
+  fork,
+  tree,
+}: Props & { graph: GraphData; tree: boolean }) {
   const { nodes, last } = useMemo(() => layout(graph), [graph])
   const tail = last.get(chat.branch)
   const here = tail && nodes.get(tail)?.empty ? tail : current
   const [selected, select] = useState(here)
   const step = nodes.get(selected ?? '') ?? nodes.get(tail ?? '') ?? nodes.values().next().value
   if (!step) return <p>Нет сохранённых вопросов.</p>
+  const view = { nodes, selected: step.id, current: here, select, visit }
   return (
-    <div className="map-layout">
-      <MapCanvas nodes={nodes} selected={step.id} current={here} select={select} visit={visit} />
+    <div className={tree ? 'map-layout map-tree' : 'map-layout'}>
+      {tree ? (
+        <Suspense fallback={<span role="status">Загружаю дерево…</span>}>
+          <TreeCanvas {...view} />
+        </Suspense>
+      ) : (
+        <MapCanvas {...view} />
+      )}
       <section className="map-detail" aria-label="Выбранный вопрос">
         <div key={step.id} className="map-reader">
           <div className="map-label" data-tone={step.lane % 5}>

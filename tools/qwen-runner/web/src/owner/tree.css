@@ -1,0 +1,165 @@
+.map-tree .map-label {
+  color: var(--accent);
+}
+.tree-view {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 12px/1.5 var(--mono);
+}
+.tree-view > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.tree-view > svg:active {
+  cursor: grabbing;
+}
+.tree-view > svg:focus-visible {
+  outline-offset: -3px;
+}
+.tree-lines,
+.tree-ground {
+  fill: none;
+  stroke: var(--dim);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.tree-ground {
+  stroke: var(--soft);
+  stroke-width: 0.8;
+}
+.tree-ground path:first-child {
+  stroke-dasharray: 1 5;
+}
+.tree-ground path:nth-child(2) {
+  opacity: 0.48;
+}
+.tree-lines path {
+  stroke-width: 1.35;
+}
+.tree-lines .lit {
+  stroke: var(--accent);
+  stroke-width: 1.9;
+  opacity: 1 !important;
+}
+.tree-leaf {
+  cursor: pointer;
+  color: var(--ink);
+}
+.tree-leaf[aria-pressed='true'],
+.tree-leaf:hover {
+  color: var(--accent);
+  opacity: 1 !important;
+}
+.leaf-dot {
+  fill: currentColor;
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.tree-leaf:hover .leaf-dot,
+.tree-leaf[aria-pressed='true'] .leaf-dot {
+  r: 6px;
+}
+.tree-leaf[aria-current='step'] .leaf-dot {
+  fill: var(--bg);
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.leaf-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.tree-leaf text {
+  fill: currentColor;
+  font: 11px var(--mono);
+  letter-spacing: 1px;
+}
+.leaf-ring,
+.tree-leaf text,
+.leaf-dot {
+  pointer-events: none;
+}
+.tree-status,
+.tree-actions,
+.tree-hint,
+.tree-preview {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dim);
+}
+.tree-status {
+  top: 12px;
+  left: 12px;
+}
+.tree-actions {
+  bottom: 12px;
+  right: 16px;
+}
+.tree-hint {
+  bottom: 20px;
+  left: 24px;
+  pointer-events: none;
+}
+.tree-view button {
+  display: grid;
+  place-items: center;
+  font: 18px/1 var(--mono);
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+.tree-actions button:nth-child(3) {
+  font-size: 12px;
+  min-width: 42px;
+}
+.tree-view button:enabled:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.tree-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  top: 18px;
+  right: 22px;
+  max-width: 54%;
+  color: var(--ink);
+  background: var(--bg);
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .tree-hint {
+    display: none;
+  }
+  .tree-actions {
+    right: 6px;
+    bottom: 6px;
+  }
+  .tree-status {
+    top: 6px;
+    left: 6px;
+  }
+  .tree-preview {
+    top: 10px;
+    right: 10px;
+  }
+}
+.tree-view > svg:focus:not(:focus-visible) {
+  outline: none;
+}
