@@ -59,7 +59,7 @@ export async function start(personal = false) {
       return
     }
     const request = messages.at(-1).content
-    calls.push({ model, messages, request })
+    calls.push({ model, messages, request, limit })
     if (request === 'Поток' || request.endsWith('\n\nПоток')) {
       return new Promise((resolve) => {
         stream = { emit, finish: () => resolve(undefined) }

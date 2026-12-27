@@ -1,3 +1,4 @@
+import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Composer } from '../components/Composer'
@@ -31,6 +32,7 @@ const Exchange = memo(function Exchange({ pair, live }: { pair: Pair; live?: Ans
 function Guest() {
   const [session, setSession] = useState<Session>()
   const [pending, setPending] = useState<{ pair: Pair; answer?: Answer }>()
+  const [replyLength, setReplyLength] = useState<ReplyLength>('auto')
   const [draft, change] = useState('')
   const [notice, notify] = useState('')
   const [working, setWorking] = useState(false)
@@ -81,7 +83,7 @@ function Guest() {
     setWorking(true)
     notify('Модель готовит ответ…')
     try {
-      const response = await client.send(question, control.signal)
+      const response = await client.send(question, replyLength, control.signal)
       change((value) => (value.trim() === question ? '' : value))
       setPending({ pair: { question, answer: '' }, answer: live })
       const { answer } = await readAnswer(response, (chunk) => {
@@ -160,6 +162,8 @@ function Guest() {
       </section>
       {session && (
         <Composer
+          replyLength={replyLength}
+          setReplyLength={setReplyLength}
           value={draft}
           change={change}
           send={send}

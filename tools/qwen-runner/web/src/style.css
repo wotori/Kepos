@@ -251,6 +251,7 @@ form {
   padding: 0 42px 18px 0;
 }
 #box {
+  container-type: inline-size;
   border: 1px solid var(--soft);
   background: var(--panel);
   border-radius: 18px;
@@ -278,9 +279,39 @@ textarea {
   align-items: center;
 }
 #bar {
+  margin-top: 9px;
   justify-content: space-between;
   color: var(--dim);
   font-size: 12px;
+}
+.reply-length {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+.reply-length select {
+  min-width: 0;
+  color: var(--ink);
+  padding: 7px 6px;
+  font-size: 13px;
+}
+@container (max-width: 610px) {
+  #label {
+    display: none;
+  }
+  .reply-length {
+    margin-left: 0;
+  }
+}
+@container (max-width: 300px) {
+  .reply-length span {
+    display: none;
+  }
+  #bar #send {
+    padding-inline: 9px;
+  }
 }
 #send {
   padding: 8px 17px;

@@ -41,6 +41,16 @@ body.guest main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@container (max-width: 610px) {
+  .guest #bar {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+  .guest #label {
+    display: block;
+    flex-basis: 100%;
+  }
+}
 .guest #send {
   flex: none;
 }

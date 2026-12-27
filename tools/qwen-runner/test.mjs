@@ -1120,6 +1120,8 @@ test('conversation server binds to loopback, requires origin and token, remember
   assert.equal((await post('/send',{},hash.slice(1),'http://untrusted.invalid')).status,403)
   assert.equal((await post('/read',{id:'../../file'})).status,400)
   assert.equal((await post('/start',{})).status,400)
+  for(const replyLength of ['constructor','__proto__','long',null,4096,['short']])
+    assert.equal((await post('/send',{model:'llama',question:'hi',replyLength})).status,400)
   assert.equal(calls.length,0)
   const send=async body=>(await (await post('/send',body)).text()).trim().split('\n').map(line=>JSON.parse(line))
   const first=await send({question:'x = 17',model:'llama'})
@@ -1127,7 +1129,7 @@ test('conversation server binds to loopback, requires origin and token, remember
   assert.equal(first[1].text,' two')
   assert.match(calls[0].messages[0].content,/Kepos/)
   assert.doesNotMatch(calls[0].messages[0].content,/DevOS|DEV\/OS/)
-  await send({id,question:'2x?',model:'ollama:gemma3:4b'})
+  await send({id,question:'2x?',model:'ollama:gemma3:4b',replyLength:'medium'})
   assert.equal(calls[1].messages[1].content,'x = 17')
   assert.equal(calls[1].messages[2].content,'one two')
   assert.ok((await send({id,question:'bad',model:'broken'}))[0].error)
@@ -1139,6 +1141,7 @@ test('conversation server binds to loopback, requires origin and token, remember
   assert.ok(!('answer' in graph.turns[0]))
   assert.equal(saved.turns.length,2)
   assert.equal(saved.turns[1].model,'ollama:gemma3:4b')
+  assert.ok(!('replyLength' in saved.turns[1]))
 })
 
 import {catalog,folders,library} from './library.mjs'
@@ -1372,7 +1375,7 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
   const calls=[]
   const saved=conversations(dir).begin({question:'owner private question',model:'llama'}).finish('owner private answer')
   const file=join(dir,saved.id+'.json'),original=readFileSync(file,'utf8')
-  const generate=async(model,messages,signal,emit)=>{calls.push({model,messages});emit('**Ответ**')}
+  const generate=async(model,messages,signal,emit,limit)=>{calls.push({model,messages,limit});emit('**Ответ**')}
   const app=conversationServer(dir,generate,'',guestFixture.memory,args=>inviteGuest({...guestFixture,...args}))
   await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
   t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
@@ -1417,15 +1420,17 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
     assert.equal((await post(route,{id:saved.id})).status,403,route)
     assert.equal((await fetch(origin+route)).status,403,route)
   }
-  for(const field of ['model','messages','id','branch','roots','tools'])
+  for(const field of ['model','messages','id','branch','roots','tools','maxTokens','replyLength'])
     assert.equal((await post('/send',{question:'hi',[field]:'other'})).status,400)
   assert.equal((await post('/send',{question:'x'.repeat(4001)})).status,400)
   assert.equal(calls.length,0)
-  for(const question of ['Привет','Продолжим']){
-    const response=await post('/send',{question})
+  for(const [question,replyLength] of [['Привет','short'],['Продолжим','detailed']]){
+    const response=await post('/send',{question,replyLength})
     assert.equal(response.status,200)
     assert.match(await response.text(),/Ответ/)
   }
+  assert.deepEqual(calls.map(c=>c.limit),[256,2048])
+  assert.match(calls[1].messages[0].content,/подробно/)
   assert.equal(calls[1].model,'ollama:local')
   assert.deepEqual(calls[1].messages.slice(1).map(m=>m.content),['Привет','**Ответ**','Продолжим'])
   assert.ok(!JSON.stringify(calls).includes('owner private'))

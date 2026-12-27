@@ -90,7 +90,7 @@ function Kepos({ credential }: { credential: string }) {
         if (error instanceof RequestError && error.status === 412) memory(error.message)
       }),
   )
-  const { chat, chats, activity, notice, busy, draft, pending, temporary, revision, focus } =
+  const { chat, chats, replyLength, activity, notice, busy, draft, pending, temporary, revision, focus } =
     useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [guest, badge] = useState(false)
   const [notes, notebook] = useState(false)
@@ -263,6 +263,8 @@ function Kepos({ credential }: { credential: string }) {
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         </BookmarkContext.Provider>
         <Composer
+          replyLength={replyLength}
+          setReplyLength={threads.setReplyLength}
           value={draft}
           change={threads.type}
           send={() => {

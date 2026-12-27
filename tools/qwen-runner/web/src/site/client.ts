@@ -77,7 +77,7 @@ export function siteClient() {
     async send({ model, ...target }, signal) {
       if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
       const task = store.begin({ ...target, model })
-      return complete(local.config, model, task.messages, signal, task.finish)
+      return complete(local.config, model, task.messages, signal, task.finish, { tokens: task.maxTokens })
     },
   }
   return {

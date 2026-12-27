@@ -36,7 +36,7 @@ const narrow = matchMedia('(max-width:920px)')
 function Site() {
   const [client] = useState(siteClient)
   const [threads] = useState(() => new Threads(client.api))
-  const { chat, chats, activity, busy, notice, draft, pending, revision, focus, temporary } =
+  const { chat, chats, replyLength, activity, busy, notice, draft, pending, revision, focus, temporary } =
     useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [importing, setImporting] = useState(false)
   const [offline, setOffline] = useState(false)
@@ -153,6 +153,8 @@ function Site() {
         </header>
         <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         <Composer
+          replyLength={replyLength}
+          setReplyLength={threads.setReplyLength}
           value={draft}
           change={threads.type}
           send={() => void threads.send({ model, allowMultiple: false })}

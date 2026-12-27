@@ -81,7 +81,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
        typeof model!=='string'||model.length>170)return {status:400}
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
-    const {messages,finish}=chats.begin(data)
+    const {messages,maxTokens,finish}=chats.begin(data)
     const emit=openStream()
     let text=''
     await generate(model,messages,signal,chunk=>{
@@ -89,7 +89,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       text+=chunk
       if(text.length>64000)throw Error('context')
       emit({text:chunk})
-    })
+    },maxTokens)
     if(!text.trim()||signal.aborted)throw Error('aborted')
     const saved=finish(text)
     recentTurn=saved.turn

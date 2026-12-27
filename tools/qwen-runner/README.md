@@ -220,6 +220,15 @@ the listener open. Access ends automatically after 30 minutes or when
 the server exits. Revocation leaves already displayed messages on the guest
 device and leaves the model loaded.
 
+### Reply length
+
+The selector beside Send applies to owner, guest and standalone chats until the tab reloads.
+**Авто** keeps the usual provider settings. **Кратко** requests 1–3 sentences (up to 256 tokens),
+**Средне** requests 2–4 paragraphs (1,024 tokens) and **Подробно** asks for an explanation with
+examples where useful (4,096 tokens). These are upper bounds. Available context and guest
+limits can reduce them, and a model may stop mid-sentence. Each queued question keeps its
+original choice. The setting stays out of saved turns, tree exports, titles and idea requests.
+
 ### Local model folders and math
 
 Use **Настройки** in conversation to list GGUF directories. One absolute path per line,

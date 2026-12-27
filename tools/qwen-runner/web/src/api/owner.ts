@@ -1,3 +1,4 @@
+import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument } from '../../../tree/document.mjs'
 import { transport } from './transport'
 export type Target = { id: string; branch: string }
@@ -111,8 +112,10 @@ export function ownerApi(token: string, remote = false) {
       if (result.error) throw Error(result.error)
       return result
     },
-    send: (data: Target & Policy & { question: string; model: string }, signal: AbortSignal) =>
-      request('/send', token, data, signal),
+    send: (
+      data: Target & Policy & { question: string; model: string; replyLength?: ReplyLength },
+      signal: AbortSignal,
+    ) => request('/send', token, data, signal),
   }
 }
 export type OwnerApi = ReturnType<typeof ownerApi>

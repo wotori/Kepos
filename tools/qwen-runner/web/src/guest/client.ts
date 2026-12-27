@@ -1,3 +1,4 @@
+import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { transport } from '../api/transport'
 
 export type Pair = { question: string; answer: string }
@@ -30,7 +31,8 @@ export function guestClient() {
       }
       return { label: state.label, expires: state.expires, turns: state.turns ?? [] }
     },
-    send: (question: string, signal: AbortSignal) => post('/send', token, { question }, signal),
+    send: (question: string, replyLength: ReplyLength, signal: AbortSignal) =>
+      post('/send', token, { question, replyLength }, signal),
     clear: () => post('/clear', token),
     expire() {
       token = ''

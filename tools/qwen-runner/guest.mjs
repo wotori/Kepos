@@ -7,8 +7,8 @@ import {isIPv4} from 'node:net'
 import {json,readBody,stream} from './kepos/http.mjs'
 import {webAssets} from './kepos/assets.mjs'
 import {execFile} from 'node:child_process'
-import {prompt} from './kepos/prompt.mjs'
-import {available} from './local.mjs'
+import {replySettings} from './kepos/prompt.mjs'
+import {available,defaultChatTokens} from './local.mjs'
 
 const token=()=>randomBytes(24).toString('base64url')
 const privateIP=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
@@ -86,7 +86,10 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
     try{
       const data=await readBody(req,16000)
       if(typeof data?.question!=='string'||!data.question.trim()||data.question.length>4000||
-         Object.keys(data).length!==1)return send(400)
+         Object.keys(data).some(key=>key!=='question'&&key!=='replyLength'))return send(400)
+      const question=data.question.trim()
+      const {system,maxTokens}=replySettings(question,data.replyLength)
+      const ceiling=defaultChatTokens(model)
       if(busy||ownerBusy())return send(409)
       if(closed||res.destroyed||Date.now()>=expires)return send(403)
       busy=true
@@ -96,8 +99,7 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
       try{
         if(!ready(await memory.snapshot()))return send(503)
         if(signal.aborted)return
-        const question=data.question.trim()
-        const messages=[{role:'system',content:prompt(question)}]
+        const messages=[{role:'system',content:system}]
         for(const t of turns)messages.push({role:'user',content:t.question},{role:'assistant',content:t.answer})
         messages.push({role:'user',content:question})
         const emit=stream(res)
@@ -106,7 +108,7 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
           if(signal.aborted||answer.length+text.length>64000)throw Error('stopped')
           answer+=text
           emit({text})
-        })
+        },Math.min(maxTokens??ceiling,ceiling))
         if(!answer.trim()||signal.aborted)throw Error('stopped')
         turns.push({question,answer})
         if(turns.length>12)turns.shift()

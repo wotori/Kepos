@@ -41,14 +41,16 @@ export async function ollamaCompletion(body,features,timeout) {
   return {choices:[{message:out.message,finish_reason:out.done_reason||'stop'}]}
 }
 
-export async function streamChat(id,messages,signal,emit,maxTokens) {
+export const defaultChatTokens=id=>id.startsWith('ollama:')?2048:3000
+
+export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id)) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
   let url,body
   if(isOllama) {
     const model=id.slice(7)
     url=ollama+'/api/chat'
-    body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens??2048}}
+    body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
   } else {
     if(id!=='llama') throw Error('not_installed')
     const model=(await localRequest('/v1/models')).data[0].id
@@ -61,7 +63,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens) {
     }
     if(!Number.isSafeInteger(room)||room<160) throw Error('context')
     url=llama+'/v1/chat/completions'
-    body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens??3000),chat_template_kwargs:{enable_thinking:false}}
+    body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:false}}
   }
   const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!res.ok) throw Error('api_'+res.status)

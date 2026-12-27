@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.0 — 2026-12-27
+
+- Choose automatic, short, medium or detailed replies in the Kepos composer. Owner, guest and standalone web chats keep the choice until reload. Queued questions keep the setting selected at submission. Guest replies stay within the existing model limits.
+
 ## 0.40.1 — 2026-12-27
 
 - Remove the React Flow corner link from the conversation map in both Kepos clients. The bundled map retains the MIT notice.

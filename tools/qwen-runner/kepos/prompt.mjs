@@ -1,3 +1,22 @@
+export const replyLengths={
+  auto:{label:'Авто',tokens:undefined,hint:'На усмотрение модели',instruction:''},
+  short:{label:'Кратко',tokens:256,hint:'1–3 предложения',
+    instruction:'Дай суть в 1–3 предложениях. Сразу начни с ответа.'},
+  medium:{label:'Средне',tokens:1024,hint:'2–4 абзаца',
+    instruction:'Уложи ответ в 2–4 коротких абзаца. Приведи пример, если он полезен.'},
+  detailed:{label:'Подробно',tokens:4096,hint:'Разбор с пояснениями',
+    instruction:'Раскрой тему подробно. Объясни ключевые шаги и приведи уместные примеры. Избегай повторов.'}
+}
+/** @typedef {keyof typeof replyLengths} ReplyLength */
+
+// Only the current system message carries the preference. Never write it into a turn.
+export function replySettings(question,replyLength='auto'){
+  if(typeof replyLength!=='string'||!Object.hasOwn(replyLengths,replyLength))throw Error('replyLength')
+  const {instruction,tokens}=replyLengths[replyLength]
+  const system=prompt(question)+(instruction?' '+instruction:'')
+  return {system,maxTokens:tokens}
+}
+
 export function prompt(question){
   let system='Ты собеседник в Kepos без доступа к инструментам. Отвечай по существу на языке пользователя.'
   if(/график[ауе]?\s+(?:функц|y\s*=|f\s*\(|[a-z]{1,5}\()|(?:постро|нарису|покаж|вывед|начерт)\S*\s+(?:\S+\s+){0,3}график|(?:plot|graph)\s+(?:the |a )?(?:function|[a-z]\s*[=(])/i.test(question))

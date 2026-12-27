@@ -66,14 +66,15 @@ export async function complete(
   messages: Message[],
   signal: AbortSignal,
   finish: (answer: string) => { id: string; turn: string },
-  limits?: { tokens: number; characters: number },
+  limits?: { tokens?: number; characters?: number },
 ) {
   const ollama = config.provider === 'ollama'
   const response = await local(config, ollama ? '/api/chat' : '/v1/chat/completions', signal, {
     model,
     messages,
     stream: true,
-    ...(limits && (ollama ? { options: { num_predict: limits.tokens } } : { max_tokens: limits.tokens })),
+    ...(limits?.tokens &&
+      (ollama ? { options: { num_predict: limits.tokens } } : { max_tokens: limits.tokens })),
   })
   if (!response.body) throw Error('Нет потока ответа.')
   let rest = '',
@@ -105,7 +106,7 @@ export async function complete(
       transform(chunk, controller) {
         const lines = (rest + chunk).split('\n')
         rest = lines.pop()!
-        if (rest.length > (limits ? 65536 : 2000000)) throw Error('Превышен размер сообщения.')
+        if (rest.length > (limits?.characters ? 65536 : 2000000)) throw Error('Превышен размер сообщения.')
         for (const part of lines) line(part, controller)
       },
       flush(controller) {

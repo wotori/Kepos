@@ -2,7 +2,7 @@ import {context,path} from '../tree/document.mjs'
 import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
-import {prompt} from './prompt.mjs'
+import {replySettings} from './prompt.mjs'
 import {ideaRequest} from './ideas.mjs'
 
 function text(value,max){
@@ -127,12 +127,13 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     save(chat)
     return view(chat,target)
   }
-  function begin({id,branch='root',model,question}){
+  function begin({id,branch='root',model,question,replyLength='auto'}){
     const chat=id?load(id):{id:randomUUID(),turns:[],branches:[],notes:[]}
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
-    const messages=[{role:'system',content:prompt(question)},...context(chat,branch,question)]
-    return {messages,finish(answer){
+    const {system,maxTokens}=replySettings(question,replyLength)
+    const messages=[{role:'system',content:system},...context(chat,branch,question)]
+    return {messages,maxTokens,finish(answer){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       if(path(latest,branch).at(-1)?.id!==turns.at(-1)?.id||latest.turns.length>=200)throw Error('stale')

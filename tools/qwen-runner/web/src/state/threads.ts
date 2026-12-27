@@ -1,3 +1,4 @@
+import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { Anchor, Conversation, Note, OwnerApi, Summary, Target, Turn } from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
 import { Answer } from './answer'
@@ -11,6 +12,7 @@ export type ThreadState = {
   chats: Summary[]
   chat: Conversation
   draft: string
+  replyLength: ReplyLength
   notice: string
   pending?: Pending
   busy: boolean
@@ -31,6 +33,7 @@ type Job = {
   question: string
   first: boolean
   options: SendOptions
+  replyLength: ReplyLength
   controller: AbortController
   done: Promise<Saved | undefined>
   resolve: (saved?: Saved) => void
@@ -43,6 +46,7 @@ export class Threads {
     chats: [],
     chat: empty(),
     draft: '',
+    replyLength: 'auto',
     notice: '',
     busy: false,
     activity: [],
@@ -83,6 +87,7 @@ export class Threads {
     for (const listener of this.listeners) listener()
   }
   notice = (notice: string) => this.update({ notice })
+  setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
   type = (draft: string) => this.update({ draft })
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
   private target(): Target {
@@ -332,7 +337,16 @@ export class Threads {
       resolve = finish
     })
     const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
-    const job = { target, options, question, first, controller: new AbortController(), done, resolve }
+    const job = {
+      target,
+      options,
+      replyLength: this.state.replyLength,
+      question,
+      first,
+      controller: new AbortController(),
+      done,
+      resolve,
+    }
     this.analysis?.abort()
     this.jobs.push(job)
     if (this.jobs.length === 1) void this.run(job)
@@ -365,7 +379,10 @@ export class Threads {
       pending: waiting ? { ...waiting, answer: 'Отправляю…' } : undefined,
     })
     try {
-      const response = await this.api.send({ ...target, ...options, question }, signal)
+      const response = await this.api.send(
+        { ...target, ...options, question, replyLength: job.replyLength },
+        signal,
+      )
       const pending = {
         id: 'pending',
         question,
