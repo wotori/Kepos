@@ -396,6 +396,32 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
   }
 })
 
+base(
+  'Cloudflare Access cookie is retained for pairing, owner requests and restored sessions',
+  async ({ page }) => {
+    const app = await start('cloudflare')
+    try {
+      app.seed(1, 'Личный чат')
+      await page
+        .context()
+        .addCookies([{ name: 'CF_Authorization', value: 'fixture', url: app.url, httpOnly: true }])
+      await page.goto(app.url)
+      await expect(page.locator('#pairing')).toContainText('Cloudflare Access')
+      await page.fill('#pairCode', app.pairing!)
+      await page.press('#pairCode', 'Enter')
+      await expect(page.getByText('Личный чат')).toBeVisible()
+      await expect(page.locator('footer')).toContainText('Cloudflare Access')
+      await page.reload()
+      await expect(page.getByText('Личный чат')).toBeVisible()
+      await page.context().clearCookies()
+      expect((await page.goto(app.url))?.status()).toBe(403)
+      await expect(page.getByText('Личный чат')).toHaveCount(0)
+    } finally {
+      app.stop()
+    }
+  },
+)
+
 test('conversation graph follows a fork across chats and keeps drafts in the original branch', async ({
   page,
   app,

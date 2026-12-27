@@ -78,6 +78,12 @@ devices to Tailscale as the same user and run `make kepos-remote` on the home
 Mac. Open the printed URL and enter the code from the terminal. Keep the lid
 open and the terminal running. Ctrl+C ends the session. See [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
 
+To use a phone browser without a VPN, set up a dedicated hostname with
+[Cloudflare Access and a named tunnel](tools/qwen-runner/CLOUDFLARE.md).
+Run `make kepos-public-setup` once, then `make kepos-public`. Cloudflare
+terminates HTTPS and can process chat traffic. Protect the entire hostname
+with an owner-only Access policy and MFA before creating the DNS route.
+
 Build the [Android and iPhone apps](mobile/README.md) on the home Mac with
 `make kepos-android-install` or `make kepos-iphone`. The app uses that same
 remote server. Choose **Чат без истории** for a separate conversation that

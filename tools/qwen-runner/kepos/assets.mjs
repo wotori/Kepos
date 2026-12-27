@@ -33,7 +33,8 @@ export function webAssets(app,theme){
   return (url,res,remote=false,restricted=false)=>{
     if(url==='/'||owner&&(url==='/?view=math'||url==='/?view=guest'||url.startsWith('/?chat='))){
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
-      const shell=remote?page.replace('<html ','<html data-remote="true" '+(restricted?'data-private-gpu="true" ':'')):page
+      const provider=restricted?'data-private-gpu="true" ':remote==='cloudflare'?'data-cloudflare="true" ':''
+      const shell=remote?page.replace('<html ','<html data-remote="true" '+provider):page
       res.end(owner?shell.replace('data-theme="oled"','data-theme="'+theme()+'"'):page)
     }else if(files.has(url)){
       res.writeHead(200,{'Content-Type':types[url.split('.').pop()]+'; charset=utf-8'})

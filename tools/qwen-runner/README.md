@@ -198,6 +198,16 @@ Use `tailscale status` and `tailscale serve status` for diagnostics.
 The automated suite simulates Serve headers and checks the browser flow with
 a temporary store. Test the exact URL from another device before leaving home.
 
+### Personal access through Cloudflare
+
+[Setup and troubleshooting](CLOUDFLARE.md) cover a separate hostname,
+a locally managed tunnel and the Access application. Run
+`make kepos-public-check` to check files, the sign-in redirect and team keys.
+`make kepos-public` runs the connector in the foreground. Each request must
+have a signed Access application token for the configured team, audience
+and owner email. The terminal pairing code is also required. HTTPS ends at
+Cloudflare. The Mac still runs the models and stores the history.
+
 ### Guest access
 
 In Kepos, open **Гостевой доступ**, choose a local model and create a 30-minute

@@ -1,3 +1,4 @@
+import { viaCloudflare } from '../api/access'
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
@@ -250,7 +251,9 @@ export const History = memo(function History({
         )}
         <p>
           {lock
-            ? 'Домашний Mac · Tailscale'
+            ? viaCloudflare()
+              ? 'Домашний Mac · Cloudflare Access'
+              : 'Домашний Mac · Tailscale'
             : invite
               ? 'На этом Mac'
               : persistent

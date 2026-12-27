@@ -17,6 +17,7 @@ const base =
   'Разберём **пример** обмена. Контроллер посылает запрос устройству с адресом `17`. В ответ устройство возвращает значение регистра. Для проверки сравним два случая и разберём условия.\n\n'
 const answer = base.repeat(5) + '| Режим | Данные |\n|---|---|\n| A | 12 |\n| B | 25 |'
 
+/** @param {boolean | 'cloudflare'} [personal] */
 export async function start(personal = false) {
   const access = personal
     ? personalAccess({
@@ -26,6 +27,10 @@ export async function start(personal = false) {
         origin: 'https://home.example.ts.net:8787',
       })
     : null
+  if (personal === 'cloudflare') {
+    access.provider = 'cloudflare'
+    access.accepts = (req) => req.headers.cookie === 'CF_Authorization=fixture'
+  }
   const dir = mkdtempSync(join(tmpdir(), 'kepos-ui-'))
   const calls = [],
     releases = []

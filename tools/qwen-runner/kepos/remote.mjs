@@ -24,11 +24,27 @@ export function remoteConfig(status,existing){
   return {login,scheme,host:name+':'+port,origin:scheme+'://'+name+':'+port}
 }
 
-export function personalAccess(config,now=Date.now){
+export function pairing(now=Date.now){
   const code=Array.from({length:3},()=>String(randomInt(10000)).padStart(4,'0')).join('')
   let failures=0,retryAt=0
   return {
-    ...config,code,
+    code,
+    pair(value){
+      const time=now()
+      if(time<retryAt)return 429
+      if(typeof value==='string'&&/^\d{12}$/.test(value)&&timingSafeEqual(Buffer.from(value),Buffer.from(code))){
+        failures=0
+        return 200
+      }
+      if(++failures>=5){retryAt=time+60000;failures=0}
+      return 403
+    }
+  }
+}
+
+export function personalAccess(config,now=Date.now){
+  return {
+    ...config,...pairing(now),
     accepts(req){
       const h=req.headers
       // Serve can omit X-Forwarded-Proto for plain HTTP. In that case
@@ -40,16 +56,6 @@ export function personalAccess(config,now=Date.now){
         h['tailscale-funnel-request']===undefined&&h['tailscale-user-login']===config.login&&
         h['x-forwarded-host']===config.host&&protocolMatches
     },
-    pair(value){
-      const time=now()
-      if(time<retryAt)return 429
-      if(typeof value==='string'&&/^\d{12}$/.test(value)&&timingSafeEqual(Buffer.from(value),Buffer.from(code))){
-        failures=0
-        return 200
-      }
-      if(++failures>=5){retryAt=time+60000;failures=0}
-      return 403
-    }
   }
 }
 

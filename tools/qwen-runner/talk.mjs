@@ -21,6 +21,7 @@ import {inviteGuest} from './guest.mjs'
 
 import {webAssets} from './kepos/assets.mjs'
 import {personalAccess,readRemoteConfig,runRemote} from './kepos/remote.mjs'
+import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudflare.mjs'
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
@@ -41,12 +42,13 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-    let trusted
+    let trusted=false
     try{trusted=remote?await remote.accepts(req):'http://'+req.headers.host===address()}
     catch{return send(403,{})}
+    if(res.destroyed)return
     if(!trusted)return send(403,{})
     if(req.method==='GET'&&diagram(req.url,address(),res))return
-    if(req.method==='GET'&&assets(req.url,res,!!remote,remote?.restricted))return
+    if(req.method==='GET'&&assets(req.url,res,remote?.provider??!!remote,remote?.restricted))return
     if(req.method!=='POST'||req.headers.origin!==address())return send(403,{})
     if(remote&&req.url==='/pair'){
       try{
@@ -122,7 +124,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const base=join(homedir(),'Library/Application Support/QwenRunner')
   const personal=process.argv.includes('--remote')
   let remote=null
-  if(personal){
+  const cloud=process.argv.includes('--public')
+  if(cloud){
+    try{remote=cloudflareAccess(await prepareCloudflare())}
+    catch(error){console.error(error.message);process.exit(1)}
+  }else if(personal){
     try{remote=personalAccess(readRemoteConfig())}
     catch(error){console.error(error.message);process.exit(1)}
   }
@@ -142,7 +148,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const open=target=>spawn('/usr/bin/open',[startURL(target)],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   if(remote){
-    try{await runRemote(app,remote)}
+    try{await (cloud?runCloudflare:runRemote)(app,remote)}
     catch(error){console.error(error.message);process.exitCode=1}
   }else{
     let port

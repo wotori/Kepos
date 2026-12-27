@@ -1,3 +1,4 @@
+import { ownerCredentials } from './access'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {
   constructor(
@@ -17,7 +18,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
       response = await fetch(path, {
         method: 'POST',
         headers: { [header]: token, 'Content-Type': 'application/json' },
-        credentials: 'omit',
+        credentials: header === 'X-Session' ? ownerCredentials() : 'omit',
         redirect: 'error',
         body: JSON.stringify(data),
         signal,

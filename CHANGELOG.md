@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.0 — 2026-12-27
+
+- Added optional [Cloudflare Access for the Mac owner chat](tools/qwen-runner/CLOUDFLARE.md). Set up a dedicated hostname with `make kepos-public-setup`, verify the sign-in redirect and team keys with `make kepos-public-check`, then run `make kepos-public` in the foreground.
+- Require a signed owner identity on every request and the existing 12-digit pairing step. The browser sends same-origin Access cookies only in this mode. The local and Tailscale launchers remain separate.
+- Verified local signing and pairing fixtures, browser session behavior and routing rules with cloudflared. End-to-end verification with a live Access application and phone is pending.
+
 ## 0.64.0 — 2026-12-27
 
 - Added the optional [Ekza GPU adapter](README.md#ekza-gpu) for the personal Kepos web client on Linux. Pair a phone through Tailscale and use a local Gemma 4 26B host. Saved conversations live in a separate library on the host. Temporary chat stays out of that library.

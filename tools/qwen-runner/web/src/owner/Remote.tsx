@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ownerCredentials, viaCloudflare } from '../api/access'
 
 const privateGpu = document.documentElement.dataset.privateGpu === 'true'
 const storage = 'kepos.remote'
@@ -31,7 +32,7 @@ export function OwnerSession({
     wait(true)
     void fetch('/session', {
       method: 'POST',
-      credentials: 'omit',
+      credentials: ownerCredentials(),
       redirect: 'error',
       headers: { 'X-Session': prior },
     })
@@ -71,7 +72,7 @@ export function OwnerSession({
     try {
       const response = await fetch('/pair', {
         method: 'POST',
-        credentials: 'omit',
+        credentials: ownerCredentials(),
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),
@@ -82,7 +83,7 @@ export function OwnerSession({
             ? privateGpu
               ? 'Запросите новый код на компьютере.'
               : 'Слишком много попыток. Подождите минуту.'
-            : 'Проверьте код и учётную запись Tailscale.',
+            : 'Проверьте код и учётную запись ' + (viaCloudflare() ? 'Cloudflare Access.' : 'Tailscale.'),
         )
         return
       }
@@ -91,7 +92,11 @@ export function OwnerSession({
       sessionStorage.setItem(storageKey, session.token)
       unlock(session.token)
     } catch {
-      report('Проверьте подключение к Tailscale и домашнему компьютеру.')
+      report(
+        viaCloudflare()
+          ? 'Обновите страницу для входа через Cloudflare Access.'
+          : 'Проверьте подключение к Tailscale и домашнему компьютеру.',
+      )
     } finally {
       wait(false)
     }
@@ -109,9 +114,11 @@ export function OwnerSession({
           <span className="wordmark">Kepos</span>
         </div>
         <h1>Вход на домашний компьютер</h1>
+        {viaCloudflare() && <p>Cloudflare Access · учётная запись подтверждена</p>}
         {privateGpu ? (
           <p>
-            Ekza GPU · На компьютере выполните <code>node ekza-gpu.mjs --code</code> в папке загрузки. Код действует пять минут.
+            Ekza GPU · На компьютере выполните <code>node ekza-gpu.mjs --code</code> в папке загрузки. Код
+            действует пять минут.
           </p>
         ) : (
           <p>Введите 12 цифр из окна терминала, в котором запущен Kepos.</p>

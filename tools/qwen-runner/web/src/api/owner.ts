@@ -1,6 +1,7 @@
 import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
+import { viaCloudflare } from './access'
 import { transport } from './transport'
 export type BranchCut = { branches: string[]; questions: number }
 export type Target = { id: string; branch: string }
@@ -120,7 +121,9 @@ export type Routes = {
 }
 export function ownerApi(token: string, remote = false) {
   const reopen = remote
-    ? 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
+    ? viaCloudflare()
+      ? 'Обновите вкладку для входа в Cloudflare Access. После перезапуска Kepos потребуется новый код.'
+      : 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
     : 'Снова откройте Kepos через Plasma или командой make kepos.'
   const request = transport(
     'X-Session',
