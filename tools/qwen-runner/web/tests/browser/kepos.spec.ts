@@ -2848,3 +2848,52 @@ test('settings select the exact GGUF and the temporary picker keeps its own sele
   await expect(page.locator('#model')).toHaveValue('ollama:local')
   expect(app.count()).toBe(0)
 })
+
+test('copy an individual code block while streaming and after saving without changing quote offsets', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.copied = value
+        },
+      },
+    }),
+  )
+  await ask(page, 'Поток')
+  await expect(page.locator('.answer [data-at=pending]')).toHaveCount(1)
+  const first = 'def hello():\n    print("Привет")  '
+  const second = '\t<main>пример</main>\n\n  текст'
+  app.chunk('До\n```python\n' + first)
+  const buttons = page.locator('.answer .copy-code')
+  await expect(buttons.first()).toHaveAccessibleName('Скопировать код')
+  await buttons.first().click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', first)
+  await expect(buttons.first()).toHaveAttribute('data-copied', 'true')
+  app.chunk('\n```\nМежду\n```\n' + second + '\n```\nПосле')
+  app.end()
+  await saved(page)
+  await expect(buttons).toHaveCount(2)
+  const content = page.locator('.answer .content')
+  const original = await content.textContent()
+  expect(original).toBe('До\n' + first.trimEnd() + '\nМежду\n' + second + '\nПосле')
+  await buttons.last().click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', second)
+  expect(await content.textContent()).toBe(original)
+  await buttons.first().click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', first)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await buttons.last().click()
+  const manual = page.getByLabel('Код из блока')
+  await expect(manual).toHaveValue(second)
+  expect(
+    await manual.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  ).toBe(second)
+  expect(await content.textContent()).toBe(original)
+  await page.keyboard.press('Escape')
+  await expect(manual).toHaveCount(0)
+})

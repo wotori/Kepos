@@ -596,7 +596,43 @@ th {
   }
 }
 
-.copy-answer {
+.code-block {
+  margin: 6px 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+.code-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 6px 2px 16px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+.code-tools::before {
+  content: attr(data-language);
+  color: var(--dim);
+  font: 12px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.code-block pre {
+  margin: 0;
+  border: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  font: 14px/1.5 var(--mono);
+  white-space: pre;
+}
+.copy-code::after {
+  content: attr(data-caption);
+}
+.copy-answer,
+.copy-code {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -608,6 +644,13 @@ th {
   font-size: 13px;
   user-select: none;
 }
+.copy-code {
+  margin: 0;
+  flex: none;
+  min-height: 34px;
+}
+.copy-code:hover,
+.copy-code[data-copied],
 .copy-answer:hover,
 .copy-answer[data-copied] {
   color: var(--accent);

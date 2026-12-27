@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.73.0 — 2026-12-27
+
+- Copy a single code block directly from an answer, including while it streams. The button preserves indentation and omits the surrounding Markdown. When clipboard access is unavailable, Kepos selects the code for manual copying.
+
 ## 0.72.0 — 2026-12-27
 
 - Choose a configured GGUF, Qwen with its configured LoRA, or an installed Ollama model in one desktop picker. A manual selection takes precedence over conversation history in the open tab.

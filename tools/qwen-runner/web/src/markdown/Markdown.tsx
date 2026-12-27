@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { parse, tableAt, type Part, type Blocks } from './parser'
+import { CodeBlock } from './CodeBlock'
 import { Formula, inline } from './Inline'
 import type { Answer } from '../state/answer'
 
@@ -80,7 +81,10 @@ const Block = memo(function Block({ part }: { part: Part }) {
       </button>
     )
   if (type === 'mermaid' && visuals) return <>{visuals.diagram(value.trimEnd())}</>
-  return <pre>{value.trimEnd()}</pre>
+  if (part.language === undefined || !value) return <pre>{value.trimEnd()}</pre>
+  // Drop only the line break separating the closing fence from its contents.
+  const source = part.end === undefined ? value : value.replace(/\n$/, '')
+  return <CodeBlock source={source} language={part.language} />
 })
 
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {

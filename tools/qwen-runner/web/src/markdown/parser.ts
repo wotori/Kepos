@@ -38,6 +38,7 @@ export type Part = {
   value: string
   end?: number
   live?: boolean
+  language?: string
 }
 // A blank line outside a block or a closing fence seals a prefix. The last
 // paragraph stays editable: the following line may turn it into a table.
@@ -58,19 +59,20 @@ export function* markdownParts(text: string, live: boolean): Generator<Part> {
     const to = from ? text.indexOf(close, from) : -1
     if (to < 0 && !live && (!fence || !from)) continue
     if (match.index > start) yield { type: 'prose', value: text.slice(start, match.index) }
+    const lang = fence ? text.slice(markers.lastIndex, from).trim().toLowerCase() : 'math'
+    const language = fence ? lang.split(/\s+/, 1)[0].slice(0, 40) : undefined
     if (to < 0) {
       // Keep unfinished code and display math inert, including plot/Mermaid.
-      yield { type: 'pre', value: from ? text.slice(from) : '' }
+      yield { type: 'pre', value: from ? text.slice(from) : '', language }
       return
     }
-    const lang = fence ? text.slice(markers.lastIndex, from).trim().toLowerCase() : 'math'
     const type = ['tex', 'math', 'latex'].includes(lang)
       ? 'math'
       : lang === 'plot' || lang === 'mermaid'
         ? lang
         : 'pre'
     start = markers.lastIndex = to + close.length
-    yield { type, value: text.slice(from, to), end: start }
+    yield { type, value: text.slice(from, to), end: start, language }
   }
   if (start < text.length) yield { type: 'prose', value: text.slice(start), live }
 }

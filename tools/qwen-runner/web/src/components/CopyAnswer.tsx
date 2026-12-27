@@ -1,34 +1,46 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Modal } from './Modal'
 
 export function CopyAnswer({ text }: { text: string }) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
+  return <CopyButton text={text} code={false} />
+}
+
+export function CopyCode({ text }: { text: string }) {
+  return <CopyButton text={text} code />
+}
+
+function CopyButton({ text, code }: { text: string; code: boolean }) {
+  const [status, setStatus] = useState<{ mode: 'copied' | 'manual'; text: string }>()
   useEffect(() => {
-    if (status !== 'copied') return
-    const timer = window.setTimeout(() => setStatus('idle'), 1800)
+    if (status?.mode !== 'copied') return
+    const timer = window.setTimeout(() => setStatus(undefined), 1800)
     return () => clearTimeout(timer)
   }, [status])
 
   async function copy() {
     try {
-      // Use the original Markdown. Rendered math and diagrams can duplicate or omit text.
+      // Use the source snapshot at click time, even while the answer is streaming.
       await navigator.clipboard.writeText(text)
-      setStatus('copied')
+      setStatus({ mode: 'copied', text })
     } catch {
       // A guest on LAN HTTP may have no Clipboard API at all.
-      setStatus('manual')
+      setStatus({ mode: 'manual', text })
     }
   }
 
-  const copied = status === 'copied'
+  const copied = status?.mode === 'copied' && status.text === text
+  const label = code ? 'Скопировать код' : 'Скопировать весь ответ'
+  const caption = copied ? 'Скопировано' : 'Копировать'
   return (
     <>
       <button
         type="button"
-        className="copy-answer"
+        className={code ? 'copy-code' : 'copy-answer'}
+        data-caption={code ? caption : undefined}
         data-copied={copied || undefined}
-        title="Скопировать весь ответ в Markdown"
-        aria-label="Скопировать весь ответ"
+        title={code ? label : 'Скопировать весь ответ в Markdown'}
+        aria-label={code && copied ? 'Код скопирован' : label}
         onClick={copy}
       >
         <svg
@@ -51,23 +63,29 @@ export function CopyAnswer({ text }: { text: string }) {
             </>
           )}
         </svg>
-        <span aria-live="polite">{copied ? 'Скопировано' : 'Копировать'}</span>
+        {!code && <span aria-live="polite">{caption}</span>}
       </button>
-      {status === 'manual' && (
-        <Modal id="manualAnswer" title="Скопировать ответ" close={() => setStatus('idle')}>
-          <p>
-            Браузер не разрешил автоматическое копирование. Нажмите ⌘C или Ctrl+C либо выберите «Копировать» в
-            меню выделения.
-          </p>
-          <textarea
-            aria-label="Весь ответ в Markdown"
-            data-focus
-            readOnly
-            value={text}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </Modal>
-      )}
+      {status?.mode === 'manual' &&
+        createPortal(
+          <Modal
+            id="manualAnswer"
+            title={code ? label : 'Скопировать ответ'}
+            close={() => setStatus(undefined)}
+          >
+            <p>
+              Браузер не разрешил автоматическое копирование. Нажмите ⌘C или Ctrl+C либо выберите «Копировать»
+              в меню выделения.
+            </p>
+            <textarea
+              aria-label={code ? 'Код из блока' : 'Весь ответ в Markdown'}
+              data-focus
+              readOnly
+              value={status.text}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </Modal>,
+          document.body,
+        )}
     </>
   )
 }

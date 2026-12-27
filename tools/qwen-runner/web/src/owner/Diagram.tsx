@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
+import { CodeBlock } from '../markdown/CodeBlock'
+
 // Sandboxed diagrams have an opaque origin. Only the specific child window
 // can request its own source. The frame never receives a session credential.
 export function Diagram({ source }: { source: string }) {
@@ -37,7 +39,7 @@ export function Diagram({ source }: { source: string }) {
       )}
       <details open={failed}>
         <summary>Mermaid · {failed ? 'показан исходный текст' : 'исходный текст'}</summary>
-        <pre>{source}</pre>
+        <CodeBlock source={source} language="mermaid" />
       </details>
     </>
   )
