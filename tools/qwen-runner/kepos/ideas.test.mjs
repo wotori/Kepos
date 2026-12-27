@@ -117,3 +117,19 @@ test('new foreground question cancels resident automatic extraction without stor
   assert.equal((await active).status,409)
   assert.equal(chats.edit('/read',{id}).turns[0].ideas,undefined)
 })
+
+test('an empty result survives a model switch and automatic retries without another generation',async t=>{
+  let calls=0
+  const {post,request,rows}=await setup(t,async(model,messages,signal,emit)=>{
+    calls++
+    emit('[]')
+  })
+  assert.deepEqual(await (await post('/ideas',request)).json(),{ideas:[]})
+  rows.push({id:'llama'})
+  for(const auto of [false,true]){
+    const retry=await post('/ideas',{...request,model:'ollama:other',auto})
+    assert.equal(retry.status,200)
+    assert.deepEqual(await retry.json(),{ideas:[]})
+  }
+  assert.equal(calls,1)
+})

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.1 — 2026-12-27
+
+- Show extraction progress for the conversation and the selected scope. Completed answers, including those with zero ideas, show a disabled **Готово ✓**. **Продолжить** processes only outstanding replies.
+
 ## 0.47.0 — 2026-12-27
 
 - Run **Рефлексия** explicitly on a conversation to group related questions into named topics using the selected model. Switch between the original and the saved topic view in the diagram, 3D tree and garden. Real forks, model context and portable exports remain unchanged.

@@ -42,18 +42,23 @@ export function ExtractIdeas({
     },
     [],
   )
-  const pending = graph.turns.filter(
-    (t) =>
-      !t.analyzed &&
-      (scope === 'all' || (scope === 'one' ? t.id === selected.id : t.branch === selected.branch)),
+  // The collapsed control summarizes the whole chat. The panel below
+  // counts only the chosen scope, including completed empty extractions.
+  const totalDone = graph.turns.filter((t) => t.analyzed).length
+  const target = scope === 'one' ? selected.id : scope === 'branch' ? selected.branch : 'all'
+  const answers = graph.turns.filter(
+    (t) => scope === 'all' || (scope === 'one' ? t.id === target : t.branch === target),
   )
+  const pending = answers.filter((t) => !t.analyzed)
+  const done = answers.length - pending.length
+  const saved = answers.reduce((n, t) => n + (t.ideas?.filter((i) => i.kind === 'model').length ?? 0), 0)
+  useEffect(() => report(''), [target, scope])
   async function run() {
     if (!model || !pending.length || task.current || occupied) return
     const controller = new AbortController()
     task.current = controller
     setExtracting(true)
     let complete = 0
-    let count = 0
     report('')
     try {
       for (const turn of pending) {
@@ -63,9 +68,7 @@ export function ExtractIdeas({
         controller.signal.throwIfAborted()
         save(turn.id, ideas)
         complete++
-        count += ideas.length
       }
-      report(count ? 'Добавлено тезисов · ' + count : 'Новых тезисов нет.')
     } catch (error) {
       if (!task.current) return
       const message = controller.signal.aborted
@@ -73,7 +76,7 @@ export function ExtractIdeas({
         : error instanceof RequestError && error.status === 409
           ? 'Модель занята. Повторите после завершения ответа или гостевого сеанса.'
           : describe(error)
-      report(message + (complete ? ' Обработано · ' + complete : ''))
+      report(message)
     } finally {
       if (task.current === controller) {
         task.current = undefined
@@ -85,7 +88,13 @@ export function ExtractIdeas({
   return (
     <div className="idea-controls">
       <button className="idea-toggle" aria-expanded={open} onClick={() => show(!open)}>
-        <span>Извлечь тезисы</span>
+        <span>
+          {totalDone === graph.turns.length
+            ? 'Тезисы · готово ✓'
+            : totalDone
+              ? 'Тезисы · ' + totalDone + ' из ' + graph.turns.length
+              : 'Извлечь тезисы'}
+        </span>
         <span>{progress || (occupied ? 'Занято' : open ? '−' : '＋')}</span>
       </button>
       {open && (
@@ -95,10 +104,7 @@ export function ExtractIdeas({
               aria-label="Из каких ответов извлечь тезисы"
               value={scope}
               disabled={!!progress}
-              onChange={(e) => {
-                choose(e.target.value)
-                report('')
-              }}
+              onChange={(e) => choose(e.target.value)}
             >
               <option value="one">Этот ответ</option>
               <option value="branch">Ветка · {selected.title}</option>
@@ -112,21 +118,35 @@ export function ExtractIdeas({
                 disabled={!model || occupied || !pending.length}
                 onClick={() => void run()}
               >
-                Начать · {pending.length}
+                {!answers.length
+                  ? 'Нет ответов'
+                  : !pending.length
+                    ? 'Готово ✓'
+                    : (done ? 'Продолжить · ' : 'Начать · ') + pending.length}
               </button>
             )}
           </div>
           <p role="status">
-            {progress
-              ? 'Ответ ' + progress + '. Закрытие карты остановит разбор.'
-              : message ||
-                (!model
-                  ? 'Выберите модель в чате.'
-                  : pending.length
-                    ? 'Модель ' +
-                      model +
-                      ' получит до 8 000 знаков из каждого ещё не обработанного ответа. Заметки останутся у вас.'
-                    : 'В этом разделе нет необработанных ответов.')}
+            {progress ? (
+              'Ответ ' + progress + '. Закрытие карты остановит разбор.'
+            ) : !answers.length ? (
+              'В этой ветке пока нет ответов.'
+            ) : (
+              <>
+                {done > 0 && (
+                  <>
+                    Обработано {done} из {answers.length}. Тезисов {saved}.{' '}
+                  </>
+                )}
+                {!pending.length
+                  ? 'Повторный разбор не нужен.'
+                  : message ||
+                    (!model
+                      ? 'Выберите модель в чате.'
+                      : model +
+                        ' получит до 8 000 знаков только из необработанных ответов. Заметки останутся у вас.')}
+              </>
+            )}
           </p>
           {auto !== undefined && (
             <label>
