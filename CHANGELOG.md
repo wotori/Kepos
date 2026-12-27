@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.1 — 2026-12-27
+
+- The duration under an answer expands into a compact monospace readout for generation, energy and CPU measurements. A segmented bar shows reported CPU load. Expand the source line for measurement details and accuracy notes.
+
 ## 0.79.0 — 2026-12-27
 
 - Thoughts now offer the seven rainbow colours plus mint and pink. The text uses the chosen colour over a lighter tint, with room below the letters for a continuous underline.

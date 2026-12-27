@@ -2700,6 +2700,77 @@ test('power modes cap new answers, show live readings and persist per-turn total
   expect(await page.locator('#bar').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 })
 
+test('compact telemetry keeps scope, readings and optional explanations legible on small screens', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(3)
+  const chat = app.read(id)
+  chat.turns[0].energy = {
+    mode: 'balanced',
+    seconds: 12.4,
+    samples: 13,
+    source: 'battery',
+    wh: 0.05167,
+    watts: 15,
+    tokens: 124,
+    cpuPct: 39.5,
+    tempC: 55,
+    threads: 4,
+    batteryPct: 0.0833,
+  }
+  chat.turns[1].energy = {
+    mode: 'fast',
+    seconds: 1.5,
+    samples: 2,
+    source: 'package',
+    wh: 0.01,
+    cpuPct: 0,
+    threads: 1,
+  }
+  chat.turns[2].energy = { mode: 'standard', seconds: 62, samples: 0, tokens: 0 }
+  app.save(chat)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  const panels = page.locator('.answer-energy')
+  const system = panels.first()
+  await system.locator('button').click()
+  await expect(system.locator('summary')).toHaveText('Весь компьютер · 13 замеров')
+  await expect(system.locator('dl')).toContainText('124 токена')
+  await expect(system.locator('dl')).toContainText('0,0833 % заряда')
+  await expect(system.locator('.cpu-load')).toContainText('39,5 %')
+  await expect(system.locator('p')).toBeHidden()
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    const size = await system.evaluate((el) => ({
+      height: el.clientHeight,
+      overflow: el.scrollWidth - el.clientWidth,
+    }))
+    expect(size.overflow).toBeLessThanOrEqual(1)
+    expect(size.height).toBeLessThan(190)
+  }
+  await system.locator('summary').press('Enter')
+  await expect(system.locator('p')).toBeVisible()
+  await expect(system.locator('p')).toContainText('от полной ёмкости батареи')
+  await expect(system.locator('p')).toContainText('время обработки запроса')
+  const cpu = panels.nth(1)
+  await cpu.locator('button').click()
+  await expect(cpu.locator('summary')).toContainText('Только CPU · 2 замера')
+  await expect(cpu.locator('.cpu-load')).toContainText('0 %')
+  await expect(cpu.locator('dl')).toContainText('1 поток')
+  await cpu.locator('summary').click()
+  await expect(cpu.locator('p')).toContainText('Intel RAPL')
+  await expect(cpu.locator('p')).toContainText('погрешность выше')
+  const missing = panels.last()
+  await expect(missing.locator('button')).toHaveText('1 мин 2 с')
+  await missing.locator('button').click()
+  await expect(missing.locator('dl')).toContainText('Нет данных о расходе')
+  await expect(missing.locator('dl')).not.toContainText('ток/с')
+  await expect(missing.locator('.cpu-load')).toHaveCount(0)
+  await missing.locator('summary').click()
+  await expect(missing.locator('p')).toContainText('Нет надёжных показаний')
+})
+
 test('history exports the selected inactive chat and keeps import available in an empty library', async ({
   page,
   app,
