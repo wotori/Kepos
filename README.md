@@ -30,6 +30,8 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 ## Ekza GPU
 
+Open [Kepos](https://kepos.ekza.io/), sign in with Ekza and select an online computer enrolled for your account. The personal host keeps the conversation library on that computer. Use the temporary chat to exclude a conversation from its history. This mode does not require Tailscale or SSH on the phone. The following instructions cover the separate Tailscale option.
+
 Use Kepos from a phone with a personal Linux host. Put both devices on the same personal Tailscale account with MagicDNS. On the host use Node.js 22.13+ and a loopback Ollama instance with cloud access disabled. Install the Ekza build of `gemma4:26b-a4b-it-q4_K_M`. Build this checkout with `make kepos-build` and download [ekza-gpu.mjs](https://space.ekza.io/ekza-gpu.mjs) from [Ekza Space](https://space.ekza.io/space/1#compute-guide).
 
 ```sh

@@ -1,3 +1,4 @@
+import { ekzaTransport } from './access'
 import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
@@ -120,11 +121,13 @@ export type Routes = {
   '/guest': [{ action: 'status' | 'open' | 'close'; model?: string }, Invitation]
 }
 export function ownerApi(token: string, remote = false) {
-  const reopen = remote
-    ? viaCloudflare()
-      ? 'Обновите вкладку для входа в Cloudflare Access. После перезапуска Kepos потребуется новый код.'
-      : 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
-    : 'Снова откройте Kepos через Plasma или командой make kepos.'
+  const reopen = ekzaTransport()
+    ? 'Проверьте доступность компьютера и откройте Kepos заново.'
+    : remote
+      ? viaCloudflare()
+        ? 'Обновите вкладку для входа в Cloudflare Access. После перезапуска Kepos потребуется новый код.'
+        : 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
+      : 'Снова откройте Kepos через Plasma или командой make kepos.'
   const request = transport(
     'X-Session',
     {

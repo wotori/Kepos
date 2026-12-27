@@ -1,4 +1,4 @@
-import { viaCloudflare } from '../api/access'
+import { viaCloudflare, ekzaTransport } from '../api/access'
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
@@ -240,7 +240,7 @@ export const History = memo(function History({
       <footer>
         {lock ? (
           <button id="remoteLock" onClick={lock}>
-            Заблокировать вкладку
+            {ekzaTransport() ? 'К моим компьютерам' : 'Заблокировать вкладку'}
           </button>
         ) : (
           invite && (
@@ -251,9 +251,11 @@ export const History = memo(function History({
         )}
         <p>
           {lock
-            ? viaCloudflare()
-              ? 'Домашний Mac · Cloudflare Access'
-              : 'Домашний Mac · Tailscale'
+            ? ekzaTransport()
+              ? 'Личный GPU · Ekza'
+              : viaCloudflare()
+                ? 'Домашний Mac · Cloudflare Access'
+                : 'Домашний Mac · Tailscale'
             : invite
               ? 'На этом Mac'
               : persistent

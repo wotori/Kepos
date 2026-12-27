@@ -31,6 +31,7 @@ import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
 import { useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
+import { ekzaTransport } from '../api/access'
 import { OwnerSession, lockRemote } from './Remote'
 import { TemporaryChat } from './TemporaryChat'
 import { Sharing } from './Sharing'
@@ -206,7 +207,7 @@ function Kepos({ credential }: { credential: string }) {
         }
         threads={threads}
         {...{ chats, projects, hide, guest, invite, busy: working, actions, open }}
-        lock={remote ? lockRemote : undefined}
+        lock={ekzaTransport()?.leave ?? (remote ? lockRemote : undefined)}
         id={chat.id}
         branch={chat.branch}
       />
@@ -386,7 +387,11 @@ function Kepos({ credential }: { credential: string }) {
   )
 }
 createRoot(document.getElementById('root')!).render(
-  <OwnerSession remote={remote} launch={launch}>
-    {(key) => <Kepos credential={key} />}
-  </OwnerSession>,
+  ekzaTransport() ? (
+    <Kepos credential="" />
+  ) : (
+    <OwnerSession remote={remote} launch={launch}>
+      {(key) => <Kepos credential={key} />}
+    </OwnerSession>
+  ),
 )

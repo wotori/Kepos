@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.66.0 — 2026-12-27
+
+- Added an opt-in Ekza connection to the Kepos owner editor. At [Kepos](https://kepos.ekza.io/) a signed-in owner can select an enrolled computer and use the existing history and tree tools. The editor no longer needs a terminal pairing code in this mode.
+- Ordinary local sessions, guest links, Tailscale and Cloudflare keep their own access paths. The online connector and machine enrollment are managed by Ekza Space. Tested with a mobile browser viewport, a test identity and real local inference. Physical phone sign-in remains unverified.
+
 ## 0.65.0 — 2026-12-27
 
 - Added optional [Cloudflare Access for the Mac owner chat](tools/qwen-runner/CLOUDFLARE.md). Set up a dedicated hostname with `make kepos-public-setup`, verify the sign-in redirect and team keys with `make kepos-public-check`, then run `make kepos-public` in the foreground.

@@ -1,4 +1,4 @@
-import { ownerCredentials } from './access'
+import { ownerCredentials, ekzaTransport } from './access'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {
   constructor(
@@ -15,14 +15,17 @@ export function transport(header: string, errors: Record<number, string>, offlin
   return async (path: string, token: string, data: object = {}, signal?: AbortSignal) => {
     let response: Response
     try {
-      response = await fetch(path, {
-        method: 'POST',
-        headers: { [header]: token, 'Content-Type': 'application/json' },
-        credentials: header === 'X-Session' ? ownerCredentials() : 'omit',
-        redirect: 'error',
-        body: JSON.stringify(data),
-        signal,
-      })
+      const ekza = header === 'X-Session' ? ekzaTransport() : undefined
+      response = ekza
+        ? await ekza.request(path, data, signal)
+        : await fetch(path, {
+            method: 'POST',
+            headers: { [header]: token, 'Content-Type': 'application/json' },
+            credentials: header === 'X-Session' ? ownerCredentials() : 'omit',
+            redirect: 'error',
+            body: JSON.stringify(data),
+            signal,
+          })
     } catch {
       if (signal?.aborted) throw signal.reason
       throw new RequestError(0, offline)
