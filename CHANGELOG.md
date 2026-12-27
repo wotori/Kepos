@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.0 — 2026-12-27
+
+- Choose the reply style with a four-position slider and edit the token limit independently in the owner, guest and standalone web clients. Changing the style or clearing the field restores its default. Guest ceilings still apply and queued questions retain their original settings.
+
 ## 0.49.0 — 2026-12-27
 
 - Share a tree with its saved ideas, citations, topic groups and 3D layout through the opt-in `kepos.tree/v2` file. Both Kepos clients preview the file and import an independent conversation without calling a model. The default v1 export remains compatible with earlier clients. Neither format includes personal notes.

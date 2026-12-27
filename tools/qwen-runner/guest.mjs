@@ -50,6 +50,7 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
   if((!ollama&&!(model==='llama'&&chosen))||!(await models()).some(m=>m.id===model))
     throw Error('Выберите доступную локальную модель.')
   const name=ollama?model.slice(7):'llama.cpp'
+  const ceiling=defaultChatTokens(model)
   const label=ollama?'Ollama · '+name:name
   const ready=state=>ollama?
     state.ollama==='online'&&(state.rows.some(r=>r.id===model)||(!state.rows.length&&state.processes&&state.llama==='offline')):
@@ -76,10 +77,10 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
       invitation=code=''
       peer=ip
       session=token()
-      return send(200,{session,label,expires})
+      return send(200,{session,label,expires,ceiling})
     }
     if(!session||key!==session||ip!==peer)return send(403)
-    if(req.url==='/state')return send(200,{label,expires,turns})
+    if(req.url==='/state')return send(200,{label,expires,turns,ceiling})
     if(req.url!=='/send'&&req.url!=='/clear')return send(403)
     if(busy||ownerBusy())return send(409)
     if(req.url==='/clear'){turns.length=0;return send(200)}
@@ -89,7 +90,6 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
          Object.keys(data).some(key=>key!=='question'&&key!=='replyLength'))return send(400)
       const question=data.question.trim()
       const {system,maxTokens}=replySettings(question,data.replyLength)
-      const ceiling=defaultChatTokens(model)
       if(busy||ownerBusy())return send(409)
       if(closed||res.destroyed||Date.now()>=expires)return send(403)
       busy=true

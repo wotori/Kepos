@@ -142,7 +142,8 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     save(chat)
     return view(chat,target)
   }
-  function begin({id,branch='root',model,question,replyLength='auto'}){
+  /** @param {{id?:string,branch?:string,model:string,question:string,replyLength?:import('./prompt.mjs').ReplyLength}} data */
+  function begin({id,branch='root',model,question,replyLength}){
     const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')

@@ -2,7 +2,7 @@ import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { transport } from '../api/transport'
 
 export type Pair = { question: string; answer: string }
-export type Session = { label: string; expires: number; turns: Pair[] }
+export type Session = { ceiling: number; label: string; expires: number; turns: Pair[] }
 
 const post = transport(
   'X-Guest',
@@ -29,7 +29,7 @@ export function guestClient() {
         sessionStorage.setItem('guest', token)
         invitation = ''
       }
-      return { label: state.label, expires: state.expires, turns: state.turns ?? [] }
+      return { ceiling: state.ceiling, label: state.label, expires: state.expires, turns: state.turns ?? [] }
     },
     send: (question: string, replyLength: ReplyLength, signal: AbortSignal) =>
       post('/send', token, { question, replyLength }, signal),

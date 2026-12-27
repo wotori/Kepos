@@ -1,9 +1,7 @@
-import { replyLengths, type ReplyLength } from '../../../kepos/prompt.mjs'
+import { ReplyControl, type ReplyProps } from './ReplyControl'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
-type Props = {
-  replyLength: ReplyLength
-  setReplyLength: (length: ReplyLength) => void
+type Props = ReplyProps & {
   value: string
   change: (text: string) => void
   busy: boolean
@@ -20,6 +18,8 @@ type Props = {
 export function Composer({
   replyLength,
   setReplyLength,
+  autoTokens,
+  tokenCeiling,
   value,
   change,
   busy,
@@ -74,22 +74,7 @@ export function Composer({
           />
           <div id="bar">
             <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
-            <label className="reply-length">
-              <span>Ответ</span>
-              <select
-                aria-label="Длина ответа"
-                disabled={disabled}
-                value={replyLength}
-                title={'Длина ответа · ' + replyLengths[replyLength].hint}
-                onChange={(event) => setReplyLength(event.target.value as ReplyLength)}
-              >
-                {Object.entries(replyLengths).map(([key, profile]) => (
-                  <option key={key} value={key}>
-                    {profile.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ReplyControl {...{ replyLength, setReplyLength, autoTokens, tokenCeiling, disabled }} />
             <button id="send" disabled={disabled} className={busy ? 'stop' : ''}>
               {queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь ↑' : 'Отправить ↑'}
             </button>

@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { createRoot } from 'react-dom/client'
+import { defaultChatTokens } from '../../../kepos/prompt.mjs'
 import { ownerApi, type Theme, type Target } from '../api/owner'
 import { RequestError, describe } from '../api/transport'
 import { Threads } from '../state/threads'
@@ -267,6 +268,7 @@ function Kepos({ credential }: { credential: string }) {
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         </BookmarkContext.Provider>
         <Composer
+          autoTokens={model ? defaultChatTokens(model) : undefined}
           replyLength={replyLength}
           setReplyLength={threads.setReplyLength}
           value={draft}

@@ -41,7 +41,7 @@ body.guest main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@container (max-width: 610px) {
+@container (max-width: 730px) {
   .guest #bar {
     flex-wrap: wrap;
     row-gap: 5px;

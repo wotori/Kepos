@@ -172,6 +172,8 @@ function Guest() {
       </section>
       {session && (
         <Composer
+          autoTokens={session.ceiling}
+          tokenCeiling={session.ceiling}
           replyLength={replyLength}
           setReplyLength={setReplyLength}
           value={draft}

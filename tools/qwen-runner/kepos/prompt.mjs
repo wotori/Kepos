@@ -7,14 +7,24 @@ export const replyLengths={
   detailed:{label:'Подробно',tokens:4096,hint:'Разбор с пояснениями',
     instruction:'Раскрой тему подробно. Объясни ключевые шаги и приведи уместные примеры. Избегай повторов.'}
 }
-/** @typedef {keyof typeof replyLengths} ReplyLength */
+/** @typedef {keyof typeof replyLengths} ReplyMode */
+/** @typedef {ReplyMode | {mode:ReplyMode, tokens:number}} ReplyLength */
+export const maxReplyTokens=replyLengths.detailed.tokens
+/** @param {string} id */
+export const defaultChatTokens=id=>id.startsWith('ollama:')?2048:3000
 
 // Only the current system message carries the preference. Never write it into a turn.
+/** @param {string} question @param {ReplyLength} [replyLength] */
 export function replySettings(question,replyLength='auto'){
-  if(typeof replyLength!=='string'||!Object.hasOwn(replyLengths,replyLength))throw Error('replyLength')
-  const {instruction,tokens}=replyLengths[replyLength]
+  const custom=typeof replyLength!=='string'
+  if(custom&&(!replyLength||Array.isArray(replyLength)||Object.keys(replyLength).length!==2||
+    !Number.isInteger(replyLength.tokens)||replyLength.tokens<1||replyLength.tokens>maxReplyTokens))
+    throw Error('replyLength')
+  const mode=custom?replyLength.mode:replyLength
+  if(typeof mode!=='string'||!Object.hasOwn(replyLengths,mode))throw Error('replyLength')
+  const {instruction,tokens}=replyLengths[mode]
   const system=prompt(question)+(instruction?' '+instruction:'')
-  return {system,maxTokens:tokens}
+  return {system,maxTokens:custom?replyLength.tokens:tokens}
 }
 
 export function prompt(question){

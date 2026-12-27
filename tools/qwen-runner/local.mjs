@@ -1,3 +1,6 @@
+import {defaultChatTokens} from './kepos/prompt.mjs'
+export {defaultChatTokens}
+
 // The server endpoints are fixed. No URL, command or credential comes from a prompt.
 const llama='http://127.0.0.1:8080'
 const ollama='http://127.0.0.1:11434'
@@ -40,8 +43,6 @@ export async function ollamaCompletion(body,features,timeout) {
     options:{temperature,num_ctx:8192,num_predict:max_tokens},format:response_format?.json_schema.schema},timeout)
   return {choices:[{message:out.message,finish_reason:out.done_reason||'stop'}]}
 }
-
-export const defaultChatTokens=id=>id.startsWith('ollama:')?2048:3000
 
 export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id)) {
   signal.throwIfAborted()
