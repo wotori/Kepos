@@ -42,10 +42,11 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   assert.equal((await post('/pair',{code:'test'},{origin:'http://other'})).status,403)
   assert.deepEqual(await (await post('/pair',{code:'test'})).json(),{token:'paired'})
   assert.equal((await post('/sessions',{}, {'x-session':'invalid'})).status,403)
-  for(const path of ['/guest','/settings','/release','/load','/start'])assert.equal((await post(path)).status,403)
+  for(const path of ['/guest','/settings','/release','/load','/start','/files'])assert.equal((await post(path)).status,403)
   const {models}=await (await post('/catalog')).json()
   assert.deepEqual(models.map(m=>m.id),['ollama:local'])
   const request={power:'eco',model:models[0].id,turns:[],question:'hello'}
+  assert.equal((await post('/send',{...request,file:{name:'a.py',version:null}})).status,403)
   await (await post('/temporary',{...request,model:'ollama:unknown'})).text()
   assert.equal(calls,0)
   // Hold generation open until a remote client actually receives the first fragment.

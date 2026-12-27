@@ -76,7 +76,11 @@ Use **Открыть по ссылке** or paste the link into the running term
 Enter to open an old port's bookmark. `make kepos KEPOS_LINK='…'` accepts the
 same address at startup. Only the validated target is used. Another host never
 receives the session key. The guest and static web clients have no saved links.
-Conversations have no tool access. Completed turns and projects are stored in
+The local owner can explicitly attach a file using [the branch workspace](../../README.md#editing-a-file-in-a-local-chat).
+The server reads the selected file at generation time and checks its content hash on an approved write.
+Only the question and model answer enter history. Workspace files survive chat deletion.
+No shell, arbitrary path or automatic execution is available to a model.
+Completed turns and projects are stored in
 `~/Library/Application Support/QwenRunner/conversations/kepos.sqlite`. Stop older
 processes before the first run. The [one-time migration](web/README.md#data-and-limits)
 retains legacy files as a private backup. A conversation holds up to

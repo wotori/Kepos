@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { start } from './server.mjs'
 import { site } from './site.mjs'
@@ -425,7 +425,7 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
     await page.fill('#pairCode', code.match(/.{4}/g)!.join(' '))
     await page.press('#pairCode', 'Enter')
     await expect(page.getByText('Личный чат')).toBeVisible()
-    await expect(page.locator('#invite')).toHaveCount(0)
+    await expect(page.locator('#invite, .file-open, .write-code')).toHaveCount(0)
     await expect(page.locator('.answer .content')).toBeInViewport()
     expect(new URL(page.url()).searchParams.get('turn')).toBe('t0')
     await page.reload()
@@ -2896,4 +2896,73 @@ test('copy an individual code block while streaming and after saving without cha
   expect(await content.textContent()).toBe(original)
   await page.keyboard.press('Escape')
   await expect(manual).toHaveCount(0)
+})
+
+test('local file mode proposes, rereads external edits and writes only approved versions', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.click('.file-open')
+  await page.getByLabel('Имя нового файла').fill('answer.js')
+  await page.click('#workFile .primary')
+  await expect(page.locator('.file-chip')).toContainText('answer.js')
+  await ask(page, 'Напиши код')
+  await expect(page.locator('.file-chip')).toContainText('Проверить изменения')
+  expect(JSON.parse(app.calls[0].request)).toEqual({ file: 'answer.js', source: null, request: 'Напиши код' })
+  const id = new URL(page.url()).searchParams.get('chat')!
+  const path = app.dir + '/files/' + id + '/root/answer.js'
+  expect(existsSync(path)).toBe(false)
+  await page.click('.file-chip button:first-child')
+  await expect(page.locator('#workFile pre')).toHaveText('const a = 1')
+  await page.getByRole('button', { name: 'Создать файл', exact: true }).click()
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(path, 'utf8')).toBe('const a = 1\n')
+  await page.click('#workFile .primary')
+  writeFileSync(path, 'const a = 2\n')
+  await ask(page, 'Ошибка, исправь')
+  await expect(page.locator('.file-chip')).toContainText('Проверить изменения')
+  expect(JSON.parse(app.calls[1].request).source).toBe('const a = 2\n')
+  expect(app.read(id).turns[1].question).toBe('Ошибка, исправь')
+  await page.click('.file-chip button:first-child')
+  await page.getByRole('button', { name: 'Было', exact: true }).click()
+  await expect(page.locator('#workFile pre')).toHaveText('const a = 2')
+  await page.getByRole('button', { name: 'Предложение', exact: true }).click()
+  await expect(page.locator('#workFile pre')).toHaveText('const a = 3')
+  await page.click('#workFile .primary')
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  expect(readFileSync(path, 'utf8')).toBe('const a = 3\n')
+  await page.reload()
+  await page.click('.file-open')
+  await page.getByLabel('Файлы ветки').selectOption('answer.js')
+  await expect(page.locator('#workFile pre')).toHaveText('const a = 3')
+  await page.click('#workFile .primary')
+  await page.getByRole('button', { name: 'Отключить файл' }).click()
+  await ask(page, 'Обычный вопрос')
+  await expect.poll(() => app.calls.at(-1)?.request).toBe('Обычный вопрос')
+})
+
+test('a saved code block becomes a file, a later editor change blocks overwriting it', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1)
+  const chat = app.read(id)
+  chat.turns[0].answer = 'Пример\n```js\nconst one = 1\n```'
+  app.save(chat)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await page.click('.write-code')
+  await expect(page.getByLabel('Имя нового файла')).toHaveValue('main.js')
+  await page.click('#workFile .primary')
+  await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+  await page.click('#workFile .primary')
+  const path = app.dir + '/files/' + id + '/root/main.js'
+  await ask(page, 'Исправь')
+  await expect(page.locator('.file-chip')).toContainText('Проверить изменения')
+  await page.click('.file-chip button:first-child')
+  writeFileSync(path, 'const one = 5')
+  await page.click('#workFile .primary')
+  await expect(page.locator('#workFile [role=alert]')).toContainText('изменился')
+  expect(readFileSync(path, 'utf8')).toBe('const one = 5')
 })

@@ -34,6 +34,12 @@ Use **Settings → Models** to add GGUF folders. The chat picker lists those fil
 
 On macOS a matching configured Qwen launcher (`~/Library/Application Support/QwenRunner/start.command` or `QWEN_START_COMMAND`) runs directly with its adapter settings. Kepos stops the GGUF server it starts when the local app exits.
 
+## Editing a file in a local chat
+
+In `make kepos`, use **Файл** beside the input to name a file or **В файл** on a completed code block. Review and confirm the write. Keep the file connected and describe the next change or paste an error. Kepos rereads the file before each request and checks for conflicting edits when saving. Use **Показать папку** to locate it. Disconnect with **×**. Reconnect from the branch file list after reloading the page.
+
+The workspace accepts one UTF-8 file at a time, up to 16,384 characters. Files remain in `conversations/files/<chat>/<branch>/` after chat deletion. The local owner is the only client with file access. Kepos does not execute the generated code.
+
 ## Kepos on a Linux desktop
 
 Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Press Enter in that terminal to reopen it, or Ctrl+C to stop the UI. The owner session key stays out of terminal output.

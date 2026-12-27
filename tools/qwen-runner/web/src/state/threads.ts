@@ -1,3 +1,4 @@
+import { markdownParts } from '../markdown/parser'
 import type { PowerMode } from './energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type {
@@ -11,6 +12,7 @@ import type {
   Summary,
   Target,
   Turn,
+  WorkingFile,
 } from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
 import type { MapView } from './graph'
@@ -29,6 +31,7 @@ export type ThreadState = {
   power: PowerMode
   replyLength: ReplyLength
   notice: string
+  file?: WorkingFile
   pending?: Pending
   busy: boolean
   // First branch is generating, the others are waiting for the same model slot.
@@ -42,12 +45,13 @@ export type ThreadState = {
 }
 type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
 
-type Local = Pick<ThreadState, 'draft' | 'pending' | 'temporary' | 'notice'>
+type Local = Pick<ThreadState, 'draft' | 'pending' | 'file' | 'temporary' | 'notice'>
 type Job = {
   target: Target
   question: string
   first: boolean
   project?: string
+  file?: Pick<WorkingFile, 'name' | 'version'>
   options: SendOptions
   replyLength: ReplyLength
   controller: AbortController
@@ -109,6 +113,7 @@ export class Threads {
   notice = (notice: string) => this.update({ notice })
   setPower = (power: PowerMode) => this.update({ power })
   setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
+  attach = (file?: WorkingFile) => this.update({ file, notice: '', focus: this.state.focus + 1 })
   type = (draft: string) => this.update({ draft })
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
   private target(): Target {
@@ -127,8 +132,8 @@ export class Threads {
   }
   private show(chat: Conversation, focus = false) {
     this.reading++
-    const { chat: prior, draft, pending, temporary, notice } = this.state
-    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice })
+    const { chat: prior, draft, pending, temporary, notice, file } = this.state
+    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice, file })
     const restored = this.inactive.get(key(chat))
     this.inactive.delete(key(chat))
     this.update({
@@ -136,6 +141,7 @@ export class Threads {
       notice: restored?.notice ?? '',
       draft: restored?.draft ?? '',
       pending: restored?.pending,
+      file: restored?.file,
       temporary: restored?.temporary ?? [],
       revision: this.state.revision + 1,
       focus: focus ? this.state.focus + 1 : this.state.focus,
@@ -390,8 +396,10 @@ export class Threads {
       resolve = finish
     })
     const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
+    const file = this.state.file
     const job = {
       target,
+      file: file ? { name: file.name, version: file.version } : undefined,
       options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength: this.state.replyLength,
@@ -434,7 +442,14 @@ export class Threads {
     })
     try {
       const response = await this.api.send(
-        { ...target, ...options, question, replyLength: job.replyLength, project: job.project },
+        {
+          ...target,
+          ...options,
+          question,
+          replyLength: job.replyLength,
+          project: job.project,
+          ...(job.file ? { file: job.file } : {}),
+        },
         signal,
       )
       const pending = {
@@ -462,6 +477,17 @@ export class Threads {
         id: saved.turn,
         answer: result.answer,
         ...(result.saved.energy ? { energy: result.saved.energy } : {}),
+      }
+      if (job.file && result.saved.file) {
+        const base = result.saved.file
+        const blocks = [...markdownParts(result.answer.replace(/\r\n/g, '\n'), false)].filter(
+          (p) => p.type === 'pre' && p.end !== undefined,
+        )
+        const proposal = blocks.length === 1 ? blocks[0].value : undefined
+        this.patch(target, {
+          file: { ...base, proposal: proposal?.trim() && proposal !== base.source ? proposal : undefined },
+          notice: blocks.length > 1 ? 'Выберите нужный блок кнопкой «В файл».' : '',
+        })
       }
       this.writes++
       this.listing++

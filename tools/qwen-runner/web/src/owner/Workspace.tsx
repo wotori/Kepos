@@ -1,0 +1,285 @@
+import { useEffect, useState } from 'react'
+import { Modal } from '../components/Modal'
+import type { WorkingFile, Target } from '../api/owner'
+import type { Threads } from '../state/threads'
+import { describe } from '../api/transport'
+import type { Snippet } from '../markdown/CodeBlock'
+import './workspace.css'
+
+const filenames = new Map(
+  Object.entries({
+    html: 'index.html',
+    javascript: 'main.js',
+    js: 'main.js',
+    python: 'main.py',
+    py: 'main.py',
+    typescript: 'main.ts',
+    ts: 'main.ts',
+    css: 'style.css',
+    json: 'data.json',
+    markdown: 'README.md',
+    sql: 'query.sql',
+    bash: 'script.sh',
+    rust: 'main.rs',
+    cpp: 'main.cpp',
+    go: 'main.go',
+  }),
+)
+export function FileTool({
+  file,
+  open,
+  detach,
+  busy,
+}: {
+  file?: WorkingFile
+  open: () => void
+  detach: () => void
+  busy: boolean
+}) {
+  if (!file)
+    return (
+      <button
+        type="button"
+        className="file-open"
+        aria-label="Файл"
+        title="Создать файл или продолжить работу с ним"
+        disabled={busy}
+        onClick={open}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="19"
+          height="19"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8L14 2Zm0 0v6h6M9 15h6m-3-3v6" />
+        </svg>
+      </button>
+    )
+  return (
+    <div className="file-chip">
+      <button type="button" onClick={open} disabled={busy} title="Работа с файлом">
+        <strong>{file.name}</strong>
+        <span>{file.proposal ? 'Проверить изменения' : file.version ? 'Файл подключён' : 'Новый файл'}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Отключить файл"
+        title="Отключить файл"
+        onClick={detach}
+        disabled={busy}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
+
+type Props = { target: Target; threads: Threads; file?: WorkingFile; snippet?: Snippet; close: () => void }
+export function FileDialog({ target, threads, file, snippet, close }: Props) {
+  const [name, rename] = useState<string>(
+    file?.name ?? filenames.get(snippet?.language ?? '') ?? (snippet ? 'example.txt' : 'index.html'),
+  )
+  const [current, select] = useState(file)
+  const [names, list] = useState<string[]>([])
+  const [path, setPath] = useState('')
+  const [busy, wait] = useState(!!target.id)
+  const [error, fail] = useState('')
+  const [saved, done] = useState(false)
+  const [original, compare] = useState(false)
+  const { id, branch } = target
+  const { api } = threads
+  const source = saved ? undefined : (snippet?.source ?? current?.proposal)
+  const changed = source !== undefined
+  const existing = current?.version != null
+  useEffect(() => {
+    if (!id) return
+    let cancelled = false
+    void api
+      .call('/files', { id, branch, action: 'list' })
+      .then((data) => {
+        if (cancelled) return
+        list(data.names ?? [])
+        setPath(data.path ?? '')
+      })
+      .catch((e) => {
+        if (!cancelled) fail(describe(e))
+      })
+      .finally(() => {
+        if (!cancelled) wait(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, id, branch])
+  async function run(task: () => Promise<void>) {
+    wait(true)
+    fail('')
+    try {
+      await task()
+    } catch (e) {
+      fail(describe(e))
+    } finally {
+      wait(false)
+    }
+  }
+  function choose(value: string) {
+    compare(false)
+    done(false)
+    fail('')
+    if (!value) {
+      select(undefined)
+      return
+    }
+    void run(async () => {
+      const { file } = await api.call('/files', { id, branch, action: 'read', name: value })
+      select(file)
+    })
+  }
+  function apply() {
+    void run(async () => {
+      const filename = existing ? current!.name : name.trim()
+      const result = changed
+        ? await api.call('/files', {
+            id,
+            branch,
+            action: 'save',
+            confirm: true,
+            name: filename,
+            version: current?.version ?? null,
+            source,
+          })
+        : existing
+          ? { file: current }
+          : await api.call('/files', { id, branch, action: 'open', name: filename, version: null })
+      if (!result.file) throw Error('Не удалось открыть файл.')
+      const active = threads.snapshot().chat
+      if (active.id !== id || active.branch !== branch) return
+      threads.attach(result.file)
+      if (!changed) {
+        close()
+        return
+      }
+      select(result.file)
+      list((old) => (old.includes(filename) ? old : [...old, filename]))
+      compare(false)
+      done(true)
+    })
+  }
+  return (
+    <Modal
+      id="workFile"
+      title={saved ? 'Файл сохранён' : changed ? 'Проверка кода' : 'Работа с файлом'}
+      close={close}
+    >
+      <p>
+        К каждому сообщению в этой ветке прикладывается актуальная версия одного файла. Запись только после
+        подтверждения. Код не запускается. До 16 384 символов.
+      </p>
+      {!saved && !current?.proposal && names.length > 0 && (
+        <select
+          aria-label="Файлы ветки"
+          disabled={busy}
+          value={current?.version ? current.name : ''}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">Новый файл</option>
+          {names.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      )}
+      {current && existing ? (
+        <strong className="file-name">{current.name}</strong>
+      ) : (
+        <label>
+          Имя нового файла
+          <input
+            data-focus
+            aria-label="Имя нового файла"
+            value={name}
+            onFocus={(e) => e.currentTarget.select()}
+            maxLength={96}
+            disabled={busy}
+            onChange={(e) => rename(e.target.value)}
+          />
+        </label>
+      )}
+      {changed && existing && (
+        <div className="file-tabs">
+          <button aria-pressed={original} onClick={() => compare(true)}>
+            Было
+          </button>
+          <button aria-pressed={!original} onClick={() => compare(false)}>
+            Предложение
+          </button>
+        </div>
+      )}
+      {(changed || existing) && <pre>{original || !changed ? current?.source : source}</pre>}
+      {path && (
+        <details>
+          <summary>Папка ветки</summary>
+          <small>{path}</small>
+        </details>
+      )}
+      {saved && (
+        <p role="status">Можно вернуться в чат и описать, что исправить. Модель получит свежую версию.</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="actions">
+        {existing && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await api.call('/files', { id, branch, action: 'show' })
+              })
+            }
+          >
+            Показать папку
+          </button>
+        )}
+        {existing && current && !snippet && !saved && (!changed || error) && (
+          <button disabled={busy} onClick={() => choose(current.name)}>
+            Перечитать с диска
+          </button>
+        )}
+        {error && current?.proposal && !threads.snapshot().draft && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              threads.prefill('Исправь предыдущий вариант файла ' + current.name + '. ' + error)
+              close()
+            }}
+          >
+            Уточнить в чате
+          </button>
+        )}
+        {saved ? (
+          <button className="primary" onClick={close}>
+            Продолжить в чате
+          </button>
+        ) : (
+          <button
+            className="primary"
+            disabled={busy || (!existing && !name.trim()) || original}
+            onClick={apply}
+          >
+            {changed
+              ? existing
+                ? 'Сохранить изменения'
+                : 'Создать файл'
+              : existing
+                ? 'Подключить файл'
+                : 'Задать имя и продолжить'}
+          </button>
+        )}
+      </div>
+    </Modal>
+  )
+}

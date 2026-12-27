@@ -1,3 +1,5 @@
+import { FileTool, FileDialog } from './Workspace'
+import { WriteCode, type Snippet } from '../markdown/CodeBlock'
 import { useVoiceSupport, Voice } from './Voice'
 import {
   lazy,
@@ -90,6 +92,9 @@ function Kepos({ credential }: { credential: string }) {
         ? { mode: 'yang', expression: 'sin(x)' }
         : undefined,
   )
+  const [dialog, openFile] = useState<{ snippet?: Snippet }>()
+  const writeCode = useCallback((snippet: Snippet) => openFile({ snippet }), [])
+  const localFiles = !remote && !privateGpu && !ekzaTransport()
   const voice = useVoiceSupport()
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
@@ -112,6 +117,7 @@ function Kepos({ credential }: { credential: string }) {
     notice,
     busy,
     draft,
+    file,
     pending,
     temporary,
     revision,
@@ -145,6 +151,7 @@ function Kepos({ credential }: { credential: string }) {
     void threads.refresh()
   }, [threads])
   useEffect(() => {
+    openFile(undefined)
     notebook(false)
     if (mobile.matches) show(false)
   }, [revision, show])
@@ -337,11 +344,18 @@ function Kepos({ credential }: { credential: string }) {
           </button>
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
-          <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+          <WriteCode.Provider value={localFiles && !busy && chat.id && !pending ? writeCode : undefined}>
+            <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+          </WriteCode.Provider>
         </BookmarkContext.Provider>
         <Composer
+          fileTool={
+            localFiles && !file ? (
+              <FileTool open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
+            ) : null
+          }
           voice={
-            voice && model && !draft && !working && !panel && !edit ? (
+            voice && model && !draft && !working && !panel && !edit && !dialog ? (
               <Voice
                 key={revision}
                 result={(text, send) => {
@@ -376,6 +390,9 @@ function Kepos({ credential }: { credential: string }) {
           enqueue={!busy && working}
           focus={focus}
         >
+          {localFiles && file && (
+            <FileTool file={file} open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
+          )}
           <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
         </Composer>
@@ -452,6 +469,15 @@ function Kepos({ credential }: { credential: string }) {
         </SettingsDialog>
       )}
       {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}
+      {localFiles && dialog && (
+        <FileDialog
+          target={chat}
+          threads={threads}
+          file={file}
+          snippet={dialog.snippet}
+          close={() => openFile(undefined)}
+        />
+      )}
       {edit && <Editor key={edit.title} edit={edit} close={() => editor(undefined)} />}
       {links.feedback && (
         <div className="link-feedback" role="status">

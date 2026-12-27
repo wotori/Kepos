@@ -96,6 +96,11 @@ export async function start(personal = false) {
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
+    if (messages[0].content.startsWith('Ты помогаешь редактировать один локальный файл')) {
+      const { source } = JSON.parse(request)
+      emit('Готово.\n```js\n' + (source === null ? 'const a = 1' : 'const a = 3') + '\n```')
+      return
+    }
     if (request === 'Проверка энергии' && metrics) {
       const point = {
         mode: metrics.power.mode,

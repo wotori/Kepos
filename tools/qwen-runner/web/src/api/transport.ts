@@ -31,7 +31,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
       throw new RequestError(0, offline)
     }
     if (!response.ok) {
-      if (path === '/projects' && response.status === 400) {
+      if ((path === '/projects' || path === '/send') && response.status === 400) {
         const info = await response.json().catch(() => null)
         if (info?.error) throw new RequestError(response.status, info.error)
       }
@@ -41,7 +41,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
   }
 }
 
-export type Receipt = { energy?: Energy; id: string; turn?: string }
+export type Receipt = { file?: import('./owner').DiskFile; energy?: Energy; id: string; turn?: string }
 const interrupted = 'Ответ прерван.'
 export async function* readEvents(response: Response, allowSingleJSON = false) {
   if (!response.body) throw Error(interrupted)

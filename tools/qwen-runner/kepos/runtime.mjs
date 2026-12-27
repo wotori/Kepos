@@ -11,7 +11,7 @@ import {ideaLimit,ideaTokens} from './ideas.mjs'
 
 const residentId=model=>model?.startsWith('llama:')?'llama':model
 
-export function modelRuntime({chats,models,memory,generate,invite,discover,launcher,desktop}){
+export function modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   const occupied=()=>busy||!!guest?.busy
@@ -106,6 +106,12 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const {messages,maxTokens,finish}=temporary?temporaryJob(data):chats.begin(data)
+    let file
+    if(data.file!==undefined){
+      if(temporary||!files)return {status:403}
+      try{file=files.prepare(data,messages)}
+      catch{return {status:400,error:'Не удалось прочитать выбранный файл. Проверьте его имя, размер и доступ в панели «Файл».'}}
+    }
     const power=budget(data.power,maxTokens)
     const emit=openStream()
     let text=''
@@ -122,7 +128,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     }
     const saved=finish(text,result?.energy)
     recentTurn=saved.turn
-    emit(saved)
+    emit(file?{...saved,file}:saved)
     return {streamed:true}
   }
 

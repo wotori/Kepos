@@ -1,0 +1,142 @@
+#box:has(.file-open) {
+  position: relative;
+}
+#box .file-open {
+  position: absolute;
+  top: 10px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+}
+#box .file-open:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+#box:has(.file-open) #input {
+  padding-left: 32px;
+}
+#box:has(.voice-active) .file-open {
+  display: none;
+}
+.file-chip,
+.file-chip button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.file-chip {
+  margin: 0 0 8px;
+  gap: 2px;
+}
+.file-chip button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.file-chip strong {
+  font: 13px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-chip span {
+  color: var(--accent);
+  flex: none;
+}
+.code-tools::before {
+  margin-right: auto;
+}
+.code-tools .write-code {
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 0;
+  white-space: nowrap;
+}
+.write-code::after {
+  content: 'В файл';
+}
+.code-tools .write-code:hover {
+  color: var(--accent);
+}
+#workFile {
+  width: min(94vw, 730px);
+  max-height: 90dvh;
+  padding: 20px;
+  overflow: auto;
+}
+#workFile p,
+#workFile small {
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.55;
+  display: block;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+#workFile small {
+  font-size: 12px;
+  user-select: all;
+}
+#workFile summary {
+  color: var(--dim);
+  font-size: 13px;
+  cursor: pointer;
+  margin-top: 12px;
+}
+#workFile label {
+  font-size: 13px;
+  display: block;
+  color: var(--dim);
+  margin-top: 12px;
+}
+#workFile :is(input, select) {
+  width: 100%;
+  margin: 6px 0;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--soft);
+  padding: 10px;
+  border-radius: 8px;
+  font: 14px var(--mono);
+}
+#workFile .file-name {
+  font: 14px var(--mono);
+  display: block;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+#workFile pre {
+  max-height: 42dvh;
+  overflow: auto;
+  font: 13px/1.6 var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  white-space: pre;
+}
+#workFile .actions,
+.file-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+#workFile .primary {
+  margin-left: auto;
+}
+.file-tabs [aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#workFile [role='alert'] {
+  color: var(--danger, var(--ink));
+}

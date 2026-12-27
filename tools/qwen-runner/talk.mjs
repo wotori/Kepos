@@ -1,4 +1,6 @@
-// Separate loopback UI for conversation only. No agent, browser or file tools.
+// The local owner may explicitly review and save a text file. Remote and
+// temporary conversations never gain access to this workspace.
+import {workspace} from './kepos/workspace.mjs'
 import {createServer} from 'node:http'
 import {createInterface} from 'node:readline'
 import {randomBytes} from 'node:crypto'
@@ -36,7 +38,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
-  const runtime=modelRuntime({chats,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
+  const files=remote?null:workspace(dir,chats)
+  const runtime=modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,stop,occupied}=runtime
   const server=createServer(async(req,res)=>{
     const send=(status,body)=>json(res,status,body)
@@ -69,7 +72,10 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
-      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:32000)
+      if(req.url==='/files'&&!files)return send(403,{})
+      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:32000)
+      if(req.url==='/files')return send(200,await files.request(data))
+      if(data.file!==undefined&&req.url==='/send'&&!files)return send(403,{})
       // Explicit owner import only. The streaming /temporary route never writes.
       if(req.url==='/tree/import'&&data.action==='saveTemporary')return send(200,chats.saveTemporary(data.turns))
       if(req.url==='/tree/import')return send(200,chats.importTree(data))

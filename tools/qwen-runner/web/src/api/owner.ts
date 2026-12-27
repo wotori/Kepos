@@ -5,6 +5,8 @@ import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
 import { readEvents, transport } from './transport'
 export type BranchCut = { branches: string[]; questions: number }
+export type DiskFile = { name: string; source: string | null; version: string | null }
+export type WorkingFile = DiskFile & { proposal?: string }
 export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
@@ -104,6 +106,16 @@ export type Theme = keyof typeof themes
 type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
 type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type Routes = {
+  '/files': [
+    Target &
+      (
+        | { action: 'list' | 'show' }
+        | { action: 'read'; name: string }
+        | { action: 'open'; name: string; version: null }
+        | { action: 'save'; name: string; source: string; version: string | null; confirm: true }
+      ),
+    { file?: DiskFile; names?: string[]; path?: string },
+  ]
   '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
@@ -183,7 +195,13 @@ export function ownerApi(token: string, remote = false) {
     ) => request('/temporary', token, data, signal),
     send: (
       data: Target &
-        Policy & { question: string; model: string; replyLength?: ReplyLength; project?: string },
+        Policy & {
+          question: string
+          model: string
+          replyLength?: ReplyLength
+          project?: string
+          file?: Pick<DiskFile, 'name' | 'version'>
+        },
       signal: AbortSignal,
     ) => request('/send', token, data, signal),
   }
