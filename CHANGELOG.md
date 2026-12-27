@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.0 — 2026-12-27
+
+- Transfer a whole Kepos conversation with `kepos.tree/v1` JSON. Import creates a separate conversation with new IDs, preserving quotes, nested folders, empty forks and the exact context for follow-up questions. Files include all questions and full answers. Private annotations, generated ideas, model IDs and settings stay local.
+- Open a file in the static client before connecting a model. Browser copies last until reload. No uploads to a public library, automatic model calls or shared editing.
+- Build the standalone ESM package `@kepos/tree` with `make kepos-tree`. It includes TypeScript declarations, document operations, context selection, a visualizer interface, the two Kepos layouts and static SVG output.
+
 ## 0.38.1 — 2026-12-27
 
 - Compare the original **Крона** layout and the current **Линии** layout in the same Kepos 3D tree. Switching keeps your question, selected idea, viewing angle and zoom. The tab remembers the layout until reload.

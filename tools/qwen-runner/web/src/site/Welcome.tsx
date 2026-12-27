@@ -34,7 +34,7 @@ const { nodes } = layout({
     ['model', '9'],
   ].map(([id, at]) => ({ id, at, title: id, side: 'question', quote: sample[Number(at)][1] })),
 })
-export function Welcome(props: ComponentProps<typeof Connect>) {
+export function Welcome({ openFile, ...props }: ComponentProps<typeof Connect> & { openFile: () => void }) {
   const [selected, select] = useState('9')
   return (
     <div className="welcome">
@@ -54,6 +54,9 @@ export function Welcome(props: ComponentProps<typeof Connect>) {
           параллельных ветках.
         </p>
         <Connect {...props} />
+        <button className="open-tree" onClick={openFile}>
+          Открыть дерево без модели
+        </button>
         <p className="privacy">
           Kepos отправляет вопросы на 127.0.0.1. Выбирайте локальную модель без облачной переадресации. Беседы
           и ключ хранятся только в памяти вкладки и исчезнут при перезагрузке.

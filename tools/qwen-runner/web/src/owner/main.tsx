@@ -13,7 +13,7 @@ import { createRoot } from 'react-dom/client'
 import { ownerApi, type Theme, type Target } from '../api/owner'
 import { RequestError, describe } from '../api/transport'
 import { Threads } from '../state/threads'
-import type { TreeLayout } from '../state/growth'
+import type { TreeLayout } from '../../../tree/visualizers'
 import { Visuals } from '../markdown/Markdown'
 import { BranchBar } from '../owner/BranchBar'
 import { Composer } from '../components/Composer'
@@ -156,6 +156,7 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
+        threads={threads}
         {...{ chats, theme, choose, hide, fresh, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}
         id={chat.id}

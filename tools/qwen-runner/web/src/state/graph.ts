@@ -1,3 +1,5 @@
+import { topology, type TreeNode } from '../../../tree/topology'
+import type { Geometry, Visualizer } from '../../../tree/visualizers'
 import type { GraphData } from '../api/owner'
 
 export type Step = GraphData['turns'][number] & {
@@ -11,58 +13,48 @@ export type Step = GraphData['turns'][number] & {
 
 export function layout(graph: GraphData) {
   const branches = new Map(graph.branches.map((b) => [b.id, b]))
-  const last = new Map<string, string>()
+  const turns = new Map(graph.turns.map((t) => [t.id, t]))
+  const { nodes: shape, last } = topology(graph)
   const nodes = new Map<string, Step>()
-  const children = new Map<string, Step[]>()
-  function add(turn: GraphData['turns'][number], empty = false) {
-    const branch = branches.get(turn.branch)
-    const previous = last.get(turn.branch)
-    const fork = previous ? undefined : branch
-    const parent = previous ?? fork?.at
-    const step: Step = {
+  for (const { id, branch, depth, parent, lane, empty, fork } of shape.values()) {
+    const info = branches.get(branch)
+    const turn = turns.get(id) ?? { id, branch, question: 'Задать первый вопрос', preview: '', notes: 0 }
+    nodes.set(id, {
       ...turn,
+      depth,
       parent,
-      depth: parent ? nodes.get(parent)!.depth + 1 : 0,
-      lane: 0,
-      title: branch?.title ?? 'Основная линия',
-      fork,
+      lane,
       empty,
-    }
-    nodes.set(step.id, step)
-    last.set(step.branch, step.id)
-    if (parent) {
-      const siblings = children.get(parent) ?? []
-      if (fork) siblings.push(step)
-      else siblings.unshift(step)
-      children.set(parent, siblings)
-    }
-  }
-  for (const turn of graph.turns) add(turn)
-  for (const branch of graph.branches) {
-    if (!last.has(branch.id))
-      add(
-        {
-          id: 'empty:' + branch.id,
-          branch: branch.id,
-          question: 'Задать первый вопрос',
-          preview: '',
-          notes: 0,
-        },
-        true,
-      )
-  }
-  // A continuation keeps its column. Finish its whole subtree before
-  // reserving the next column for a fork, even in interleaved histories.
-  const stack = [...nodes.values()].filter((n) => !n.parent)
-  let lane = 0
-  while (stack.length) {
-    const step = stack.pop()!
-    if (step.fork) lane++
-    step.lane = lane
-    const next = children.get(step.id) ?? []
-    for (let i = next.length - 1; i >= 0; i--) stack.push(next[i])
+      title: info?.title ?? 'Основная линия',
+      fork: fork ? info : undefined,
+    })
   }
   return { nodes, last }
+}
+export type Shoot = Geometry & { step: Step }
+
+// Trusted layout modules operate only on shape. The reader keeps all text.
+export function project(nodes: Map<string, Step>, grow: Visualizer['grow']) {
+  const shape = new Map<string, TreeNode>()
+  for (const { id, branch, parent, depth, lane, empty, fork, ideas } of nodes.values())
+    shape.set(id, {
+      id,
+      branch,
+      parent,
+      depth,
+      lane,
+      empty: !!empty,
+      fork: !!fork,
+      ideaCount: ideas?.length ?? 0,
+    })
+  const geometry = grow(shape)
+  const result = new Map<string, Shoot>()
+  for (const [id, step] of nodes) {
+    const curve = geometry.get(id)
+    if (!curve) throw Error('Нет геометрии узла ' + id)
+    result.set(id, { ...curve, step })
+  }
+  return result
 }
 
 export function ancestry(nodes: Map<string, Step>, id: string) {

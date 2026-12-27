@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layout } from '../src/state/graph'
-import { growCrown } from '../src/state/crown'
-import { growTree } from '../src/state/growth'
+import { layout, project, type Step } from '../src/state/graph'
+import { visualizers } from '../../tree/index'
+const growTree = (nodes: Map<string, Step>) => project(nodes, visualizers[0].grow)
+const growCrown = (nodes: Map<string, Step>) => project(nodes, visualizers[1].grow)
 
 function turn(id: string, branch = 'root') {
   return { id, branch, question: id, preview: '', notes: 0 }
@@ -134,4 +135,63 @@ test('the original crown grows question twigs, keeping fork junctions and empty 
   }
   assert.deepEqual(growTree(nodes), lines)
   assert.deepEqual(growCrown(nodes), crown)
+})
+
+test('standalone API and the chat project the same geometry without passing messages to layouts', async () => {
+  const { readTree, topology } = await import('../../tree/index')
+  const doc = readTree({
+    format: 'kepos.tree/v1',
+    title: 'secret',
+    turns: [{ id: 'a', branch: 'root', question: 'secret', answer: 'secret' }],
+    branches: [{ ...fork('side', 'a'), parent: 'root', start: 0 }],
+  })
+  const { nodes } = layout({
+    title: doc.title,
+    turns: doc.turns.map((t) => ({ ...t, preview: t.answer, notes: 0 })),
+    branches: doc.branches,
+  })
+  const shape = topology(doc).nodes
+  for (const renderer of visualizers) {
+    const expected = renderer.grow(shape)
+    const projected = project(nodes, (input) => {
+      assert.deepEqual(input, shape)
+      assert.doesNotMatch(JSON.stringify([...input.values()]), /secret|quote|answer|question|title/)
+      return renderer.grow(input)
+    })
+    for (const [id, { step, ...geometry }] of projected) {
+      assert.deepEqual(geometry, expected.get(id))
+      assert.equal(step, nodes.get(id))
+    }
+  }
+})
+
+test('a third-party layout renders a portable SVG with no identifiers or text', async () => {
+  const { createTree, topology, treeSvg } = await import('../../tree/index')
+  const doc = createTree('private', { id: 'internal', question: 'private', answer: '<script>' })
+  const { nodes } = topology(doc)
+  const svg = treeSvg(nodes, {
+    id: 'sample',
+    label: 'Sample',
+    hint: '',
+    legend: '',
+    grow: (rows) =>
+      new Map(
+        [...rows.keys()].map((id) => [
+          id,
+          {
+            stem: [
+              [0, 0, 0],
+              [0, 1, 0],
+              [1, 1, 0],
+              [1, 2, 0],
+            ],
+            leaf: [1, 2, 0],
+            petioles: [],
+          },
+        ]),
+      ),
+  })
+  assert.match(svg, /M0,0C0,-1 1,-1 1,-2/)
+  assert.match(svg, /data-index="0"/)
+  assert.doesNotMatch(svg, /internal|private|script/)
 })

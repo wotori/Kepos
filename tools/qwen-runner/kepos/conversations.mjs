@@ -1,3 +1,5 @@
+import {context,path} from '../tree/document.mjs'
+import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {prompt} from './prompt.mjs'
@@ -6,32 +8,6 @@ import {ideaRequest} from './ideas.mjs'
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
   return value.trim()
-}
-
-function path(chat,branch){
-  const nodes=new Map(chat.branches.map(b=>[b.id,b]))
-  const groups=new Map(),seen=new Set(),chain=[]
-  for(const turn of chat.turns){
-    if(!groups.has(turn.branch))groups.set(turn.branch,[])
-    groups.get(turn.branch).push(turn)
-  }
-  while(branch!=='root'){
-    const node=nodes.get(branch)
-    if(!node||seen.has(branch))throw Error('branch')
-    seen.add(branch)
-    chain.push(node)
-    branch=node.parent
-  }
-  // Every fork points to the exact turn in its parent. Visit each layer once.
-  const turns=[]
-  for(let i=chain.length;i>=0;i--){
-    const layer=groups.get(chain[i]?.id??'root')||[]
-    if(i===0){turns.push(...layer);break}
-    const end=layer.findIndex(t=>t.id===chain[i-1].at)
-    if(end<0)throw Error('anchor')
-    turns.push(...layer.slice(0,end+1))
-  }
-  return turns
 }
 
 function anchor(turns,{at,side,start,quote}){
@@ -155,14 +131,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
     const chat=id?load(id):{id:randomUUID(),turns:[],branches:[],notes:[]}
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
-    const messages=[{role:'system',content:prompt(question)}]
-    function user(content,branch,first){
-      const b=first&&chat.branches.find(b=>b.id===branch)
-      return {role:'user',content:b?'Цитата из беседы для уточнения: «'+b.quote+'»\n\n'+content:content}
-    }
-    for(const t of turns.slice(-12))
-      messages.push(user(t.question,t.branch,turns.find(x=>x.branch===t.branch)===t),{role:'assistant',content:t.answer})
-    messages.push(user(question,branch,!turns.some(t=>t.branch===branch)))
+    const messages=[{role:'system',content:prompt(question)},...context(chat,branch,question)]
     return {messages,finish(answer){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
@@ -196,5 +165,12 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         return title
       }}
   }
-  return {list,edit,begin,titleRequest,graph,ideaRequest:data=>ideaRequest(load,save,data)}
+  return {list,edit,begin,titleRequest,graph,
+    exportTree:id=>exportTree(load(id)),
+    importTree:input=>{
+      const chat=importTree(input,randomUUID)
+      save(chat)
+      return {id:chat.id,branch:'root'}
+    },
+    ideaRequest:data=>ideaRequest(load,save,data)}
 }

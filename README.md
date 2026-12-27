@@ -42,6 +42,8 @@ branch wait for the model, and each branch keeps its own draft in this tab.
 Kepos sends the question immediately and suggests a short title automatically.
 Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate the conversation and replay its growth. Switch between **Линии** (questions on continuous lines with separate idea leaves) and **Крона** (the original spreading crown with questions on shoots). Both use the same saved forks. In the history and the path above the composer, new forks appear under the branch you were reading. The graph and the model context still follow the quoted message.
 
+**Move a tree between apps.** In the sidebar, **Импорт и экспорт дерева** saves all branches, questions, answers, titles and quotes as plain JSON. Check for personal content before sharing. Notes, extracted ideas, settings and model IDs stay local. Import creates a separate conversation. With `make kepos-web` you can open the [sample file](tools/qwen-runner/tree/example.tree.json) before connecting a model. Use `make kepos-tree` to build the [standalone tree and visualization API](tools/qwen-runner/tree/README.md).
+
 Select text and choose **Мысль** to save a leaf. **Карта → Извлечь тезисы** asks the selected model for up to three cited ideas per answer. Hover to preview, click to pin, then use **К источнику** to jump to the quote or **Углубиться** to fork. See the [Kepos guide](tools/qwen-runner/README.md) for limits and privacy. Run `make help` for all targets.
 Chat and graphs use Node.js 22.12+ and npm. First launch builds the three
 React and TypeScript pages using the lockfile and an npm cache. Later launches

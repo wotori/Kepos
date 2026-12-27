@@ -1,5 +1,7 @@
 import { memo, useMemo, useState, useLayoutEffect } from 'react'
 import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
+import { TreeTransfer } from './TreeTransfer'
+import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
 import type { Actions } from './Editor'
 
@@ -85,6 +87,7 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
 const batch = 60
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
+    threads: Threads
     chats: Summary[]
     theme: Theme
     choose: (theme: Theme) => void
@@ -96,6 +99,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   }
 export const History = memo(function History({
   chats,
+  threads,
   id,
   branch,
   theme,
@@ -107,6 +111,7 @@ export const History = memo(function History({
   invite,
   ...tree
 }: Props) {
+  const [transfer, setTransfer] = useState(false)
   const [limit, setLimit] = useState(batch)
   const [query, search] = useState('')
   const filtered = useMemo(() => {
@@ -143,6 +148,23 @@ export const History = memo(function History({
       >
         ＋ Новая беседа
       </button>
+      <button
+        className="minor"
+        id="transfer"
+        aria-haspopup="dialog"
+        disabled={tree.busy}
+        onClick={() => setTransfer(true)}
+      >
+        Импорт и экспорт дерева
+      </button>
+      {transfer && (
+        <TreeTransfer
+          threads={threads}
+          id={id}
+          close={() => setTransfer(false)}
+          imported={() => search('')}
+        />
+      )}
       {chats.length > 12 || query ? (
         <input
           id="search"

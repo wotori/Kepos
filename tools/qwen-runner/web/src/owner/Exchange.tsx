@@ -9,10 +9,10 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
   const label = user
-    ? 'ВЫ  /  ' + String(index + 1).padStart(2, '0')
+    ? (turn.model === '' ? 'ИМПОРТ  /  ' : 'ВЫ  /  ') + String(index + 1).padStart(2, '0')
     : turn.model === 'llama'
       ? 'LLAMA.CPP'
-      : turn.model?.replace('ollama:', 'OLLAMA · ')
+      : turn.model?.replace('ollama:', 'OLLAMA · ') || 'ОТВЕТ ИЗ ФАЙЛА'
   function anchor(): Anchor {
     const text = host.current!.textContent
     return {

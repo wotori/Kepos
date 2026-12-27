@@ -104,3 +104,54 @@ test('mobile browser builds a cited leaf locally and keeps extraction manual', a
     app.close()
   }
 })
+
+test('static viewer opens an imported branch offline and continues on the chosen model only after send', async ({
+  page,
+}) => {
+  const app = await site()
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(app.url)
+    await page.getByText('Открыть дерево без модели').click()
+    const doc = {
+      format: 'kepos.tree/v1',
+      title: 'Связь',
+      turns: [
+        { id: 'one', branch: 'root', question: 'Протокол?', answer: 'Modbus' },
+        { id: 'two', branch: 'root', question: 'Дальше?', answer: 'Не в контексте' },
+        { id: 'three', branch: 'b', question: 'Интерфейс?', answer: 'RS-485' },
+      ],
+      branches: [
+        { id: 'b', title: 'Сигнал', parent: 'root', at: 'one', quote: 'Modbus', side: 'answer', start: 0 },
+      ],
+    }
+    await page
+      .getByLabel('Файл дерева')
+      .setInputFiles({
+        name: 'tree.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(doc)),
+      })
+    await page.getByText('Импортировать как новую беседу').click()
+    await page.click('#openMap')
+    await page.getByRole('button', { name: 'Дерево 3D' }).click()
+    await expect(page.locator('.tree-leaf')).toHaveCount(3)
+    await page.keyboard.press('Escape')
+    await page.locator('.branch-bar > div button').first().click()
+    await expect(page.locator('.answer .content').last()).toHaveText('RS-485')
+    expect(app.calls).toHaveLength(0)
+    await page.click('#connection')
+    await page.getByLabel('Порт').fill(String(app.model.port))
+    await page.locator('.connect .primary').click()
+    await expect(page.locator('#model')).toHaveValue('demo')
+    expect(app.calls).toHaveLength(1)
+    await page.fill('#input', 'Продолжить')
+    await page.press('#input', 'Enter')
+    await expect(page.locator('.answer strong')).toHaveText('Тест')
+    expect(app.calls[1].body).toContain('RS-485')
+    expect(app.calls[1].body).not.toContain('Не в контексте')
+    expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
+  } finally {
+    app.close()
+  }
+})

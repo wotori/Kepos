@@ -1,4 +1,5 @@
-import type { Point3, Shoot, Spline } from '../state/growth'
+import type { Shoot } from '../state/graph'
+import type { Point3, Spline } from '../../../tree/visualizers'
 import { orbit, type Position } from './treeCamera'
 
 // A small reference plane makes the camera angle visible even for one question.

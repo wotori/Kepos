@@ -19,6 +19,12 @@ The [browser adapter](src/site/client.ts) shares [conversation operations](../ke
 
 The public client accepts ports 1024–65535. Only the two Chat Completions adapters accept a local bearer key. The first request lists models. Sending a question includes the system prompt and up to 12 earlier exchanges on the selected path. Switching backends preserves that context until the visitor starts a fresh conversation. See [setup](../../../README.md#kepos-web).
 
+## Tree exchange
+
+[TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` and `POST /tree/import` with the document as its body. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. Download the file before reloading.
+
+The [adapter](../kepos/tree-transfer.mjs) remaps IDs and selects allowed fields. The portable [tree module](../tree/README.md) owns the versioned format, ancestry, model context, topology and geometry. Use `make kepos-tree` to build a local ESM tarball with declarations. Only trusted modules registered in [visualizers.ts](../tree/visualizers.ts) run in the app. They receive topology and idea counts. The React view joins geometry to private reader data by node ID.
+
 ## Development loop
 
 From the repository root on macOS with Node.js 22.12+ and npm, run
@@ -58,7 +64,7 @@ test runners and types are development tools.
 | Owner composition, theme, dialogs and model selection | [owner/main.tsx](src/owner/main.tsx), [useModels.ts](src/owner/useModels.ts) |
 | Thread navigation, drafts, note queue and interrupted requests | [state/threads.ts](src/state/threads.ts) |
 | Conversation map, branch layout and viewport | [graph.ts](src/state/graph.ts), [ConversationMap.tsx](src/owner/ConversationMap.tsx), [MapCanvas.tsx](src/owner/MapCanvas.tsx) |
-| 3D tree, camera and projected SVG curves | [growth.ts](src/state/growth.ts), [crown.ts](src/state/crown.ts), [TreeCanvas.tsx](src/owner/TreeCanvas.tsx), [treeCamera.ts](src/owner/treeCamera.ts), [treeView.ts](src/owner/treeView.ts) |
+| 3D tree, camera and projected SVG curves | [growth.ts](../tree/growth.ts), [crown.ts](../tree/crown.ts), [TreeCanvas.tsx](src/owner/TreeCanvas.tsx), [treeCamera.ts](src/owner/treeCamera.ts), [treeView.ts](src/owner/treeView.ts) |
 | Question rail, selective rendering and range restoration | [Feed.tsx](src/owner/Feed.tsx), [selection.tsx](src/owner/selection.tsx) |
 | Typed owner operations and stream decoding | [api/owner.ts](src/api/owner.ts), [api/transport.ts](src/api/transport.ts) |
 | Guest UI and invitation exchange | [guest/main.tsx](src/guest/main.tsx), [guest/client.ts](src/guest/client.ts) |

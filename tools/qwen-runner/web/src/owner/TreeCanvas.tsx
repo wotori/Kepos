@@ -1,7 +1,6 @@
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
-import { ancestry, type MapProps, type Step } from '../state/graph'
-import { growTree, type TreeLayout } from '../state/growth'
-import { growCrown } from '../state/crown'
+import { ancestry, project, type MapProps, type Step } from '../state/graph'
+import { visualizers, type TreeLayout } from '../../../tree/visualizers'
 import type { Position } from './treeCamera'
 import { attachView } from './treeView'
 import './tree.css'
@@ -30,8 +29,8 @@ export default function TreeCanvas({
   chooseIdea,
   ideaIndex,
 }: Props) {
-  const crown = treeLayout?.[0] === 'crown'
-  const shoots = useMemo(() => [...(crown ? growCrown : growTree)(nodes).values()], [nodes, crown])
+  const renderer = visualizers.find((v) => v.id === treeLayout?.[0]) ?? visualizers[0]
+  const shoots = useMemo(() => [...project(nodes, renderer.grow).values()], [nodes, renderer])
   const path = useMemo(() => ancestry(nodes, selected), [nodes, selected])
   const [hover, setHover] = useState<string>()
   const [zoom, setZoom] = useState(100)
@@ -48,11 +47,11 @@ export default function TreeCanvas({
   useLayoutEffect(() => {
     const view = attachView(svg.current!, shoots, setZoom, position.current)
     controls.current = view
-    const layout = crown ? 'crown' : 'lines'
+    const layout = renderer.id
     if (!lastLayout.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
     // Switching geometry can move a zoomed-in question outside the viewport.
     if (lastLayout.current && lastLayout.current !== layout && position.current && position.current.zoom > 1)
-      view.reveal(index, crown ? undefined : ideaIndex)
+      view.reveal(index, ideaIndex !== undefined && active.petioles[ideaIndex] ? ideaIndex : undefined)
     lastLayout.current = layout
     return () => {
       position.current = view.position()
@@ -107,9 +106,10 @@ export default function TreeCanvas({
         tabIndex={0}
         role="group"
         aria-label={
-          (crown
-            ? 'Крона. Кружки на концах побегов и развилках — вопросы.'
-            : 'Линии. На линии — вопрос, на листе — мысль.') +
+          renderer.label +
+          '. ' +
+          renderer.legend +
+          '.' +
           ' Стрелки переключают вопросы, Shift и стрелки переключают мысли. Enter открывает чат.'
         }
         onKeyDown={(e) => {
@@ -149,7 +149,7 @@ export default function TreeCanvas({
             />
           ))}
         </g>
-        {crown && (
+        {shoots.some((s) => s.twig) && (
           <g className="tree-twigs" aria-hidden="true">
             {shoots.map(
               ({ step, twig }) =>
@@ -238,22 +238,17 @@ export default function TreeCanvas({
         </button>
         {treeLayout && (
           <div className="tree-layout" role="group" aria-label="Форма дерева">
-            <button
-              type="button"
-              aria-pressed={!crown}
-              title="Вопросы на линии, заметки и тезисы на листьях"
-              onClick={() => treeLayout[1]('lines')}
-            >
-              Линии
-            </button>
-            <button
-              type="button"
-              aria-pressed={crown}
-              title="Первоначальный вид с вопросами на побегах и развилках"
-              onClick={() => treeLayout[1]('crown')}
-            >
-              Крона
-            </button>
+            {visualizers.map((v) => (
+              <button
+                type="button"
+                key={v.id}
+                aria-pressed={renderer.id === v.id}
+                title={v.hint}
+                onClick={() => treeLayout[1](v.id)}
+              >
+                {v.label}
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -281,13 +276,7 @@ export default function TreeCanvas({
           ↺
         </button>
       </div>
-      <span className="tree-hint">
-        {crown
-          ? 'Кружок — вопрос · Развилка — новая ветка'
-          : hasIdeas
-            ? 'На линии — вопрос · На листе — мысль'
-            : 'Кружок — вопрос · Линия — ветка'}
-      </span>
+      <span className="tree-hint">{hasIdeas ? 'На линии — вопрос · На листе — мысль' : renderer.legend}</span>
     </div>
   )
 }

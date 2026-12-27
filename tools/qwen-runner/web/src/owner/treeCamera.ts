@@ -1,4 +1,4 @@
-import type { Point3 } from '../state/growth'
+import type { Point3 } from '../../../tree/visualizers'
 
 type Draw = (project: (p: Point3) => Point3, zoom: number) => void
 

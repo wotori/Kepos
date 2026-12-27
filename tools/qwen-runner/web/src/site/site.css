@@ -148,3 +148,7 @@ form.connect {
     height: 320px;
   }
 }
+.open-tree {
+  margin: 0 0 20px;
+  width: 100%;
+}

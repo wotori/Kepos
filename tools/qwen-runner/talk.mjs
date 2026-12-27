@@ -9,6 +9,7 @@ import {pathToFileURL} from 'node:url'
 import {library} from './library.mjs'
 import {available,streamChat} from './local.mjs'
 
+import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
 import {modelRuntime} from './kepos/runtime.mjs'
 import {json,stream,readBody,failure} from './kepos/http.mjs'
@@ -53,7 +54,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
-      const data=await readBody(req,32000)
+      const data=await readBody(req,req.url==='/tree/import'?maxBytes:32000)
+      if(req.url==='/tree/import')return send(200,chats.importTree(data))
+      if(req.url==='/tree/export')return send(200,chats.exportTree(data.id))
       const {model,roots}=data
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
       if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))

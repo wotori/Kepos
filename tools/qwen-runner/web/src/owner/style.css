@@ -914,3 +914,41 @@ progress::-moz-progress-bar {
   border-color: var(--soft);
   color: var(--ink);
 }
+#transfer {
+  margin: -10px 0;
+  text-align: left;
+  padding-left: 14px;
+}
+#transfer:hover {
+  color: var(--accent);
+}
+#treeTransfer {
+  max-width: min(95vw, 490px);
+  overflow-wrap: anywhere;
+}
+#treeTransfer section {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#treeTransfer h3 {
+  font-size: 16px;
+  margin: 0;
+}
+#treeTransfer input {
+  width: 100%;
+  font-size: 13px;
+}
+#treeTransfer summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+#treeTransfer ol {
+  max-height: 20vh;
+  overflow: auto;
+}
+#treeTransfer [role='alert'] {
+  color: var(--ink);
+}

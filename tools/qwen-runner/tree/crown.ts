@@ -1,12 +1,12 @@
-import type { Step } from './graph'
-import type { Point3, Shoot, Spline } from './growth'
+import type { TreeNode } from './topology.js'
+import type { Point3, Geometry, Spline } from './visualizers.js'
 
 const origin: Point3 = [0, 0, 0]
 
 // Give each subtree a continuous interval of the crown. Inserting a sibling
 // therefore never separates a branch from its own descendants.
-function crown(steps: Step[]) {
-  const children = new Map<string, Step[]>()
+function crown(steps: TreeNode[]) {
+  const children = new Map<string, TreeNode[]>()
   for (const step of steps) {
     if (!step.parent) continue
     const siblings = children.get(step.parent) ?? []
@@ -38,9 +38,9 @@ function crown(steps: Step[]) {
 
 // World coordinates, Y up. A question on a single growing stem sprouts a
 // petiole. At a split, the leaf lies directly on the common junction.
-export function growCrown(nodes: Map<string, Step>) {
+export function growCrown(nodes: ReadonlyMap<string, TreeNode>) {
   const steps = [...nodes.values()]
-  const shoots = new Map<string, Shoot>()
+  const shoots = new Map<string, Geometry>()
   if (!steps.length) return shoots
   const { children, spacing, center } = crown(steps)
   const depth = Math.max(...steps.map((s) => s.depth))
@@ -90,7 +90,7 @@ export function growCrown(nodes: Map<string, Step>) {
         [x + u, h + lift, z + v],
       ]
     }
-    shoots.set(id, { step, stem, twig, petioles: [], leaf: twig?.[3] ?? tip })
+    shoots.set(id, { stem, twig, petioles: [], leaf: twig?.[3] ?? tip })
   }
   return shoots
 }

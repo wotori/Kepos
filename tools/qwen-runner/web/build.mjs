@@ -29,6 +29,10 @@ const sources = digest([
   'index.html',
   'guest.html',
   'site.html',
+  ...readdirSync('../tree')
+    .filter((name) => /\.(mjs|ts)$/.test(name) || name === 'package.json')
+    .map((name) => join('../tree', name)),
+  '../kepos/tree-transfer.mjs',
   '../kepos/conversations.mjs',
   '../kepos/prompt.mjs',
   '../titles.mjs',

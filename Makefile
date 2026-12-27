@@ -1,5 +1,5 @@
 # The default action is intentionally read-only.
-.PHONY: help kepos kepos-remote chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web
+.PHONY: help kepos kepos-remote chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
@@ -14,6 +14,7 @@ help:
 	  '  make unload-all           Выгрузить все доступные для остановки модели' \
 	  '  make kepos-web      Открыть статическую версию на 127.0.0.1:4173' \
 	  '  make kepos-build    Собрать интерфейсы с проверкой TypeScript' \
+	  '  make kepos-tree     Собрать пакет @kepos/tree для другого проекта' \
 	  '  make kepos-test     Проверить Kepos и локальный сервер' \
 	  '  make kepos-browser  Проверить Kepos в Chrome на тестовых данных' \
 	  '  make kepos-bench-ui  Замерить открытие длинной беседы в Chrome' \
@@ -58,6 +59,9 @@ kepos-bench-ui: kepos-build
 
 kepos-build:
 	@node tools/qwen-runner/web/build.mjs
+
+kepos-tree: kepos-build
+	@cd tools/qwen-runner/tree && ../web/node_modules/.bin/tsc -p . && npm pack --ignore-scripts --pack-destination dist
 
 kepos-web: kepos-build
 	@echo 'Kepos Web · http://127.0.0.1:4173/ · Ctrl+C для выхода'

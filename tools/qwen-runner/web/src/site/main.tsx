@@ -20,10 +20,11 @@ import { History } from '../owner/History'
 import { Feed, type Navigation } from '../owner/Feed'
 import { Notebook } from '../owner/Notebook'
 import { Threads } from '../state/threads'
-import type { TreeLayout } from '../state/growth'
+import type { TreeLayout } from '../../../tree/visualizers'
 import { siteClient } from './client'
 import type { Config, Provider } from './local'
 import { Connect } from './Connect'
+import { TreeTransfer } from '../owner/TreeTransfer'
 import { Welcome } from './Welcome'
 import '../style.css'
 import '../owner/style.css'
@@ -37,6 +38,8 @@ function Site() {
   const [threads] = useState(() => new Threads(client.api))
   const { chat, chats, activity, busy, notice, draft, pending, revision, focus, temporary } =
     useSyncExternalStore(threads.subscribe, threads.snapshot)
+  const [importing, setImporting] = useState(false)
+  const [offline, setOffline] = useState(false)
   const [provider, setProvider] = useState<Provider>()
   const [models, setModels] = useState<Model[]>([])
   const [model, select] = useState('')
@@ -59,8 +62,8 @@ function Site() {
   const close = () => setPanel(undefined)
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.body.classList.toggle('collapsed', !visible || !provider)
-  }, [theme, visible, provider])
+    document.body.classList.toggle('collapsed', !visible || (!provider && !offline))
+  }, [theme, visible, provider, offline])
   useEffect(() => {
     const resize = () => show(!narrow.matches)
     narrow.addEventListener('change', resize)
@@ -71,6 +74,7 @@ function Site() {
     if (narrow.matches) show(false)
   }, [revision])
   function connected(config: Config, list: Model[]) {
+    setOffline(false)
     client.connect(config, list)
     setProvider(config.provider)
     setModels(list)
@@ -84,7 +88,19 @@ function Site() {
     if (previous && models.some((m) => m.id === previous)) select(previous)
     return data
   }
-  if (!provider) return <Welcome connected={connected} />
+  if (!provider && !offline)
+    return (
+      <>
+        <Welcome connected={connected} openFile={() => setImporting(true)} />
+        {importing && (
+          <TreeTransfer
+            threads={threads}
+            close={() => setImporting(false)}
+            imported={() => setOffline(true)}
+          />
+        )}
+      </>
+    )
   return (
     <Visuals.Provider value={visuals}>
       <button
@@ -94,6 +110,7 @@ function Site() {
         onClick={() => show(false)}
       />
       <History
+        threads={threads}
         {...{ chats, theme, choose, open, busy: working, actions }}
         hide={() => show(false)}
         fresh={threads.fresh}
@@ -106,21 +123,23 @@ function Site() {
           <button id="showHistory" className="icon" aria-label="Открыть историю" onClick={() => show(true)}>
             ☰<span className="kepos-mark" aria-hidden />
           </button>
-          <select
-            id="model"
-            aria-label="Локальная модель"
-            value={model}
-            disabled={busy}
-            onChange={(e) => select(e.target.value)}
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          {provider && (
+            <select
+              id="model"
+              aria-label="Локальная модель"
+              value={model}
+              disabled={busy}
+              onChange={(e) => select(e.target.value)}
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button disabled={working} id="connection" onClick={() => setPanel('connect')}>
-            Сервер
+            {provider ? 'Сервер' : 'Подключить модель'}
           </button>
           <div className="spacer" />
           {chat.id && (
@@ -138,7 +157,12 @@ function Site() {
           change={threads.type}
           send={() => void threads.send({ model, allowMultiple: false })}
           stop={threads.stop}
-          notice={notice || 'История исчезнет при перезагрузке вкладки.'}
+          notice={
+            notice ||
+            (provider
+              ? 'История исчезнет при перезагрузке вкладки.'
+              : 'Вы читаете копию во вкладке. Подключите модель, чтобы продолжить.')
+          }
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
           enqueue={!busy && working}
@@ -167,18 +191,20 @@ function Site() {
             диалога начните новую беседу.
           </p>
           <Connect initial={provider} connected={connected} />
-          <button
-            disabled={busy}
-            onClick={() => {
-              client.disconnect()
-              setProvider(undefined)
-              setModels([])
-              select('')
-              close()
-            }}
-          >
-            Отключить сервер
-          </button>
+          {provider && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                client.disconnect()
+                setProvider(undefined)
+                setModels([])
+                select('')
+                close()
+              }}
+            >
+              Отключить сервер
+            </button>
+          )}
           <p>Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.</p>
         </Modal>
       )}

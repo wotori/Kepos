@@ -829,3 +829,37 @@ test('the 3D layout switch preserves the selected note, camera, and original for
   await expect(page.locator('.tree-status')).toBeInViewport({ ratio: 1 })
   expect(app.calls).toHaveLength(0)
 })
+
+test('export full conversation, validate before import and continue an independent copy', async ({
+  page,
+  app,
+}) => {
+  const original = app.seed(36, 'Проверка экспорта')
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await expect(page.locator('#openMap')).toBeVisible()
+  await page.click('#transfer')
+  const waiting = page.waitForEvent('download')
+  await page.getByText('Скачать дерево JSON').click()
+  const file = await waiting
+  const buffer = readFileSync(await file.path())
+  const doc = JSON.parse(buffer.toString())
+  expect(buffer.length).toBeGreaterThan(32000)
+  expect(doc.turns).toHaveLength(36)
+  expect(doc.turns[0].answer.length).toBeGreaterThan(320)
+  expect(buffer.toString()).not.toContain(original)
+  expect(buffer.toString()).not.toContain('К началу')
+  const input = page.getByLabel('Файл дерева')
+  const info = { name: 'kepos.tree.json', mimeType: 'application/json' }
+  await input.setInputFiles({ ...info, buffer: Buffer.from('{}') })
+  await expect(page.locator('#treeTransfer [role=alert]')).toBeVisible()
+  await input.setInputFiles({ ...info, buffer })
+  await page.getByText('Импортировать как новую беседу').click()
+  await expect(page.locator('#sessions .tree')).toHaveCount(2)
+  await expect(page.locator('.answer .meta small').last()).toHaveText('ОТВЕТ ИЗ ФАЙЛА')
+  expect(app.calls).toHaveLength(0)
+  await ask(page, 'Продолжить копию')
+  await saved(page)
+  expect(app.calls[0].messages).toHaveLength(26)
+  expect(JSON.parse(readFileSync(join(app.dir, original + '.json'), 'utf8')).turns).toHaveLength(36)
+})
