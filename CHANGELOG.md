@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.68.3 — 2026-12-27
+
+- Clarified the two separate steps for Cloudflare and Kepos sign-in. A rejected Kepos code now has its own retry message. The form flags excess digits instead of silently truncating a pasted code.
+
 ## 0.68.2 — 2026-12-27
 
 - Keep the selection menu open when the last scroll event from a streamed answer arrives after you have selected a passage. Moving the feed still dismisses the menu.

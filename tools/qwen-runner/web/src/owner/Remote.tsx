@@ -20,6 +20,7 @@ export function OwnerSession({
   launch: string
 }) {
   const storageKey = remote ? storage : 'token'
+  const cloud = viaCloudflare()
 
   const [token, unlock] = useState(launch)
   const [value, change] = useState('')
@@ -78,13 +79,22 @@ export function OwnerSession({
         body: JSON.stringify({ code }),
       })
       if (!response.ok) {
-        report(
-          response.status === 429
-            ? privateGpu
-              ? 'Запросите новый код на компьютере.'
-              : 'Слишком много попыток. Подождите минуту.'
-            : 'Проверьте код и учётную запись ' + (viaCloudflare() ? 'Cloudflare Access.' : 'Tailscale.'),
-        )
+        if (response.status === 429) {
+          report(privateGpu ? 'Запросите новый код на компьютере.' : 'Слишком много попыток. Подождите минуту.')
+        } else if (privateGpu) {
+          report('Проверьте код Ekza GPU на домашнем компьютере.')
+        } else if (response.status === 403 && (await response.json().catch(() => null))?.error === 'invalid_code') {
+          change('')
+          report('Проверьте код Kepos. Введите 12 цифр для этой ссылки из текущего запуска на компьютере.')
+        } else if (response.status === 403 || response.status === 401) {
+          report(
+            cloud
+              ? 'Не удалось подтвердить доступ. Обновите страницу и снова войдите через Cloudflare.'
+              : 'Проверьте подключение и учётную запись Tailscale.',
+          )
+        } else {
+          report('Не удалось подключиться к Kepos. Проверьте, работает ли сервер на компьютере.')
+        }
         return
       }
       const session = await response.json()
@@ -114,11 +124,16 @@ export function OwnerSession({
           <span className="wordmark">Kepos</span>
         </div>
         <h1>Вход на домашний компьютер</h1>
-        {viaCloudflare() && <p>Cloudflare Access · учётная запись подтверждена</p>}
+        {cloud && <p>Шаг 2 из 2 · Вход в Kepos</p>}
         {privateGpu ? (
           <p>
             Ekza GPU · На компьютере выполните <code>node ekza-gpu.mjs --code</code> в папке загрузки. Код
             действует пять минут.
+          </p>
+        ) : cloud ? (
+          <p>
+            Введите 12 цифр из терминала на компьютере, где запущена эта ссылка Kepos.
+            Код из письма нужен только для входа в Cloudflare Access.
           </p>
         ) : (
           <p>Введите 12 цифр из окна терминала, в котором запущен Kepos.</p>
@@ -129,9 +144,13 @@ export function OwnerSession({
           id="pairCode"
           type="password"
           inputMode="numeric"
-          autoComplete="one-time-code"
+          autoComplete={cloud ? 'off' : 'one-time-code'}
           value={value}
-          onChange={(e) => change(e.target.value.replace(/\s/g, '').slice(0, 12))}
+          onChange={(e) => {
+            const next = e.target.value.replace(/\s/g, '')
+            change(next)
+            report(/^\d{0,12}$/.test(next) ? '' : 'Введите ровно 12 цифр. Можно с пробелами.')
+          }}
           placeholder="•••• •••• ••••"
         />
         <button className="primary" disabled={busy || !/^\d{12}$/.test(value)}>

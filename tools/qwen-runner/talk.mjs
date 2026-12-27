@@ -56,8 +56,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       try{
         const result=remote.pair((await readBody(req,128)).code,req)
         if(remote.restricted)return send(result.status,result.status===200?{token:result.token}:{})
-        const status=result
-        return send(status,status===200?{token}:{})
+        // Only a trusted request that reached the pairing check can report a code mismatch.
+        if(result===403)return send(403,{error:'invalid_code'})
+        return send(result,result===200?{token}:{})
       }catch{return send(400,{})}
     }
     if(remote?.restricted){
