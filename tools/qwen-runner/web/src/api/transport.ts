@@ -43,7 +43,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
 
 export type Receipt = {
   file?: import('./owner').DiskFile
-  activeFile?: { name: string; version: string }
+  activeFile?: { name: string; version: string; command?: string }
   energy?: Energy
   id: string
   turn?: string

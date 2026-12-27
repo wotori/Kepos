@@ -645,6 +645,7 @@ th {
   content: attr(data-caption);
 }
 .copy-answer,
+.copy-command,
 .copy-code {
   display: flex;
   align-items: center;
@@ -657,13 +658,16 @@ th {
   font-size: 13px;
   user-select: none;
 }
-.copy-code {
+.copy-code,
+.copy-command {
   margin: 0;
   flex: none;
   min-height: 34px;
 }
 .copy-code:hover,
 .copy-code[data-copied],
+.copy-command:hover,
+.copy-command[data-copied],
 .copy-answer:hover,
 .copy-answer[data-copied] {
   color: var(--accent);

@@ -27,6 +27,11 @@ test('smoke rejects invalid durations before selecting a runtime', async () => {
   }
 })
 
+test('smoke requires an explicit boolean for the interactive policy', async () => {
+  for (const interactive of [null, 1, 'true', {}])
+    await assert.rejects(smoke({ name: 'game.py', source: 'print(1)', interactive }), TypeError)
+})
+
 test('smoke honors the selected time window and reports its duration', { skip: !python }, async () => {
   const run = (checkSeconds, source) => smoke({ name: 'demo.py', source, checkSeconds })
   const [silent, finished, running] = await Promise.all([
@@ -71,6 +76,7 @@ path=${JSON.stringify(path)}
 assert 'PATH' not in os.environ
 assert os.getcwd() == os.environ['HOME']
 for access in [lambda: open(path).read(),lambda: open(path,'w'),lambda: open('sibling.txt','w'),
+               lambda: os.open('/dev/tty',os.O_RDWR),lambda: os.open('/dev/ptmx',os.O_RDWR),
                lambda: socket.socket().bind(('127.0.0.1',0)),lambda: subprocess.run(['/usr/bin/true'])]:
     try:
         access()
@@ -80,6 +86,52 @@ for access in [lambda: open(path).read(),lambda: open(path,'w'),lambda: open('si
 `)
   assert.equal(result.status, 'ok', result.detail)
   assert.equal(readFileSync(path, 'utf8'), 'test secret')
+})
+
+test('Python gets a private 100x32 terminal for termios and curses', { skip: !python }, async () => {
+  const result = await check(`import curses, os, select, sys, termios, tty
+assert sys.stdin.isatty() and sys.stdout.isatty() and not sys.stderr.isatty()
+assert os.get_terminal_size(0) == os.get_terminal_size(1) == (100, 32)
+before = termios.tcgetattr(sys.stdin)
+tty.setcbreak(sys.stdin)
+assert not select.select([sys.stdin], [], [], 0)[0]
+termios.tcsetattr(sys.stdin, termios.TCSADRAIN, before)
+def play(screen):
+    assert screen.getmaxyx() == (32, 100)
+    screen.addstr(1, 1, "private frame")
+    screen.refresh()
+    curses.ungetch(ord('q'))
+    assert screen.getch() == ord('q')
+curses.wrapper(play)
+`)
+  assert.equal(result.status, 'ok', result.detail)
+  assert.doesNotMatch(result.detail, /private frame|\x1b/)
+})
+
+test('interactive checks require a visible frame and a live game', { skip: !python }, async () => {
+  const run = (source) => smoke({ name: 'game.py', source, interactive: true, checkSeconds: 1 })
+  const game = (draw) => `import curses
+def play(screen):
+    ${draw}
+    screen.refresh()
+    screen.getch()
+curses.wrapper(play)
+`
+  const [running, blank, early, broken] = await Promise.all([
+    run(game('screen.addstr(2, 2, "private frame")')),
+    run(game('screen.clear()')),
+    run('print("private frame")'),
+    run(game('screen.addstr(100, 100, "private frame")')),
+  ])
+  assert.equal(running.status, 'running', running.detail)
+  assert.equal(blank.status, 'failed')
+  assert.match(blank.detail, /Нет вывода/)
+  assert.equal(early.status, 'failed')
+  assert.match(early.detail, /завершилась/)
+  assert.equal(broken.status, 'failed')
+  assert.match(broken.detail, /Строка 3\. _curses\.error: .*ERR/)
+  for (const result of [running, blank, early, broken])
+    assert.doesNotMatch(result.detail, /private frame|\x1b/)
 })
 
 test(

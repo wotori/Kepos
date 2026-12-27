@@ -1,5 +1,6 @@
 import { requestedFile } from '../../../kepos/file-request.mjs'
 import { useEffect, useState } from 'react'
+import { CopyCommand } from '../components/CopyAnswer'
 import { Modal } from '../components/Modal'
 import type { WorkingFile, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
@@ -63,28 +64,37 @@ export function FileTool({
       </button>
     )
   return (
-    <div className="file-chip">
-      <button type="button" onClick={open} disabled={busy} title={file.name}>
-        <strong>{file.name}</strong>
-        <span>
-          {file.proposal
-            ? 'Проверить изменения'
-            : file.managed
-              ? 'Открыть файл'
-              : file.version
-                ? 'Файл подключён'
-                : 'Новый файл'}
-        </span>
-      </button>
-      <button
-        type="button"
-        aria-label="Отключить файл"
-        title="Отключить файл"
-        onClick={detach}
-        disabled={busy}
-      >
-        ×
-      </button>
+    <div className="file-active">
+      <div className="file-chip">
+        <button type="button" onClick={open} disabled={busy} title={file.name}>
+          <strong>{file.name}</strong>
+          <span>
+            {file.proposal
+              ? 'Проверить изменения'
+              : file.managed
+                ? 'Открыть файл'
+                : file.version
+                  ? 'Файл подключён'
+                  : 'Новый файл'}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="Отключить файл"
+          title="Отключить файл"
+          onClick={detach}
+          disabled={busy}
+        >
+          ×
+        </button>
+      </div>
+      {file.managed && file.command && (
+        <div className="file-command">
+          <span>Запуск в терминале</span>
+          <code dir="ltr">{file.command}</code>
+          <CopyCommand key={file.command} text={file.command} />
+        </div>
+      )}
     </div>
   )
 }

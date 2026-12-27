@@ -3,25 +3,49 @@ import { programFile, supported } from './file-request.mjs'
 // Only the current user's request can grant an operation and a destination.
 // A model may decline or narrow these permissions, never expand them.
 const courtesy =
-  /^(?:(?:а|ну|ты|вы|давай(?:те)?|пожалуйста|можешь|можете|сможешь|можно|мне|сразу|теперь|please|(?:can|could|would) you)[,\s]+)+/iu
-const verbs = {
-  create:
+  /^(?:(?:а|ну|ты|вы|давай(?:те)?|пожалуйста|можешь|можете|сможешь|сможете|можно|мне|сразу|теперь|ещ[ёе]|please|now|let['’]s|(?:can|could|would) you)[,\s]+)+/iu
+
+// Match change requests before the general creation verb «сделай» / "make".
+// «Добавим» alone may be a question or a statement. Require «давай» for that form.
+const actions = /** @type {const} */ ([
+  ['edit', /^(?:сдела(?:й(?:те)?|ть)(?:,? пожалуйста)?,? (?:так,? )?чтобы|make it so(?: that)?)(?!\p{L})/iu],
+  [
+    'edit',
+    /^сдела(?:й(?:те)?|ть)(?:,? пожалуйста)?,? (?=(?:игру|змейку|программу|е[ёе]|его) (?:лучше|быстрее|медленнее|интереснее|сложнее|проще)(?!\p{L}))/iu,
+  ],
+  ['edit', /^make (?=(?:it|the game|the snake|the program) (?:better|faster|slower|harder|easier)\b)/iu],
+  [
+    'edit',
+    /^(?:добавим|исправим|поменяем|изменим|обновим|доработаем|переделаем|улучшим|сделаем,? (?:так,? )?чтобы)(?!\p{L})/iu,
+    /давай/iu,
+  ],
+  [
+    'edit',
+    /^(?:исправь(?:те)?|исправить|поправь(?:те)?|поправить|почини(?:те|ть)?|добав(?:ь(?:те)?|ить)|поменя(?:й(?:те)?|ть)|измени(?:те|ть)?|обнови(?:те|ть)?|доработа(?:й(?:те)?|ть)|передела(?:й(?:те)?|ть)|улучши(?:те|ть)?|fix|edit|update|modify|improve|add)(?!\p{L})/iu,
+  ],
+  [
+    'create',
     /^(?:созд(?:ай(?:те)?|ать)|сдела(?:й(?:те)?|ть)|напиши(?:те)?|написать|сгенерируй(?:те)?|сохрани(?:те|ть)?|запиши(?:те)?|create|write|make|build|save)(?!\p{L})/iu,
-  edit: /^(?:исправь(?:те)?|исправить|поправь(?:те)?|почини(?:те|ть)?|добав(?:ь(?:те)?|ить)|поменяй(?:те)?|измени(?:те|ть)?|обнови(?:те|ть)?|доработай(?:те)?|переделай(?:те)?|fix|edit|update|modify|add)(?!\p{L})/iu,
-  run: /^(?:запусти(?:те|ть)?|проверь(?:те)? запуск|run|test)(?!\p{L})/iu,
-}
-const operations = /** @type {const} */ (['create', 'edit', 'run'])
+  ],
+  ['run', /^(?:запусти(?:те|ть)?|проверь(?:те)? запуск|run|test)(?!\p{L})/iu],
+])
 
 // A negative instruction about *displaying* code still permits the task.
 // A negative instruction about *launching* it allows creation only.
 const noDisplay =
-  /(?:не (?:показывай(?:те)?|выводи(?:те)?|выводя) (?:мне )?код(?: в чат)?|код (?:в чат )?не (?:показывай|выводи)|без вывода кода(?: в чат)?|(?:do not|don't) show (?:the )?code)(?!\p{L})/giu
+  /(?:не (?:показывай(?:те)?|выводи(?:те)?|выводя) (?:мне )?код(?: в чат[еа]?)?|код (?:в чат )?не (?:показывай|выводи)|без вывода кода(?: в чат[еа]?)?|без кода в чате|(?:do not|don't) show (?:the )?code)(?!\p{L})/giu
 const noRun =
   /(?:не запускай(?:те)?|не (?:(?:надо|нужно) )?запускать|без запуска|без выполнения|(?:do not|don't) run|without running)(?!\p{L})/giu
 const declined =
-  /(?:^|[^\p{L}])(?:не(?! (?:работает|запускается|компилируется))|нет|без (?:записи|создания|сохранения|файла)|not|don't|without saving)(?!\p{L})/iu
+  /(?:^|[^\p{L}])(?:не(?! (?:работает|запускается|компилируется))|нет|без (?:записи|создания|сохранения|файла|изменени[яй]|правок)|not|don['’]t|without (?:saving|editing|changing|writing))(?!\p{L})/iu
 const chatOnly =
-  /(?:^|[^\p{L}])(?:только (?:текст|пример|код|ответ)|(?:в|для) чат[ае]?|покаж(?:и|ите)|показать|выведи|пришли|расскажи|объясни|объяснить|подскажи|что такое|как (?:мне |можно )?(?:создать|написать|сделать|запустить|работает)|show|display|explain|how to|code only)(?!\p{L})/iu
+  /(?:^|[^\p{L}])(?:только (?:текст|пример|код|ответ)|(?:в|для) чат[ае]?|покаж(?:и|ите)|показать|выведи|пришли|расскажи|объясни|объяснить|подскажи|предложи|посоветуй|что такое|как (?:мне |можно )?(?:создать|написать|сделать|добавить|доработать|улучшить|запустить|работает)|show|display|explain|how to|code only|in chat|suggest)(?!\p{L})/iu
+const examples =
+  /(?:^|[^\p{L}])(?:пример(?:а|ы)?|демонстраци[юи]|examples?|demonstration|advice)(?!\p{L}|\.\p{L})/iu
+
+// Only a standalone key sequence in a controls phrase can contain these slashes.
+const keys =
+  /( (?:управлени(?:е|ем|я)|клавиши|кнопки|keys|controls)(?: на)? )W\/A\/S\/D(?=$|[\s,;:!?]|\.(?:\s|$))/giu
 
 // A path-like token that cannot be validated must not fall back to main.py.
 // Actual home containment, branch ownership and symlinks are checked by workspace.
@@ -49,25 +73,28 @@ function target(text) {
  */
 export function actionIntent(question) {
   if (typeof question !== 'string' || question.length > 8000 || /\x00|\x60{3}|&&|\|/.test(question)) return
-  const request = question
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(courtesy, '')
+  const input = question.trim().replace(/\s+/g, ' ')
+  const prefix = input.match(courtesy)?.[0] ?? ''
+  const request = input
+    .slice(prefix.length)
+    .replace(keys, '$1WASD')
+    .replace(/ W\/A\/S\/D(?= (?:keys|controls)\b)/giu, ' WASD')
     .replace(/^на (питоне|python|javascript|js) (написать|напиши|создать|создай) /iu, '$2 на $1 ')
     .replace(/,? пожалуйста[,.!?]*$/iu, '')
   const display = request.replace(noDisplay, '')
   const text = display.replace(noRun, '')
-  if (declined.test(text) || chatOnly.test(text)) return
-  const operation = operations.find((key) => verbs[key].test(text))
-  if (!operation) return
+  if (declined.test(text) || chatOnly.test(text) || examples.test(text)) return
+  const match = actions.find(([, verb, requires]) => verb.test(text) && (!requires || requires.test(prefix)))
+  if (!match) return
+  const [operation, verb] = match
   const supplied = target(request)
   if (supplied === undefined) return
   const rest = text
-    .replace(verbs[operation], '')
+    .replace(verb, '')
     .replace(/^[,\s]+(?:пожалуйста[,\s]+)?/iu, '')
     .trim()
   const name = supplied || (operation === 'create' ? programFile('Напиши ' + rest) : '')
-  if (name === undefined || (operation === 'edit' && !rest)) return
+  if (name === undefined || (operation === 'edit' && !/[\p{L}\p{N}]/u.test(rest))) return
   const run = display === text && (!name || /\.(?:py|m?js)$/i.test(name))
   if (operation === 'run') {
     const subject = rest

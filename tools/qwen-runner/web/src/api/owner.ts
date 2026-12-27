@@ -5,12 +5,12 @@ import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
-import { readEvents, transport } from './transport'
+import { readEvents, transport, type Receipt } from './transport'
 export type { Marker }
 export type BranchCut = { branches: string[]; questions: number }
 export type DiskFile = { name: string; source: string | null; version: string | null }
 export type AgentSettings = ReturnType<typeof agentSettings>
-export type WorkingFile = DiskFile & { proposal?: string; managed?: boolean }
+export type WorkingFile = DiskFile & { proposal?: string; managed?: boolean; command?: string }
 export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
@@ -158,7 +158,7 @@ export type Routes = {
   '/tree/import': [TreeDocument | { action: 'saveTemporary'; turns: TemporaryTurn[] }, Target]
   '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]
   '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
-  '/read': [Target, Conversation]
+  '/read': [Target & { fileTurn?: string }, Conversation & { activeFile?: Receipt['activeFile'] }]
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
   '/note': [

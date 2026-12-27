@@ -425,6 +425,13 @@ export function useActions(
       })
     }
     return {
+      reuseQuestion(question: string) {
+        const { draft, busy } = threads.snapshot()
+        if (busy) return threads.notice('Дождитесь завершения ответа.')
+        if (draft.trim())
+          return threads.notice('В поле ввода уже есть черновик. Сохраните или отправьте его.')
+        threads.prefill(question)
+      },
       manage,
       project,
       prune,

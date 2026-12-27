@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { history } from '../history.mjs'
@@ -24,6 +24,7 @@ function fixture(t) {
   const events = [],
     queries = [],
     durations = [],
+    interactiveChecks = [],
     runs = []
   const controller = new AbortController()
   async function prepare({
@@ -65,7 +66,8 @@ function fixture(t) {
         }
         return { energy: { mode: 'standard', seconds: 2, samples: 3, tokens: 5 } }
       },
-      check: async ({ source, checkSeconds }) => {
+      check: async ({ source, checkSeconds, interactive }) => {
+        interactiveChecks.push(interactive)
         durations.push(checkSeconds)
         runs.push(source)
         return checks.shift() ?? ok
@@ -82,8 +84,94 @@ function fixture(t) {
     }
   }
   const send = async (params) => (await prepare(params))()
-  return { dir, chats, files, events, queries, runs, durations, controller, prepare, send }
+  return { dir, chats, files, events, queries, runs, durations, interactiveChecks, controller, prepare, send }
 }
+
+test('terminal game edits and launch checks keep the same file and interactive requirements', async (t) => {
+  const { send, dir, queries, interactiveChecks, chats, events } = fixture(t)
+  const question =
+    'напиши мне мини змейку на питоне без зависимостей чтобы можно было в терминале прямо поиграть ~/snake-hi.py'
+  const first = await send({ question, answers: [{ source: 'initial_game' }] })
+  const edit = await send({
+    target: first,
+    question: 'А можешь доработать программу и добавить паузу на P?',
+    answers: [{ source: 'updated_game' }],
+  })
+  assert.equal(queries.at(-1).source, 'initial_game')
+  assert.equal(readFileSync(join(dir, 'snake-hi.py'), 'utf8'), 'updated_game')
+  assert.equal(edit.activeFile.command, 'python3 ~/snake-hi.py')
+  assert.notEqual(edit.activeFile.version, first.activeFile.version)
+  await send({ target: edit, question: 'Запусти игру' })
+  assert.deepEqual(interactiveChecks, [true, true, true])
+  const declined = await send({ target: edit, question: 'Добавь счёт', choice: 'chat' })
+  assert.match(declined.text, /не подтвердила/)
+  const saved = chats.edit('/read', { id: first.id, branch: 'root' })
+  assert.doesNotMatch(JSON.stringify([saved, events]), /initial_game|updated_game|python3 ~\//)
+})
+
+test('only this host can resume a failed creation, with current user intent and no overwrite', async (t) => {
+  const { files, dir, chats, controller } = fixture(t)
+  const calls = []
+  const runtime = modelRuntime({
+    chats,
+    files,
+    models: { stop() {} },
+    generate: async (_model, messages, _signal, emit, _limit, _meter, schema) => {
+      assert.ok(schema, 'a file follow-up must not fall through to a streaming answer')
+      if (schema.properties.tool) {
+        emit(JSON.stringify({ tool: schema.properties.tool.enum[1] }))
+      } else {
+        calls.push(JSON.parse(messages.at(-1).content))
+        emit(JSON.stringify({ source: calls.length === 1 ? '' : 'paused_game' }))
+      }
+    },
+  })
+  t.after(() => runtime.stop())
+  async function submit(question, id = '') {
+    const events = []
+    const response = await runtime.foreground(
+      '/send',
+      { id, branch: 'root', model: 'llama', agent: { ...defaultAgent, strategy: 'once' }, question },
+      controller.signal,
+      () => (e) => events.push(e),
+    )
+    assert.ok(response.streamed)
+    assert.doesNotMatch(JSON.stringify(events), /paused_game|retry"/)
+    return { text: events.find((e) => e.text).text, ...events.at(-1) }
+  }
+  const first = await submit('Создай змейку на Python в ~/snake-hi.py без запуска')
+  assert.match(first.text, /Попробуй ещё раз/)
+  assert.ok(!existsSync(join(dir, 'snake-hi.py')))
+  const imported = chats.importTree(chats.exportTree(first.id))
+  const denied = await submit('Попробуй ещё раз', imported.id)
+  assert.match(denied.text, /Нет активного файла/)
+  assert.equal(calls.length, 1)
+  const done = await submit('Доработай программу, добавь паузу', first.id)
+  assert.match(done.text, /Создан.*Без запуска/)
+  assert.match(calls.at(-1).request, /добавь паузу/)
+  assert.equal(readFileSync(join(dir, 'snake-hi.py'), 'utf8'), 'paused_game')
+  assert.equal(runtime.resumeFile(chats.edit('/read', { id: imported.id }), done.turn), undefined)
+  assert.deepEqual(runtime.resumeFile(chats.edit('/read', { id: first.id }), done.turn), done.activeFile)
+  assert.equal(candidate({ question: 'Попробуй ещё раз' }), undefined)
+  calls.length = 0
+  const pending = await submit('Создай программу в ~/other.py')
+  writeFileSync(join(dir, 'other.py'), 'mine')
+  assert.match((await submit('Повтори', pending.id)).text, /уже существует/)
+  assert.equal(readFileSync(join(dir, 'other.py'), 'utf8'), 'mine')
+})
+
+test('terminal exceptions keep their class and line but never display the source', async (t) => {
+  const { send } = fixture(t)
+  for (const name of ['_curses.error', 'termios.error']) {
+    const saved = await send({
+      agent: { ...defaultAgent, strategy: 'once' },
+      answers: [{ source: 'private_source' }],
+      checks: [{ status: 'failed', detail: 'Строка 16. ' + name + ': private_source' }],
+    })
+    assert.ok(saved.text.includes('Строка 16. ' + name))
+    assert.doesNotMatch(saved.text, /private_source/)
+  }
+})
 
 test('a private draft, repair and publication record only a short receipt, then edit from disk', async (t) => {
   const { prepare, send, dir, events, runs, queries, chats } = fixture(t)

@@ -106,7 +106,12 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
           throw error
         }
       }
-      if(['/read','/branch','/note','/rename','/delete','/directions'].includes(req.url))return send(200,chats.edit(req.url,data))
+      if(req.url==='/read'){
+        const view=chats.edit(req.url,data)
+        if(files&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
+        return send(200,view)
+      }
+      if(['/branch','/note','/rename','/delete','/directions'].includes(req.url))return send(200,chats.edit(req.url,data))
       if(req.url==='/settings') return send(200,await models.settings(roots))
       if(req.url==='/guest'){
         if(data.action==='status')return send(200,runtime.guestStatus())

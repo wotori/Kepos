@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.86.0 — 2026-12-28
+
+- Ask the local agent for a Python terminal game and follow up with a change such as “Add a pause key”. On macOS the launch check provides a private terminal for `curses` and `termios`. Interactive games must draw something and stay open through the check. Gameplay still needs a human test.
+- Copy the launch command beside a saved Python or JavaScript file. Reloading the same tab can restore recent attachments while the original host is running. The command stays out of model prompts and conversation exports.
+- Continue a failed creation on the next turn in the same branch, or return a previous request to the composer to edit before resending. Unsuccessful checks leave the destination untouched.
+
 ## 0.85.0 — 2026-12-28
 
 - Remove a saved question and its answer from the question header. Confirmation shows the affected annotations and warns separately if the whole chat would disappear. Later replies and the current draft stay in place.

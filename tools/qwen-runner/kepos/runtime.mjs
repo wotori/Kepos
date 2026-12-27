@@ -29,6 +29,13 @@ function thoughtStream(emit,signal){
 export function modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
+  // Only a failed create on the immediately preceding turn of this branch
+  // may be continued. Imported history has no corresponding local permission.
+  const fileTurns=new Map()
+  function resumeFile(view,turn){
+    const file=fileTurns.get(turn)?.activeFile
+    if(file&&view.turns.some(t=>t.id===turn&&t.branch===view.branch))return file
+  }
   const occupied=()=>busy||!!guest?.busy
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
 
@@ -122,7 +129,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const agent=agentSettings(data.agent)
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
-    const {messages,maxTokens,finish}=temporary?temporaryJob(data):chats.begin(data)
+    const {messages,maxTokens,finish,previous}=temporary?temporaryJob(data):chats.begin(data)
     let file
     if(data.file!==undefined){
       if(temporary||!files)return {status:403}
@@ -132,7 +139,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const power=budget(data.power,maxTokens)
     const preview=data.agent?.thinking===true && (power.limit??Infinity)>=minThinkingTokens
     const emit=openStream()
-    const intent=!temporary && files && !file && agent.strategy!=='chat' && candidate(data)
+    const intent=!temporary && files && !file && agent.strategy!=='chat' && candidate(data,previous,fileTurns.get(previous?.id)?.retry)
     if(intent){
       const task=await harness({data,files,intent,messages,generate,signal,emit,power,agent,preview})
       if(task){
@@ -142,6 +149,11 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
           result=task.finish(target)
           return result.text
         },task.energy)
+        if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
+        if(result.retry||result.activeFile){
+          if(fileTurns.size>=64)fileTurns.delete(fileTurns.keys().next().value)
+          fileTurns.set(saved.turn,{retry:result.retry,activeFile:result.activeFile})
+        }
         recentTurn=saved.turn
         emit({text:result.text})
         emit({...saved,activeFile:result.activeFile})
@@ -162,6 +174,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
       return {streamed:true}
     }
     const saved=finish(text,result?.energy)
+    if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
     recentTurn=saved.turn
     emit(file?{...saved,file}:saved)
     return {streamed:true}
@@ -229,7 +242,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     models.stop()
   }
   return {
-    share,stop,occupied,title,analyze,foreground,
+    share,stop,occupied,title,analyze,foreground,resumeFile,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()

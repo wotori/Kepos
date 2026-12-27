@@ -3,6 +3,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 import { checkDurations } from './strategy-settings.mjs'
 
@@ -17,6 +18,16 @@ const profile = `(version 1)
   (sysctl-name "kern.version") (sysctl-name "kern.hostname"))
 (allow file-read* (literal "/"))
 (allow file-read-metadata (literal "/private") (literal "/private/tmp"))`
+
+// No permission to open terminals. The launcher supplies exactly one fresh
+// slave device for termios, and ncurses needs the system xterm description.
+const ttyProfile =
+  profile +
+  `
+(allow file-ioctl (literal (param "TTY")))
+(allow file-read-metadata (literal "/usr/share/terminfo"))
+(allow file-read* (literal "/usr/share/terminfo/78/xterm"))`
+const ttyLauncher = fileURLToPath(new URL('./smoke-pty.py', import.meta.url))
 
 const ready = 'KEPOS_READY\n'
 const python = `import os, resource, runpy, sys
@@ -42,6 +53,7 @@ function runtime(ext, dir, checkSeconds) {
         return {
           bin: realpathSync(bin),
           lib: realpathSync(lib),
+          tty: true,
           args: ['-ISBu', '-c', python, String(checkSeconds)],
         }
     }
@@ -71,7 +83,7 @@ function diagnostic(stderr, dir, exit) {
   const location = [...clean.matchAll(/main\.(?:py|m?js)(?:", line |:)(\d+)/g)].at(-1)?.[1]
   const error = clean
     .split('\n')
-    .filter((line) => /^[\w.]*(?:Error|Exception|Exit|Interrupt|Warning)\b/.test(line))
+    .filter((line) => /^[\w.]*(?:Error|\.error|Exception|Exit|Interrupt|Warning)\b/.test(line))
     .at(-1)
   return (
     (location ? 'Строка ' + location + '. ' : '') +
@@ -79,19 +91,33 @@ function diagnostic(stderr, dir, exit) {
   ).slice(0, 400)
 }
 
-function check({ bin, lib, args }, dir, signal, checkSeconds) {
+function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) {
   return new Promise((resolve) => {
+    const sandbox = [
+      '-D',
+      'BIN=' + bin,
+      '-D',
+      'RT=' + lib,
+      '-D',
+      'TMP=' + dir,
+      '-p',
+      tty ? ttyProfile : profile,
+      bin,
+      ...args,
+    ]
     const child = spawn(
-      '/usr/bin/sandbox-exec',
-      ['-D', 'BIN=' + bin, '-D', 'RT=' + lib, '-D', 'TMP=' + dir, '-p', profile, bin, ...args],
+      tty ? bin : '/usr/bin/sandbox-exec',
+      tty ? ['-ISB', ttyLauncher, ...sandbox] : sandbox,
       {
         cwd: dir,
+        detached: !!tty,
         env: { HOME: dir, TMPDIR: dir, LANG: 'en_US.UTF-8', TERM: 'xterm' },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     )
     let bytes = 0,
       output = false,
+      screen = '',
       stderr = '',
       result
     function stop(status, detail) {
@@ -105,7 +131,8 @@ function check({ bin, lib, args }, dir, signal, checkSeconds) {
       const unit = checkSeconds === 1 ? 'секунду' : checkSeconds === 5 ? 'секунд' : 'секунды'
       const duration = checkSeconds + ' ' + unit
       if (!stderr.includes(ready)) stop(unavailable.status, unavailable.detail)
-      else if (output) stop('running', 'Программа начала вывод и остановлена через ' + duration + '.')
+      else if (interactive ? hasFrame(screen) : output)
+        stop('running', 'Программа начала вывод и остановлена через ' + duration + '.')
       else stop('failed', 'Нет вывода за ' + duration + '. Проверка остановлена.')
     }, checkSeconds * 1000)
     // Darwin does not enforce a portable address-space rlimit. Sample only this child.
@@ -132,6 +159,7 @@ function check({ bin, lib, args }, dir, signal, checkSeconds) {
     child.stdout.on('data', (chunk) => {
       count(chunk)
       output = true
+      if (interactive && !result) screen += chunk
     })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk) => {
@@ -149,14 +177,26 @@ function check({ bin, lib, args }, dir, signal, checkSeconds) {
       if (bytes > 128 * 1024)
         return resolve({ status: 'failed', detail: 'Превышен предел вывода при проверке.' })
       if (!stderr.includes(ready)) return resolve(unavailable)
+      if (code === 0 && interactive)
+        return resolve({
+          status: 'failed',
+          detail: 'Игра завершилась до конца проверки. Игровой цикл должен работать до команды выхода.',
+        })
       if (code === 0) return resolve({ status: 'ok', detail: 'Проверка завершена с кодом 0.' })
       resolve({ status: 'failed', detail: diagnostic(stderr, dir, killed ?? code) })
     })
   })
 }
 
-export async function smoke({ name, source, signal, checkSeconds = 2 }) {
+function hasFrame(screen) {
+  // Ignore terminal setup, cursor movement, clear-screen and whitespace alone.
+  const text = stripVTControlCharacters(screen.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ''))
+  return /[^\s\x00-\x1f\x7f-\x9f]/.test(text)
+}
+
+export async function smoke({ name, source, signal, checkSeconds = 2, interactive = false }) {
   signal?.throwIfAborted()
+  if (typeof interactive !== 'boolean') throw new TypeError('Некорректный режим проверки запуска.')
   if (!checkDurations.includes(checkSeconds))
     throw new RangeError('Недопустимая длительность проверки запуска.')
   const ext = typeof name === 'string' ? extname(name).toLowerCase() : ''
@@ -173,7 +213,7 @@ export async function smoke({ name, source, signal, checkSeconds = 2 }) {
     if (!tool) return unavailable
     file = join(dir, 'main' + ext)
     writeFileSync(file, source, { mode: 0o400, flag: 'wx' })
-    const result = await check(tool, dir, signal, checkSeconds)
+    const result = await check(tool, dir, signal, checkSeconds, interactive)
     signal?.throwIfAborted()
     return result
   } catch {

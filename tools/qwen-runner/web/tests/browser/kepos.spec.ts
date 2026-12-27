@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { start } from './server.mjs'
 import { site } from './site.mjs'
@@ -3228,11 +3228,7 @@ test('settings select the exact GGUF and the temporary picker keeps its own sele
   expect(app.count()).toBe(0)
 })
 
-test('copy an individual code block while streaming and after saving without changing quote offsets', async ({
-  page,
-  app,
-}) => {
-  await enter(page, app.url)
+async function mockClipboard(page: Page) {
   await page.evaluate(() =>
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -3243,6 +3239,14 @@ test('copy an individual code block while streaming and after saving without cha
       },
     }),
   )
+}
+
+test('copy an individual code block while streaming and after saving without changing quote offsets', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await mockClipboard(page)
   await ask(page, 'Поток')
   await expect(page.locator('.answer [data-at=pending]')).toHaveCount(1)
   const first = 'def hello():\n    print("Привет")  '
@@ -3340,6 +3344,85 @@ test('agent settings persist the retry budget and switch between repair, one-sho
   await expect(repairs).toHaveValue('1')
   await expect(seconds).toHaveValue('2')
   await expect(reset).toBeDisabled()
+})
+
+test('reuse a failed request safely or clarify it to continue without a code dump', async ({ page, app }) => {
+  await enter(page, app.url)
+  const question = 'Создай сломанный скрипт ~/failed.py без запуска'
+  await ask(page, question)
+  await saved(page)
+  const retry = page.getByRole('button', { name: 'Вернуть запрос в поле ввода' })
+  await expect(retry).toBeVisible()
+  const before = app.calls.length
+  await page.fill('#input', 'черновик')
+  await retry.click()
+  await expect(page.locator('#input')).toHaveValue('черновик')
+  await page.fill('#input', '')
+  await retry.click()
+  await expect(page.locator('#input')).toHaveValue(question)
+  expect(app.calls.length).toBe(before)
+  expect(existsSync(app.dir + '/failed.py')).toBe(false)
+  await page.reload()
+  await expect(retry).toBeVisible()
+  await ask(page, 'Можешь доработать программу и добавить паузу?')
+  await saved(page)
+  await expect(page.locator('.file-command code')).toHaveText('python3 ~/failed.py')
+  await expect(page.locator('.answer pre')).toHaveCount(0)
+  expect(readFileSync(app.dir + '/failed.py', 'utf8')).toBe('print(1)\n')
+})
+
+test('copy the terminal command after creating and editing a file without sending it to the model', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await mockClipboard(page)
+  await ask(page, 'Создай скрипт ~/snake-hi.py без запуска')
+  await saved(page)
+  const command = 'python3 ~/snake-hi.py'
+  const launch = page.locator('.file-command')
+  const copy = launch.getByRole('button', { name: 'Скопировать команду запуска' })
+  await expect(launch).toContainText('Запуск в терминале')
+  await expect(launch.locator('code')).toHaveText(command)
+  await page.reload()
+  await expect(launch.locator('code')).toHaveText(command)
+  await mockClipboard(page)
+  const calls = app.calls.length
+  const edit = 'Исправь код без запуска'
+  await page.fill('#input', edit)
+  await copy.click()
+  await expect(copy).toHaveText('Скопировано')
+  await expect(page.locator('body')).toHaveAttribute('data-copied', command)
+  await expect(page.locator('#input')).toHaveValue(edit)
+  expect(app.calls).toHaveLength(calls)
+
+  const next = page.waitForRequest('**/send')
+  await page.press('#input', 'Enter')
+  await saved(page)
+  expect((await next).postDataJSON().activeFile).toEqual({
+    name: '~/snake-hi.py',
+    version: expect.any(String),
+  })
+  expect(JSON.stringify(app.calls)).not.toContain(command)
+  const id = new URL(page.url()).searchParams.get('chat')!
+  expect(JSON.stringify(app.read(id))).not.toContain(command)
+  await expect(launch.locator('code')).toHaveText(command)
+
+  await page.setViewportSize({ width: 360, height: 720 })
+  await expect(copy).toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await copy.click()
+  const manual = page.getByRole('textbox', { name: 'Команда запуска' })
+  await expect(manual).toBeFocused()
+  expect(
+    await manual.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  ).toBe(command)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Отключить файл' }).click()
+  await expect(launch).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  await expect(launch).toHaveCount(0)
 })
 
 test('a direct home action saves and edits without streaming source or asking for approval', async ({
@@ -3792,6 +3875,11 @@ test('asking for a program saves it in the current branch and lets the owner tes
   const id = new URL(page.url()).searchParams.get('chat')!
   const path = app.dir + '/files/' + id + '/root/main.py'
   expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
+  const command = page.locator('.file-command code')
+  await expect(command).toHaveText("python3 '" + realpathSync(path) + "'")
+  await page.setViewportSize({ width: 360, height: 720 })
+  await expect(command).toBeInViewport({ ratio: 1 })
+  expect(await command.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   const calls = app.calls.length
   await ask(page, 'Запусти его')
   await saved(page)

@@ -190,7 +190,11 @@ test('an action can only update its own unchanged file in its originating branch
   const intent = { operation: 'create', name, explicit: true }
   const first = files.action(target, intent)
   const activeFile = first.commit(target, 'print(1)')
-  assert.deepEqual(Object.keys(activeFile), ['name', 'version'])
+  assert.deepEqual(Object.keys(activeFile), ['name', 'version', 'command'])
+  assert.equal(
+    activeFile.command,
+    "python3 '" + join(files.request({ ...target, action: 'list' }).path, name) + "'",
+  )
   assert.throws(() => files.action(target, intent), /существует/)
   assert.equal(files.action(target, { ...intent, explicit: false }).name, 'main-2.py')
   const update = { operation: 'edit', name }
@@ -207,6 +211,19 @@ test('an action can only update its own unchanged file in its originating branch
   assert.equal(readFileSync(path, 'utf8'), 'user edit')
 })
 
+test('the command uses the published filename and quotes the whole workspace path', (t) => {
+  const { dir, chats, target } = setup(t)
+  const root = mkdtempSync(join(dir, "O'Brien $(test) "))
+  const files = workspace(root, chats)
+  const create = (name) => files.action(target, { operation: 'create', name }).commit(target, '1')
+  const folder = files.request({ ...target, action: 'list' }).path
+  const quoted = folder.replaceAll("'", "'\\''")
+  assert.equal(create('script.mjs').command, "node '" + quoted + "/script.mjs'")
+  assert.equal(create('script.mjs').command, "node '" + quoted + "/script-2.mjs'")
+  assert.equal(create('notes.md').command, undefined)
+  assert.equal(create('task.sh').command, undefined)
+})
+
 test('a home action never overwrites an unrelated file or a replacement with identical bytes', (t) => {
   const { dir, chats, target } = setup(t)
   const home = mkdtempSync(join(dir, 'home-'))
@@ -221,6 +238,7 @@ test('a home action never overwrites an unrelated file or a replacement with ide
   assert.equal(readFileSync(path, 'utf8'), 'user')
   renameSync(path, join(home, 'original.py'))
   const activeFile = make().commit(target, 'print(1)')
+  assert.equal(activeFile.command, 'python3 ~/test.py')
   const edit = () => files.action({ ...target, activeFile }, { operation: 'edit' })
   const next = edit()
   const replacement = join(home, 'replacement.py')

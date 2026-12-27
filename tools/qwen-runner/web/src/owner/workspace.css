@@ -1,3 +1,10 @@
+.file-active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+  container-type: inline-size;
+}
 .file-chip,
 .file-chip button {
   display: flex;
@@ -6,7 +13,6 @@
   min-width: 0;
 }
 .file-chip {
-  margin: 0 0 8px;
   gap: 2px;
 }
 .file-chip button {
@@ -22,6 +28,44 @@
 .file-chip span {
   color: var(--accent);
   flex: none;
+}
+.file-command {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  flex: auto;
+  min-width: 0;
+  padding-left: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.file-command code {
+  font: 13px/1.5 var(--mono);
+  color: var(--ink);
+  user-select: all;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+}
+.file-command button {
+  min-width: 116px;
+  justify-content: center;
+}
+@container (max-width: 440px) {
+  .file-command {
+    grid-template-columns: 1fr auto;
+    padding-bottom: 8px;
+  }
+  .file-command code {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-right: 10px;
+  }
 }
 .code-tools::before {
   margin-right: auto;

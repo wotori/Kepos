@@ -22,6 +22,19 @@ import { Answer, type Trace } from './answer'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
 const key = ({ id, branch }: Target) => id + '/' + branch
+// Persist only a receipt ID in this tab. The local server resolves the
+// command and file version, and only for a turn belonging to this branch.
+function fileTurn(target: Target, value?: string | null) {
+  if (!target.id) return
+  const storageKey = 'kepos.fileTurn.' + key(target)
+  try {
+    if (value === undefined) return sessionStorage.getItem(storageKey) ?? undefined
+    if (value) sessionStorage.setItem(storageKey, value)
+    else sessionStorage.removeItem(storageKey)
+  } catch {
+    // Storage may be disabled. In-memory attachments still work.
+  }
+}
 type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
 export type Pending = Turn & { stream?: Answer; trace?: Trace; rowKey?: string }
@@ -127,7 +140,10 @@ export class Threads {
   notice = (notice: string) => this.update({ notice })
   setPower = (power: PowerMode) => this.update({ power })
   setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
-  attach = (file?: WorkingFile) => this.update({ file, notice: '', focus: this.state.focus + 1 })
+  attach = (file?: WorkingFile) => {
+    fileTurn(this.target(), null)
+    this.update({ file, notice: '', focus: this.state.focus + 1 })
+  }
   type = (draft: string) => this.update({ draft })
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
   private target(): Target {
@@ -186,10 +202,17 @@ export class Threads {
       // In that case read the saved path again before mounting the feed.
       while (version === this.reading) {
         const before = this.writes
-        const data = await this.api.call('/read', target)
+        const resume = this.agent && fileTurn(target)
+        const { activeFile, ...data } = await this.api.call(
+          '/read',
+          resume ? { ...target, fileTurn: resume } : target,
+        )
         if (version !== this.reading) return
         if (before !== this.writes) continue
         this.show(data)
+        if (resume && !activeFile) fileTurn(target, null)
+        if (resume && activeFile && !this.state.file)
+          this.update({ file: { ...activeFile, source: null, managed: true } })
         return data
       }
     } catch (error) {
@@ -245,6 +268,12 @@ export class Threads {
     if (cut && (!target.branch || target.branch === 'root')) throw Error('Выберите ветку.')
     const result = await this.api.call('/delete', { ...target, confirm: true, cut })
     this.writes++
+    fileTurn(target, null)
+    const prior = this.state.chats.find((row) => row.id === target.id)
+    for (const { id } of prior?.branches ?? []) {
+      if ('deleted' in result || !result.branches.some((branch) => branch.id === id))
+        fileTurn({ id: target.id, branch: id }, null)
+    }
     const { chat } = this.state
     if (chat.id === target.id) {
       if ('deleted' in result) this.fresh()
@@ -298,6 +327,10 @@ export class Threads {
       const result = await this.api.call('/delete-turn', { id, branch, turn, notes, last, confirm: true })
       this.writes++
       this.traces.delete(id + '/' + turn)
+      if (fileTurn(target) === turn) {
+        fileTurn(target, null)
+        this.patch(target, { file: undefined })
+      }
       const { chat, draft } = this.state
       if ('deleted' in result) {
         if (chat.id === id) {
@@ -603,6 +636,7 @@ export class Threads {
         ...(result.saved.energy ? { energy: result.saved.energy } : {}),
       }
       if (result.saved.activeFile) {
+        fileTurn({ id: saved.id, branch: target.branch }, saved.turn)
         this.patch(target, { file: { ...result.saved.activeFile, source: null, managed: true } })
       } else if (job.file && result.saved.file) {
         const base = result.saved.file

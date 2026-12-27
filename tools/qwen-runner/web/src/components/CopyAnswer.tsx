@@ -3,14 +3,24 @@ import { createPortal } from 'react-dom'
 import { Modal } from './Modal'
 
 export function CopyAnswer({ text }: { text: string }) {
-  return <CopyButton text={text} code={false} />
+  return <CopyButton text={text} kind="answer" />
 }
 
 export function CopyCode({ text }: { text: string }) {
-  return <CopyButton text={text} code />
+  return <CopyButton text={text} kind="code" />
 }
 
-function CopyButton({ text, code }: { text: string; code: boolean }) {
+export function CopyCommand({ text }: { text: string }) {
+  return <CopyButton text={text} kind="command" />
+}
+
+const labels = {
+  answer: { label: 'Скопировать весь ответ', selection: 'Весь ответ в Markdown' },
+  code: { label: 'Скопировать код', selection: 'Код из блока' },
+  command: { label: 'Скопировать команду запуска', selection: 'Команда запуска' },
+}
+
+function CopyButton({ text, kind }: { text: string; kind: keyof typeof labels }) {
   const [status, setStatus] = useState<{ mode: 'copied' | 'manual'; text: string }>()
   useEffect(() => {
     if (status?.mode !== 'copied') return
@@ -30,16 +40,17 @@ function CopyButton({ text, code }: { text: string; code: boolean }) {
   }
 
   const copied = status?.mode === 'copied' && status.text === text
-  const label = code ? 'Скопировать код' : 'Скопировать весь ответ'
+  const { label, selection } = labels[kind]
+  const code = kind === 'code'
   const caption = copied ? 'Скопировано' : 'Копировать'
   return (
     <>
       <button
         type="button"
-        className={code ? 'copy-code' : 'copy-answer'}
+        className={'copy-' + kind}
         data-caption={code ? caption : undefined}
         data-copied={copied || undefined}
-        title={code ? label : 'Скопировать весь ответ в Markdown'}
+        title={kind === 'answer' ? 'Скопировать весь ответ в Markdown' : label}
         aria-label={code && copied ? 'Код скопирован' : label}
         onClick={copy}
       >
@@ -69,7 +80,7 @@ function CopyButton({ text, code }: { text: string; code: boolean }) {
         createPortal(
           <Modal
             id="manualAnswer"
-            title={code ? label : 'Скопировать ответ'}
+            title={kind === 'answer' ? 'Скопировать ответ' : label}
             close={() => setStatus(undefined)}
           >
             <p>
@@ -77,7 +88,7 @@ function CopyButton({ text, code }: { text: string; code: boolean }) {
               в меню выделения.
             </p>
             <textarea
-              aria-label={code ? 'Код из блока' : 'Весь ответ в Markdown'}
+              aria-label={selection}
               data-focus
               readOnly
               value={status.text}

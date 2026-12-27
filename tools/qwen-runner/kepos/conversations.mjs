@@ -284,7 +284,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
     const messages=[{role:'system',content:system},...context(chat,branch,question)]
-    return {messages,maxTokens,finish(answer,energy){
+    const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
+    return {messages,maxTokens,previous,finish(answer,energy){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       const current=path(latest,branch)

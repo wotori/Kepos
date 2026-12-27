@@ -49,6 +49,16 @@ function syntax(name, source) {
 function info(path) {
   return lstatSync(path, { throwIfNoEntry: false })
 }
+
+// Display only. The runtime and path come from the published file. Never
+// interpolate a model suggestion or treat the workspace directory as shell text.
+function launchCommand(name, path) {
+  const runner = /\.py$/i.test(name) ? 'python3' : /\.m?js$/i.test(name) ? 'node' : undefined
+  if (!runner || /[\p{Cc}\p{Cf}]/u.test(path)) return
+  const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
+  if (name.startsWith('~/') && /^~\/[\p{L}\p{N}_.\/-]+$/u.test(name)) return runner + ' ' + name
+  return runner + ' ' + quote(path)
+}
 function read(folder, name, identity) {
   checkName(name)
   const path = join(folder, name)
@@ -239,13 +249,14 @@ export function workspace(dir, chats, home = homedir()) {
       name,
       source,
       version,
+      interactive: ref?.interactive,
       validate(value) {
         validate(value)
         if (!value.trim()) throw new FileError('Пустой файл.')
         syntax(name, value)
       },
       // Synchronous commit after the conversation checks for a stale/deleted turn.
-      commit(target, value) {
+      commit(target, value, interactive = false) {
         if (intent.operation === 'run' || (id && target.id !== id) || target.branch !== branch)
           throw new FileError(stale)
         const saved = store(
@@ -254,11 +265,18 @@ export function workspace(dir, chats, home = homedir()) {
           true,
           fresh ? undefined : ref.identity,
         )
+        const path = external
+          ? name.startsWith('~/')
+            ? join(home, name.slice(2))
+            : name
+          : join(root, 'files', target.id, branch, name)
+        const command = launchCommand(name, path)
         managed.set(target.id + '/' + branch + '/' + name, {
           identity: saved.identity,
           version: saved.file.version,
+          interactive,
         })
-        return { name, version: saved.file.version }
+        return { name, version: saved.file.version, ...(command ? { command } : {}) }
       },
     }
   }

@@ -49,7 +49,12 @@ export function programFile(question) {
     return
   const task =
     /(?:^|[^\p{L}])(?:напиши(?:те)?|создай(?:те)?|сделай(?:те)?|написать|создать|write|create)\s+(?:[\p{L}\p{N}+#-]+\s+){0,6}(?:программу|скрипт|утилиту|мини-?игру|игру|веб-?страницу|сайт|приложение|script|program|game|app|website)(?!\p{L})/iu
-  if (!task.test(question)) return
+  // A game title can stand in for «игру» when the language is explicit.
+  if (!task.test(question)) {
+    const snake =
+      /^(?:напиши(?:те)?|создай(?:те)?|сделай(?:те)?|написать|создать|write|create)\s+(?:(?:на (?:питоне|пайтоне|python)|python|терминальную|консольную|простую|мне|в терминале|terminal|console|simple)\s+){0,4}(?:мини[ -]?)?(?:змейку|snake)(?!\p{L})/iu
+    if (!snake.test(question) || !/(?:^| )(?:питоне|пайтоне|python)(?!\p{L})/iu.test(question)) return
+  }
   for (const [pattern, file] of languages) if (pattern.test(question)) return file
   if (/\b(?:java|php|kotlin|ruby|swift|lua|scala|perl|c#)\b|на си(?!\p{L})/iu.test(question)) return
   return 'main.py'

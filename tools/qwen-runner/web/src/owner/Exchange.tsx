@@ -92,6 +92,11 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
           )}
         </div>
         {!user && <Thinking stream={turn.stream} trace={trace ?? turn.trace} />}
+        {!user && !turn.stream && turn.model && turn.answer.startsWith('Файлы не изменены.') && (
+          <button type="button" className="minor" onClick={() => actions.reuseQuestion(turn.question)}>
+            Вернуть запрос в поле ввода
+          </button>
+        )}
         {!user && (turn.stream ? <LiveUsage stream={turn.stream} /> : <Usage data={turn.energy} />)}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>

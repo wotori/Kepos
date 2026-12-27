@@ -8,7 +8,7 @@ import { repair } from './repair.mjs'
  * Исполнитель управляет моделью, проверками, лимитами, отменой и записью.
  * Успех завершает цикл сразу. Код модели не выбирает и не загружает стратегию.
  *
- * @typedef {Readonly<{request:string, name:string, source:string|null, maxRepairs:number}>} Task
+ * @typedef {Readonly<{request:string, name:string, source:string|null, maxRepairs:number, interactive?:boolean}>} Task
  * @typedef {Readonly<{source?:string, diagnostic:string}>} Failure
  * @typedef {{instruction:string, source?:string, diagnostic?:string}} Draft
  * @typedef {(task:Task, failures:ReadonlyArray<Failure>) => Draft|null} Strategy
