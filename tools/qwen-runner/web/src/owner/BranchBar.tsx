@@ -18,7 +18,15 @@ export function BranchBar({ chat, activity, open }: Props) {
     const host = list.current
     if (!host) return
     const active = host.querySelector<HTMLElement>('[aria-pressed=true]')
-    host.scrollLeft = active ? active.offsetLeft - (host.clientWidth - active.offsetWidth) / 2 : 0
+    const center = () => {
+      host.scrollLeft = active ? active.offsetLeft - (host.clientWidth - active.offsetWidth) / 2 : 0
+    }
+    center()
+    if (!active) return
+    const observer = new ResizeObserver(center)
+    observer.observe(host)
+    observer.observe(active)
+    return () => observer.disconnect()
   }, [chat.branch, chat.id])
   if (!chat.branches.length) return null
 

@@ -1,5 +1,4 @@
 import {
-  Fragment,
   memo,
   useCallback,
   useImperativeHandle,
@@ -13,6 +12,8 @@ import { flushSync } from 'react-dom'
 import type { Anchor, Conversation } from '../api/owner'
 import type { Pending } from '../state/threads'
 import type { Actions } from './Editor'
+import { feedSections } from './feedSections'
+import { BranchDivider } from './BranchDivider'
 import { Exchange } from './Exchange'
 import { QuestionMap } from './QuestionMap'
 import { SelectionMenu, anchorRange, contentFor } from './selection'
@@ -29,6 +30,8 @@ type Props = { chat: Conversation; pending?: Pending; actions: Actions; ref: Ref
 // until the reader requests adjacent history or jumps to another question.
 export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const turns = useMemo(() => (pending ? [...chat.turns, pending] : chat.turns), [chat.turns, pending])
+  const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns])
+  const branched = chat.branch !== 'root'
   const [page, setPage] = useState(() => ({ from: Math.max(0, turns.length - batch), to: turns.length }))
   const [active, mark] = useState(0)
   const [below, setBelow] = useState(false)
@@ -49,11 +52,14 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
     reading.current = { width, atEnd: remaining <= 1 && end === turns.length && !pending }
     const bottom = remaining < 50
     setBelow(!bottom || end < turns.length)
-    const top = host.getBoundingClientRect().top + 40
+    const top = host.getBoundingClientRect().top + 44
     let current = from
-    for (const user of host.querySelectorAll<HTMLElement>('article.user')) {
-      if (user.getBoundingClientRect().top >= top) break
-      current = Number(user.dataset.index)
+    // The divider and quote are part of the first question, even when its
+    // message is still below the sticky title.
+    for (const row of host.querySelectorAll<HTMLElement>('.feed-section, article.user')) {
+      if (row.getBoundingClientRect().top >= top) break
+      const index = Number(row.dataset.index ?? row.dataset.start)
+      if (index >= from && index < end) current = index
     }
     mark(bottom && host.scrollTop > 0 && end === turns.length ? end - 1 : current)
   }, [from, end, turns.length, pending])
@@ -123,10 +129,14 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
     (index: number) => {
       reveal(index)
       const host = feed.current!
-      host.querySelector('article.user[data-index="' + index + '"]')?.scrollIntoView({ block: 'start' })
+      const start = branched && byBranch.get(turns[index].branch)?.start === index
+      const target = start
+        ? '.feed-section[data-start="' + index + '"]'
+        : 'article.user[data-index="' + index + '"]'
+      host.querySelector(target)?.scrollIntoView({ block: 'start' })
       mark(index)
     },
-    [reveal],
+    [reveal, branched, byBranch, turns],
   )
   function jump(anchor: Anchor) {
     const index = turns.findIndex((t) => t.id === anchor.at)
@@ -159,8 +169,6 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
           ?.animate([{ backgroundColor: 'var(--hover)' }, { backgroundColor: 'transparent' }], 1200)
     },
   }))
-  const branches = useMemo(() => new Map(chat.branches.map((b) => [b.id, b])), [chat.branches])
-  const origin = branches.get(chat.branch)
   return (
     <div id="workspace">
       <section id="feed" tabIndex={0} ref={feed} onScroll={locate} aria-label="Переписка">
@@ -177,23 +185,32 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
           </button>
         )}
         <div id="messages" ref={messages}>
-          {turns.slice(from, end).map((turn, i) => {
-            const index = i + from
-            const fork = branches.get(turn.branch)
+          {sections.map((section) => {
+            const { id, level, start, end: stop, fork } = section
+            const first = Math.max(start, from)
+            const last = Math.min(stop, end)
+            if (start === stop ? end !== turns.length : first >= last) return null
             return (
-              <Fragment key={index}>
-                {fork && turns[index - 1]?.branch !== turn.branch && (
-                  <div className="wrap origin">
-                    <small>ВЕТКА</small>
-                    <strong>{fork.title}</strong>
-                    <p>{fork.quote}</p>
-                    <button className="minor" onClick={() => jump(fork)}>
-                      ↑ К исходной цитате
-                    </button>
-                  </div>
+              <div
+                key={id}
+                className={branched ? 'feed-section' : undefined}
+                data-start={start}
+                data-tone={branched ? level % 5 : undefined}
+              >
+                {branched && (
+                  <BranchDivider
+                    section={section}
+                    current={id === chat.branch}
+                    showSource={start >= from}
+                    parent={fork && byBranch.get(fork.parent)?.title}
+                    question={question}
+                    jump={jump}
+                  />
                 )}
-                <Exchange turn={turn} index={index} actions={actions} />
-              </Fragment>
+                {turns.slice(first, last).map((turn, i) => (
+                  <Exchange key={first + i} turn={turn} index={first + i} actions={actions} />
+                ))}
+              </div>
             )
           })}
         </div>
@@ -208,16 +225,8 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
             Ещё вопросы · {turns.length - end} ↓
           </button>
         )}
-        {origin && end === turns.length && turns.at(-1)?.branch !== chat.branch && (
-          <div id="fork" className="wrap">
-            <small>НОВАЯ ВЕТКА</small>
-            <strong>{origin.title}</strong>
-            <p>{origin.quote}</p>
-            <button onClick={() => jump(origin)}>↑ К выделенному фрагменту</button>
-          </div>
-        )}
       </section>
-      <QuestionMap turns={turns} active={active} jump={question} />
+      <QuestionMap turns={turns} active={active} jump={question} sections={branched ? byBranch : undefined} />
       {below && (
         <button
           id="bottom"

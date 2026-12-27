@@ -40,8 +40,7 @@
 }
 .tree button,
 .minor,
-.note button,
-#fork button {
+.note button {
   background: transparent;
   border: 0;
   color: var(--dim);
@@ -65,8 +64,7 @@
 }
 .tree button:hover,
 .minor:hover,
-.note button:hover,
-#fork button:hover {
+.note button:hover {
   color: var(--accent);
   background: var(--hover);
 }
@@ -83,6 +81,10 @@
   margin-left: 13px;
   border-left: 1px solid var(--line);
   padding-left: 5px;
+}
+.children .children .children {
+  margin-left: 8px;
+  padding-left: 3px;
 }
 footer {
   border-top: 1px solid var(--line);
@@ -255,24 +257,40 @@ article .minor {
 article .minor:hover {
   color: var(--ink);
 }
-#fork,
-.origin {
-  border-left: 2px solid var(--accent);
-  padding: 5px 14px;
-  margin-block: 8px 22px;
-  overflow-wrap: anywhere;
-  font-size: 14px;
+#workspace,
+#conversationMap {
+  --branch-a: #edbd83;
+  --branch-b: #b0b5ff;
+  --branch-c: #e297bc;
+  --branch-d: #87cae6;
 }
-.origin {
-  margin-block: 16px;
+[data-theme='light'] :is(#workspace, #conversationMap) {
+  --branch-a: #9d5711;
+  --branch-b: #5950b0;
+  --branch-c: #993967;
+  --branch-d: #116b92;
 }
-#fork strong,
-.origin strong {
-  display: block;
-  margin: 4px 0;
+[data-theme='oled'] :is(#workspace, #conversationMap) {
+  --branch-a: var(--ink);
+  --branch-b: var(--ink);
+  --branch-c: var(--ink);
+  --branch-d: var(--ink);
 }
-#fork p,
-.origin p,
+[data-tone] {
+  --tone: var(--accent);
+}
+[data-tone='1'] {
+  --tone: var(--branch-a);
+}
+[data-tone='2'] {
+  --tone: var(--branch-b);
+}
+[data-tone='3'] {
+  --tone: var(--branch-c);
+}
+[data-tone='4'] {
+  --tone: var(--branch-d);
+}
 blockquote {
   white-space: pre-wrap;
   overflow: auto;
@@ -951,4 +969,128 @@ progress::-moz-progress-bar {
 }
 #treeTransfer [role='alert'] {
   color: var(--ink);
+}
+
+.feed-section {
+  --divider-height: 42px;
+  border-inline-start: 3px solid color-mix(in srgb, var(--tone) 58%, var(--bg));
+}
+.feed-section[data-start='0'] {
+  --tone: var(--dim);
+}
+.feed-section article {
+  scroll-margin-top: var(--divider-height);
+}
+.branch-divider {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-block: 1px solid var(--line);
+  border-top-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 8%, var(--bg));
+}
+.branch-divider .wrap,
+.branch-divider button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.branch-divider .wrap {
+  height: calc(var(--divider-height) - 2px);
+}
+.branch-divider button,
+.branch-source button {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  border-radius: 3px;
+}
+.branch-divider button {
+  height: 100%;
+  color: var(--tone);
+}
+.branch-divider button:disabled {
+  opacity: 1;
+}
+.branch-divider svg,
+.branch-divider small {
+  flex: none;
+}
+.branch-divider small {
+  color: var(--tone);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.branch-divider strong {
+  color: var(--ink);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-divider button:enabled:hover strong,
+.branch-source button:hover span {
+  color: var(--tone);
+}
+.branch-divider .branch-current {
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--tone) 48%, var(--line));
+  border-radius: 5px;
+}
+.branch-source {
+  padding-block: 12px 15px;
+}
+.branch-source button {
+  max-width: 100%;
+  font-size: 14px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.branch-source span:first-child {
+  display: block;
+  color: var(--tone);
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.branch-source span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#map button[data-tone]::after {
+  background: color-mix(in srgb, var(--tone) 56%, var(--bg));
+}
+#map button[data-tone]:is(.active, :hover, :focus-visible)::after {
+  background: var(--tone);
+}
+#map button[data-fork]::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  position: absolute;
+  left: 0;
+  background: var(--tone);
+}
+@media (max-width: 640px) {
+  .branch-divider .wrap,
+  .branch-divider button {
+    gap: 6px;
+  }
+  .branch-divider strong {
+    font-size: 13px;
+  }
+  .branch-divider small {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .branch-divider .branch-current {
+    padding: 1px 4px;
+  }
 }

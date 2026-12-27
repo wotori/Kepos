@@ -99,6 +99,11 @@ Use **…** to rename or delete a branch or an entire conversation. Deleting the
 root unlinks the file without a trash copy. This does not purge external backups,
 other open tabs or inference caches. Stop an unfinished response before deleting.
 
+Inside a fork, a sticky divider marks each change of branch along the quoted
+path. Click its title to return to the start or its quote to highlight the source.
+**Текущая** marks the destination of your next question. Dots on the question
+map mark the first question of each fork. The main conversation stays plain.
+
 After a reply finishes, open **Карта** to explore all paths in the conversation.
 Select a question to see its path and answer preview. Double-click to open it,
 or use **Создать ветку** to ask a follow-up from that point. Drag the canvas

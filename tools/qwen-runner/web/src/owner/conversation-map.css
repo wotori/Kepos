@@ -4,26 +4,10 @@
   height: 92dvh;
   padding: 0;
   overflow: hidden;
-  --branch-a: #edbd83;
-  --branch-b: #b0b5ff;
-  --branch-c: #e297bc;
-  --branch-d: #87cae6;
 }
 #conversationMap[open] {
   display: flex;
   flex-direction: column;
-}
-[data-theme='light'] #conversationMap {
-  --branch-a: #9d5711;
-  --branch-b: #5950b0;
-  --branch-c: #993967;
-  --branch-d: #116b92;
-}
-[data-theme='oled'] #conversationMap {
-  --branch-a: var(--ink);
-  --branch-b: var(--ink);
-  --branch-c: var(--ink);
-  --branch-d: var(--ink);
 }
 #conversationMap > .row {
   padding: 14px 20px;
@@ -71,21 +55,6 @@
 }
 .map-viewport .react-flow__attribution a {
   color: var(--dim);
-}
-[data-tone] {
-  --tone: var(--accent);
-}
-[data-tone='1'] {
-  --tone: var(--branch-a);
-}
-[data-tone='2'] {
-  --tone: var(--branch-b);
-}
-[data-tone='3'] {
-  --tone: var(--branch-c);
-}
-[data-tone='4'] {
-  --tone: var(--branch-d);
 }
 .map-step {
   width: 100%;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.1 — 2026-12-27
+
+- Kepos shows the start of each inherited branch with a sticky level and title, a link to the source quote and a marker on the question map. Click a title to jump to the first question, including in long paged threads. The current branch is marked **Текущая**.
+- Keep the selected branch visible above the composer when the viewport changes. OLED retains monochrome branch markers.
+
 ## 0.39.0 — 2026-12-27
 
 - Transfer a whole Kepos conversation with `kepos.tree/v1` JSON. Import creates a separate conversation with new IDs, preserving quotes, nested folders, empty forks and the exact context for follow-up questions. Files include all questions and full answers. Private annotations, generated ideas, model IDs and settings stay local.

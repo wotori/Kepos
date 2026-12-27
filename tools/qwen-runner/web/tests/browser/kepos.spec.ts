@@ -863,3 +863,67 @@ test('export full conversation, validate before import and continue an independe
   expect(app.calls[0].messages).toHaveLength(26)
   expect(JSON.parse(readFileSync(join(app.dir, original + '.json'), 'utf8')).turns).toHaveLength(36)
 })
+
+test('five levels keep their real boundaries, sticky titles and source links across pages', async ({
+  page,
+  app,
+}) => {
+  const id = randomUUID()
+  const turns = Array.from({ length: 36 }, (_, i) => ({
+    id: 'q' + i,
+    branch: i ? 'b' + Math.min(i, 5) : 'root',
+    question: 'Вопрос ' + i,
+    answer: 'Ответ ' + i,
+    model: 'llama',
+  }))
+  const branches = Array.from({ length: 5 }, (_, i) => ({
+    id: 'b' + (i + 1),
+    title: 'Тема ' + (i + 1),
+    parent: i ? 'b' + i : 'root',
+    at: 'q' + i,
+    quote: 'Ответ ' + i,
+    start: 0,
+    side: 'answer',
+  }))
+  writeFileSync(
+    join(app.dir, id + '.json'),
+    JSON.stringify({ id, title: 'Пять уровней', turns, branches, notes: [] }),
+  )
+  await enter(page, app.url)
+  await page.locator('#sessions .tree .title').last().click()
+  const current = page.locator('.branch-divider:has(.branch-current)')
+  await expect(current).toContainText('Уровень 05')
+  await expect(current).toBeInViewport()
+  await expect(page.locator('.branch-source')).toHaveCount(0)
+  await expect(page.locator('#map [data-fork]')).toHaveCount(5)
+  await current.locator('button').click()
+  await expect(page.locator('article.user[data-index="5"]')).toBeInViewport()
+  await expect(page.locator('#map button').nth(5)).toHaveClass('active')
+  await page.locator('.branch-source button').last().click()
+  await expect
+    .poll(() => page.evaluate(() => CSS.highlights.get('focus')?.values().next().value?.toString()))
+    .toBe('Ответ 4')
+  await page.locator('#earlier').click()
+  await expect(page.locator('.branch-divider strong')).toHaveText([
+    'Основная беседа',
+    'Тема 1',
+    'Тема 2',
+    'Тема 3',
+    'Тема 4',
+    'Тема 5',
+  ])
+  await expect(page.locator('.branch-source')).toHaveCount(5)
+  await page.selectOption('#theme', 'green')
+  const tones = await page
+    .locator('.origin')
+    .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).borderTopColor))
+  expect(new Set(tones).size).toBe(5)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.branch-bar [aria-pressed=true]')).toBeInViewport({ ratio: 0.9 })
+  await page.locator('#map [data-fork]').last().click()
+  await expect(current).toBeInViewport()
+  expect(await current.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.locator('.branch-bar>button').click()
+  await expect(page.locator('.branch-divider')).toHaveCount(0)
+  await expect(page.locator('#map [data-fork]')).toHaveCount(0)
+})
