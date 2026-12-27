@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.68.0 — 2026-12-27
+
+- Added Linux desktop support to `make kepos` with `xdg-open`, user-local GGUF and llama.cpp discovery, and a local SQLite history that preserves previous installations.
+- Enabled the existing Linux sensors for chat replies. Energy remains unavailable when the laptop exposes no readable power data.
+
 ## 0.67.0 — 2026-12-27
 
 - Added `make kepos-quick KEPOS_EMAIL=owner@example.com` for two-hour [protected Cloudflare Quick Tunnels](tools/qwen-runner/CLOUDFLARE.md). The launcher requires a single allowed address and checks the live sign-in redirect before accepting requests. Kepos still requires its terminal code.

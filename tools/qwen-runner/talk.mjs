@@ -8,6 +8,7 @@ import {lstatSync,mkdirSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {library} from './library.mjs'
+import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {ownerPort,launchAddress} from './kepos/links.mjs'
@@ -122,7 +123,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077)
-  const base=join(homedir(),'Library/Application Support/QwenRunner')
+  const base=dataDirectory()
   const personal=process.argv.includes('--remote')
   let remote=null
   const cloud=process.argv.includes('--public')
@@ -150,7 +151,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const view=guest?'guest':process.argv.includes('--math')?'math':''
   const link=process.env.KEPOS_LINK
   const startURL=(target)=>view?app.url().replace('/#','/?view='+view+'#'):launchAddress(app.url(),target)
-  const open=target=>spawn('/usr/bin/open',[startURL(target)],{stdio:'ignore'})
+  const open=target=>{
+    const command=process.platform==='linux'?'/usr/bin/xdg-open':'/usr/bin/open'
+    const browser=spawn(command,[startURL(target)],{stdio:'ignore'})
+    // The URL contains a session token. Never print the spawn error or its arguments.
+    browser.once('error',()=>console.error('Не удалось запустить '+command+'. Проверьте установку браузера.'))
+    browser.once('exit',code=>{
+      if(code!==0)console.error('Не удалось открыть Kepos. Проверьте браузер по умолчанию.')
+    })
+  }
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   if(remote){
     const run=quick?runQuick:cloud?runCloudflare:runRemote

@@ -263,6 +263,9 @@ def pipe():
 
 
 if __name__ == "__main__":
+    # Kepos runs Python with -I, which excludes this helper's directory.
+    if sys.platform.startswith("linux") and sys.flags.isolated:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     if "--check" in sys.argv:
         with Meter() as meter:
             time.sleep(2)

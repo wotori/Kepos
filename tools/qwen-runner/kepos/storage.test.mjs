@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -15,6 +16,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { dataDirectory } from './desktop.mjs'
 import { history } from '../history.mjs'
 import { sqliteRepository } from './sqlite.mjs'
 
@@ -205,4 +207,13 @@ test('deep branch views keep only the path to the selected anchors', (t) => {
   assert.equal(view.turns.length, 26)
   assert.ok(view.turns.every((t) => t.question !== 'discard'))
   a.close()
+})
+
+test('Linux desktop keeps prior conversations and otherwise uses local user data', (t) => {
+  const home = folder(t)
+  const legacy = join(home, 'Library/Application Support/QwenRunner')
+  assert.equal(dataDirectory(home, 'darwin'), legacy)
+  assert.equal(dataDirectory(home, 'linux'), join(home, '.local/share/kepos'))
+  mkdirSync(join(legacy, 'conversations'), { recursive: true })
+  assert.equal(dataDirectory(home, 'linux'), legacy)
 })

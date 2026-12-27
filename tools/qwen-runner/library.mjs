@@ -8,7 +8,8 @@ import {createConnection} from 'node:net'
 
 export function defaults() {
   return [...new Set([join(homedir(),'Documents/models'),process.env.LLAMA_CACHE,
-    join(homedir(),'Library/Caches/llama.cpp'),join(homedir(),'.cache/llama.cpp')].filter(Boolean))]
+    join(homedir(),'Library/Caches/llama.cpp'),join(homedir(),'.cache/llama.cpp'),
+    process.platform==='linux'&&join(homedir(),'.local/share/kepos/models')].filter(Boolean))]
 }
 
 export function folders(value) {
@@ -92,7 +93,10 @@ export function library(base) {
         const selected=(await catalog(roots())).models.find(m=>m.id===id)
         if(!selected)throw Error('model')
         if(await occupied())throw Error('occupied')
-        const binary=['/opt/homebrew/bin/llama-server','/usr/local/bin/llama-server'].find(p=>lstatSync(p,{throwIfNoEntry:false}))
+        const candidates=process.platform==='linux'
+          ?[join(homedir(),'.local/bin/llama-server'),'/usr/local/bin/llama-server','/usr/bin/llama-server']
+          :['/opt/homebrew/bin/llama-server','/usr/local/bin/llama-server']
+        const binary=candidates.find(p=>lstatSync(p,{throwIfNoEntry:false}))
         if(!binary||!(await stat(selected.path)).isFile())throw Error('binary')
         const child=spawn(binary,['--offline','--no-webui','--no-agent','--host','127.0.0.1',
           '--port','8080','--cors-origins','localhost','--parallel','1','--ctx-size','8192','--model',selected.path],

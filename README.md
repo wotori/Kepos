@@ -28,6 +28,14 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 
 **By default, reloading clears the tab's chats, notes and local key.** In the current local web build, **Сохранять беседы в браузере → Открыть историю браузера** opens an opt-in IndexedDB library. Use the same action after reloading. Other pages on that origin and users of that browser profile can access it. Server keys stay in memory. Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
 
+## Kepos on a Linux desktop
+
+Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Press Enter in that terminal to reopen it, or Ctrl+C to stop the UI. The owner session key stays out of terminal output.
+
+Start your local model server on loopback, or put a text GGUF in `~/.local/share/kepos/models/` and select it in Kepos. The built-in launcher looks for a recent `llama-server` in `~/.local/bin`, `/usr/local/bin` and `/usr/bin`. An independently started server on port 8080 manages its own memory and threads.
+
+New local histories use `~/.local/share/kepos/conversations/kepos.sqlite`. If `~/Library/Application Support/QwenRunner/conversations` already exists, Kepos keeps using it in place. History stays on this computer. Run `make power` to check which sensors are readable without root.
+
 ## Ekza GPU
 
 Open [Kepos](https://kepos.ekza.io/), sign in with Ekza and select an online computer enrolled for your account. The personal host keeps the conversation library on that computer. Use the temporary chat to exclude a conversation from its history. This mode does not require Tailscale or SSH on the phone. The following instructions cover the separate Tailscale option.

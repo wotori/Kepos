@@ -257,7 +257,7 @@ export const History = memo(function History({
                 ? 'Домашний Mac · Cloudflare Access'
                 : 'Домашний Mac · Tailscale'
             : invite
-              ? 'На этом Mac'
+              ? 'На этом компьютере'
               : persistent
                 ? 'В этом браузере'
                 : 'До перезагрузки вкладки'}{' '}

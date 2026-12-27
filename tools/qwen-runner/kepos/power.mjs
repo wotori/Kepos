@@ -18,7 +18,7 @@ export function budget(mode='standard', requested, cpus=availableParallelism()){
 export async function beginMeter(report){
   let fallbackStart=performance.now()
   const fallback=()=>({seconds:(performance.now()-fallbackStart)/1000,samples:0})
-  if(process.platform!=='darwin')return fallback
+  if(!['darwin','linux'].includes(process.platform))return fallback
   const path=fileURLToPath(new URL('../../power/sensors.py',import.meta.url))
   const child=spawn('/usr/bin/python3',['-I','-u',path],{
     stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin'}

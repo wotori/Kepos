@@ -64,7 +64,7 @@ export function MessageSearch({
           <p role="status">
             {query.trim()
               ? status
-              : 'Поиск по всей истории на этом Mac. Заметки остаются за пределами поиска.'}
+              : 'Поиск по всей истории на этом компьютере. Заметки остаются за пределами поиска.'}
           </p>
           {hits.map((hit) => {
             const chat = byId.get(hit.id)
