@@ -14,6 +14,11 @@ help:
 	  '  make guest    Выбрать модель и открыть гостевой чат на 30 минут в своей сети' \
 	  '  make math     Открыть интерактивную математику' \
 	  '  make plasma   Запустить Plasma Reactor на вкладке «Агент»' \
+	  '  make airllm-check  Проверить место для Gemma 4 26B на CPU' \
+	  '  make airllm-selftest  Сравнить AirLLM с Transformers на маленькой тестовой модели' \
+	  '  make airllm-download  Скачать веса Gemma 4 26B-A4B IT (~52 ГБ)' \
+	  '  make airllm-chat  Чат в терминале через AirLLM' \
+	  '  make airllm-web   Kepos Web с AirLLM на 127.0.0.1:8181' \
 	  '  make models   Показать доступные модели llama.cpp и Ollama' \
 	  '  make memory   Показать модели в памяти и команды выгрузки' \
 	  '  make unload MODEL=llama   Выгрузить одну модель по идентификатору' \
@@ -80,8 +85,9 @@ kepos-test: kepos-build
 kepos-browser: kepos-build
 	@npm --prefix tools/qwen-runner/web run test:browser
 
-test: kepos-test
+test: kepos-test airllm-test
 	@python3 -m unittest discover -s tests
 	@cargo test --locked -p plasma-reactor
 
 include mobile/targets.mk
+include tools/air-runner/targets.mk

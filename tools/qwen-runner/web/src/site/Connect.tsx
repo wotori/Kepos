@@ -10,7 +10,9 @@ export function Connect({
   initial?: Provider
   connected: (config: Config, models: Model[]) => void
 }) {
-  const [provider, setProvider] = useState<Provider>(initial ?? 'ollama')
+  const embedded = document.documentElement.dataset.airllm === 'true'
+  const [provider, setProvider] = useState<Provider>(initial ?? (embedded ? 'airllm' : 'ollama'))
+  const air = provider === 'airllm'
   const [port, setPort] = useState(String(providers[provider].port))
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,17 +58,20 @@ export function Connect({
               setError('')
             }}
           >
-            {Object.entries(providers).map(([value, p]) => (
-              <option key={value} value={value}>
-                {p.name}
-              </option>
-            ))}
+            {Object.entries(providers)
+              .filter(([id]) => id !== 'airllm' || embedded)
+              .map(([value, p]) => (
+                <option key={value} value={value}>
+                  {p.name}
+                </option>
+              ))}
           </select>
         </label>
         <label>
           Порт
           <input
             type="number"
+            readOnly={air}
             required
             min="1024"
             max="65535"
@@ -74,7 +79,7 @@ export function Connect({
             onChange={(e) => setPort(e.target.value)}
           />
         </label>
-        {!ollama && (
+        {!ollama && !air && (
           <label className="local-key">
             Ключ локального сервера, если нужен
             <input
@@ -93,7 +98,12 @@ export function Connect({
       <div role="status">{error}</div>
       <details open={error ? true : undefined}>
         <summary>Как настроить {providers[provider].name}</summary>
-        {ollama ? (
+        {air ? (
+          <p>
+            Gemma 4 работает на CPU в этом окне Kepos. Дождитесь ответа перед отправкой следующего вопроса.
+            Для остановки нажмите Ctrl+C в терминале запуска.
+          </p>
+        ) : ollama ? (
           <>
             <p>
               Установите{' '}

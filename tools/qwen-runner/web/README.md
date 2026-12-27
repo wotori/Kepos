@@ -5,6 +5,14 @@ The existing Node HTTP listeners own the local model and filesystem APIs.
 They serve the built pages directly. There is no additional web service,
 server-side rendering, client-side router or CDN.
 
+## Optional AirLLM host
+
+The [CPU launcher](../../air-runner/README.md) serves the same static site on
+127.0.0.1:8181. It marks its own copy of the HTML with `data-airllm` so the
+connection form offers AirLLM on that origin. The model endpoint accepts
+same-origin requests, one generation at a time. The public site and the
+owner application do not probe that port.
+
 ## Public site
 
 `make kepos-web` serves only `dist/site` at http://127.0.0.1:4173/. The public [GitHub Pages site](https://wotori.github.io/vibe-reactor-console/) uses that directory as the root of the separate `gh-pages` branch. A push to main alone does not redeploy it. Only the static HTML, hashed assets, icon and .nojekyll belong on that branch.

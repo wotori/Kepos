@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.62.0 — 2026-12-27
+
+- Added an optional [AirLLM CPU launcher](tools/air-runner/README.md) for Gemma 4 26B-A4B IT. Run a small local compatibility check before choosing to download the 51.6 GB checkpoint. The adapter maps tensors from the original safetensors files and streams text through a terminal or a dedicated Kepos Web instance.
+- Added Windows commands and Make targets. Python dependencies are isolated from the main app. Tested with a synthetic Gemma 4 MoE checkpoint and the official text tensor index. Full 26B inference on a 16 GB laptop and native Windows execution remain unverified.
+
 ## 0.61.0 — 2026-12-27
 
 - Build personal Android and iPhone clients from [mobile](mobile/README.md). Each opens the home Mac's Kepos interface over Tailscale, including saved trees, new conversations and model controls. The address is set at build time. Pairing still requires the code from the Mac.

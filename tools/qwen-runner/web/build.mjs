@@ -71,8 +71,9 @@ if (
   const cache = join(homedir(), 'Library', 'Caches', 'Kepos', 'npm')
   console.log('Kepos · Устанавливаю зависимости интерфейса из package-lock.json…')
   execFileSync(
-    'npm',
+    process.env.npm_execpath ? process.execPath : 'npm',
     [
+      ...(process.env.npm_execpath ? [process.env.npm_execpath] : []),
       'ci',
       '--cache',
       cache,
@@ -87,7 +88,7 @@ if (
   writeFileSync(packages, deps)
 }
 console.log('Kepos · Проверяю TypeScript и собираю интерфейс…')
-execFileSync('node_modules/.bin/tsc', ['--noEmit'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'], { stdio: 'inherit' })
 const { build } = await import('vite')
 // Keep the MIT notice in the distributed map code, independently of the UI link.
 const flowLicense = readFileSync('node_modules/@xyflow/react/LICENSE', 'utf8')

@@ -14,6 +14,7 @@ test('static site connects only on request, isolates tabs and sends no messages 
   try {
     await page.goto(app.url)
     await expect(page.locator('.tree-leaf')).toHaveCount(19)
+    await expect(page.locator('.connect option[value=airllm]')).toHaveCount(0)
     expect(app.calls).toHaveLength(0)
     await page.getByLabel('Порт').fill(String(app.model.port))
     await page.locator('.connect .primary').click()
@@ -312,6 +313,25 @@ test('IndexedDB is opt-in, restores projects and replies offline and never store
     await page.locator('.folder-name').click()
     await expect(page.locator('.project .tree')).toHaveCount(0)
     expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
+  } finally {
+    app.close()
+  }
+})
+
+test('AirLLM launcher preselects local CPU inference and waits for explicit connection', async ({ page }) => {
+  const app = await site()
+  try {
+    await page.route(app.url, async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<html ', '<html data-airllm="true" ')
+      await route.fulfill({ response, body })
+    })
+    await page.goto(app.url)
+    await expect(page.locator('.connect select')).toHaveValue('airllm')
+    await expect(page.getByLabel('Порт')).toHaveValue('8181')
+    await expect(page.getByLabel('Порт')).not.toBeEditable()
+    await expect(page.locator('[type=password]')).toHaveCount(0)
+    expect(app.calls).toHaveLength(0)
   } finally {
     app.close()
   }

@@ -54,6 +54,11 @@ to jump beyond the 24 initially rendered pairs. See the [Kepos architecture
 and checks](tools/qwen-runner/web/README.md). Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
 
+For an experimental CPU-only run of Gemma 4 26B-A4B IT, see the
+[standalone AirLLM launcher](tools/air-runner/README.md). Run `make airllm-selftest`
+or `.\airllm.cmd selftest` on Windows before downloading the model. The launcher
+uses a separate Web instance and requires no changes to the main Python environment.
+
 To use your own history and model controls from another computer, connect both
 devices to Tailscale as the same user and run `make kepos-remote` on the home
 Mac. Open the printed URL and enter the code from the terminal. Keep the lid

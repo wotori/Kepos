@@ -2,6 +2,7 @@ import type { Model } from '../api/owner'
 
 export const providers = {
   ollama: { name: 'Ollama', port: 11434 },
+  airllm: { name: 'AirLLM · CPU', port: 8181 },
   studio: { name: 'LM Studio', port: 1234 },
   llama: { name: 'llama.cpp', port: 8080 },
 }
