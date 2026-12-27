@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.2 — 2026-12-27
+
+- Removed the generic graph button from both Kepos chat headers. Plot a function directly from a reply containing a `plot` block, or open the math panel with `make math`.
+
 ## 0.37.1 — 2026-12-27
 
 - Expanded the Russian and English Kepos Web guides with local server setup, browser permissions, per-device routing, context sharing when switching servers and troubleshooting. The deployed site is unchanged.

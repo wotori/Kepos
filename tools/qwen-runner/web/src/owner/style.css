@@ -517,7 +517,6 @@ blockquote {
 :root[data-theme='green'] #fresh:hover {
   background: #183e40;
 }
-:root[data-theme='green'] #graphs,
 :root[data-theme='green'] .plot-button {
   color: var(--accent);
   border-color: #22534e;

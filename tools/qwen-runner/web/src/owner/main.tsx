@@ -206,9 +206,6 @@ function Kepos({ credential }: { credential: string }) {
           <button id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
-          <button id="graphs" onClick={() => visuals.plot('sin(x)')}>
-            Графики
-          </button>
           <button
             id="settings"
             disabled={busy}

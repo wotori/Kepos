@@ -67,7 +67,7 @@ export async function site() {
     }
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
     res.write('{"message":{"content":"**Тест**"}}\n')
-    res.end('{"message":{"content":" завершён"},"done":true}')
+    res.end(JSON.stringify({ message: { content: ' завершён\n\n```plot\ncos(x)\n```' }, done: true }))
   })
   return {
     url: server.origin + base,

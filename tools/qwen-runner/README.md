@@ -191,7 +191,9 @@ a separately launched Homebrew server or the bundled Qwen server under
 `~/Documents/models`. Additional processes are read-only. Missing metrics are
 reported separately from an empty model list.
 
-**Графики** includes numerical tangent and integral estimates, a parameterized planar
+Use **Построить график** on a reply containing a fenced `plot` block, or run
+`make math` to open the standalone math panel. It includes numerical tangent
+and integral estimates, a parameterized planar
 vector field and a geometric illustration of the SU(2) nonlinear term for unit vectors
 ([field strength, equation 29](https://edu.itp.phys.ethz.ch/fs09/pert/QCD_Lagrangian1.pdf#page=28)).
 No field equation is solved. The plot grammar accepts numbers, x, pi, e, parentheses,

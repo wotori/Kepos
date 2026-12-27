@@ -121,7 +121,6 @@ function Site() {
             Сервер
           </button>
           <div className="spacer" />
-          <button onClick={() => visuals.plot('sin(x)')}>Графики</button>
           {chat.id && (
             <button id="openMap" disabled={busy} onClick={() => setPanel('map')}>
               Карта
