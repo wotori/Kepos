@@ -5,7 +5,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 import type { OwnerApi, Project, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
-import { arrangement, seed, silhouette } from './gardenLayout'
+import { arrangement, seed, crownRenderer } from './gardenLayout'
+import { useGardenWind, type WindClock } from './useGardenWind'
 import { GardenPreview } from './GardenPreview'
 import { useShortcut } from './shortcuts'
 import GardenScene from './GardenScene'
@@ -27,21 +28,43 @@ type Props = {
   visit: (target: Target) => void
 }
 
-const Crown = memo(function Crown({ chat, reflected }: { chat: Summary; reflected: boolean }) {
-  const shape = silhouette(chat, reflected)
-  if (!shape) return <small>Нет данных о ветках</small>
-  const { stems, twigs, dots, buds, junctions } = shape
+const Crown = memo(function Crown({
+  chat,
+  reflected,
+  wind,
+}: {
+  chat: Summary
+  reflected: boolean
+  wind?: WindClock
+}) {
+  const svg = useRef<SVGSVGElement>(null)
+  const draw = useMemo(() => crownRenderer(chat, reflected), [chat, reflected])
+  useLayoutEffect(() => {
+    if (!draw || !svg.current) return
+    const [stem, twig, junction, bud, dot] = svg.current.querySelectorAll('path')
+    const paint = (seconds?: number) => {
+      const paths = draw(seconds)
+      stem.setAttribute('d', paths.stems)
+      twig.setAttribute('d', paths.twigs)
+      junction.setAttribute('d', paths.junctions)
+      bud.setAttribute('d', paths.buds)
+      dot.setAttribute('d', paths.dots)
+    }
+    paint(wind?.time)
+    return wind?.watch(svg.current, paint)
+  }, [draw, wind])
+  if (!draw) return <small>Нет данных о ветках</small>
   return (
-    <svg viewBox="-100 -162 200 178" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <svg ref={svg} viewBox="-100 -162 200 178" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <g fill="none" stroke="currentColor">
         <ellipse cx="0" cy="0" rx="27" ry="6" opacity=".36" strokeDasharray="1 4" />
         <ellipse cx="0" cy="0" rx="17" ry="3.5" opacity=".28" />
-        <path d={stems} strokeWidth="1.5" opacity=".92" />
-        <path d={twigs} strokeWidth="1.1" opacity=".7" />
-        <path d={junctions} strokeWidth="1" />
-        <path d={buds} strokeWidth="1.3" />
+        <path strokeWidth="1.5" opacity=".92" />
+        <path strokeWidth="1.1" opacity=".7" />
+        <path strokeWidth="1" />
+        <path strokeWidth="1.3" />
       </g>
-      <path fill="currentColor" d={dots} />
+      <path fill="currentColor" />
     </svg>
   )
 })
@@ -106,6 +129,7 @@ export default function Garden({
   close,
   visit,
 }: Props) {
+  const { wind, enabled, toggle } = useGardenWind()
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -236,6 +260,27 @@ export default function Garden({
             onClick={() => setOverview(!overview)}
           >
             Направления
+          </button>
+          <button
+            className="garden-wind"
+            aria-pressed={enabled}
+            aria-label="Ветер"
+            title={enabled ? 'Выключить ветер' : 'Включить ветер'}
+            onClick={toggle}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a2.5 2.5 0 1 0-2.5-2.5M5 16h9a3 3 0 1 1-3 3" />
+            </svg>
+            <span>Ветер</span>
           </button>
           <LibraryFilter
             filter={library}
@@ -376,6 +421,7 @@ export default function Garden({
           )}
           {space && active && size.width > 0 && (
             <GardenScene
+              wind={wind}
               reflected={reflected}
               days={visibleDays}
               aspect={size.aspect}
@@ -407,7 +453,13 @@ export default function Garden({
                         onClick={() => chooseTree(plant)}
                         onDoubleClick={() => openTree(plant)}
                       >
-                        {visible && <Crown chat={chat} reflected={reflected} />}
+                        {visible && (
+                          <Crown
+                            wind={Math.min(spacing, rise) > 56 ? wind : undefined}
+                            chat={chat}
+                            reflected={reflected}
+                          />
+                        )}
                         <span>{chat.label}</span>
                       </button>
                     )

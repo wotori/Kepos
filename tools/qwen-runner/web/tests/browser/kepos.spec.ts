@@ -1388,6 +1388,8 @@ test('3D garden rotates, filters by local day and opens a matching branch on mob
   page,
   app,
 }) => {
+  // Comparing exact projected paths after camera reset requires still air.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const id = app.seed(5, 'Первое дерево')
   const data = app.read(id)
   data.createdAt = +new Date(2022, 0, 5, 12)
@@ -2291,5 +2293,44 @@ test('directions combine activity, subject and tags across the garden and histor
   await page.getByRole('button', { name: 'Вернуть автоопределение' }).click()
   await expect(page.locator('#editDirections')).toHaveCount(0)
   await expect(page.locator('#garden option[value="area/робототехника"]')).toHaveCount(0)
+  expect(app.calls).toHaveLength(0)
+})
+
+test('garden wind bends crowns only, respects reduced motion and toggles without resetting the camera', async ({
+  page,
+  app,
+}) => {
+  app.seed(11, 'Ветер в саду')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await enter(page, app.url)
+  await page.click('#openGarden')
+  const toggle = page.getByRole('button', { name: 'Ветер', exact: true })
+  const stem = page.locator('.garden-tree path').first()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(stem).toHaveAttribute('d', /^M/)
+  const initial = await stem.getAttribute('d')
+  await expect(stem).not.toHaveAttribute('d', initial!)
+  await toggle.click()
+  const rest = await stem.getAttribute('d')
+  await page.keyboard.press('Escape')
+  await page.click('#openGarden')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(stem).toHaveAttribute('d', rest!)
+  await page.getByRole('button', { name: '3D · по дням' }).click()
+  await page.getByLabel('Приблизить сад').click()
+  const tree = page.locator('.space-tree')
+  const fruit = tree.locator('.fruit')
+  await expect(fruit).toHaveAttribute('d', /^M/)
+  const base = await tree.getAttribute('transform')
+  const soil = await tree.locator('.soil').getAttribute('transform')
+  const neutral = await fruit.getAttribute('d')
+  await toggle.click()
+  await expect(fruit).not.toHaveAttribute('d', neutral!)
+  await expect(tree).toHaveAttribute('transform', base!)
+  await expect(tree.locator('.soil')).toHaveAttribute('transform', soil!)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(fruit).toHaveAttribute('d', neutral!)
+  await expect(tree).toHaveAttribute('transform', base!)
   expect(app.calls).toHaveLength(0)
 })

@@ -540,3 +540,16 @@
     padding: 12px 0;
   }
 }
+
+.garden-structure .garden-wind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  font: inherit;
+  color: var(--dim);
+}
+.garden-structure .garden-wind[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}

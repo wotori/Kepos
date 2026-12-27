@@ -198,6 +198,13 @@ the topology and projects the map's crown geometry without fetching individual
 messages, graphs or notes. The optional sidebar folder never changes a fork position.
 Only nearby rows draw SVGs at normal zoom. **Весь сад** fits the whole collection.
 
+**Ветер** applies a [small cantilever deflection](src/owner/gardenWind.ts) to
+the shared spline points before projection. The roots and labels stay fixed.
+A single [animation clock](src/owner/useGardenWind.ts) updates visible crowns
+at up to 30 fps. Very small trees stay still. The toggle stores a browser
+preference, and reduced motion starts the garden still. Wind never changes
+tree documents, camera pose or exported geometry.
+
 Selecting a tree opens a [read-only preview](src/owner/GardenPreview.tsx).
 Only the selected path is requested via `/read`. The preview uses its own state,
 renders up to eight saved exchanges at a time, and displays the source quote

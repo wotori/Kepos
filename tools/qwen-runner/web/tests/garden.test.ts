@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrangement, gardenTopology, silhouette } from '../src/owner/gardenLayout'
+import { windField } from '../src/owner/gardenWind'
+import { arrangement, crownRenderer, gardenTopology, silhouette } from '../src/owner/gardenLayout'
 import { calendar, gardenSpace, type Plant } from '../src/owner/gardenSpace'
 
 test('garden trees preserve branch-local fork positions, including inherited and empty forks', () => {
@@ -85,4 +86,34 @@ test('garden shows saved themes plus unclassified questions without inventing fo
   const shoots = gardenSpace(days, 1, true).lanes[0].trees[0].shoots
   assert.equal(shoots.length, 7)
   assert.equal(shoots.filter((s) => s.stem[0].every((n) => n === 0)).length, 3)
+})
+
+test('wind bends a shared crown smoothly from a fixed root and returns to its stored geometry', () => {
+  for (let tick = 0; tick < 240; tick++) {
+    const bend = windField(8, 0.37, tick / 10)
+    assert.deepEqual(bend([0, 0, 0]), [0, 0, 0])
+    const offset = (y: number) => {
+      const [x, , z] = bend([0, y, 0])
+      return Math.hypot(x, z)
+    }
+    assert.ok(offset(0.01) < 0.00001)
+    assert.ok(offset(8) < 0.46)
+  }
+  const draw = crownRenderer({
+    id: 'one',
+    label: 'Test',
+    questions: 5,
+    branches: [{ id: 'b', parent: 'root', forkAt: 2, title: 'Fork', questions: 1 }],
+  })!
+  const rest = draw()
+  const moving = draw(0.8)
+  assert.notEqual(moving.stems, rest.stems)
+  assert.notEqual(moving.twigs, rest.twigs)
+  assert.notEqual(moving.stems, draw(2).stems)
+  assert.deepEqual(draw(), rest)
+  for (const tip of moving.dots.split('M').slice(1)) {
+    const point = tip.split('m')[0]
+    assert.ok((moving.stems + moving.twigs).includes(point))
+  }
+  assert.ok(moving.dots.includes(moving.junctions.split('m')[0]))
 })

@@ -1,3 +1,4 @@
+import { windField } from './gardenWind'
 import { growTopics } from '../../../tree/scene'
 import { topology, type TreeNode } from '../../../tree/topology'
 import { growCrown } from '../../../tree/crown'
@@ -65,7 +66,7 @@ function circle(r: number) {
 }
 
 // Project the same crown as the map, with a stable viewing angle for each chat.
-export function silhouette(chat: Summary, reflected = false) {
+export function crownRenderer(chat: Summary, reflected = false) {
   const crown = gardenCrown(chat, reflected)
   if (!crown) return
   const { nodes, shape } = crown
@@ -73,28 +74,40 @@ export function silhouette(chat: Summary, reflected = false) {
   const horizontal = ([x, y, z]: Point3) => x + angle * (z * 0.55 + y * 0.11)
   const tips = [...shape.values()].map((g) => g.leaf)
   const height = Math.min(152, 34 + 26 * Math.log2(nodes.size + 1))
-  const dy = height / Math.max(1, ...tips.map((p) => p[1]))
+  const top = Math.max(1, ...tips.map((p) => p[1]))
+  const dy = height / top
   const dx = Math.min(dy * 1.4, 91 / Math.max(1, ...tips.map((p) => Math.abs(horizontal(p)))))
-  const xy = (p: Point3) => (horizontal(p) * dx).toFixed(1) + ',' + (-p[1] * dy).toFixed(1)
-  const curve = (s: Spline) => 'M' + xy(s[0]) + 'C' + s.slice(1).map(xy).join(' ')
   const r = nodes.size < 12 ? 2.7 : nodes.size < 42 ? 2 : 1.25
   const dot = circle(r)
   const ring = circle(r * 2)
   const forks = new Set([...nodes.values()].filter((n) => n.fork).map((n) => n.parent))
-  let stems = '',
-    twigs = '',
-    dots = '',
-    buds = '',
-    junctions = ''
-  for (const [id, g] of shape) {
-    stems += curve(g.stem)
-    if (g.twig) twigs += curve(g.twig)
-    const tip = 'M' + xy(g.leaf) + dot
-    if (forks.has(id)) junctions += 'M' + xy(g.leaf) + ring
-    if (nodes.get(id)!.empty) buds += tip
-    else dots += tip
+  const phase = seed(chat.id + 'wind')
+  return (seconds?: number) => {
+    const bend = windField(top, phase, seconds)
+    const xy = (point: Point3) => {
+      const p = bend(point)
+      return (horizontal(p) * dx).toFixed(2) + ',' + (-p[1] * dy).toFixed(2)
+    }
+    const curve = (s: Spline) => 'M' + xy(s[0]) + 'C' + xy(s[1]) + ' ' + xy(s[2]) + ' ' + xy(s[3])
+    let stems = '',
+      twigs = '',
+      dots = '',
+      buds = '',
+      junctions = ''
+    for (const [id, g] of shape) {
+      stems += curve(g.stem)
+      if (g.twig) twigs += curve(g.twig)
+      const tip = 'M' + xy(g.leaf) + dot
+      if (forks.has(id)) junctions += 'M' + xy(g.leaf) + ring
+      if (nodes.get(id)!.empty) buds += tip
+      else dots += tip
+    }
+    return { stems, twigs, dots, buds, junctions }
   }
-  return { stems, twigs, dots, buds, junctions }
+}
+
+export function silhouette(chat: Summary, reflected = false) {
+  return crownRenderer(chat, reflected)?.()
 }
 
 export function arrangement(count: number, width: number, height: number, zoom: number | 'fit') {

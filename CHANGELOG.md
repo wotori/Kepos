@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.0 — 2026-12-27
+
+- The Kepos garden now has a gentle breeze in 2D and 3D. The trunk bends more near the top, with each twig, leaf and fork staying connected. Roots, controls and labels stay still. **Ветер** toggles the effect without moving the camera. The garden starts still when the system requests reduced motion.
+
 ## 0.58.0 — 2026-12-27
 
 - **Сад → Направления** shows trees and their question counts by activity and subject, including conversations without reflection. Combine an activity, a subject and a reflection label across history and both garden views. Broader subjects include their subtopics.

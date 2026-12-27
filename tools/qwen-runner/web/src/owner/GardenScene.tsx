@@ -1,10 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import { gardenSpace, dayLabel, type Plant } from './gardenSpace'
+import { seed } from './gardenLayout'
+import { windField } from './gardenWind'
+import type { WindClock } from './useGardenWind'
 import { orbit } from './treeCamera'
 
 type Camera = ReturnType<typeof orbit>
 type Props = {
+  wind: WindClock
   days: Map<string, Plant[]>
   aspect: number
   reflected: boolean
@@ -14,7 +18,7 @@ type Props = {
   open: (plant: Plant) => void
 }
 
-function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
+function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind: WindClock) {
   const { lanes, radius, halfWidth, frame } = scene
   const rows = svg.querySelectorAll<SVGGElement>('.day-line')
   const groups = svg.querySelectorAll<SVGGElement>('.space-tree')
@@ -24,6 +28,8 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
       const g = groups[i]
       return {
         ...tree,
+        top: tree.shoots.length ? Math.max(...tree.shoots.map((s) => s.leaf[1])) : 2,
+        phase: seed(tree.chat.id + 'wind'),
         g,
         soil: g.querySelector('.soil')!,
         stem: g.querySelector('.stem')!,
@@ -34,22 +40,21 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
         area: g.querySelector('rect')!,
       }
     })
-  return orbit(
+  const visible: ((seconds?: number) => void)[] = []
+  const unwatch = wind.watch(svg, (seconds) => {
+    for (const paint of visible) paint(seconds)
+  })
+  const camera = orbit(
     svg,
     8,
     radius,
     [0, 0, 0],
     (project) => {
+      visible.length = 0
       const [ox, oy] = project([0, 0, 0])
       const [ux, uy] = project([1, 0, 0])
       const [vx, vy] = project([0, 0, 1])
       const unit = Math.hypot(ux - ox, vx - ox)
-      const local = (p: Point3) => {
-        const [x, y] = project(p)
-        return (x - ox).toFixed(2) + ',' + (y - oy).toFixed(2)
-      }
-      const curve = (c: Spline) =>
-        'M' + local(c[0]) + 'C' + local(c[1]) + ' ' + local(c[2]) + ' ' + local(c[3])
       const ring = (r: number) =>
         'm-' + r + ',0a' + r + ',' + r + ' 0 1,0 ' + r * 2 + ',0a' + r + ',' + r + ' 0 1,0 -' + r * 2 + ',0'
       const plane = 'matrix(' + [ux - ox, uy - oy, vx - ox, vy - oy, 0, 0].join(' ') + ')'
@@ -74,7 +79,21 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
         row.querySelector('text')!.style.display = visible ? '' : 'none'
         if (visible) labels.push([x, y])
       })
-      for (const { base, chat, shoots, g, soil, stem, sprout, fruit, fork, label, area } of trees) {
+      for (const {
+        base,
+        chat,
+        shoots,
+        top,
+        phase,
+        g,
+        soil,
+        stem,
+        sprout,
+        fruit,
+        fork,
+        label,
+        area,
+      } of trees) {
         const [x, y, depth] = project(base)
         g.setAttribute('transform', 'translate(' + x + ' ' + y + ')')
         const offscreen =
@@ -84,25 +103,38 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
         const r = Math.max(1, Math.min(3, unit * 0.22, 27 / Math.sqrt(shoots.length || 1)))
         const dot = ring(r),
           junction = ring(r * 2.15)
-        let stems = '',
-          twigs = '',
-          dots = '',
-          rings = ''
-        for (const shoot of shoots) {
-          stems += curve(shoot.stem)
-          if (shoot.twig) twigs += curve(shoot.twig)
-          const point = 'M' + local(shoot.leaf)
-          if (shoot.empty) rings += point + dot
-          else dots += point + dot
-          if (shoot.fork) rings += point + junction
-        }
         soil.setAttribute('transform', plane)
-        stem.setAttribute('d', stems)
-        sprout.setAttribute('d', twigs)
-        fruit.setAttribute('d', dots)
-        fork.setAttribute('d', rings)
+        const paint = (seconds?: number) => {
+          const bend = windField(top, phase, seconds)
+          const local = (p: Point3) => {
+            const [x, y] = project(bend(p))
+            return (x - ox).toFixed(2) + ',' + (y - oy).toFixed(2)
+          }
+          const curve = (c: Spline) =>
+            'M' + local(c[0]) + 'C' + local(c[1]) + ' ' + local(c[2]) + ' ' + local(c[3])
+          let stems = '',
+            twigs = '',
+            dots = '',
+            rings = ''
+          for (const shoot of shoots) {
+            stems += curve(shoot.stem)
+            if (shoot.twig) twigs += curve(shoot.twig)
+            const point = 'M' + local(shoot.leaf)
+            if (shoot.empty) rings += point + dot
+            else dots += point + dot
+            if (shoot.fork) rings += point + junction
+          }
+          stem.setAttribute('d', stems)
+          sprout.setAttribute('d', twigs)
+          fruit.setAttribute('d', dots)
+          fork.setAttribute('d', rings)
+        }
+        if (unit * top > 18) {
+          paint(wind.time)
+          visible.push(paint)
+        } else paint()
         const w = Math.min(180, Math.max(12, gap * 0.86))
-        const h = Math.max(10, unit * (shoots.length ? Math.max(...shoots.map((s) => s.leaf[1])) : 2) * 0.88)
+        const h = Math.max(10, unit * top * 0.88)
         area.setAttribute('x', String(-w / 2))
         area.setAttribute('y', String(-h))
         area.setAttribute('width', String(w))
@@ -119,20 +151,22 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>) {
     undefined,
     frame,
   )
+  return { camera, unwatch }
 }
 
-export default function GardenScene({ days, aspect, reflected, camera, active, select, open }: Props) {
+export default function GardenScene({ wind, days, aspect, reflected, camera, active, select, open }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
   const scene = useMemo(() => gardenSpace(days, aspect, reflected), [days, aspect, reflected])
   useLayoutEffect(() => {
-    const view = attach(svg.current!, scene)
+    const { camera: view, unwatch } = attach(svg.current!, scene, wind)
     camera.current = view
     return () => {
+      unwatch()
       view.dispose()
       camera.current = null
     }
-  }, [scene, camera])
+  }, [scene, camera, wind])
   return (
     <svg
       ref={svg}
