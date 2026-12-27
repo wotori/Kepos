@@ -100,6 +100,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
     projects: Project[]
     lock?: () => void
     guest: boolean
+    persistent?: boolean
     invite?: () => void
   }
 export const History = memo(function History({
@@ -111,6 +112,7 @@ export const History = memo(function History({
   hide,
   projects,
   guest,
+  persistent,
   lock,
   invite,
   ...tree
@@ -244,8 +246,14 @@ export const History = memo(function History({
           )
         )}
         <p>
-          {lock ? 'Домашний Mac · Tailscale' : invite ? 'На этом Mac' : 'До перезагрузки вкладки'} · контекст
-          до 12 последних пар сообщений
+          {lock
+            ? 'Домашний Mac · Tailscale'
+            : invite
+              ? 'На этом Mac'
+              : persistent
+                ? 'В этом браузере'
+                : 'До перезагрузки вкладки'}{' '}
+          · контекст до 12 последних пар сообщений
         </p>
       </footer>
     </aside>

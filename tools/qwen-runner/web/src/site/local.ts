@@ -65,7 +65,7 @@ export async function complete(
   model: string,
   messages: Message[],
   signal: AbortSignal,
-  finish: (answer: string) => { id: string; turn: string },
+  finish: (answer: string) => { id: string; turn: string } | Promise<{ id: string; turn: string }>,
   limits?: { tokens?: number; characters?: number },
 ) {
   const ollama = config.provider === 'ollama'
@@ -81,7 +81,7 @@ export async function complete(
     answer = '',
     done = false
   const enc = new TextEncoder()
-  function line(raw: string, controller: TransformStreamDefaultController<Uint8Array>) {
+  async function line(raw: string, controller: TransformStreamDefaultController<Uint8Array>) {
     const value = raw.trim()
     if (!value || done || (!ollama && !value.startsWith('data:'))) return
     const json = ollama ? value : value.slice(5).trim()
@@ -97,20 +97,20 @@ export async function complete(
       signal.throwIfAborted()
       if (!answer.trim()) throw Error('Модель вернула пустой ответ.')
       done = true
-      controller.enqueue(enc.encode(JSON.stringify(finish(answer)) + '\n'))
+      controller.enqueue(enc.encode(JSON.stringify(await finish(answer)) + '\n'))
       controller.terminate()
     }
   }
   const stream = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(
     new TransformStream<string, Uint8Array>({
-      transform(chunk, controller) {
+      async transform(chunk, controller) {
         const lines = (rest + chunk).split('\n')
         rest = lines.pop()!
         if (rest.length > (limits?.characters ? 65536 : 2000000)) throw Error('Превышен размер сообщения.')
-        for (const part of lines) line(part, controller)
+        for (const part of lines) await line(part, controller)
       },
       flush(controller) {
-        if (rest) line(rest, controller)
+        if (rest) return line(rest, controller)
       },
     }),
   )

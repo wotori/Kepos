@@ -24,6 +24,7 @@ import { Composer } from '../components/Composer'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Diagram } from './Diagram'
 import { ProjectBadge } from '../owner/Projects'
+import { MessageSearch } from './MessageSearch'
 import { History } from './History'
 import { Feed, type Navigation } from './Feed'
 import { Notebook } from './Notebook'
@@ -181,7 +182,12 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
-        bookmark={<OpenBookmark visit={links.visit} disabled={working} />}
+        bookmark={
+          <>
+            <OpenBookmark visit={links.visit} disabled={working} />
+            <MessageSearch api={api} chats={chats} visit={links.visit} busy={working} />
+          </>
+        }
         threads={threads}
         {...{ chats, projects, hide, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}

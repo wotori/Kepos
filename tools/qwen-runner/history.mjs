@@ -1,9 +1,13 @@
-import {randomUUID} from 'node:crypto'
-import {conversationFiles} from './kepos/storage.mjs'
-import {conversations} from './kepos/conversations.mjs'
-export {prompt} from './kepos/prompt.mjs'
+import { randomUUID } from 'node:crypto'
+import { sqliteRepository } from './kepos/sqlite.mjs'
+import { conversationRepository } from './kepos/repository.mjs'
+export { prompt } from './kepos/prompt.mjs'
 
-// One file per conversation, including all branches and private annotations.
-export function history(dir){
-  return conversations(conversationFiles(dir),randomUUID)
+export function history(dir) {
+  const storage = sqliteRepository(dir)
+  return {
+    ...conversationRepository(storage, randomUUID),
+    search: storage.search,
+    close: storage.close,
+  }
 }

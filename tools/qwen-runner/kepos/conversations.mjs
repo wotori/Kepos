@@ -51,10 +51,15 @@ function summary(chat){
     questions:chat.turns.length,branches:Object.freeze(branches)})
 }
 
+// Persist only the projections the navigation UI needs, never message bodies.
+export function indexChat(chat){
+  return {row:summary(chat),labels:chat.topics?.length?reflectionLabels(chat.topics):undefined}
+}
+
 export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
   const projects=projectCatalog(storage,randomUUID,load,save)
-  // Cache both projections in one file scan. The legacy list stays count-only.
-  const index=()=>scan(chat=>({row:summary(chat),labels:chat.topics?.length?reflectionLabels(chat.topics):undefined}))
+  // Use one projection for both clients. The legacy list stays count-only.
+  const index=()=>scan(indexChat)
   const list=()=>index().map(entry=>entry.row)
   function sessions(){
     const chats=index()

@@ -1,7 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
-import { readdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
 import { start } from './server.mjs'
 import { site } from './site.mjs'
 
@@ -146,7 +145,7 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   await page.click('#apply')
   await expect(page.locator('.tree')).toHaveCount(0)
   await expect(page.locator('article')).toHaveCount(0)
-  expect(readdirSync(app.dir).filter((name) => name.endsWith('.json'))).toEqual([])
+  expect(app.count()).toBe(0)
 })
 
 test('streaming selection, queued private annotations and nested replies', async ({ page, app }) => {
@@ -636,7 +635,12 @@ test('a fork can stream in the background while the original conversation contin
   await page.press('#value', 'Enter')
   await expect(page.locator('[data-at=pending]')).toHaveCount(2)
   app.chunk('**Отдельный** ответ')
-  await expect(page.locator('.answer strong').last()).toHaveText('Отдельный')
+  const streamed = page.locator('.answer strong').last()
+  await expect(streamed).toHaveText('Отдельный')
+  // The selection menu dismisses on scroll. Let the branch switch and
+  // pending answer settle in the viewport before simulating the selection.
+  await streamed.scrollIntoViewIfNeeded()
+  await expect(streamed).toBeInViewport()
   await select(page, '.answer strong')
   await page.click('#annotate')
   await page.fill('#value', 'Примечание к ветке')
@@ -722,13 +726,12 @@ test('a fork can stream in the background while the original conversation contin
 
 test('old history with changing topics is a single stem until an explicit fork', async ({ page, app }) => {
   const id = randomUUID()
-  const file = join(app.dir, id + '.json')
   const questions = ['Как устроен Modbus?', 'Зачем нужен RS-485?', 'Что такое сад Эпикура?']
   const legacy = JSON.stringify({
     id,
     turns: questions.map((question) => ({ question, answer: 'Ответ', model: 'llama' })),
   })
-  writeFileSync(file, legacy)
+  const file = app.legacy(id, legacy)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await enter(page, app.url)
   await page.locator('.tree .title').click()
@@ -982,7 +985,7 @@ test('export full conversation, validate before import and continue an independe
   await ask(page, 'Продолжить копию')
   await saved(page)
   expect(app.calls[0].messages).toHaveLength(26)
-  expect(JSON.parse(readFileSync(join(app.dir, original + '.json'), 'utf8')).turns).toHaveLength(36)
+  expect(app.read(original).turns).toHaveLength(36)
 })
 
 test('five levels keep their real boundaries, sticky titles and source links across pages', async ({
@@ -1006,10 +1009,7 @@ test('five levels keep their real boundaries, sticky titles and source links acr
     start: 0,
     side: 'answer',
   }))
-  writeFileSync(
-    join(app.dir, id + '.json'),
-    JSON.stringify({ id, title: 'Пять уровней', turns, branches, notes: [] }),
-  )
+  app.save({ id, createdAt: Date.now(), title: 'Пять уровней', turns, branches, notes: [] })
   await enter(page, app.url)
   await page.locator('#sessions .tree .title').last().click()
   const current = page.locator('.branch-divider:has(.branch-current)')
@@ -1056,8 +1056,7 @@ test('bookmarks restore a branch, a paged answer and browser history without cop
   app,
 }) => {
   const id = app.seed(45, 'Сохранённый чат')
-  const path = join(app.dir, id + '.json')
-  const chat = JSON.parse(readFileSync(path, 'utf8'))
+  const chat = app.read(id)
   const branch = randomUUID()
   chat.branches.push({
     id: branch,
@@ -1075,7 +1074,7 @@ test('bookmarks restore a branch, a paged answer and browser history without cop
     answer: 'Ответ в ветке',
     model: 'ollama:local',
   })
-  writeFileSync(path, JSON.stringify(chat))
+  app.save(chat)
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'clipboard', {
       value: {
@@ -1152,8 +1151,7 @@ test('garden shows all sessions, filters by fork, and opens the selected branch 
   app,
 }) => {
   const id = app.seed(3, 'Дерево протоколов')
-  const file = join(app.dir, id + '.json')
-  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const data = app.read(id)
   const branch = randomUUID()
   data.branches.push({
     id: branch,
@@ -1171,7 +1169,7 @@ test('garden shows all sessions, filters by fork, and opens the selected branch 
     answer: 'Для защиты от помех',
     model: 'llama',
   })
-  writeFileSync(file, JSON.stringify(data))
+  app.save(data)
   for (let i = 0; i < 61; i++) app.seed(1, 'Чат ' + i)
   const reads: string[] = []
   page.on('request', (req) => {
@@ -1391,8 +1389,7 @@ test('3D garden rotates, filters by local day and opens a matching branch on mob
   app,
 }) => {
   const id = app.seed(5, 'Первое дерево')
-  const file = join(app.dir, id + '.json')
-  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const data = app.read(id)
   data.createdAt = +new Date(2022, 0, 5, 12)
   const branch = randomUUID()
   data.branches.push({
@@ -1405,8 +1402,9 @@ test('3D garden rotates, filters by local day and opens a matching branch on mob
     quote: 'Разберём',
   })
   data.turns.push({ ...data.turns[0], branch, id: 'tip', answer: 'Новая ветка' })
-  writeFileSync(file, JSON.stringify(data))
-  app.seed(8, 'Второе дерево')
+  app.save(data)
+  const second = app.seed(8, 'Второе дерево')
+  app.save({ ...app.read(second), estimatedDate: true })
   await enter(page, app.url)
   await page.click('#openGarden')
   await page.getByRole('button', { name: '3D · по дням' }).click()
@@ -1451,8 +1449,7 @@ test('reflection is opt-in and preserves the original stem and selected question
   app,
 }) => {
   const id = app.seed(9, 'История вопросов')
-  const file = join(app.dir, id + '.json')
-  const before = JSON.parse(readFileSync(file, 'utf8'))
+  const before = app.read(id)
   const calls: string[] = []
   page.on('request', (req) => {
     if (req.url().endsWith('/reflect')) calls.push(req.url())
@@ -1508,7 +1505,7 @@ test('reflection is opt-in and preserves the original stem and selected question
   await expect(page.locator('.tree-leaf')).toHaveCount(9)
   await page.keyboard.press('Escape')
   expect(calls).toHaveLength(1)
-  const after = JSON.parse(readFileSync(file, 'utf8'))
+  const after = app.read(id)
   expect(after.turns).toEqual(before.turns)
   expect(after.branches).toEqual([])
   await page.click('#showHistory')
@@ -1529,11 +1526,10 @@ test('saved ideas and empty results stay complete when switching scope, reopenin
   app,
 }) => {
   const id = app.seed(2)
-  const file = join(app.dir, id + '.json')
-  const chat = JSON.parse(readFileSync(file, 'utf8'))
+  const chat = app.read(id)
   chat.turns[0].ideas = []
   chat.turns[1].ideas = [{ text: 'Сохранено', quote: 'Разберём', start: 0 }]
-  writeFileSync(file, JSON.stringify(chat))
+  app.save(chat)
   await enter(page, app.url)
   await page.locator('.tree .title').click()
   await page.click('#openMap')
@@ -1573,8 +1569,7 @@ test('model ideas use shorter stems than notes at the same anchor without shifti
   app,
 }) => {
   const id = app.seed(3)
-  const file = join(app.dir, id + '.json')
-  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const data = app.read(id)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await enter(page, app.url)
   await page.locator('.tree .title').click()
@@ -1599,7 +1594,7 @@ test('model ideas use shorter stems than notes at the same anchor without shifti
   await page.keyboard.press('Escape')
   data.notes = []
   data.turns[0].ideas = [{ quote: 'Разберём', start: 0, text: 'Первый тезис' }]
-  writeFileSync(file, JSON.stringify(data))
+  app.save(data)
   const model = await measure()
   await expect(page.locator('.map-reader h3')).toContainText('датчика 0?')
   await expect(page.locator('.idea-row[aria-pressed=true]')).toHaveCount(0)
@@ -1617,15 +1612,14 @@ test('share the owner tree with an independent offline client and return a compa
   browser,
 }) => {
   const id = app.seed(5)
-  const path = join(app.dir, id + '.json')
-  const chat = JSON.parse(readFileSync(path, 'utf8'))
+  const chat = app.read(id)
   chat.turns[0].ideas = [{ text: 'Модельный тезис', quote: 'Разберём', start: 0 }]
   chat.turns[1].ideas = []
   chat.topics = [
     { title: 'Первая', turns: ['t0', 't2'] },
     { title: 'Вторая', turns: ['t1', 't3', 't4'] },
   ]
-  writeFileSync(path, JSON.stringify(chat))
+  app.save(chat)
   await enter(page, app.url)
   await page.click('.tree .title')
   await page.click('#openMap')
@@ -1868,8 +1862,7 @@ test('a late preview cannot replace another tree and a failed read can be retrie
 
 function seedPruning(app: Awaited<ReturnType<typeof start>>) {
   const id = app.seed(2, 'Исходный чат')
-  const file = join(app.dir, id + '.json')
-  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const data = app.read(id)
   const anchor = { parent: 'root', at: 't0', side: 'answer', start: 0, quote: 'Разберём' }
   data.branches = [
     { ...anchor, id: 'a', title: 'Тест' },
@@ -1885,22 +1878,22 @@ function seedPruning(app: Awaited<ReturnType<typeof start>>) {
       model: 'llama',
     })
   data.notes.push({ ...anchor, id: 'child-note', at: 'qb', parent: '', text: 'Только в подветке' })
-  writeFileSync(file, JSON.stringify(data))
-  return file
+  app.save(data)
+  return id
 }
 
 test('garden scissors preview the exact subtree and can cancel or remove it while keeping the parent draft', async ({
   page,
   app,
 }) => {
-  const file = seedPruning(app)
-  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const id = seedPruning(app)
+  const data = app.read(id)
   data.topics = [
     { title: 'Датчики', turns: ['t0', 't1', 'qc'] },
     { title: 'Пример', turns: ['qa', 'qb'] },
   ]
-  writeFileSync(file, JSON.stringify(data))
-  const original = readFileSync(file, 'utf8')
+  app.save(data)
+  const original = app.read(id)
   await enter(page, app.url)
   await page.locator('.tree .title').first().click()
   await expect(page.locator('#feed article.answer')).toHaveCount(2)
@@ -1925,7 +1918,7 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   await expect(page.locator('.cut-branches li')).toHaveText(['Подветка'])
   await page.keyboard.press('Escape')
   await expect(page.locator('#garden')).toBeVisible()
-  expect(readFileSync(file, 'utf8')).toBe(original)
+  expect(app.read(id)).toEqual(original)
   await page.locator('#garden .prune').click()
   await page.click('#apply')
   await expect(page.locator('#action')).toHaveCount(0)
@@ -1935,7 +1928,7 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   await page.locator('#garden .close').click()
   await expect(page).toHaveURL(/branch=root$/)
   await expect(page.locator('#input')).toHaveValue('Черновик основной беседы')
-  const savedData = JSON.parse(readFileSync(file, 'utf8'))
+  const savedData = app.read(id)
   expect(savedData.topics).toEqual([data.topics[0]])
   expect(savedData.branches.map((b: { id: string }) => b.id)).toEqual(['c'])
   expect(savedData.turns.map((t: { id: string }) => t.id)).toEqual(['t0', 't1', 'qc'])
@@ -2029,7 +2022,7 @@ test('dragging the root moves the whole conversation, keeps the selected fork an
   page,
   app,
 }) => {
-  const file = seedPruning(app)
+  const id = seedPruning(app)
   await enter(page, app.url)
   for (const name of ['Физика', 'Электроника']) {
     await page.click('.new-project')
@@ -2063,7 +2056,7 @@ test('dragging the root moves the whole conversation, keeps the selected fork an
   await expect(page.locator('#input')).toHaveValue('Мой черновик')
   await expect(page).toHaveURL(/branch=b$/)
   expect(moves).toHaveLength(2)
-  expect(JSON.parse(readFileSync(file, 'utf8')).project).toBe(moves[1])
+  expect(app.read(id).project).toBe(moves[1])
   await page.reload()
   await expect(second.locator('.tree')).toHaveCount(4)
   await root.dragTo(page.locator('#sessions .tag'))
@@ -2071,7 +2064,7 @@ test('dragging the root moves the whole conversation, keeps the selected fork an
   await expect(page.locator('#sessions .tree')).toHaveCount(4)
   await expect(page.locator('.project-badge')).toHaveCount(0)
   expect(moves).toHaveLength(3)
-  expect(JSON.parse(readFileSync(file, 'utf8')).project).toBeUndefined()
+  expect(app.read(id).project).toBeUndefined()
   expect(app.calls).toHaveLength(0)
 })
 
@@ -2115,8 +2108,7 @@ test('drag during search reveals hidden projects, highlights only the destinatio
 
 test('rejected project drops leave the original chat available for retry', async ({ page, app }) => {
   const id = app.seed(1, 'Без изменений')
-  const file = join(app.dir, id + '.json')
-  const original = readFileSync(file, 'utf8')
+  const original = app.read(id)
   await enter(page, app.url)
   await page.click('.new-project')
   await page.fill('#value', 'Работа')
@@ -2131,7 +2123,7 @@ test('rejected project drops leave the original chat available for retry', async
   await root.dragTo(folder)
   await expect(page.locator('#sessions [role="alert"]')).toHaveText('Проект недоступен')
   await expect(page.locator('.project .tree')).toHaveCount(0)
-  expect(readFileSync(file, 'utf8')).toBe(original)
+  expect(app.read(id)).toEqual(original)
   await root.dragTo(folder)
   await expect(page.locator('.project .title')).toHaveText('Без изменений')
   await expect(page.locator('#sessions [role="alert"]')).toHaveCount(0)
@@ -2139,12 +2131,12 @@ test('rejected project drops leave the original chat available for retry', async
 
 test('reflection filters span projects and the garden without changing chat files', async ({ page, app }) => {
   const project = randomUUID()
-  writeFileSync(join(app.dir, 'projects'), JSON.stringify([{ id: project, name: 'Лаборатория' }]))
+  app.projects([{ id: project, name: 'Лаборатория' }])
   const seed = (title: string, topics: unknown[], folder?: string) => {
-    const file = join(app.dir, app.seed(2, title) + '.json')
-    const data = JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), topics, project: folder })
-    writeFileSync(file, data)
-    return () => expect(readFileSync(file, 'utf8')).toBe(data)
+    const id = app.seed(2, title)
+    app.save({ ...app.read(id), topics, project: folder })
+    const data = app.read(id)
+    return () => expect(app.read(id)).toEqual(data)
   }
   const unchanged = seed(
     'Датчики',
@@ -2198,10 +2190,10 @@ test('incremental reflection only offers the unassigned part and leaves the old 
   page,
   app,
 }) => {
-  const file = join(app.dir, app.seed(3, 'Частичный разбор') + '.json')
-  const chat = JSON.parse(readFileSync(file, 'utf8'))
+  const id = app.seed(3, 'Частичный разбор')
+  const chat = app.read(id)
   chat.topics = [{ title: 'Обмен по Modbus', category: 'Электроника', tags: ['RS-485'], turns: ['t0', 't1'] }]
-  writeFileSync(file, JSON.stringify(chat))
+  app.save(chat)
   app.seed(1, 'Пока не разбирали')
   let calls = 0
   page.on('request', (req) => {
@@ -2225,7 +2217,23 @@ test('incremental reflection only offers the unassigned part and leaves the old 
   await page.click('#openMap')
   await expect(done).toBeDisabled()
   expect(calls).toBe(1)
-  expect(JSON.parse(readFileSync(file, 'utf8')).topics).toMatchObject([
-    { ...chat.topics[0], turns: ['t0', 't1', 't2'] },
-  ])
+  expect(app.read(id).topics).toMatchObject([{ ...chat.topics[0], turns: ['t0', 't1', 't2'] }])
+})
+
+test('SQLite search jumps to a matching answer in a fork and excludes annotations', async ({ page, app }) => {
+  const id = seedPruning(app)
+  const data = app.read(id)
+  data.turns[3].answer = 'Уникальная выдержка про Modbus'
+  app.save(data)
+  await enter(page, app.url)
+  await page.click('#openSearch')
+  const input = page.getByLabel('Текст сообщения')
+  await input.fill('Только в подветке')
+  await expect(page.locator('#messageSearch [role=status]')).toHaveText('Нет совпадений.')
+  await input.fill('выдер mod')
+  await expect(page.locator('.search-hit')).toContainText('Уникальная выдержка')
+  await page.click('.search-hit')
+  await expect(page).toHaveURL(/branch=b&turn=qb&side=answer/)
+  await expect(page.getByText('Уникальная выдержка про Modbus', { exact: true })).toBeVisible()
+  expect(app.calls).toHaveLength(0)
 })

@@ -1,0 +1,34 @@
+import { conversations } from './conversations.mjs'
+
+// The callback always runs synchronously on a consistent snapshot. Reads
+// return synchronously. An IndexedDB write resolves after its commit.
+// Inference runs outside a transaction. The delayed result starts a new
+// transaction so the domain can re-read state and reject stale work.
+export function conversationRepository(storage, uuid) {
+  const service = conversations(storage, uuid)
+  const run = storage.transaction
+  const wrap =
+    (method, write) =>
+    (...args) =>
+      run(write, () => method(...args))
+  const job =
+    (prepare, commit) =>
+    (...args) => {
+      const request = run(false, () => prepare(...args))
+      if (!request?.[commit]) return request
+      return { ...request, [commit]: wrap(request[commit], true) }
+    }
+  return {
+    list: wrap(service.list, false),
+    sessions: wrap(service.sessions, false),
+    graph: wrap(service.graph, false),
+    exportTree: wrap(service.exportTree, false),
+    importTree: wrap(service.importTree, true),
+    project: wrap(service.project, true),
+    edit: (route, data) => run(route !== '/read', () => service.edit(route, data)),
+    begin: job(service.begin, 'finish'),
+    titleRequest: job(service.titleRequest, 'apply'),
+    reflectionRequest: job(service.reflectionRequest, 'apply'),
+    ideaRequest: job(service.ideaRequest, 'apply'),
+  }
+}

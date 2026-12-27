@@ -18,7 +18,7 @@ test('summaries, model discovery and legacy clients have independent authenticat
   const {origin,hash}=new URL(app.url())
   const post=(path,body='{}',token=hash.slice(1))=>fetch(origin+path,{method:'POST',
     headers:{Origin:origin,'X-Session':token},body})
-  for(const path of ['/sessions','/projects','/catalog','/list']){
+  for(const path of ['/sessions','/search','/projects','/catalog','/list']){
     assert.equal((await post(path,'{}','wrong')).status,403)
     assert.equal((await post(path,'[]')).status,400)
     assert.equal((await post(path,' '.repeat(33000))).status,413)
@@ -28,6 +28,9 @@ test('summaries, model discovery and legacy clients have independent authenticat
   assert.deepEqual(Object.keys(chats[0]).sort(),['branches','createdAt','id','label','questions'])
   assert.equal(chats[0].questions,1)
   assert.doesNotMatch(JSON.stringify(chats),/Private answer/)
+  const {hits}=await (await post('/search',JSON.stringify({query:'private ans'}))).json()
+  assert.equal(hits[0].id,id)
+  assert.equal(hits[0].side,'answer')
   assert.equal(probes,0)
   const catalog=await (await post('/catalog')).json()
   assert.deepEqual(catalog,{models,canLaunch:false,guest:false})

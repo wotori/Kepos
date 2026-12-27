@@ -152,3 +152,17 @@ form.connect {
   margin: 0 0 20px;
   width: 100%;
 }
+
+.browser-library {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.browser-library summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.browser-library p {
+  margin: 10px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

@@ -26,11 +26,13 @@ The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stay
 3. Select Ollama (11434), LM Studio (1234) or llama.cpp (8080). Match your server's port and keep it bound to `127.0.0.1`. For LM Studio or llama.cpp, allow CORS and use the local server's access key if configured. Use authentication if the server accepts all origins. Choose a backend that processes requests locally.
 4. Click **Подключить модели**, grant local network permission if prompted, pick a model and send a question. If [Ollama's model list](http://127.0.0.1:11434/api/tags) loads but connection fails, check CORS and the browser's site permissions.
 
-**Reloading clears the tab's chats, notes and local key.** Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
+**By default, reloading clears the tab's chats, notes and local key.** In the current local web build, **Сохранять беседы в браузере → Открыть историю браузера** opens an opt-in IndexedDB library. Use the same action after reloading. Other pages on that origin and users of that browser profile can access it. Server keys stay in memory. Switching servers keeps the conversation. The next question sends up to 12 recent exchanges from the active branch to the new server. Start a new chat for a fresh context. See the [API routes](tools/qwen-runner/web/README.md#public-site) and [Russian walkthrough](README.ru.md#как-подключить-ollama).
 
 ## Kepos · local chat on macOS
 
 Double-click [Kepos.command](Kepos.command) in Finder or run `make kepos` from the checkout.
+Stop older servers first. The initial launch migrates conversations and projects to `~/Library/Application Support/QwenRunner/conversations/kepos.sqlite`. Legacy JSON files remain as a private snapshot, including after deletion from the active database. Open **Поиск по сообщениям** to search questions and answers and jump to a matching turn. See [storage and migration](tools/qwen-runner/web/README.md#data-and-limits).
+
 The earlier `make chat` command opens the same app with your existing conversations,
 notes and preferences. Use `make math` for interactive graphs or `make plasma` for the agent dashboard. Keep the terminal open and press
 Ctrl+C to stop the chat server. Use `make models` for available models and

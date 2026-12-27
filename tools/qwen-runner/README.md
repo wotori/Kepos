@@ -76,9 +76,11 @@ Use **Открыть по ссылке** or paste the link into the running term
 Enter to open an old port's bookmark. `make kepos KEPOS_LINK='…'` accepts the
 same address at startup. Only the validated target is used. Another host never
 receives the session key. The guest and static web clients have no saved links.
-Conversations have no tool access. Only successful turns are saved as plain JSON in
-`~/Library/Application Support/QwenRunner/conversations`. A conversation file holds up to
-200 turns, 200 branches and 1,000 notes within 4 MiB. The active path supplies up
+Conversations have no tool access. Completed turns and projects are stored in
+`~/Library/Application Support/QwenRunner/conversations/kepos.sqlite`. Stop older
+processes before the first run. The [one-time migration](web/README.md#data-and-limits)
+retains legacy files as a private backup. A conversation holds up to
+200 turns, 200 branches and 1,000 notes. Portable JSON is limited to 4 MiB. The active path supplies up
 to 12 recent turns, subject to available context. Branches include their origin
 turn. Select **Ветка**, type the first question and press Enter to create the
 branch and send it together with the quote. Shift+Enter adds a line. The parent
@@ -160,7 +162,7 @@ tree to switch between OLED, classic green, graphite and light. The selection
 persists across launches and applies to the graphs and diagram backgrounds.
 Kepos renders Markdown during streaming, including headings, bold text, code,
 tables and plain measurements. Formulas and diagrams wait for closing delimiters.
-The history file retains the original source. Fenced Mermaid diagrams use
+The database retains the original source. Fenced Mermaid diagrams use
 a sandboxed frame, strict mode and an existing local runtime from a global npm
 installation or the VS Code Mermaid extension bundle. Source remains available
 when rendering fails. Ordinary chat prompts contain no graph or diagram examples.

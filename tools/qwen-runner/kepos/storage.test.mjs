@@ -1,96 +1,208 @@
-import {test} from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,unlinkSync,symlinkSync,utimesSync} from 'node:fs'
-import {join} from 'node:path'
-import {tmpdir} from 'node:os'
-import {history} from '../history.mjs'
-import {conversationFiles} from './storage.mjs'
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { history } from '../history.mjs'
+import { sqliteRepository } from './sqlite.mjs'
 
-function setup(t){
-  const dir=mkdtempSync(join(tmpdir(),'kepos-storage-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const a=history(dir),b=history(dir),files=conversationFiles(dir)
-  const create=question=>a.begin({model:'llama',question}).finish('private body')
-  return {a,b,files,create,dir}
+function folder(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'kepos-sqlite-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
 }
-test('sidebar reuses only unchanged summaries across two sessions',t=>{
-  const {a,b,files,create}=setup(t)
-  const {id,turn}=create('Первый вопрос')
-  create('Второй вопрос')
-  const calls=[]
-  const scan=()=>files.list(chat=>{calls.push(chat.id);return chat.id})
-  scan();scan()
-  assert.equal(calls.length,2)
-  const initial=a.list()
-  assert.ok(!JSON.stringify(initial).includes('private body'))
-  assert.throws(()=>{initial[0].label='mutation'})
-  b.edit('/rename',{id,title:'Title 1'})
-  assert.equal(a.list().find(c=>c.id===id).label,'Title 1')
-  scan()
-  b.edit('/rename',{id,title:'Title 2'})
-  scan()
-  assert.deepEqual(calls.slice(2),[id,id])
-  assert.equal(a.list().find(c=>c.id===id).label,'Title 2')
-  b.edit('/branch',{id,at:turn,quote:'private',start:0,side:'answer',title:'Topic'})
-  assert.equal(a.list().find(c=>c.id===id).branches.length,1)
-  b.edit('/delete',{id,confirm:true})
-  assert.ok(!scan().includes(id))
-  assert.equal(a.list().length,1)
-  assert.throws(()=>a.edit('/read',{id}))
+
+test('one atomic migration preserves legacy IDs, fallback dates, projects, private artifacts and portable JSON', (t) => {
+  const dir = folder(t),
+    id = randomUUID(),
+    file = join(dir, id + '.json')
+  const project = { id: randomUUID(), name: 'Workshop' }
+  writeFileSync(join(dir, 'projects'), JSON.stringify([project]))
+  const raw = JSON.stringify({
+    id,
+    project: project.id,
+    turns: [
+      { question: 'Start', answer: 'Line', ideas: [] },
+      { id: 'other', branch: 'b', question: 'Fork', answer: 'Response' },
+    ],
+    branches: [
+      { id: 'b', parent: 'root', title: 'Branch', at: 't0', side: 'answer', start: 0, quote: 'Line' },
+    ],
+    notes: [{ id: 'n', parent: '', at: 't0', text: 'Private note', side: 'answer', start: 0, quote: 'Line' }],
+    topics: [{ title: 'Group', turns: ['t0', 'other'], tags: ['RS-485'] }],
+    extra: { future: true },
+  })
+  writeFileSync(file, raw)
+  utimesSync(file, 1600000000, 1600000000)
+  const first = history(dir)
+  assert.equal(statSync(join(dir, 'kepos.sqlite')).mode & 0o777, 0o600)
+  const [{ createdAt, estimatedDate }] = first.list()
+  assert.equal(createdAt, 1600000000000)
+  assert.equal(estimatedDate, true)
+  assert.equal(first.sessions().chats[0].project, project.id)
+  assert.deepEqual(first.sessions().projects, [project])
+  const view = first.edit('/read', { id, branch: 'b' })
+  assert.deepEqual(view.turns[0].ideas, [])
+  assert.deepEqual(view.extra, { future: true })
+  assert.equal(view.notes[0].text, 'Private note')
+  assert.deepEqual(first.sessions().chats[0].labels.tags, ['RS-485'])
+  const portable = first.exportTree(id, { layout: 'lines', structure: 'topics' })
+  assert.doesNotMatch(JSON.stringify(portable), /createdAt|estimatedDate|Private note|future|RS-485/)
+  assert.equal(first.importTree(portable).branch, 'root')
+  first.edit('/rename', { id, title: 'New name' })
+  first.close()
+  const second = history(dir)
+  assert.equal(second.list().length, 2)
+  assert.equal(second.edit('/read', { id }).title, 'New name')
+  second.edit('/delete', { id, confirm: true })
+  second.close()
+  assert.equal(readFileSync(file, 'utf8'), raw)
+  const third = history(dir)
+  assert.equal(third.list().length, 1)
+  assert.throws(() => third.edit('/read', { id }))
+  third.close()
+  renameSync(join(dir, 'kepos.sqlite'), join(dir, 'backup'))
+  assert.throws(() => history(dir), /Восстановите/)
 })
 
-test('deleted, invalid and linked files are excluded even after the index warmed up',t=>{
-  const {a,create,dir}=setup(t)
-  const {id}=create('Old title')
-  const other=create('Keep this')
-  const file=join(dir,id+'.json'),source=readFileSync(file)
-  assert.equal(a.list().length,2)
-  writeFileSync(file,'{')
-  assert.equal(a.list().length,1)
-  writeFileSync(file,source)
-  assert.equal(a.list().length,2)
-  unlinkSync(file)
-  symlinkSync(join(dir,other.id+'.json'),file)
-  assert.deepEqual(a.list().map(row=>row.id),[other.id])
-  assert.throws(()=>a.edit('/read',{id}))
+test('invalid input aborts migration, linked files are refused, a corrected source can retry', (t) => {
+  const dir = folder(t),
+    id = randomUUID(),
+    bad = randomUUID()
+  writeFileSync(join(dir, id + '.json'), JSON.stringify({ id, turns: [{ question: 'Hi', answer: 'Yes' }] }))
+  const path = join(dir, bad + '.json')
+  writeFileSync(path, '{')
+  assert.throws(() => history(dir), /перенести/)
+  const db = new DatabaseSync(join(dir, 'kepos.sqlite'))
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 0)
+  assert.equal(db.prepare('SELECT count(*) n FROM sqlite_schema').get().n, 0)
+  db.close()
+  unlinkSync(path)
+  symlinkSync(join(dir, id + '.json'), path)
+  assert.throws(() => history(dir))
+  unlinkSync(path)
+  const store = history(dir)
+  assert.equal(store.list().length, 1)
+  store.close()
+  const other = folder(t)
+  symlinkSync(join(dir, 'kepos.sqlite'), join(other, 'kepos.sqlite'))
+  assert.throws(() => history(other), /SQLite/)
 })
 
-test('deep branch views keep only the repeated path to the selected anchors',t=>{
-  const {a,create}=setup(t)
-  let {id,turn}=create('Start'),branch='root'
-  for(let i=0;i<25;i++){
-    a.begin({id,branch,model:'llama',question:'discard'}).finish('other fork')
-    branch=a.edit('/branch',{id,branch,at:turn,side:'answer',quote:'a',start:0,title:'Layer '+i}).branch
-    turn=a.begin({id,branch,model:'llama',question:'keep '+i}).finish('a').turn
+test('two clients see committed changes and cannot revive deleted chats or lose parallel edits', (t) => {
+  const dir = folder(t),
+    a = history(dir),
+    b = history(dir)
+  const { id, turn } = a.begin({ question: 'Начало', model: 'demo' }).finish('private body')
+  assert.doesNotMatch(JSON.stringify(b.list()), /private body/)
+  const pending = a.begin({ id, question: 'Follow', model: 'demo' })
+  b.edit('/rename', { id, title: 'Updated' })
+  b.edit('/note', { id, at: turn, side: 'answer', quote: 'private', start: 0, text: 'Personal' })
+  pending.finish('okay')
+  assert.equal(a.list()[0].label, 'Updated')
+  assert.equal(a.edit('/read', { id }).notes.length, 1)
+  const stale = b.begin({ id, question: 'Stale', model: 'demo' })
+  a.edit('/delete', { id, confirm: true })
+  assert.throws(() => stale.finish('late'))
+  assert.equal(b.list().length, 0)
+  a.close()
+  b.close()
+})
+
+test('repository rollback covers projects, messages and FTS, including updates, pruning and deletion', (t) => {
+  const dir = folder(t),
+    store = sqliteRepository(dir),
+    id = randomUUID()
+  const chat = {
+    id,
+    turns: [{ id: 'a', branch: 'root', question: 'Порт', answer: 'Сигнал Modbus' }],
+    notes: [],
+    branches: [],
   }
-  const view=a.edit('/read',{id,branch})
-  assert.equal(view.turns.length,26)
-  assert.ok(view.turns.every(t=>t.question!=='discard'))
+  assert.throws(
+    () =>
+      store.transaction(true, () => {
+        store.save(chat)
+        store.projects.write([{ id: 'test', name: 'Test' }])
+        throw Error('abort')
+      }),
+    /abort/,
+  )
+  assert.deepEqual(store.list(), [])
+  assert.deepEqual(store.search('modbus'), [])
+  assert.deepEqual(store.projects.read(), [])
+  store.close()
+  const h = history(dir)
+  const row = h.begin({ question: 'Какой порт?', model: 'test' }).finish('Сигнал Modbus')
+  const fork = h.edit('/branch', {
+    id: row.id,
+    at: row.turn,
+    side: 'answer',
+    quote: 'Сигнал',
+    start: 0,
+    title: 'Side',
+  })
+  const tip = h
+    .begin({ id: row.id, branch: fork.branch, question: 'RS-485', model: 'test' })
+    .finish('Протокол')
+  h.begin({ id: row.id, question: 'Ещё', model: 'test' }).finish('Соседний')
+  assert.equal(h.search('сигн mod')[0].side, 'answer')
+  assert.equal(h.search('RS-485')[0].turn, tip.turn)
+  assert.equal(h.search('Сигнал')[0].branch, 'root')
+  assert.deepEqual(h.search('" OR *'), [])
+  h.edit('/delete', { id: row.id, branch: fork.branch, confirm: true })
+  assert.deepEqual(h.search('протокол'), [])
+  assert.equal(h.search('сосед')[0].id, row.id)
+  h.edit('/delete', { id: row.id, confirm: true })
+  assert.deepEqual(h.search('modbus'), [])
+  h.close()
 })
 
-test('garden dates survive edits and legacy dates are marked without rewriting files on read',t=>{
-  const {a,b,create,dir}=setup(t)
-  const start=Date.now()
-  const {id}=create('First')
-  const [{createdAt,estimatedDate}]=b.list()
-  assert.ok(createdAt>=start&&createdAt<=Date.now())
-  assert.equal(estimatedDate,undefined)
-  a.begin({id,model:'llama',question:'More'}).finish('Second')
-  assert.equal(b.list()[0].createdAt,createdAt)
-  const file=join(dir,id+'.json')
-  const chat=JSON.parse(readFileSync(file))
-  delete chat.createdAt
-  const raw=JSON.stringify(chat)
-  writeFileSync(file,raw)
-  utimesSync(file,1600000000,1600000000)
-  assert.equal(b.list()[0].createdAt,1600000000000)
-  assert.equal(b.list()[0].estimatedDate,true)
-  assert.equal(readFileSync(file,'utf8'),raw)
-  a.edit('/rename',{id,title:'New name'})
-  assert.equal(b.list()[0].createdAt,1600000000000)
-  assert.equal(b.list()[0].estimatedDate,true)
-  const exported=a.exportTree(id)
-  assert.doesNotMatch(JSON.stringify(exported),/createdAt|estimatedDate/)
-  const imported=a.importTree(exported)
-  assert.ok(b.list().find(c=>c.id===imported.id).createdAt>=start)
+test('larger local trees round-trip beyond the legacy file limit', (t) => {
+  const dir = folder(t),
+    store = history(dir)
+  const answer = 'Ж'.repeat(60000)
+  const { id } = store.begin({ question: 'Начало', model: 'demo' }).finish(answer)
+  for (let i = 0; i < 35; i++) store.begin({ id, question: 'Вопрос ' + i, model: 'demo' }).finish(answer)
+  store.close()
+  const other = history(dir)
+  const rows = other.edit('/read', { id }).turns
+  assert.equal(rows.length, 36)
+  assert.ok(rows.every((row) => row.answer === answer))
+  other.close()
+})
+
+test('deep branch views keep only the path to the selected anchors', (t) => {
+  const a = history(folder(t))
+  let { id, turn } = a.begin({ model: 'llama', question: 'Start' }).finish('A'),
+    branch = 'root'
+  for (let i = 0; i < 25; i++) {
+    a.begin({ id, branch, model: 'llama', question: 'discard' }).finish('other fork')
+    branch = a.edit('/branch', {
+      id,
+      branch,
+      at: turn,
+      side: 'answer',
+      quote: 'a',
+      start: 0,
+      title: 'Layer ' + i,
+    }).branch
+    turn = a.begin({ id, branch, model: 'llama', question: 'keep ' + i }).finish('a').turn
+  }
+  const view = a.edit('/read', { id, branch })
+  assert.equal(view.turns.length, 26)
+  assert.ok(view.turns.every((t) => t.question !== 'discard'))
+  a.close()
 })

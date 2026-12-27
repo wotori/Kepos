@@ -1,0 +1,219 @@
+import { DatabaseSync } from 'node:sqlite'
+import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { indexChat } from './conversations.mjs'
+import { projectCatalog } from './projects.mjs'
+import { legacyChat, legacyProjects } from './storage.mjs'
+
+const application = 0x4b45504f
+const collections = ['turns', 'branches', 'notes', 'topics']
+const version = 1
+
+function schema(db) {
+  db.exec(`
+    CREATE TABLE projects(id TEXT PRIMARY KEY, position INTEGER NOT NULL, name TEXT NOT NULL) STRICT;
+    CREATE TABLE chats(
+      id TEXT PRIMARY KEY, updated INTEGER NOT NULL, metadata TEXT NOT NULL,
+      summary TEXT NOT NULL, project TEXT AS (json_extract(metadata,'$.project'))
+    ) STRICT;
+    CREATE INDEX recent ON chats(updated DESC);
+    CREATE INDEX by_project ON chats(project);
+    CREATE TABLE turns(
+      rowid INTEGER PRIMARY KEY,
+      chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+      data TEXT NOT NULL, id TEXT AS (json_extract(data,'$.id')) NOT NULL,
+      branch TEXT AS (json_extract(data,'$.branch')) NOT NULL,
+      question TEXT AS (json_extract(data,'$.question')) NOT NULL,
+      answer TEXT AS (json_extract(data,'$.answer')) NOT NULL,
+      UNIQUE(chat,position)
+    ) STRICT;
+    CREATE INDEX by_turn ON turns(chat,id);
+    CREATE INDEX by_branch ON turns(chat,branch,position);
+    CREATE VIRTUAL TABLE messages USING fts5(question,answer,content='turns',content_rowid='rowid');
+    INSERT INTO messages(messages,rank) VALUES ('secure-delete',1);
+    CREATE TRIGGER add_turn AFTER INSERT ON turns BEGIN
+      INSERT INTO messages(rowid,question,answer) VALUES(new.rowid,new.question,new.answer);
+    END;
+    CREATE TRIGGER remove_turn AFTER DELETE ON turns BEGIN
+      INSERT INTO messages(messages,rowid,question,answer) VALUES('delete',old.rowid,old.question,old.answer);
+    END;
+    CREATE TRIGGER change_turn AFTER UPDATE ON turns
+    WHEN old.question IS NOT new.question OR old.answer IS NOT new.answer BEGIN
+      INSERT INTO messages(messages,rowid,question,answer) VALUES('delete',old.rowid,old.question,old.answer);
+      INSERT INTO messages(rowid,question,answer) VALUES(new.rowid,new.question,new.answer);
+    END;
+  `)
+  for (const table of collections.slice(1)) {
+    db.exec(`CREATE TABLE ${table}(
+      chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+      data TEXT NOT NULL, PRIMARY KEY(chat,position)
+    ) STRICT;`)
+  }
+}
+
+// No model or network calls during migration. A bad file aborts the entire
+// transaction. Never skip a chat, edit its source, or import twice on restart.
+function migrate(dir, db, store) {
+  const projects = projectCatalog({ read: () => legacyProjects(dir) }).list()
+  store.projects.write(projects)
+  if (!isDeepStrictEqual(store.projects.read(), projects)) throw Error('Не удалось проверить проекты')
+  const files = readdirSync(dir).filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
+  for (const name of files) {
+    const id = name.slice(0, -5)
+    const { chat: source, modified } = legacyChat(dir, name)
+    store.save(source, modified)
+    if (!isDeepStrictEqual(store.load(id), source)) throw Error('Не удалось проверить беседу ' + name)
+  }
+  if (
+    db.prepare('SELECT count(*) AS n FROM chats').get().n !== files.length ||
+    db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
+    db.prepare('PRAGMA foreign_key_check').get()
+  )
+    throw Error('Проверка базы не пройдена')
+  db.exec("INSERT INTO messages(messages,rank) VALUES('integrity-check',1)")
+  db.exec(`PRAGMA application_id=${application}; PRAGMA user_version=${version}`)
+}
+
+function records(db) {
+  const originals = new WeakMap()
+  const parts = collections.map((table) => ({
+    table,
+    rows: db.prepare(`SELECT data FROM ${table} WHERE chat=? ORDER BY position`),
+    put: db.prepare(`INSERT INTO ${table}(chat,position,data) VALUES (?,?,?)
+      ON CONFLICT(chat,position) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`),
+    trim: db.prepare(`DELETE FROM ${table} WHERE chat=? AND position>=?`),
+  }))
+  const get = db.prepare('SELECT metadata FROM chats WHERE id=?')
+  const upsert = db.prepare(`INSERT INTO chats(id,updated,metadata,summary) VALUES(?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,metadata=excluded.metadata,summary=excluded.summary`)
+  function load(id) {
+    const row = get.get(id)
+    if (!row) throw Object.assign(Error('Беседа удалена'), { code: 'ENOENT' })
+    const chat = JSON.parse(row.metadata)
+    const original = {}
+    originals.set(chat, original)
+    for (const part of parts) {
+      const raw = part.rows.all(id).map((r) => r.data)
+      original[part.table] = raw
+      const items = raw.map((item) => JSON.parse(item))
+      if (items.length || part.table !== 'topics' || chat.topics) chat[part.table] = items
+    }
+    return chat
+  }
+  function save(chat, updated = Date.now()) {
+    if (!Array.isArray(chat.turns) || !chat.turns.length) throw Error('empty conversation')
+    const meta = { ...chat }
+    for (const key of collections) delete meta[key]
+    if (chat.topics?.length === 0) meta.topics = []
+    upsert.run(chat.id, updated, JSON.stringify(meta), JSON.stringify(indexChat(chat)))
+    for (const part of parts) {
+      const items = chat[part.table] ?? []
+      const prior = originals.get(chat)?.[part.table]
+      if (!prior || prior.length > items.length) part.trim.run(chat.id, items.length)
+      items.forEach((item, i) => {
+        const value = JSON.stringify(item)
+        if (prior?.[i] !== value) part.put.run(chat.id, i, value)
+      })
+    }
+    originals.delete(chat)
+  }
+  const all = db.prepare('SELECT summary FROM chats ORDER BY updated DESC, rowid DESC')
+  const drop = db.prepare('DELETE FROM chats WHERE id=?')
+  const find = db.prepare(`SELECT t.chat AS id, t.id AS turn, t.branch AS branch,
+      CASE WHEN instr(highlight(messages,0,char(1),char(2)),char(1))>0 THEN 'question' ELSE 'answer' END AS side,
+      substr(snippet(messages,-1,'','','…',12),1,360) AS snippet
+    FROM messages JOIN turns t ON t.rowid=messages.rowid
+    WHERE messages MATCH ? ORDER BY rank LIMIT 100`)
+  return {
+    load,
+    save,
+    remove(id) {
+      drop.run(id)
+    },
+    list() {
+      return all.all().map((r) => JSON.parse(r.summary))
+    },
+    search(query) {
+      if (typeof query !== 'string' || query.length > 200) throw Error('query')
+      const words = query.match(/[\p{L}\p{N}]+/gu)
+      if (!words?.length) return []
+      return find.all(words.map((w) => '"' + w + '"*').join(' AND ')).map((row) => ({ ...row }))
+    },
+    projects: {
+      read: () =>
+        db
+          .prepare('SELECT id,name FROM projects ORDER BY position')
+          .all()
+          .map((r) => ({ ...r })),
+      write(rows) {
+        db.exec('DELETE FROM projects')
+        const put = db.prepare('INSERT INTO projects(id,position,name) VALUES(?,?,?)')
+        rows.forEach(({ id, name }, i) => put.run(id, i, name))
+      },
+    },
+  }
+}
+
+export function sqliteRepository(dir) {
+  const path = join(dir, 'kepos.sqlite')
+  const marker = path + '.migrated'
+  const stat = (name) => lstatSync(name, { throwIfNoEntry: false })
+  if (!stat(dir)?.isDirectory()) throw Error('Некорректная папка Kepos')
+  for (const suffix of ['', '-journal', '-wal', '-shm']) {
+    const file = stat(path + suffix)
+    if (file && (!file.isFile() || file.nlink !== 1)) throw Error('Небезопасный путь SQLite')
+  }
+  const missing = 'Не найдена рабочая база Kepos. Восстановите kepos.sqlite из резервной копии.'
+  if (!stat(path)) {
+    if (stat(marker)) throw Error(missing)
+    try {
+      closeSync(openSync(path, 'wx', 0o600))
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
+  const db = new DatabaseSync(path)
+  function transaction(write, fn) {
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN')
+    try {
+      const result = fn()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      // Some SQLite errors automatically roll back the current transaction.
+      try {
+        db.exec('ROLLBACK')
+      } catch {}
+      throw error
+    }
+  }
+  try {
+    db.exec(
+      'PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY;',
+    )
+    const store = transaction(true, () => {
+      const app = db.prepare('PRAGMA application_id').get().application_id
+      const current = db.prepare('PRAGMA user_version').get().user_version
+      if (app === application && current === version) return records(db)
+      if (app || current || db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())
+        throw Error('Неизвестная версия базы Kepos')
+      if (stat(marker)) throw Error(missing)
+      schema(db)
+      const created = records(db)
+      migrate(dir, db, created)
+      return created
+    })
+    if (!stat(marker)) {
+      try {
+        closeSync(openSync(marker, 'wx', 0o600))
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+      }
+    }
+    return { ...store, transaction, close: () => db.close() }
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}

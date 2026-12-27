@@ -1187,3 +1187,32 @@ button.prune:hover:not(:disabled) {
     padding-inline: 8px;
   }
 }
+
+#openSearch {
+  margin: -5px 0 -8px;
+  padding-left: 14px;
+  text-align: left;
+}
+#messageSearch {
+  width: min(600px, 94vw);
+  max-height: 80dvh;
+}
+#messageSearch input,
+.search-hit {
+  width: 100%;
+}
+#messageSearch p {
+  color: var(--dim);
+  font-size: 13px;
+}
+.search-hit {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+.search-hit small {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--accent);
+}

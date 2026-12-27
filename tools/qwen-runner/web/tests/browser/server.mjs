@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sqliteRepository } from '../../../kepos/sqlite.mjs'
+import { legacyChat } from '../../../kepos/storage.mjs'
 import { conversationServer } from '../../../talk.mjs'
 import { personalAccess } from '../../../kepos/remote.mjs'
 import { inviteGuest } from '../../../guest.mjs'
@@ -109,9 +111,23 @@ export async function start(personal = false) {
     access,
   )
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  const db = sqliteRepository(dir)
+  function save(chat) {
+    db.transaction(true, () => db.save(chat))
+  }
   const local = 'http://127.0.0.1:' + app.server.address().port
   if (access) access.origin = local
   return {
+    save,
+    read: (id) => db.transaction(false, () => db.load(id)),
+    count: () => db.list().length,
+    projects: (rows) => db.transaction(true, () => db.projects.write(rows)),
+    legacy(id, source) {
+      const path = join(dir, id + '.json')
+      writeFileSync(path, source)
+      save(legacyChat(dir, id + '.json').chat)
+      return path
+    },
     pairing: access?.code,
     dir,
     calls,
@@ -149,11 +165,12 @@ export async function start(personal = false) {
       const notes = [
         { id: 'first', parent: '', at: 't0', side: 'answer', start: 0, quote: 'Разберём', text: 'К началу' },
       ]
-      writeFileSync(join(dir, id + '.json'), JSON.stringify({ id, turns, title, notes, branches: [] }))
+      save({ id, createdAt: Date.now(), turns, title, notes, branches: [] })
       return id
     },
     stop() {
       stream?.finish()
+      db.close()
       app.stop()
       app.server.close()
       app.server.closeAllConnections()

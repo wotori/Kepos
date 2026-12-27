@@ -1180,9 +1180,10 @@ test('only relevant questions opt into formatting hints',()=>{
 test('legacy conversations branch at a quote, keep annotations private and delete a whole subtree',t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-tree-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const store=conversations(dir),id=randomUUID(),model='llama'
+  const id=randomUUID(),model='llama'
   writeFileSync(join(dir,id+'.json'),JSON.stringify({id,turns:[
     {model,question:'Modbus?',answer:'RS-485'},{model,question:'unrelated',answer:'later'}]}))
+  const store=conversations(dir)
   const root={id,at:'t0',side:'answer',start:0,quote:'RS-485'}
   const note=store.edit('/note',{...root,text:'private'}).notes[0]
   store.edit('/note',{...root,parent:note.id,text:'child'})
@@ -1215,13 +1216,13 @@ test('legacy conversations branch at a quote, keep annotations private and delet
   assert.equal(store.graph(id).branches.length,0)
   assert.equal(store.graph(id).turns.length,2)
   assert.equal(store.list()[0].branches.length,0)
-  assert.doesNotMatch(readFileSync(join(dir,id+'.json'),'utf8'),/branch answer|fork note/)
+  assert.doesNotMatch(JSON.stringify(store.edit('/read',{id})),/branch answer|fork note/)
   assert.equal(store.edit('/delete',{id,note:note.id,confirm:true}).notes.length,0)
   const pending=store.begin({id,model,question:'another'})
   assert.throws(()=>store.edit('/delete',{id}))
   assert.equal(store.edit('/delete',{id,confirm:true}).deleted,true)
   assert.throws(()=>pending.finish('must not return'))
-  assert.deepEqual(readdirSync(dir),[])
+  assert.deepEqual(conversations(dir).list(),[])
 })
 
 test('branch confirmation rejects newly added messages, forks and a missing branch id',t=>{
@@ -1399,7 +1400,7 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
   const dir=mkdtempSync(join(tmpdir(),'guest-chat-'))
   const calls=[]
   const saved=conversations(dir).begin({question:'owner private question',model:'llama'}).finish('owner private answer')
-  const file=join(dir,saved.id+'.json'),original=readFileSync(file,'utf8')
+  const ownerStore=conversations(dir),original=ownerStore.edit('/read',saved)
   const generate=async(model,messages,signal,emit,limit)=>{calls.push({model,messages,limit});emit('**Ответ**')}
   const app=conversationServer(dir,generate,'',guestFixture.memory,args=>inviteGuest({...guestFixture,...args}))
   await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
@@ -1462,8 +1463,8 @@ test('guest invitation is opt-in, one-use, model-bound, and isolated from owner 
   assert.equal((await (await post('/state')).json()).turns.length,2)
   await post('/clear')
   assert.deepEqual((await (await post('/state')).json()).turns,[])
-  assert.equal(readFileSync(file,'utf8'),original)
-  assert.deepEqual(readdirSync(dir),[saved.id+'.json'])
+  assert.deepEqual(ownerStore.edit('/read',saved),original)
+  assert.deepEqual(ownerStore.list().map(c=>c.id),[saved.id])
   await control('close')
   await assert.rejects(post('/state'))
 })
@@ -1524,11 +1525,12 @@ test('compact titles capture the topic of a follow-up, preserve technical names 
 test('legacy labels are shortened only for display and explicit renames win',t=>{
   const dir=mkdtempSync(join(tmpdir(),'kepos-legacy-titles-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const h=conversations(dir),id=randomUUID(),branch=randomUUID()
+  const id=randomUUID(),branch=randomUUID()
   const title='какие ещё есть аналоги?',file=join(dir,id+'.json')
   const raw=JSON.stringify({id,turns:[{question:'А как работает протокол Modbus?',answer:'Modbus'}],
     branches:[{id:branch,parent:'root',at:'t0',quote:'Modbus',side:'answer',start:0,title}]})
   writeFileSync(file,raw)
+  const h=conversations(dir)
   assert.equal(h.list()[0].label,'Протокол Modbus')
   assert.equal(h.list()[0].branches[0].title,'Аналоги Modbus')
   assert.equal(h.edit('/read',{id,branch}).branches[0].originalTitle,title)

@@ -1,35 +1,15 @@
-import { conversations } from '../../../kepos/conversations.mjs'
+import { conversationRepository } from '../../../kepos/repository.mjs'
+import { browserStorage } from './storage'
 import { reflectionLimit, reflectionTokens } from '../../../kepos/reflection.mjs'
 import { ideaLimit, ideaTokens } from '../../../kepos/ideas.mjs'
 import { readAnswer } from '../api/transport'
-import type { Conversation, Model, OwnerApi, Routes } from '../api/owner'
+import type { Model, OwnerApi, Routes } from '../api/owner'
 import { complete, type Config } from './local'
 
-// This instance belongs to one tab. No localStorage, shared host session,
-// account, or calls to the owner's management endpoints.
+// Only the conversation adapter can persist data. Config and keys stay in this closure.
 export function siteClient() {
-  type Record = Omit<Conversation, 'branch'>
-  const rows = new Map<string, Record>()
-  const store = conversations(
-    {
-      load(id: string) {
-        const row = rows.get(id)
-        if (!row) throw Error('Беседа удалена.')
-        return structuredClone(row)
-      },
-      save(row: Record) {
-        rows.delete(row.id)
-        rows.set(row.id, structuredClone(row))
-      },
-      list<T>(summary: (row: Record) => T) {
-        return [...rows.values()].reverse().map(summary)
-      },
-      remove(id: string) {
-        rows.delete(id)
-      },
-    },
-    () => crypto.randomUUID(),
-  )
+  const { storage, enable } = browserStorage()
+  const store = conversationRepository(storage, () => crypto.randomUUID())
   let local: { config: Config; models: Model[] } | undefined
   const api: OwnerApi = {
     async call<K extends keyof Routes>(
@@ -101,6 +81,7 @@ export function siteClient() {
   }
   return {
     api,
+    enable,
     connect(config: Config, models: Model[]) {
       local = { config, models }
     },

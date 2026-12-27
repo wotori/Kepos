@@ -35,6 +35,7 @@ const sources = digest([
   '../kepos/tree-transfer.mjs',
   '../kepos/links.mjs',
   '../kepos/conversations.mjs',
+  '../kepos/repository.mjs',
   '../kepos/projects.mjs',
   '../kepos/subtree.mjs',
   '../kepos/prompt.mjs',

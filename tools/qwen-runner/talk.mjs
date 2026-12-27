@@ -74,6 +74,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/graph')return send(200,chats.graph(data.id,data.withThoughts===true))
+      if(req.url==='/search')return send(200,{hits:chats.search(data.query)})
       if(req.url==='/sessions')return send(200,chats.sessions())
       if(req.url==='/projects'){
         try{return send(200,chats.project(data))}
@@ -105,7 +106,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       else send(status,error?{error}:{})
     }catch(error){failure(res,error)}
   })
-  server.once('close',stop)
+  server.once('close',()=>{stop();chats.close()})
   return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!occupied()&&Date.now()-last>3600000}
 }
 
@@ -118,8 +119,14 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try{remote=personalAccess(readRemoteConfig())}
     catch(error){console.error(error.message);process.exit(1)}
   }
-  const app=conversationServer(join(base,'conversations'),streamChat,
-    process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote)
+  let app
+  try{
+    app=conversationServer(join(base,'conversations'),streamChat,
+      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote)
+  }catch(error){
+    console.error('Не удалось открыть Kepos. '+error.message)
+    process.exit(1)
+  }
   process.once('exit',app.stop)
   const guest=process.argv.includes('--guest')
   const view=guest?'guest':process.argv.includes('--math')?'math':''

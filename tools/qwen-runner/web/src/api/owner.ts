@@ -3,6 +3,7 @@ import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { transport } from './transport'
 export type BranchCut = { branches: string[]; questions: number }
 export type Target = { id: string; branch: string }
+export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
 export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
 export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model'; noteId?: string }
@@ -86,6 +87,7 @@ export type Theme = keyof typeof themes
 type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
 type Policy = { allowMultiple: boolean }
 export type Routes = {
+  '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
   '/projects': [ProjectChange, { project?: Project }]

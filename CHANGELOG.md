@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.57.0 — 2026-12-27
+
+- The Kepos owner server now stores history and projects in SQLite. The first start imports legacy JSON in one verified transaction and leaves the originals as a private, unchanging backup. Stop older servers before migrating. A deletion in SQLite does not erase these old files. Tree exchange still uses JSON v1/v2.
+- **Поиск по сообщениям** searches questions and answers using FTS5 and opens the matching turn on its branch. Saved summaries let the garden open without reading every message. The shared repository keeps inference outside write transactions.
+- Kepos Web now offers opt-in IndexedDB history from its welcome screen. The default remains temporary. Model keys stay in memory. Other pages on the same origin can access saved browser history.
+
 ## 0.56.1 — 2026-12-27
 
 - Reflection now reuses saved topics and classifies only unassigned questions across branches. **Всё разобрано** disables repeat work, including direct requests to the local server. **Есть новые вопросы** finds partially covered conversations in history and the garden. Updates include existing topic titles and a branch hint without resending earlier questions or answers.

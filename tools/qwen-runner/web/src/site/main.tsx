@@ -54,6 +54,7 @@ function Site() {
     temporary,
   } = useSyncExternalStore(threads.subscribe, threads.snapshot)
   const [importing, setImporting] = useState(false)
+  const [persistent, setPersistent] = useState(false)
   const [offline, setOffline] = useState(false)
   const [provider, setProvider] = useState<Provider>()
   const [models, setModels] = useState<Model[]>([])
@@ -106,7 +107,17 @@ function Site() {
   if (!provider && !offline)
     return (
       <>
-        <Welcome connected={connected} openFile={() => setImporting(true)} />
+        <Welcome
+          connected={connected}
+          openFile={() => setImporting(true)}
+          openHistory={async () => {
+            await client.enable()
+            await threads.refresh()
+            setPersistent(true)
+            setOffline(true)
+            show(true)
+          }}
+        />
         {importing && (
           <TreeTransfer
             threads={threads}
@@ -129,6 +140,7 @@ function Site() {
         {...{ chats, projects, open, busy: working, actions }}
         hide={() => show(false)}
         guest={false}
+        persistent={persistent}
         id={chat.id}
         branch={chat.branch}
       />
@@ -184,7 +196,9 @@ function Site() {
           notice={
             notice ||
             (provider
-              ? 'История исчезнет при перезагрузке вкладки.'
+              ? persistent
+                ? 'История сохраняется в этом браузере.'
+                : 'История исчезнет при перезагрузке вкладки.'
               : 'Для продолжения подключите модель в «Настройки → Сервер».')
           }
           busy={busy}
@@ -228,6 +242,7 @@ function Site() {
               onClick={() => {
                 client.disconnect()
                 setProvider(undefined)
+                setOffline(persistent)
                 setModels([])
                 select('')
                 close()
@@ -236,7 +251,11 @@ function Site() {
               Отключить сервер
             </button>
           )}
-          <p>Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.</p>
+          <p>
+            {persistent
+              ? 'Отключение забывает ключ. История останется в этом браузере. Удалить отдельную беседу можно через её меню.'
+              : 'Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.'}
+          </p>
         </SettingsDialog>
       )}
       {(panel === 'map' || panel === 'tree') && (

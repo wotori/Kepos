@@ -230,3 +230,82 @@ test('web projects are local to the current tab and never reach a provider', asy
     app.close()
   }
 })
+
+test('IndexedDB is opt-in, restores projects and replies offline and never stores a model key', async ({
+  page,
+  context,
+}) => {
+  const app = await site()
+  async function library() {
+    await page.locator('.browser-library summary').click()
+    await page.getByRole('button', { name: 'Открыть историю браузера' }).click()
+    await expect(page.locator('#sessions')).toBeVisible()
+  }
+  try {
+    await page.goto(app.url)
+    expect(await page.evaluate(() => indexedDB.databases())).toHaveLength(0)
+    await library()
+    expect(app.calls).toHaveLength(0)
+    await page.click('#connection')
+    await page.locator('.connect select').selectOption('studio')
+    await page.getByLabel('Порт').fill(String(app.model.port))
+    await page.locator('[type=password]').fill('private-demo-key')
+    await page.locator('.connect .primary').click()
+    await expect(page.locator('#model')).toHaveValue('example')
+    await page.click('.new-project')
+    await page.fill('#value', 'Моя папка')
+    await page.click('#apply')
+    await page.getByLabel('Новая беседа в проекте «Моя папка»').click()
+    await page.fill('#input', 'Сохранённый вопрос')
+    await page.press('#input', 'Enter')
+    await expect(page.locator('.project .tree')).toHaveCount(1)
+    const records = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open('kepos-history')
+        request.onsuccess = () => resolve(request.result)
+      })
+      const values = await Promise.all(
+        [...db.objectStoreNames].map(
+          (name) =>
+            new Promise((resolve) => {
+              const request = db.transaction(name).objectStore(name).getAll()
+              request.onsuccess = () => resolve(request.result)
+            }),
+        ),
+      )
+      db.close()
+      return JSON.stringify(values)
+    })
+    expect(records).toContain('Сохранённый вопрос')
+    expect(records).not.toContain('private-demo-key')
+    const other = await context.newPage()
+    await other.goto(app.url)
+    await other.locator('.browser-library summary').click()
+    await other.getByRole('button', { name: 'Открыть историю браузера' }).click()
+    await expect(other.locator('.folder-name')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.connect')).toBeVisible()
+    await library()
+    await page.locator('.folder-name').click()
+    await page.locator('.project .title').click()
+    await expect(page.locator('.answer')).toContainText('Hello')
+    expect(app.calls).toHaveLength(2)
+    await page.locator('.tree.active .menu').click()
+    await page.click('#remove')
+    await page.click('#apply')
+    await expect(page.locator('.tree')).toHaveCount(0)
+    await other.locator('.folder-name').click()
+    await other.locator('.tree .menu').click()
+    await other.fill('#value', 'Конфликт')
+    await other.click('#apply')
+    await expect(other.getByText(/История изменилась в другой вкладке/).first()).toBeVisible()
+    await other.close()
+    await page.reload()
+    await library()
+    await page.locator('.folder-name').click()
+    await expect(page.locator('.project .tree')).toHaveCount(0)
+    expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
+  } finally {
+    app.close()
+  }
+})

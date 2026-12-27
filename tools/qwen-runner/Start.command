@@ -20,9 +20,14 @@ fi
 if [[ "$1" == "--talk" ]]; then
   shift
   node web/build.mjs --ensure || exit 1
-  if [[ "$1" == "--remote" ]]; then
-    exec /usr/bin/caffeinate -i node talk.mjs --remote
+  # Node 22.12 still gates its built-in SQLite module behind this flag.
+  sqlite_flags=()
+  if [[ "$(node -v)" == v22.12.* ]]; then
+    sqlite_flags=(--experimental-sqlite)
   fi
-  exec node talk.mjs "$@"
+  if [[ "$1" == "--remote" ]]; then
+    exec /usr/bin/caffeinate -i node "${sqlite_flags[@]}" talk.mjs --remote
+  fi
+  exec node "${sqlite_flags[@]}" talk.mjs "$@"
 fi
 exec node run.mjs --start "$@"

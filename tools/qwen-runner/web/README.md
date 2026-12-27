@@ -9,7 +9,9 @@ server-side rendering, client-side router or CDN.
 
 `make kepos-web` serves only `dist/site` at http://127.0.0.1:4173/. The public [GitHub Pages site](https://wotori.github.io/vibe-reactor-console/) uses that directory as the root of the separate `gh-pages` branch. A push to main alone does not redeploy it. Only the static HTML, hashed assets, icon and .nojekyll belong on that branch.
 
-The [browser adapter](src/site/client.ts) shares [conversation operations](../kepos/conversations.mjs) with the local server. A per-tab in-memory map replaces the filesystem. The [transport](src/site/local.ts) restricts requests to 127.0.0.1, omits cookies and refuses redirects. No local model requests occur before connection. The API server must allow the exact page origin. Trust all projects on that origin before granting access. Browser local network rules may also require a permission prompt. Use a local server you trust, since a proxy can forward prompts elsewhere. The desktop-only KaTeX and Mermaid runtimes are absent from this bundle.
+The [browser adapter](src/site/client.ts) shares [conversation operations](../kepos/conversations.mjs) with the local server. A per-tab in-memory map is the default. On the welcome screen, **Сохранять беседы в браузере → Открыть историю браузера** explicitly opens [IndexedDB](src/site/storage.ts) and the offline library. Repeat this action after reloading. Browser storage belongs to the entire origin, including other pages on the same GitHub Pages host. The adapter reads a snapshot into memory, queues local mutations and commits just the changed chat or project catalog before acknowledging success. A revision check aborts a stale tab's write. Reload and reopen the library to pick up external changes. The model endpoint and key are held separately in memory. No host sync or cross-device recovery is provided.
+
+The [transport](src/site/local.ts) restricts requests to 127.0.0.1, omits cookies and refuses redirects. No local model requests occur before connection. The API server must allow the exact page origin. Trust all projects on that origin before granting access. Browser local network rules may also require a permission prompt. Use a local server you trust, since a proxy can forward prompts elsewhere. The desktop-only KaTeX and Mermaid runtimes are absent from this bundle.
 
 | Server | Default loopback port | Model discovery | Streaming reply |
 | --- | ---: | --- | --- |
@@ -25,7 +27,7 @@ The public client accepts ports 1024–65535. Only the two Chat Completions adap
 
 ## Tree exchange
 
-[TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` for v1 or `{"id":"…","view":{"layout":"lines","structure":"topics"}}` for v2 and `POST /tree/import` with the document as its body. The optional view requests cited ideas and existing topics. Without a saved grouping the export uses `original`. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. Download the file before reloading.
+[TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` for v1 or `{"id":"…","view":{"layout":"lines","structure":"topics"}}` for v2 and `POST /tree/import` with the document as its body. The optional view requests cited ideas and existing topics. Without a saved grouping the export uses `original`. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. In temporary mode, download the file before reloading.
 
 The [adapter](../kepos/tree-transfer.mjs) remaps IDs and selects allowed fields. The portable [tree module](../tree/README.md) owns the versioned format, ancestry, model context, topology and geometry. Use `make kepos-tree` to build a local ESM tarball with declarations. Only trusted modules registered in [visualizers.ts](../tree/visualizers.ts) run in the app. They receive topology and idea counts. The React view joins geometry to private reader data by node ID.
 
@@ -35,13 +37,16 @@ From the repository root on macOS with Node.js 22.12+ and npm, run
 `make kepos`. Keep the terminal open. Stop with Ctrl+C and rerun after
 editing. A new process serves a consistent set of assets. An already open
 tab continues to use its original server. Save unfinished drafts before closing it.
+The launcher enables the SQLite flag on Node 22.12. For direct scripts or
+test commands on 22.12, set `NODE_OPTIONS=--experimental-sqlite`. Newer Node
+versions may print an experimental module warning at startup.
 
 | Command from the repository root | What it checks |
 | --- | --- |
 | `make kepos-build` | Prepare locked dependencies, type-check the app and tests, build three pages and the diagram frame |
 | `make kepos-test` | Build and run TypeScript, HTTP, storage, runner and isolation tests |
 | `make kepos-browser` | Build and run Playwright in installed Google Chrome, headless |
-| `make kepos-bench` | Compare new and reused indexes after an edit from a second store |
+| `make kepos-bench` | Compare new and reused SQLite readers after an edit from another connection |
 | `make kepos-bench-ui` | Time chat opening through the local HTTP server and layout in Chrome |
 | `make test` | Run `kepos-test` plus the Python and Rust suites |
 
@@ -77,7 +82,7 @@ test runners and types are development tools.
 | Expression grammar, canvas drawing and controls | [math](src/math) |
 | Owner HTTP, guest HTTP and shared wire formats | [talk.mjs](../talk.mjs), [guest.mjs](../guest.mjs), [http.mjs](../kepos/http.mjs) |
 | Foreground jobs, invitations and cancellable title generation | [runtime.mjs](../kepos/runtime.mjs) |
-| Paths, private annotations, prompt construction and files | [history.mjs](../history.mjs), [prompt.mjs](../kepos/prompt.mjs), [storage.mjs](../kepos/storage.mjs) |
+| Paths, private annotations, prompt construction and persistence | [history.mjs](../history.mjs), [prompt.mjs](../kepos/prompt.mjs), [sqlite.mjs](../kepos/sqlite.mjs) |
 
 Add owner operations to the typed owner API and the authenticated owner
 handler. Guest routes have a separate allowlist and credential. A guest
@@ -155,14 +160,13 @@ navigation while projecting separate columns from a common geometric base.
 
 [Project folders](src/owner/Projects.tsx) group complete conversations. The
 [shared catalog](../kepos/projects.mjs) uses the owner-only `POST /projects`
-route or an in-memory implementation for the standalone tab. The operations
+route or the standalone browser repository. The operations
 are `create` (name), `rename` (id, name), `move` (chat, id, with an empty id
 to unfile), and `remove` (id). The first send in a new conversation may
 supply a project ID. The saved conversation keeps that ID across all forks.
 `/sessions` returns the project list and conversation summaries together.
 
-The owner stores an atomically replaced JSON catalog called `projects`
-alongside conversation files. Names never become paths. Deleting a folder
+The owner stores the ordered project catalog in SQLite. Names never become paths. Deleting a folder
 removes its catalog entry only. A conversation with a missing or unknown
 project ID appears in general history, including on older installations or
 when the catalog is unreadable. Recreating a name gets a new ID.
@@ -183,13 +187,13 @@ Only the selected path is requested via `/read`. The preview uses its own state,
 renders up to eight saved exchanges at a time, and displays the source quote
 instead of repeating inherited messages. It does not render private notes,
 activate interactive diagrams, start inference or navigate the main thread.
-The standalone client reads its in-memory store through the same interface.
+The standalone client reads its browser repository through the same interface.
 
 [3D garden](src/owner/GardenScene.tsx) reuses the tree orbit camera. Its
 [layout](src/owner/gardenSpace.ts) groups summaries by browser-local day, newest
 nearest the camera. `createdAt` is the time of the first question or import in
 Unix milliseconds. For legacy chats the owner uses file mtime and sets
-`estimatedDate` in memory. The next ordinary save preserves that estimate.
+`estimatedDate` during migration.
 Neither field is exported.
 
 ## Removing a fork
@@ -207,31 +211,80 @@ The main conversation can still be removed separately from its history menu.
 
 ## Data and limits
 
-The existing per-conversation JSON stays in
-`~/Library/Application Support/QwenRunner/conversations`. Legacy turns
-without IDs or branch fields get stable defaults when read. Opening a file
-does not rewrite it. The summary cache is in memory and contains no message
-bodies or notes. `/sessions` reads summaries without discovering models.
-`/catalog` discovers models separately. `/list` retains the combined response
-for older clients. A refresh checks directory metadata, including replaced
-and removed files. The active conversation is read again when selected.
-Successful writes replace one file atomically. Completing an answer rechecks
-the current path. Two separate processes can still race simultaneous edits
-to the same file. There is no shared transaction manager.
+### Repository API
 
-The existing caps are 200 turns, 200 branches and 1,000 notes per file,
-with a 4 MiB file limit. Model context uses at most 12 recent pairs.
-The UI initially mounts 24 pairs and 60 chat rows. The question map includes
-the whole path. Buttons extend the visible range, and jumps can open another
-window directly. Search matches titles, including branch titles. The complete
-selected path still travels over loopback. For larger limits, measure transfer,
-JSON parsing and layout separately before introducing storage pagination.
+[history.mjs](../history.mjs) opens the Mac adapter. [conversationRepository](../kepos/repository.mjs)
+binds [domain operations](../kepos/conversations.mjs) to a storage adapter. Use
+`sessions()`, `graph(id, withThoughts)`, `edit(route, data)`, `project(change)`,
+`exportTree(id, view)` and `importTree(document)` instead of calling SQL from a viewer.
+The API for a future server adapter is independent of the tree renderers.
+PostgreSQL and multi-user storage are outside this release.
+
+| Adapter method | Contract |
+| --- | --- |
+| `transaction(write, action)` | Run one synchronous callback against a consistent snapshot. Reads return a value. Await the result of writes for browser durability. |
+| `load(id)` | Return a detached conversation with all local fields and ordered children. |
+| `save(chat)`, `remove(id)` | Write a conversation or delete it with its children and search records. |
+| `list(indexChat)` | Return recent-first projections. SQLite stores them on write, the browser computes them in memory. |
+| `projects.read()`, `projects.write(rows)` | Read or replace the ordered catalog in the transaction. |
+
+Preparations for `begin`, `ideaRequest`, `reflectionRequest` and `titleRequest` release
+their read transaction before inference. Their `finish` or `apply` callback rechecks
+current state inside a new write transaction. SQLite uses `BEGIN IMMEDIATE` and
+a five-second busy timeout. The browser acknowledges a completed stream only
+after the storage promise resolves.
+
+### Migration and recovery
+
+Stop all older owner and remote processes before launching the new version.
+The owner and personal Tailscale listener use the same file,
+`~/Library/Application Support/QwenRunner/conversations/kepos.sqlite`.
+The [legacy reader](../kepos/storage.mjs) reads the original project catalog
+and UUID JSON files once. It supplies stable defaults for missing turn IDs,
+branch IDs and creation dates. The schema, project catalog, chats, projections,
+FTS index and version are committed together after comparing every reloaded
+record against the normalized source and checking database integrity. A malformed
+source or symlink aborts migration. Repair the source and retry.
+Subsequent starts check the SQLite application ID and schema version.
+The empty `kepos.sqlite.migrated` marker prevents accidental reimport if the
+database disappears. Keep this marker with the database.
+
+Legacy files remain unmodified and can contain messages deleted later.
+They are a snapshot at migration time. Stop all Kepos processes and copy
+the entire private directory for a current backup. Restore a known good database
+while stopped. Keep the originals protected. Local storage is unencrypted.
+Model folders and appearance preferences remain separate. Never share the
+database to exchange a tree. Use the allowlisted JSON export instead.
+
+### Schema and search
+
+SQLite schema v1 stores metadata and navigation summaries in `chats` and
+ordered entities in `turns`, `branches`, `notes` and `topics`. Each child row
+keeps its own JSON payload, preserving optional fields such as ideas and
+classification. Chat foreign keys cascade. Generated columns expose branch,
+turn, message and project fields for SQL queries. The external-content FTS5
+index `messages` follows turn inserts, edits and deletes inside the same transaction.
+A single message can be read using `SELECT question,answer FROM turns WHERE chat=? AND id=?`.
+
+The authenticated owner endpoint `POST /search` accepts `{"query":"сигн mod"}`.
+Words are literal prefixes combined with AND. At most 100 ranked hits return
+`id`, `branch`, `turn`, `side` and plain text `snippet`. Search covers all owner
+questions and answers. Notes and extracted ideas are excluded. The guest and
+static clients have no access to this endpoint. `/sessions` reads summaries without
+message bodies or model discovery. `/catalog` handles discovery and `/list`
+retains its legacy response.
+
+The conversation limits remain 200 turns, 200 branches and 1,000 notes.
+A local chat may exceed 4 MiB. Portable JSON is still capped at 4 MiB.
+The model sees up to 12 recent pairs. The UI initially mounts 24 pairs and
+60 history rows. The active path still travels over loopback.
 
 ## Reproducing the measurements
 
-On the development Mac, 500 synthetic files of 20 turns each took a median
-88.56 ms to index from scratch and 2.63 ms to refresh after one edit.
-The test compares the resulting summaries on each iteration.
+`make kepos-bench` generates 500 synthetic conversations with 20 turns each.
+After an external edit on the development Mac, median summary reads took
+about 0.7 ms on an open connection. This excludes connection setup, HTTP
+and rendering. Each iteration checks that both readers agree.
 
 In headless Chrome 159, the 200-turn sample took 75.5 ms to open on
 `6610195` and 14.7 ms after the migration. The initial message area
