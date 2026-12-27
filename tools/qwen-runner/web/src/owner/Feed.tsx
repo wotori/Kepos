@@ -33,6 +33,18 @@ type Props = { chat: Conversation; pending?: Pending; actions: Actions; ref: Ref
 export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const turns = useMemo(() => (pending ? [...chat.turns, pending] : chat.turns), [chat.turns, pending])
   const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns])
+  const insights = useMemo(() => {
+    const grouped = new Map<string, Note[]>()
+    for (const note of chat.notes)
+      if (note.insight) {
+        const entries = grouped.get(note.at) ?? []
+        entries.push(note)
+        grouped.set(note.at, entries)
+      }
+    for (const entries of grouped.values())
+      entries.sort((a, b) => (a.side === b.side ? a.start - b.start : a.side === 'question' ? -1 : 1))
+    return grouped
+  }, [chat.notes])
   const branched = chat.branch !== 'root'
   const [page, setPage] = useState(() => ({ from: Math.max(0, turns.length - batch), to: turns.length }))
   const [active, mark] = useState(0)
@@ -103,6 +115,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
     // A separate comment on the exact same words must not override the
     // thought's colour or bring back an underline the reader turned off.
     const quoteKey = ({ at, side, start, quote }: Anchor) => JSON.stringify([at, side, start, quote])
+    const starred = new Set(chat.notes.filter((n) => n.insight).map(quoteKey))
     const marked = new Set(chat.notes.filter((n) => !n.parent && markerOf(n) !== 'note').map(quoteKey))
     for (const note of chat.notes) {
       if (note.parent || (markerOf(note) === 'note' && marked.has(quoteKey(note)))) continue
@@ -111,7 +124,8 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
       const marker = markerOf(note)
       if (!range) continue
       if (marker !== 'note') visible.set(note, range)
-      const key = marker === 'note' ? 'notes' : marker + (note.underline === false ? '-fill' : '')
+      const shade = starred.has(quoteKey(note)) ? 'insight' : marker === 'note' ? 'notes' : marker
+      const key = shade + (note.underline === false ? '-fill' : '')
       if (!ranges.has(key)) ranges.set(key, new Highlight())
       ranges.get(key)!.add(range)
     }
@@ -230,7 +244,13 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
                   />
                 )}
                 {turns.slice(first, last).map((turn, i) => (
-                  <Exchange key={first + i} turn={turn} index={first + i} actions={actions} />
+                  <Exchange
+                    key={first + i}
+                    insights={insights.get(turn.id)}
+                    turn={turn}
+                    index={first + i}
+                    actions={actions}
+                  />
                 ))}
               </div>
             )
@@ -248,7 +268,14 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
           </button>
         )}
       </section>
-      <QuestionMap turns={turns} active={active} jump={question} sections={branched ? byBranch : undefined} />
+      <QuestionMap
+        insights={insights}
+        jumpInsight={jump}
+        turns={turns}
+        active={active}
+        jump={question}
+        sections={branched ? byBranch : undefined}
+      />
       {below && (
         <button
           id="bottom"

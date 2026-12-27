@@ -22,7 +22,7 @@ import { Answer } from './answer'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
 const key = ({ id, branch }: Target) => id + '/' + branch
-type Temporary = Anchor & { marker?: Marker; text: string; waiting: boolean }
+type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
 export type Pending = Turn & { stream?: Answer }
 export type ThreadState = {
@@ -249,20 +249,30 @@ export class Threads {
     }
     await this.refresh()
   }
+  private syncNotes(target: Target, notes: Note[]) {
+    this.writes++
+    const { chat } = this.state
+    const active = key(chat) === key(target)
+    if (active) this.update({ chat: { ...chat, notes } })
+    // The garden and sidebar share the saved summary across all branches.
+    // An inherited note is counted only where its original turn lives.
+    if (!active || notes.some((n) => n.insight) || chat.notes.some((n) => n.insight)) void this.refresh()
+  }
   async setUnderline(note: string, underline: boolean) {
     const target = this.target()
     const result = await this.api.call('/note', { ...target, note, underline })
-    this.writes++
-    if (key(this.state.chat) === key(target))
-      this.update({ chat: { ...this.state.chat, notes: result.notes } })
+    this.syncNotes(target, result.notes)
+  }
+  async setInsight(note: string, insight: boolean) {
+    const target = this.target()
+    const result = await this.api.call('/note', { ...target, note, insight })
+    this.syncNotes(target, result.notes)
   }
   async deleteNote(note: string) {
     if (!note) throw Error('Не найдена запись для удаления.')
     const target = this.target()
     const result = await this.api.call('/delete', { ...target, note, confirm: true })
-    this.writes++
-    if (!('deleted' in result) && key(this.state.chat) === key(target))
-      this.update({ chat: { ...this.state.chat, notes: result.notes } })
+    if (!('deleted' in result)) this.syncNotes(target, result.notes)
   }
 
   // Bind an editor to the exact turn it was opened on. Its answer may finish
@@ -296,7 +306,13 @@ export class Threads {
         void this.refresh()
         void this.send(options)
       },
-      note: async (text: string, edit?: Pick<Note, 'id'>, parent?: string, marker?: Marker) => {
+      note: async (
+        text: string,
+        edit?: Pick<Note, 'id'>,
+        parent?: string,
+        marker?: Marker,
+        insight?: boolean,
+      ) => {
         if (at === 'pending' && pending && job === this.activeJob() && this.state.pending?.stream) {
           const { temporary } = this.state
           const prior =
@@ -309,14 +325,20 @@ export class Threads {
                 item.start === start &&
                 item.quote === quote,
             )
-          const next = { ...anchor, text, marker, waiting: true }
+          const next = {
+            ...anchor,
+            text,
+            marker: insight && prior?.marker ? prior.marker : marker,
+            insight: insight ?? prior?.insight,
+            waiting: true,
+          }
           this.update({
             temporary: prior ? temporary.map((item) => (item === prior ? next : item)) : [...temporary, next],
           })
           return
         }
         const source = at === 'pending' ? await resolve() : anchor
-        await this.saveNote(target, source, text, { note: edit?.id, parent, marker })
+        await this.saveNote(target, source, text, { note: edit?.id, parent, marker, insight })
       },
     }
   }
@@ -325,12 +347,10 @@ export class Threads {
     target: Target,
     anchor: Anchor,
     text: string,
-    options: { note?: string; parent?: string; marker?: Marker },
+    options: { note?: string; parent?: string; marker?: Marker; insight?: boolean },
   ) {
     const result = await this.api.call('/note', { ...target, ...anchor, ...options, text })
-    this.writes++
-    if (key(this.state.chat) === key(target))
-      this.update({ chat: { ...this.state.chat, notes: result.notes } })
+    this.syncNotes(target, result.notes)
   }
   private async settle(target: Target, saved?: Saved) {
     for (const item of this.local(target)?.temporary ?? []) {
@@ -338,7 +358,10 @@ export class Threads {
       if (saved) {
         try {
           const { quote, side, start, text } = item
-          await this.saveNote(target, { at: saved.turn, quote, side, start }, text, { marker: item.marker })
+          await this.saveNote(target, { at: saved.turn, quote, side, start }, text, {
+            marker: item.marker,
+            insight: item.insight,
+          })
           this.patch(target, { temporary: this.local(target)?.temporary.filter((n) => n !== item) ?? [] })
           continue
         } catch {

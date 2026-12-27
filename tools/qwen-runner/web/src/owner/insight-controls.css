@@ -1,0 +1,84 @@
+#selection .marker-palette .marker-swatches {
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+}
+
+#selection .marker-palette .insight-toggle,
+#action .insight-toggle,
+#threads .note-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+  padding: 0;
+}
+
+#selection .marker-palette .insight-toggle,
+#action .insight-toggle,
+#threads .note-heading .insight-toggle:is(:hover, [aria-pressed='true']) {
+  color: var(--insight);
+}
+
+#selection .marker-palette .insight-toggle:is(:hover, [aria-pressed='true']),
+#action .insight-toggle:is(:hover, [aria-pressed='true']),
+#threads .note-heading .insight-toggle:hover {
+  background: color-mix(in srgb, var(--insight) 11%, transparent);
+}
+
+.insight-toggle[aria-pressed='true'] svg {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--insight) 38%, transparent));
+}
+
+#action .note-caption,
+#threads .note-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#action .note-caption {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#action .insight-toggle {
+  padding: 6px 10px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+#threads .note-heading {
+  margin-bottom: 5px;
+}
+#threads .note-heading small {
+  margin-right: auto;
+  color: var(--marker);
+  font: 12px/1.4 var(--mono);
+}
+#threads .note-heading time {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+#threads .note-heading button {
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+#threads .note-heading .note-delete:hover {
+  background: var(--hover);
+  color: var(--marker-red);
+}
+#threads .note[data-insight] > :is(.note-heading, small) {
+  --marker: var(--insight);
+}
+#threads .note[data-insight] > .quote {
+  border-left-color: var(--insight);
+}
+@media (pointer: coarse) {
+  #threads .note-heading button {
+    flex-basis: 36px;
+    height: 36px;
+  }
+}

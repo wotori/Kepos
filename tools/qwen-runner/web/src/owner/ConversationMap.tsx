@@ -27,6 +27,7 @@ import { shortcut, useShortcut } from './shortcuts'
 import { Reflection } from './Reflection'
 import { ExtractIdeas } from './ExtractIdeas'
 import './conversation-map.css'
+import './map-insights.css'
 
 const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
@@ -322,16 +323,19 @@ export default function ConversationMap({
                         <button
                           className="idea-row"
                           data-kind={idea.kind}
+                          data-insight={idea.insight || undefined}
                           data-marker={idea.kind === 'note' ? markerOf(idea) : undefined}
                           aria-pressed={i === index}
                           onClick={() => (i === index ? select(step.id) : chooseIdea(step, i))}
                         >
                           <span className="idea-kind">
-                            {idea.kind === 'model'
-                              ? 'Тезис модели'
-                              : markerOf(idea) === 'note'
-                                ? 'Заметка'
-                                : 'Мысль'}{' '}
+                            {idea.insight
+                              ? '★ Инсайт'
+                              : idea.kind === 'model'
+                                ? 'Тезис модели'
+                                : markerOf(idea) === 'note'
+                                  ? 'Заметка'
+                                  : 'Мысль'}{' '}
                           </span>
                           {inline(idea.text)}
                         </button>

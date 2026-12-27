@@ -30,6 +30,7 @@ export function GardenPreview({ api, id, branch, title, close }: Props) {
 
   const fork = chat?.branches.find((b) => b.id === branch)
   const turns = chat?.turns.filter((turn) => turn.branch === branch) ?? []
+  const insights = new Set(chat?.notes.filter((n) => n.insight).map((n) => n.at))
   const end = Math.min(turns.length, start + pageSize)
   return (
     <section className="garden-preview" aria-label="Предпросмотр беседы">
@@ -78,7 +79,14 @@ export function GardenPreview({ api, id, branch, title, close }: Props) {
               <article key={turn.id}>
                 <div className="garden-question">
                   <small>{String(start + i + 1).padStart(2, '0')}</small>
-                  <div>{turn.question}</div>
+                  <div>
+                    {insights.has(turn.id) && (
+                      <span className="garden-star" role="img" aria-label="Инсайт" title="Инсайт">
+                        ★
+                      </span>
+                    )}
+                    {turn.question}
+                  </div>
                 </div>
                 <div className="content">
                   <Markdown text={turn.answer} />

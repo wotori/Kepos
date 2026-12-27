@@ -4,6 +4,7 @@ import { gardenSpace, dayLabel, type Plant } from './gardenSpace'
 import { seed } from './gardenLayout'
 import { windField } from './gardenWind'
 import type { WindClock } from './useGardenWind'
+import { GardenOrbit, insightLabel, orbitPainter } from './GardenOrbit'
 import { orbit } from './treeCamera'
 
 type Camera = ReturnType<typeof orbit>
@@ -31,6 +32,7 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind:
         top: tree.shoots.length ? Math.max(...tree.shoots.map((s) => s.leaf[1])) : 2,
         phase: seed(tree.chat.id + 'wind'),
         g,
+        halo: g.querySelector<SVGGElement>('.insight-orbit'),
         soil: g.querySelector('.soil')!,
         stem: g.querySelector('.stem')!,
         sprout: g.querySelector('.sprout')!,
@@ -85,6 +87,7 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind:
         shoots,
         top,
         phase,
+        halo,
         g,
         soil,
         stem,
@@ -104,7 +107,14 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind:
         const dot = ring(r),
           junction = ring(r * 2.15)
         soil.setAttribute('transform', plane)
+        const shine =
+          halo &&
+          orbitPainter(halo, phase, top, r + 1, (point) => {
+            const [x, y] = project(point)
+            return [x - ox, y - oy]
+          })
         const paint = (seconds?: number) => {
+          shine?.(seconds)
           const bend = windField(top, phase, seconds)
           const local = (p: Point3) => {
             const [x, y] = project(bend(p))
@@ -205,7 +215,8 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
               role="button"
               tabIndex={0}
               className="space-tree"
-              aria-label={chat.label}
+              data-insight={!!chat.insights || undefined}
+              aria-label={chat.label + insightLabel(chat.insights)}
               aria-pressed={active === chat.id}
               onFocus={(e) => {
                 if (e.currentTarget.matches(':focus-visible')) camera.current?.reveal(base)
@@ -226,6 +237,7 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
               <title>
                 {chat.label} · {chat.estimatedDate ? '≈ ' : ''}
                 {dayLabel(chat)} · вопросов {chat.questions}
+                {insightLabel(chat.insights)}
               </title>
               <rect fill="transparent" />
               <path
@@ -236,6 +248,7 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
               <path className="sprout" />
               <path className="fruit" />
               <path className="fork" />
+              {!!chat.insights && <GardenOrbit />}
               <text textAnchor="middle" />
             </g>
           )

@@ -3652,3 +3652,108 @@ test('3D leaves render the thesis and its Markdown citation on hover and preserv
     .toBe(visible)
   expect(app.read(id).turns[0].ideas).toEqual([{ quote, start: 0, text }])
 })
+
+test('a starred selection and a starred note survive reload, navigate to both quotes and filter the garden', async ({
+  page,
+  app,
+}) => {
+  app.seed(1, 'Другой чат')
+  const id = app.seed(1, 'Открытие')
+  const chat = app.read(id)
+  chat.notes = []
+  chat.turns[0].answer = 'Важен **перепад напряжения**, а общая **помеха исчезает**.'
+  app.save(chat)
+  await enter(page, app.url)
+  await page.getByRole('button', { name: 'Открытие', exact: true }).click()
+  const words = page.locator('.answer .content strong')
+  await select(page, '.answer .content strong')
+  await page.click('.pick-marker')
+  await page.locator('#selection .marker-swatches > button:last-child').click()
+  await expect(page.locator('#map button[data-insight]')).toHaveAttribute('data-insight', '1')
+  await expect(page.locator('.answer .insight-star')).toHaveCount(1)
+  await expect(page.locator('#sessions .insight-star')).toHaveCount(1)
+  expect(app.read(id).notes[0]).toMatchObject({ insight: true, text: 'помеха исчезает', marker: 'yellow' })
+  await words.last().click()
+  await page.getByLabel('Фиолетовый', { exact: true }).click()
+  await expect.poll(() => app.read(id).notes[0]?.marker).toBe('violet')
+  await words.last().click()
+  await expect(page.locator('#selection .insight-toggle')).toHaveAttribute('aria-pressed', 'true')
+  await page.click('#selection .insight-toggle')
+  await expect(page.locator('#map .insight-point')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('violet')?.size)).toBe(1)
+  await words.last().click()
+  await page.click('#selection .insight-toggle')
+  await expect(page.locator('#map .insight-point')).toHaveCount(1)
+  await select(page, '.answer .content strong:first-of-type')
+  await page.click('#annotate')
+  await page.fill('#value', 'Теперь ясно, почему это работает')
+  await page.click('#action .insight-toggle')
+  await page.click('#apply')
+  await expect(page.locator('#threads .note[data-insight]')).toHaveCount(2)
+  await expect(page.locator('#threads time')).toHaveCount(2)
+  await page.reload()
+  const step = page.locator('#map button[data-insight]')
+  await expect(step).toHaveAttribute('data-insight', '2')
+  await step.hover()
+  await expect(page.locator('#preview strong')).toContainText('перепад напряжения')
+  for (const quote of ['перепад напряжения', 'помеха исчезает']) {
+    await step.click()
+    await expect
+      .poll(() => page.evaluate(() => CSS.highlights.get('focus')?.values().next().value?.toString()))
+      .toBe(quote)
+  }
+  await page.getByLabel('Категории в истории').selectOption('insights')
+  await expect(page.locator('#sessions .chat-open')).toHaveCount(1)
+  await page.click('#openGarden')
+  await page.getByLabel('Категории в саду').selectOption('insights')
+  await expect(page.locator('.garden-tree')).toHaveCount(1)
+  await expect(page.locator('.garden-tree .insight-dot')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.click('#notes')
+  const note = page.locator('#threads .note[data-marker=note]')
+  await note.locator('.insight-toggle').click()
+  await expect(step).toHaveAttribute('data-insight', '1')
+  await expect(note.locator('.body')).toHaveText('Теперь ясно, почему это работает')
+  await note.locator('.note-delete').click()
+  await page.click('#cancel')
+  await expect(note).toHaveCount(1)
+  await note.locator('.note-delete').click()
+  await page.click('#apply')
+  await expect(note).toHaveCount(0)
+  await page.click('#threads .note-delete')
+  await page.click('#apply')
+  await expect(page.locator('#count')).toHaveText('0')
+  await expect(step).toHaveCount(0)
+  await expect(page.locator('#sessions .chat-open')).toHaveCount(2)
+  await expect(page.locator('#sessions .insight-star')).toHaveCount(0)
+  expect(app.read(id).turns).toEqual(chat.turns)
+})
+
+test('a moment selected while streaming keeps its star through recoloring and completion', async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 320, height: 670 })
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect.poll(() => app.calls.length).toBe(1)
+  app.chunk('**Интересная идея** в тексте.\n\n')
+  await expect(page.locator('.answer strong')).toBeVisible()
+  for (const button of ['.insight-toggle', '[data-marker=mint]']) {
+    await select(page, '.answer strong')
+    await page.click('.pick-marker')
+    await expect(page.locator('#selection .insight-toggle')).toBeInViewport({ ratio: 1 })
+    await page.locator('#selection ' + button).click()
+  }
+  app.end()
+  await saved(page)
+  await expect(page.locator('#map .insight-point')).toHaveCount(1)
+  const chat = app.read(new URL(page.url()).searchParams.get('chat')!)
+  expect(chat.notes).toHaveLength(1)
+  expect(chat.notes[0]).toMatchObject({
+    insight: true,
+    marker: 'mint',
+    quote: 'Интересная идея',
+    at: chat.turns[0].id,
+  })
+})

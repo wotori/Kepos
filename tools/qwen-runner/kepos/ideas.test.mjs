@@ -168,3 +168,59 @@ test('a thought can lose just the underline and retain its colour, replies and e
   const restored=reopened.edit('/note',{id,note,underline:true})
   assert.deepEqual(restored.notes,[thought,reply])
 })
+
+test('insights survive reopen and remain separate from colors, prompts, compact graphs and exports',t=>{
+  const {chats,id,turn,dir}=store(t)
+  const anchor={id,at:turn,side:'answer',quote:'RS-485',start:answer.indexOf('RS-485')}
+  const start=Date.now()
+  const [item]=chats.edit('/note',{...anchor,text:'Private discovery',marker:'red',insight:true,insightAt:1}).notes
+  const note=item.id
+  assert.ok(item.insightAt>=start)
+  chats.edit('/note',{id,note,underline:false})
+  chats.edit('/note',{...anchor,note,text:item.text,marker:'blue'})
+  chats.close()
+  const db=history(dir)
+  t.after(()=>db.close())
+  assert.deepEqual(db.edit('/note',{id,note,insight:true}).notes,[{...item,marker:'blue',underline:false}])
+  assert.equal(db.sessions().chats[0].insights,1)
+  assert.doesNotMatch(JSON.stringify(db.sessions()),/Private discovery|insightAt/)
+  assert.equal(db.graph(id,true).turns[0].ideas[0].insight,true)
+  for(const value of [db.graph(id),db.exportTree(id),db.exportTree(id,{layout:'lines',structure:'original'}),
+    db.begin({id,model:'llama',question:'Продолжим'}).messages]){
+    assert.doesNotMatch(JSON.stringify(value),/Private discovery|insight/i)
+  }
+  for(const bad of [0,1,'true',null,{}])assert.throws(()=>db.edit('/note',{id,note,insight:bad}))
+  const unstarred=db.edit('/note',{id,note,insight:false}).notes[0]
+  assert.equal(unstarred.insight,undefined)
+  assert.equal(unstarred.insightAt,undefined)
+  assert.equal(unstarred.marker,'blue')
+  assert.equal(unstarred.text,item.text)
+  assert.equal(unstarred.underline,false)
+  assert.equal(db.list()[0].insights,undefined)
+})
+
+test('a starred reply belongs to the turn that owns its quote, deletion never removes a conversation',t=>{
+  const {chats,id,turn}=store(t)
+  t.after(()=>chats.close())
+  const anchor={id,at:turn,side:'answer',quote:'RS-485',start:answer.indexOf('RS-485')}
+  const {branch}=chats.edit('/branch',{...anchor,title:'Transmission'})
+  const child=chats.begin({id,branch,model:'llama',question:'Как?'}).finish('Ответ')
+  const place={...anchor,branch,at:child.turn,quote:'Ответ',start:0}
+  const [parent]=chats.edit('/note',{...place,text:'comment'}).notes
+  const reply=chats.edit('/note',{...place,parent:parent.id,text:'moment',insight:true}).notes[1]
+  chats.edit('/note',{...anchor,branch,text:'trunk',insight:true})
+  const summary=chats.list()[0]
+  assert.equal(summary.insights,2)
+  assert.equal(summary.branches[0].insights,1)
+  const step=chats.graph(id,true).turns[1]
+  assert.equal(step.insights,1)
+  assert.equal(step.ideas.find(n=>n.insight).noteId,reply.id)
+  assert.throws(()=>chats.edit('/note',{id,note:reply.id,insight:false}))
+  for(const bad of ['',false,null,'unknown'])assert.throws(()=>chats.edit('/delete',{id,branch,note:bad,confirm:true}))
+  const result=chats.edit('/delete',{id,branch,note:parent.id,confirm:true})
+  assert.equal(result.notes.length,1)
+  assert.equal(result.turns.length,2)
+  assert.equal(chats.list()[0].insights,1)
+  assert.equal(chats.list()[0].branches[0].insights,undefined)
+  assert.equal(chats.graph(id,true).turns[1].ideas.length,0)
+})

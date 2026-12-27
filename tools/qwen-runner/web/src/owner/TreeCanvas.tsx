@@ -14,6 +14,10 @@ type Props = MapProps & {
   preview?: (step?: Step, index?: number) => void
 }
 
+// Keep the star in screen coordinates, like the dots. Its hit area is the
+// same as the leaf it replaces, even while rotating the tree.
+const star = 'M0 -7.5 2.1 -2.5 7.2 -2.2 3.1 1.1 4.4 6.1 0 3.3 -4.4 6.1 -3.1 1.1 -7.2 -2.2 -2.1 -2.5Z'
+
 function short(text: string) {
   const clean = text.replace(/\s+/g, ' ').trim()
   return clean.length > 23 ? clean.slice(0, 22).trimEnd() + '…' : clean
@@ -34,7 +38,7 @@ export default function TreeCanvas({
   const renderer = visualizers.find((v) => v.id === treeLayout?.[0]) ?? visualizers[0]
   const shoots = useMemo(() => [...project(nodes, renderer.grow).values()], [nodes, renderer])
   const path = useMemo(() => ancestry(nodes, selected), [nodes, selected])
-  const [hover, setHover] = useState<string>()
+  const [hover, setHover] = useState<{ text: string; insight: boolean }>()
   const [zoom, setZoom] = useState(100)
   const svg = useRef<SVGSVGElement>(null)
   const controls = useRef<ReturnType<typeof attachView> | null>(null)
@@ -43,6 +47,7 @@ export default function TreeCanvas({
   const questions = shoots.filter(({ step }) => !step.empty).length
   const active = shoots[index]
   const hasIdeas = shoots.some((shoot) => shoot.petioles.length > 0)
+  const hasInsights = shoots.some(({ step }) => step.insights)
   const lastLayout = useRef<TreeLayout | undefined>(undefined)
   const position = useRef<TreePosition | undefined>(placement?.camera)
   const focus = useRef(selected)
@@ -89,7 +94,8 @@ export default function TreeCanvas({
     return {
       onPointerEnter(e: PointerEvent) {
         if (e.pointerType !== 'mouse' || e.buttons) return
-        setHover(i === undefined ? step.question : step.ideas?.[i].text)
+        const idea = i === undefined ? undefined : step.ideas?.[i]
+        setHover({ text: idea?.text ?? step.question, insight: idea ? !!idea.insight : !!step.insights })
         preview?.(step, i)
       },
       onPointerLeave: clear,
@@ -159,6 +165,7 @@ export default function TreeCanvas({
             <path
               key={step.id}
               data-branch={step.branch}
+              data-insight={step.insights || undefined}
               data-fork={!step.topic && step.fork ? true : undefined}
               data-topic={step.topic}
               className={path.has(step.id) ? 'lit' : ''}
@@ -170,7 +177,14 @@ export default function TreeCanvas({
           <g className="tree-twigs" aria-hidden="true">
             {shoots.map(
               ({ step, twig }) =>
-                twig && <path key={step.id} className={step.id === selected ? 'lit' : ''} pathLength="1" />,
+                twig && (
+                  <path
+                    key={step.id}
+                    data-insight={step.insights || undefined}
+                    className={step.id === selected ? 'lit' : ''}
+                    pathLength="1"
+                  />
+                ),
             )}
           </g>
         )}
@@ -193,16 +207,27 @@ export default function TreeCanvas({
                   data-index={i}
                   data-kind={idea.kind}
                   data-marker={marker}
+                  data-insight={idea.insight || undefined}
                   data-active={step.id === selected || undefined}
                   role="button"
-                  aria-label={(marker === 'note' ? 'Заметка · ' : marker ? 'Мысль · ' : 'Тезис · ') + label}
+                  aria-label={
+                    (idea.insight
+                      ? 'Инсайт · '
+                      : marker === 'note'
+                        ? 'Заметка · '
+                        : marker
+                          ? 'Мысль · '
+                          : 'Тезис · ') + label
+                  }
                   aria-pressed={step.id === selected && ideaIndex === i}
                   {...interact(step, i)}
                 >
                   <path className="idea-stalk" pathLength="1" />
                   <g className="idea-tip">
                     <circle className="idea-target" r="10" fill="transparent" />
-                    {marker === 'note' ? (
+                    {idea.insight ? (
+                      <path className="idea-star" d={star} />
+                    ) : marker === 'note' ? (
                       <rect className="idea-dot" x="-4" y="-4" width="8" height="8" rx="1.5" />
                     ) : (
                       <circle className="idea-dot" r="3.5" />
@@ -215,12 +240,17 @@ export default function TreeCanvas({
           )}
         </g>
         <g className="tree-leaves">
-          {shoots.map(({ step }, i) => (
+          {shoots.map(({ step, petioles }, i) => (
             <g
               key={step.id}
               className={step.empty ? 'tree-bud' : 'tree-leaf'}
               role="button"
-              aria-label={step.empty ? step.title + ' · Ветка без вопросов' : step.question}
+              data-insight={step.insights || undefined}
+              aria-label={
+                step.empty
+                  ? step.title + ' · Ветка без вопросов'
+                  : (step.insights ? 'Инсайт · ' : '') + step.question
+              }
               aria-pressed={selected === step.id}
               aria-current={step.id === current ? 'step' : undefined}
               {...interact(step)}
@@ -229,6 +259,8 @@ export default function TreeCanvas({
               <circle className="leaf-target" r="13" fill="transparent" />
               {step.empty ? (
                 <path d="M0 -5 L5 0 0 5 -5 0Z" fill="var(--bg)" stroke="currentColor" />
+              ) : step.insights && !petioles.length ? (
+                <path className="leaf-star" d={star} />
               ) : (
                 <circle className="leaf-dot" r="4.5" />
               )}
@@ -281,7 +313,12 @@ export default function TreeCanvas({
           </div>
         )}
       </div>
-      {hover && <div className="tree-preview">{inline(hover)}</div>}
+      {hover && (
+        <div className="tree-preview">
+          {hover.insight && <span className="insight-key">★ Инсайт · </span>}
+          {inline(hover.text)}
+        </div>
+      )}
       <div className="tree-actions">
         <button
           title="Показать рост дерева"
@@ -311,6 +348,7 @@ export default function TreeCanvas({
           : hasIdeas
             ? '● Мысль · ■ Заметка · ○ Тезис'
             : renderer.legend}
+        {hasInsights && <span className="insight-key">★ Инсайт</span>}
       </span>
     </div>
   )

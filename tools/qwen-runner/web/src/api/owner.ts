@@ -20,6 +20,7 @@ export type Thought = Idea & {
   side: 'question' | 'answer'
   kind: 'note' | 'model'
   noteId?: string
+  insight?: boolean
 }
 export type Turn = Target & {
   energy?: Energy
@@ -30,8 +31,23 @@ export type Turn = Target & {
 }
 export type TemporaryTurn = Pick<Turn, 'question' | 'answer' | 'model' | 'energy'>
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
-export type Note = Anchor & { marker?: Marker; underline?: boolean; id: string; parent: string; text: string }
-export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
+export type Note = Anchor & {
+  insightAt?: number
+  insight?: boolean
+  marker?: Marker
+  underline?: boolean
+  id: string
+  parent: string
+  text: string
+}
+export type Branch = {
+  insights?: number
+  id: string
+  parent: string
+  folder?: string
+  title: string
+  originalTitle?: string
+}
 export type Project = { id: string; name: string }
 export type ProjectChange =
   | { action: 'create'; name: string }
@@ -40,6 +56,7 @@ export type ProjectChange =
   | { action: 'move'; id: string; chat: string }
 export type Directions = { goals: string[]; areas: string[] }
 export type Summary = {
+  insights?: number
   directions?: Directions & { manual?: boolean }
   project?: string
   createdAt?: number
@@ -72,6 +89,7 @@ export type GraphData = {
     question: string
     preview: string
     notes: number
+    insights?: number
     ideas?: Thought[]
     analyzed?: boolean
   })[]
@@ -146,8 +164,9 @@ export type Routes = {
   '/note': [
     Target &
       (
-        | (Anchor & { marker?: Marker; note?: string; parent?: string; text: string })
+        | (Anchor & { insight?: boolean; marker?: Marker; note?: string; parent?: string; text: string })
         | { note: string; underline: boolean }
+        | { note: string; insight: boolean }
       ),
     Conversation,
   ]

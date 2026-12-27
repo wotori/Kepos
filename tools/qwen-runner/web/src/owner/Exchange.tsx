@@ -7,10 +7,11 @@ import { CopyLink } from './Bookmarks'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
 
-type Props = { turn: Pending; index: number; actions: Actions }
-function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] }) {
+type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions }
+function Message({ turn, index, actions, side, insights }: Props & { side: Anchor['side'] }) {
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
+  const stars = insights?.filter((n) => n.side === side)
   const label = user
     ? (turn.model === '' ? 'ИМПОРТ  ' : 'ВОПРОС  ') + String(index + 1).padStart(2, '0')
     : turn.model === 'llama'
@@ -31,6 +32,11 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
       <div className="wrap">
         <div className="meta">
           <small title={label}>
+            {stars?.length ? (
+              <span className="insight-star" title={'Инсайтов · ' + stars.length} aria-label="Инсайт">
+                ★
+              </span>
+            ) : null}
             {user || !turn.model ? (
               label
             ) : (

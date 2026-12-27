@@ -403,6 +403,7 @@ blockquote {
 }
 /* The same marker follows a selection through the feed, notebook and tree. */
 :root {
+  --insight: #ffcd66;
   --marker-red: #ff8886;
   --marker-orange: #ffab69;
   --marker-yellow: #ead860;
@@ -415,6 +416,7 @@ blockquote {
   --marker-note: #f2bc68;
 }
 :root[data-theme='light'] {
+  --insight: #976000;
   --marker-red: #b3202e;
   --marker-orange: #a14308;
   --marker-yellow: #785d00;
@@ -573,6 +575,34 @@ blockquote {
   color: var(--marker-rose);
   background-color: color-mix(in srgb, var(--marker-rose) 10%, transparent);
 }
+.insight-star {
+  color: var(--insight);
+  margin-right: 0.45em;
+  text-shadow: 0 0 7px color-mix(in srgb, var(--insight) 28%, transparent);
+}
+#map button[data-insight]::after {
+  background: var(--insight);
+}
+#map .insight-point {
+  position: absolute;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--insight);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--insight) 58%, transparent);
+}
+#preview strong {
+  display: block;
+  color: var(--insight);
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+::highlight(insight),
+::highlight(insight-fill) {
+  color: var(--insight);
+  background-color: color-mix(in srgb, var(--insight) 14%, transparent);
+}
 ::highlight(notes) {
   color: var(--marker-note);
   background-color: color-mix(in srgb, var(--marker-note) 10%, transparent);
@@ -586,6 +616,7 @@ blockquote {
 ::highlight(indigo),
 ::highlight(violet),
 ::highlight(rose),
+::highlight(insight),
 ::highlight(notes) {
   text-decoration: underline 1px;
   text-underline-offset: 0.24em;

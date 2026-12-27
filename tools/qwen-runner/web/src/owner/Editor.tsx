@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { thoughtAt } from './selection'
+import { InsightToggle, thoughtAt } from './selection'
 import { markerOf } from '../../../kepos/markers.mjs'
 import type { Anchor, Marker, Note, Project, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
@@ -24,11 +24,13 @@ export type Edit = {
   remove?: () => void
   question?: boolean
   waiting?: boolean
-  submit: (value: string, signal: AbortSignal) => Promise<void>
+  insight?: boolean
+  submit: (value: string, signal: AbortSignal, insight?: boolean) => Promise<void>
 }
 
 export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   const [value, set] = useState(edit.initial ?? '')
+  const [insight, markInsight] = useState(edit.insight)
   const singleLine = !!edit.max && edit.max <= 100
   const [error, show] = useState('')
   const [saving, setBusy] = useState(false)
@@ -41,7 +43,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
     setBusy(true)
     show('')
     try {
-      await edit.submit(value.trim(), controller.signal)
+      await edit.submit(value.trim(), controller.signal, insight === edit.insight ? undefined : insight)
       if (!controller.signal.aborted) close()
     } catch (error) {
       show(describe(error))
@@ -56,9 +58,18 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           {edit.question ? <QuotedMarkdown text={edit.quote} /> : edit.quote}
         </blockquote>
       )}
-      <label id="caption" htmlFor="value">
-        {edit.caption}
-      </label>
+      {insight !== undefined ? (
+        <div className="note-caption">
+          <label id="caption" htmlFor="value">
+            {edit.caption}
+          </label>
+          <InsightToggle active={insight} label disabled={busy} toggle={() => markInsight(!insight)} />
+        </div>
+      ) : (
+        <label id="caption" htmlFor="value">
+          {edit.caption}
+        </label>
+      )}
       {!!edit.descendants?.length && (
         <details className="cut-branches">
           <summary>Вложенные ветки · {edit.descendants.length}</summary>
@@ -295,17 +306,10 @@ export function useActions(
         max: 4000,
         initial: edit?.text,
         label: 'Сохранить',
-        remove: edit
-          ? () =>
-              show({
-                title: 'Удалить заметку и ответы?',
-                quote: edit.text,
-                label: 'Удалить навсегда',
-                submit: () => threads.deleteNote(edit.id),
-              })
-          : undefined,
-        submit: async (text) => {
-          await source.note(text, edit, reply?.id)
+        insight: !!edit?.insight,
+        remove: edit ? () => removeNote(edit) : undefined,
+        submit: async (text, _signal, insight) => {
+          await source.note(text, edit, reply?.id, undefined, insight)
           notes(true)
         },
       })
@@ -324,7 +328,7 @@ export function useActions(
         submit: (question, signal) => source.fork(question, { model, allowMultiple }, signal),
       })
     }
-    function remember(anchor: Anchor, marker: Exclude<Marker, 'note'> = 'blue') {
+    function remember(anchor: Anchor, marker: Exclude<Marker, 'note'> = 'blue', insight?: boolean) {
       const source = selection(anchor)
       if (!source) return
       const { chat } = threads.snapshot()
@@ -333,19 +337,25 @@ export function useActions(
         threads.notice('Эта мысль уже есть на карте.')
         return
       }
-      void source.note(prior?.text ?? anchor.quote, prior, undefined, marker).then(
+      void source.note(prior?.text ?? anchor.quote, prior, undefined, marker, insight).then(
         () => {
           if (threads.snapshot().chat.id === chat.id && threads.snapshot().chat.branch === chat.branch)
             threads.notice(
               anchor.at === 'pending'
-                ? 'Мысль появится на карте после сохранения ответа.'
-                : prior
-                  ? 'Цвет мысли изменён.'
-                  : 'Мысль выделена в тексте и добавлена на дерево.',
+                ? (insight ? 'Инсайт' : 'Мысль') + ' появится на карте после сохранения ответа.'
+                : insight
+                  ? 'Инсайт отмечен в чате и на дереве.'
+                  : prior
+                    ? 'Цвет мысли изменён.'
+                    : 'Мысль выделена в тексте и добавлена на дерево.',
             )
         },
         (error) => threads.notice(describe(error)),
       )
+    }
+    function toggleInsight(note: Note) {
+      getSelection()?.removeAllRanges()
+      void threads.setInsight(note.id, !note.insight).catch((error) => threads.notice(describe(error)))
     }
     function toggleUnderline(note: Note) {
       getSelection()?.removeAllRanges()
@@ -363,6 +373,27 @@ export function useActions(
         submit: () => threads.deleteNote(note.id),
       })
     }
-    return { manage, project, prune, annotate, fork, remember, toggleUnderline, removeThought }
+    function removeNote(note: Note) {
+      if (!note.parent && markerOf(note) !== 'note') return removeThought(note)
+      show({
+        title: note.parent ? 'Удалить ответ?' : 'Удалить заметку?',
+        quote: note.text,
+        caption: 'Вложенные ответы тоже будут удалены. Текст беседы останется.',
+        label: 'Удалить навсегда',
+        submit: () => threads.deleteNote(note.id),
+      })
+    }
+    return {
+      manage,
+      project,
+      prune,
+      annotate,
+      fork,
+      remember,
+      toggleUnderline,
+      toggleInsight,
+      removeThought,
+      removeNote,
+    }
   }, [threads, show, notes, model, allowMultiple])
 }

@@ -1,0 +1,15 @@
+.map-star {
+  color: var(--insight);
+  font: 15px/1 var(--mono);
+  text-shadow: 0 0 7px color-mix(in srgb, var(--insight) 50%, transparent);
+  margin-left: auto;
+}
+.map-star + i {
+  margin-left: 0;
+}
+.map-step[data-insight]:not([aria-pressed='true']) {
+  border-color: color-mix(in srgb, var(--insight) 55%, var(--line));
+}
+.idea-row[data-insight] .idea-kind {
+  color: var(--insight);
+}

@@ -553,3 +553,26 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+
+.insight-orbit {
+  pointer-events: none;
+  fill: var(--insight);
+  stroke: none;
+}
+.insight-track {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--insight);
+  stroke-width: 0.85;
+  fill: none;
+  opacity: 0.45;
+}
+.garden-star {
+  color: var(--insight);
+  font-family: var(--mono);
+  margin-right: 0.55em;
+}
+.garden-tree[data-insight] span::before {
+  content: '★';
+  margin-right: 0.35em;
+  color: var(--insight);
+}

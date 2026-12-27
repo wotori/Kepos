@@ -26,13 +26,19 @@ function Question({ data: { step, active, here } }: NodeProps<QuestionNode>) {
       <button
         className="map-step"
         data-tone={step.lane % 5}
+        data-insight={step.insights || undefined}
         aria-pressed={active}
         aria-current={here ? 'step' : undefined}
-        title={step.question}
+        title={step.insights ? 'Инсайт · ' + step.question : step.question}
       >
         <span className="map-index">
           {String(step.depth + 1).padStart(2, '0')}
           <span>{step.topic ?? step.title}</span>
+          {!!step.insights && (
+            <b role="img" aria-label={'Инсайтов ' + step.insights} className="map-star">
+              ★
+            </b>
+          )}
           {here && <i aria-label="Открыто в чате" />}
         </span>
         <span className="map-text">{step.question}</span>
@@ -103,7 +109,10 @@ function Canvas({ nodes, placement, current, selected, select, visit }: MapProps
         type: 'smoothstep',
         pathOptions: { borderRadius: 12 },
         zIndex: traced ? 1 : 0,
-        style: { stroke: traced ? 'var(--accent)' : 'var(--soft)', strokeWidth: 2.5 },
+        style: {
+          stroke: step.insights ? 'var(--insight)' : traced ? 'var(--accent)' : 'var(--soft)',
+          strokeWidth: 2.5,
+        },
       })
     }
     return result
@@ -165,6 +174,7 @@ function Canvas({ nodes, placement, current, selected, select, visit }: MapProps
         >
           {ordered.map((step) => (
             <option key={step.id} value={step.id}>
+              {step.insights ? '★ ' : ''}
               {step.topic ?? step.title} · {step.depth + 1}. {step.question.slice(0, 100)}
             </option>
           ))}

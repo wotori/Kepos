@@ -7,6 +7,7 @@ import type { OwnerApi, Project, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
 import { arrangement, seed, crownRenderer } from './gardenLayout'
 import { useGardenWind, type WindClock } from './useGardenWind'
+import { GardenOrbit, insightLabel, orbitPainter } from './GardenOrbit'
 import { GardenPreview } from './GardenPreview'
 import { useShortcut } from './shortcuts'
 import GardenScene from './GardenScene'
@@ -42,7 +43,11 @@ const Crown = memo(function Crown({
   useLayoutEffect(() => {
     if (!draw || !svg.current) return
     const [stem, twig, junction, bud, dot] = svg.current.querySelectorAll('path')
+    const halo = svg.current.querySelector<SVGGElement>('.insight-orbit')
+    const shine =
+      halo && orbitPainter(halo, seed(chat.id + 'wind'), draw.height, 3.8, ([x, y, z]) => [x, z * 0.3 - y])
     const paint = (seconds?: number) => {
+      shine?.(seconds)
       const paths = draw(seconds)
       stem.setAttribute('d', paths.stems)
       twig.setAttribute('d', paths.twigs)
@@ -52,7 +57,7 @@ const Crown = memo(function Crown({
     }
     paint(wind?.time)
     return wind?.watch(svg.current, paint)
-  }, [draw, wind])
+  }, [draw, wind, chat.id])
   if (!draw) return <small>Нет данных о ветках</small>
   return (
     <svg ref={svg} viewBox="-100 -162 200 178" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
@@ -65,6 +70,7 @@ const Crown = memo(function Crown({
         <path strokeWidth="1.3" />
       </g>
       <path fill="currentColor" />
+      {!!chat.insights && <GardenOrbit />}
     </svg>
   )
 })
@@ -445,9 +451,15 @@ export default function Garden({
                         key={chat.id}
                         className="garden-tree"
                         aria-pressed={chosen}
-                        aria-label={chat.label}
+                        data-insight={!!chat.insights || undefined}
+                        aria-label={chat.label + insightLabel(chat.insights)}
                         title={
-                          chat.label + ' · вопросов ' + chat.questions + ' · веток ' + chat.branches.length
+                          chat.label +
+                          ' · вопросов ' +
+                          chat.questions +
+                          ' · веток ' +
+                          chat.branches.length +
+                          insightLabel(chat.insights)
                         }
                         style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
                         onClick={() => chooseTree(plant)}
@@ -482,7 +494,14 @@ export default function Garden({
       {active && (
         <div className="garden-details">
           <div>
-            <strong title={active.label}>{active.label}</strong>
+            <strong title={active.label}>
+              {!!active.insights && (
+                <span className="garden-star" role="img" aria-label={'Инсайтов ' + active.insights}>
+                  ★ {active.insights}
+                </span>
+              )}
+              {active.label}
+            </strong>
             <p>
               {space && !blocked && (
                 <span
@@ -519,9 +538,14 @@ export default function Garden({
               value={branch}
               onChange={(e) => pick({ id: active.id, branch: e.target.value })}
             >
-              <option value="root">Основная линия</option>
+              <option value="root">
+                {(active.insights ?? 0) > active.branches.reduce((sum, b) => sum + (b.insights ?? 0), 0) &&
+                  '★ '}
+                Основная линия
+              </option>
               {active.branches.map((b) => (
                 <option key={b.id} value={b.id}>
+                  {b.insights ? '★ ' : ''}
                   {b.title} · {b.questions}
                 </option>
               ))}

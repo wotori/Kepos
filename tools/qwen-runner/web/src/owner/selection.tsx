@@ -3,6 +3,45 @@ import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mj
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Anchor, Note } from '../api/owner'
 import type { Actions } from './Editor'
+import './insight-controls.css'
+
+export function InsightToggle({
+  active,
+  toggle,
+  label = false,
+  disabled,
+}: {
+  active?: boolean
+  toggle: () => void
+  label?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className="insight-toggle"
+      aria-label="Инсайт"
+      aria-pressed={!!active}
+      title={active ? 'Снять отметку «Инсайт»' : 'Отметить как инсайт'}
+      disabled={disabled}
+      onClick={toggle}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+        fill={active ? 'currentColor' : 'none'}
+        aria-hidden
+      >
+        <path d="m12 2 3 6.4 7 .95-5.1 4.95 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.35l7-.95Z" />
+      </svg>
+      {label && 'Инсайт'}
+    </button>
+  )
+}
 
 export function thoughtAt(notes: Note[], anchor: Anchor) {
   return notes.find(
@@ -225,6 +264,14 @@ export function SelectionMenu({
                 <i aria-hidden />
               </button>
             ))}
+            <InsightToggle
+              active={thought?.insight}
+              toggle={() =>
+                apply((anchor) =>
+                  thought ? actions.toggleInsight(thought) : actions.remember(anchor, 'yellow', true),
+                )
+              }
+            />
           </div>
           {thought && (
             <div className="marker-actions">

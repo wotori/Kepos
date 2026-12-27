@@ -136,6 +136,24 @@ ideas remain in the reading pane. Switch back to **Линии** for separate ide
 leaves. Comparing layouts preserves selection, rotation and zoom. The choice
 lasts until the tab reloads and requires no inference or changes to saved data.
 
+### Private insights
+
+Use the star at the end of the **Мысль** palette to mark a passage without writing
+a comment. You can also star a note or its reply while writing or from **Заметки**.
+The notebook shows the date and time of the mark. Removing the star preserves
+the original color and comment. The trash icon deletes the note and its nested
+replies after confirmation. It leaves the conversation and other notes intact.
+
+Click a gold dot on the question rail to jump to its quote. Click again for the
+next insight in that exchange. A gold star marks the original turn in the map
+and both tree layouts, even when a later fork inherits the quote. Use
+**★ С инсайтами** with the history and garden filters. A gold point orbits each
+marked tree when wind is enabled. Disable **Ветер** to keep it still.
+
+Stars and timestamps are private note metadata. Prompts and shared tree documents
+omit them. The desktop app persists them in SQLite. In Kepos Web, opt into
+browser history for persistence across reloads.
+
 ### Exploring ideas
 
 The path above the input and sidebar place a new fork under the branch open

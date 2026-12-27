@@ -82,7 +82,7 @@ export function crownRenderer(chat: Summary, reflected = false) {
   const ring = circle(r * 2)
   const forks = new Set([...nodes.values()].filter((n) => n.fork).map((n) => n.parent))
   const phase = seed(chat.id + 'wind')
-  return (seconds?: number) => {
+  function draw(seconds?: number) {
     const bend = windField(top, phase, seconds)
     const xy = (point: Point3) => {
       const p = bend(point)
@@ -104,6 +104,8 @@ export function crownRenderer(chat: Summary, reflected = false) {
     }
     return { stems, twigs, dots, buds, junctions }
   }
+  draw.height = height
+  return draw
 }
 
 export function silhouette(chat: Summary, reflected = false) {

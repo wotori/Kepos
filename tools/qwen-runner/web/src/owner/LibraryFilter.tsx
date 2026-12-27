@@ -31,6 +31,8 @@ function library(chats: Summary[]) {
   })
   const axes = directions(chats)
   for (const axis of axes) for (const item of axis.items) options.set(item.key, item)
+  const insights = new Set(chats.filter((c) => c.insights))
+  if (insights.size) options.set('insights', { key: 'insights', label: '★ С инсайтами', matches: insights })
   const pending = new Set(chats.filter((c) => !c.topicSizes?.length))
   if (pending.size && pending.size < chats.length)
     options.set('pending', { key: 'pending', label: 'Без рефлексии', matches: pending })
@@ -42,6 +44,7 @@ function library(chats: Summary[]) {
 // One activity, one area, and an optional reflection label or status.
 // Switching to a narrower subject replaces its parent in the same slot.
 function slot(key: string) {
+  if (key === 'insights') return 'insights'
   return key.startsWith('goal/') ? 'goal' : key.startsWith('area/') ? 'area' : 'label'
 }
 export function counts(item: Option, selected: Option[], scope?: Set<Summary>) {
@@ -82,6 +85,7 @@ export function useLibraryFilter(chats: Summary[]) {
     axes,
     selected,
     signature: JSON.stringify(keys),
+    insights: options.get('insights'),
     pending: options.get('pending'),
     updates: options.get('updates'),
     visible,
@@ -133,6 +137,7 @@ export function LibraryFilter({
         >
           <option value="">Все категории и теги</option>
           {selected.length > 1 && active && <option value="remove">Убрать «{active.label}»</option>}
+          {filter.insights && option(filter.insights)}
           {pending && option(pending)}
           {updates && option(updates)}
           {[...axes, ...sections].map(

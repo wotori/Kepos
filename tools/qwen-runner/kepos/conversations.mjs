@@ -16,6 +16,20 @@ function text(value,max){
   return value.trim()
 }
 
+// A star is independent of the marker. An edit or a repeated request must
+// preserve the moment when the reader first marked this passage.
+function setInsight(note,value){
+  if(value===undefined)return
+  if(typeof value!=='boolean')throw Error('note')
+  if(value){
+    note.insight=true
+    note.insightAt??=Date.now()
+  }else{
+    delete note.insight
+    delete note.insightAt
+  }
+}
+
 function anchor(turns,{at,side,start,quote}){
   if(!turns.some(t=>t.id===at)||!['question','answer'].includes(side)||
     !Number.isInteger(start)||start<0||start>500000)throw Error('anchor')
@@ -39,16 +53,26 @@ function displayBranches(chat){
 function summary(chat){
   // A crown needs only branch-local counts and the ordinal of each fork.
   // Keep the cached index proportional to the number of branches.
-  const counts=new Map(),position=new Map()
+  const counts=new Map(),position=new Map(),insightsByTurn=new Map(),insightsByBranch=new Map()
+  for(const item of chat.notes??[])if(item.insight===true)
+    insightsByTurn.set(item.at,(insightsByTurn.get(item.at)||0)+1)
+  let insights=0
   for(const {id,branch} of chat.turns){
+    const stars=insightsByTurn.get(id)
+    if(stars){
+      insights+=stars
+      insightsByBranch.set(branch,(insightsByBranch.get(branch)||0)+stars)
+    }
     const n=(counts.get(branch)||0)+1
     counts.set(branch,n)
     position.set(id,n)
   }
   const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle,at})=>
-    Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at)}))
+    Object.freeze({id,parent,folder,title,originalTitle,questions:counts.get(id)||0,forkAt:position.get(at),
+      ...(insightsByBranch.has(id)?{insights:insightsByBranch.get(id)}:{})}))
   return Object.freeze({id:chat.id,createdAt:chat.createdAt,
     ...(chat.project?{project:chat.project}:{}),
+    ...(insights?{insights}:{}),
     ...(chat.topics?.length?{topicSizes:Object.freeze(chat.topics.map(t=>t.turns.length))}:{}),
     ...(chat.estimatedDate?{estimatedDate:true}:{}),label:chat.title||shortTitle(chat.turns[0].question),
     questions:chat.turns.length,branches:Object.freeze(branches)})
@@ -85,11 +109,13 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
   function graph(id,withThoughts=false){
     const chat=load(id)
     const counts=new Map(),manual=new Map()
-    for(const {id:noteId,at,parent,text,side,quote,start,marker} of chat.notes){
+    for(const {id:noteId,at,parent,text,side,quote,start,marker,insight} of chat.notes){
       counts.set(at,(counts.get(at)||0)+1)
-      if(!withThoughts||parent)continue
+      // A starred reply is a moment of its own at the original quote.
+      if(!withThoughts||(parent&&insight!==true))continue
       if(!manual.has(at))manual.set(at,[])
-      manual.get(at).push({kind:'note',noteId,text,side,quote,start,marker:markerOf({marker,text,quote})})
+      manual.get(at).push({kind:'note',noteId,text,side,quote,start,marker:markerOf({marker,text,quote}),
+        ...(insight===true?{insight:true}:{})})
     }
     return {
       ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
@@ -98,7 +124,9 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
         if(!withThoughts)return turn
         const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]
-        return {...turn,analyzed:Array.isArray(ideas),ideas:[...(manual.get(id)||[]),...extracted]}
+        const annotations=manual.get(id)??[]
+        const insights=annotations.filter(n=>n.insight).length
+        return {...turn,...(insights?{insights}:{}),analyzed:Array.isArray(ideas),ideas:[...annotations,...extracted]}
       }),
       branches:displayBranches(chat).map(({id,at,title,quote,side,start})=>({id,at,title,quote,side,start}))
     }
@@ -138,6 +166,11 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       const fork={...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'}
       if(origin.branch!==branch)fork.folder=branch
       chat.branches.push(fork)
+    }else if(route==='/note'&&data.insight!==undefined&&data.text===undefined){
+      // Star changes never overwrite the comment, underline, or colour from another tab.
+      const existing=view(chat,branch).notes.find(n=>n.id===note)
+      if(!existing||data.underline!==undefined)throw Error('note')
+      setInsight(existing,data.insight)
     }else if(route==='/note'&&data.underline!==undefined){
       // Change only the presentation. Text and replies may have been edited in another tab.
       const existing=view(chat,branch).notes.find(n=>n.id===note)
@@ -146,20 +179,25 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       else existing.underline=false
     }else if(route==='/note'){
       const content=text(data.text,4000)
-      const {marker}=data
+      const {marker,insight}=data
       if(marker!==undefined&&(typeof marker!=='string'||!Object.hasOwn(markerLabels,marker)))throw Error('marker')
       if(note){
         const existing=view(chat,branch).notes.find(n=>n.id===note)
         if(!existing)throw Error('note')
         existing.marker=marker??markerOf(existing)
         existing.text=content
+        setInsight(existing,insight)
       }else{
         if(chat.notes.length>=1000)throw Error('context')
         const a=anchor(turns,data)
         if(parent&&!chat.notes.some(n=>n.id===parent&&n.at===a.at&&n.side===a.side&&n.start===a.start&&n.quote===a.quote))throw Error('parent')
-        chat.notes.push({...a,id:randomUUID(),parent,text:content,marker:marker??'note'})
+        const entry={...a,id:randomUUID(),parent,text:content,marker:marker??'note'}
+        setInsight(entry,insight)
+        chat.notes.push(entry)
       }
     }else if(route==='/delete'&&data.confirm===true){
+      // An invalid note identifier must never fall through to branch/chat deletion.
+      if(note!==undefined&&(typeof note!=='string'||!note))throw Error('note')
       // Never turn a stale branch confirmation into a whole chat deletion.
       if(data.cut!==undefined&&(!item||note))throw Error('branch')
       if(note){

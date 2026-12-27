@@ -272,3 +272,49 @@
   stroke-width: 4px;
   pointer-events: none;
 }
+
+/* Mark the incoming segment so the exact turn stays visible when zoomed out.
+   Crown omits thought stems, so its star sits on the question itself. */
+.tree-lines path[data-insight],
+.tree-twigs path[data-insight] {
+  stroke: var(--insight);
+  opacity: 1 !important;
+}
+.tree-idea[data-insight] {
+  --marker: var(--insight);
+}
+.tree-idea[data-insight] .idea-stalk {
+  stroke-width: 1.35px;
+}
+.tree-leaf[data-insight] {
+  color: var(--insight);
+}
+.tree-leaf[data-insight] .leaf-dot {
+  color: var(--insight);
+  filter: drop-shadow(0 0 3px var(--insight));
+}
+.idea-star,
+.leaf-star {
+  pointer-events: none;
+  fill: var(--insight);
+  stroke: var(--bg);
+  stroke-width: 1.8px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--insight) 65%, transparent));
+}
+.tree-leaf[aria-current='step'] .leaf-star {
+  fill: var(--bg);
+  stroke: var(--insight);
+  paint-order: normal;
+}
+.tree-idea[aria-pressed='true'] .idea-star,
+.tree-idea:hover .idea-star {
+  transform: scale(1.2);
+}
+[data-dense] .tree-leaf:not([aria-pressed='true']):not(:hover) .leaf-star {
+  transform: scale(0.68);
+}
+.insight-key {
+  color: var(--insight);
+}

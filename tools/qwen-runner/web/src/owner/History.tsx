@@ -58,7 +58,7 @@ const Tree = memo(function Tree({
       return next
     })
   }
-  function row({ id: branch, title, originalTitle }: Branch, depth: number) {
+  function row({ id: branch, title, originalTitle, insights }: Branch, depth: number) {
     const target = { id, branch },
       items = children.get(branch)
     const expanded = !collapsed.has(branch)
@@ -82,7 +82,11 @@ const Tree = memo(function Tree({
             <button
               className="chat-open"
               aria-label={title}
-              aria-description={depth === 0 ? date.title : undefined}
+              aria-description={
+                [depth === 0 ? date.title : '', insights ? 'Инсайтов · ' + insights : '']
+                  .filter(Boolean)
+                  .join(' · ') || undefined
+              }
               draggable={canDrag && depth === 0}
               data-chat={canDrag && depth === 0 ? id : undefined}
               title={originalTitle || title}
@@ -90,7 +94,14 @@ const Tree = memo(function Tree({
               disabled={busy && active === undefined}
               onClick={() => open(target)}
             >
-              <span className="title">{title}</span>
+              <span className="title">
+                {insights ? (
+                  <span className="insight-star" aria-hidden title={'Инсайтов · ' + insights}>
+                    ★
+                  </span>
+                ) : null}
+                {title}
+              </span>
               {depth === 0 && date.time && (
                 <span className="chat-info">
                   <time dateTime={date.iso} title={date.title}>
@@ -126,7 +137,7 @@ const Tree = memo(function Tree({
       </div>
     )
   }
-  return row({ id: 'root', parent: '', title: label }, 0)
+  return row({ id: 'root', parent: '', title: label, insights: summary.insights }, 0)
 })
 
 const Garden = lazy(() => import('./Garden'))

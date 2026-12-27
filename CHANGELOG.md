@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.83.0 — 2026-12-28
+
+- Mark a quote, note or reply as a private insight. The notebook shows when you marked it. A gold dot on the question rail jumps to the quote and cycles through multiple insights in the same exchange.
+- Find starred conversations and forks in history, on the map and in both 3D tree layouts. Both gardens show a gold orbit and a filter for trees with insights. The wind and reduced-motion settings control animation.
+- Delete a note and its replies from the notebook after confirmation, or remove just the star to retain the note and original marker. Insights stay out of model prompts and portable tree exports.
+
 ## 0.82.0 — 2026-12-28
 
 - Local Kepos can create a file, revise its own work, check a program or list the files in a branch. Direct requests show progress and a short result in chat. Open the file above the composer to inspect its contents.
