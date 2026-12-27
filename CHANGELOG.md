@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.69.0 — 2026-12-27
+
+- Dictate a message in Kepos with a personal Ekza host running local Whisper. Send the transcript directly or review it as a draft in regular and temporary chats. Recordings are limited to 90 seconds and stay out of chat history.
+
 ## 0.68.3 — 2026-12-27
 
 - Clarified the two separate steps for Cloudflare and Kepos sign-in. A rejected Kepos code now has its own retry message. The form flags excess digits instead of silently truncating a pasted code.

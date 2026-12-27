@@ -1,3 +1,4 @@
+import { useVoiceSupport, Voice } from './Voice'
 import {
   lazy,
   Suspense,
@@ -88,6 +89,7 @@ function Kepos({ credential }: { credential: string }) {
         ? { mode: 'yang', expression: 'sin(x)' }
         : undefined,
   )
+  const voice = useVoiceSupport()
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
     warn(message)
@@ -298,6 +300,21 @@ function Kepos({ credential }: { credential: string }) {
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         </BookmarkContext.Provider>
         <Composer
+          voice={
+            voice && model && !draft && !working && !panel && !edit ? (
+              <Voice
+                key={revision}
+                result={(text, send) => {
+                  const state = threads.snapshot()
+                  if (state.revision !== revision || state.draft || state.busy) return
+                  if (send) {
+                    threads.type(text)
+                    void threads.send({ model, allowMultiple })
+                  } else threads.prefill(text)
+                }}
+              />
+            ) : null
+          }
           power={{
             mode: power,
             change: threads.setPower,
@@ -347,7 +364,11 @@ function Kepos({ credential }: { credential: string }) {
         </Suspense>
       )}
       {panel === 'temporary' && (
-        <TemporaryChat request={api.temporary} {...{ model, allowMultiple, power, replyLength, close }} />
+        <TemporaryChat
+          voice={voice}
+          request={api.temporary}
+          {...{ model, allowMultiple, power, replyLength, close }}
+        />
       )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}

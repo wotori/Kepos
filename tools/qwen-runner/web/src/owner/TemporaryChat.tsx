@@ -1,3 +1,4 @@
+import { Voice } from './Voice'
 import { useFollowStream } from '../components/useFollowStream'
 import { Usage, LiveUsage } from '../components/Energy'
 import type { PowerMode, Energy } from '../state/energy'
@@ -11,6 +12,7 @@ import { Answer } from '../state/answer'
 import './temporary.css'
 
 type Props = {
+  voice?: boolean
   request: ReturnType<typeof ownerApi>['temporary']
   model: string
   allowMultiple: boolean
@@ -20,7 +22,7 @@ type Props = {
 }
 type Turn = { energy?: Energy; question: string; answer: string }
 
-export function TemporaryChat({ request, model, allowMultiple, power, replyLength, close }: Props) {
+export function TemporaryChat({ voice, request, model, allowMultiple, power, replyLength, close }: Props) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, show] = useState<{ question: string; live: Answer }>()
   const [draft, change] = useState('')
@@ -37,8 +39,8 @@ export function TemporaryChat({ request, model, allowMultiple, power, replyLengt
   useLayoutEffect(() => {
     if (pending) log.current!.scrollTop = log.current!.scrollHeight
   }, [pending])
-  async function send() {
-    const question = draft.trim()
+  async function send(value = draft) {
+    const question = value.trim()
     if (!model || !question || task.current) return
     const controller = (task.current = new AbortController())
     const live = new Answer()
@@ -93,6 +95,9 @@ export function TemporaryChat({ request, model, allowMultiple, power, replyLengt
       </Visuals.Provider>
       <p role="status">{notice}</p>
       <div className="temporary-input">
+        {voice && model && !pending && !draft && (
+          <Voice result={(text, submit) => (submit ? void send(text) : change(text))} />
+        )}
         <textarea
           aria-label="Временное сообщение"
           data-focus

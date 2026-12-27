@@ -1,0 +1,93 @@
+#box:has(.voice-mic) {
+  position: relative;
+}
+#box:has(.voice-mic) textarea {
+  padding-right: 48px;
+}
+button.voice-mic {
+  color: var(--ink);
+  height: 44px;
+  width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--soft);
+  background: var(--card);
+}
+#box .voice-mic {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+}
+.temporary-input .voice-mic {
+  order: 1;
+}
+.temporary-input > button.primary {
+  order: 2;
+}
+.voice-active {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 54px;
+  width: 100%;
+  font-size: 14px;
+}
+.voice-active span,
+.voice-time {
+  flex: 1 1 auto;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.voice-time {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-left: 6px;
+}
+.voice-time i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #df7069;
+  transition: transform 0.1s;
+}
+.voice-active button {
+  padding: 9px 10px;
+  min-height: 40px;
+}
+.voice-active .voice-cancel {
+  padding: 0;
+  min-width: 40px;
+  font-size: 22px;
+  border: none;
+  background: none;
+  color: var(--dim);
+}
+.voice-error {
+  font-size: 13px;
+  color: var(--dim);
+  margin: 0 44px 8px 0;
+}
+.temporary-input:has(.voice-error) {
+  flex-wrap: wrap;
+}
+.temporary-input .voice-error {
+  width: 100%;
+  margin: 0;
+}
+#box:has(.voice-active) > :is(textarea, #bar),
+.temporary-input:has(.voice-active) > :not(.voice-active) {
+  display: none;
+}
+@media (max-width: 540px) {
+  .voice-time {
+    flex-basis: 100%;
+  }
+  .voice-active .voice-cancel {
+    margin-left: auto;
+  }
+}

@@ -1,0 +1,245 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ekzaTransport } from '../api/access'
+import processor from './voice-worklet.js?worker&url'
+import './voice.css'
+
+export function useVoiceSupport() {
+  const [available, set] = useState(false)
+  useEffect(() => {
+    const host = ekzaTransport()
+    if (!host) return
+    const control = new AbortController()
+    void host
+      .request('/voice/status', {}, control.signal)
+      .then(async (response) => {
+        if (response.ok && (await response.json()).available === true && !control.signal.aborted) set(true)
+      })
+      .catch(() => {}) // Older workers have no voice endpoint.
+    return () => control.abort()
+  }, [])
+  return available
+}
+
+function encode(clip: Int16Array) {
+  const bytes = new Uint8Array(clip.buffer)
+  let raw = ''
+  for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
+  return btoa(raw)
+}
+
+type Action = 'send' | 'review'
+type Recording = {
+  control: AbortController
+  context: AudioContext
+  stream?: MediaStream
+  node?: AudioWorkletNode
+  timer?: number
+  action?: Action
+}
+function release(current: Recording) {
+  clearTimeout(current.timer)
+  current.stream?.getTracks().forEach((track) => track.stop())
+  current.node?.port.close()
+  current.node?.disconnect()
+  if (current.context.state !== 'closed') void current.context.close().catch(() => {})
+}
+
+export function Voice({ result }: { result: (text: string, send: boolean) => void }) {
+  const current = useRef<Recording | null>(null)
+  const [phase, set] = useState<'idle' | 'asking' | 'recording' | 'recognizing'>('idle')
+  const [seconds, time] = useState(0)
+  const [level, meter] = useState(0)
+  const [error, warn] = useState('')
+  function cancel(message = '') {
+    const active = current.current
+    if (active) {
+      current.current = null
+      active.control.abort()
+      release(active)
+    }
+    set('idle')
+    warn(message)
+  }
+  useLayoutEffect(() => {
+    const interrupt = () => {
+      if (current.current) cancel('Запись отменена. Ничего не отправлено.')
+    }
+    const visibility = () => {
+      if (document.hidden) interrupt()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && current.current) {
+        e.stopPropagation()
+        e.preventDefault()
+        cancel()
+      }
+    }
+    window.addEventListener('pagehide', interrupt)
+    window.addEventListener('keydown', key, true)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('pagehide', interrupt)
+      window.removeEventListener('keydown', key, true)
+      document.removeEventListener('visibilitychange', visibility)
+      const active = current.current
+      current.current = null
+      if (active) {
+        active.control.abort()
+        release(active)
+      }
+    }
+  }, [])
+  async function recognize(active: Recording, clip: Int16Array) {
+    if (current.current !== active) return
+    release(active)
+    if (clip.length < 8000) return cancel('Слишком короткая запись. Повторите ещё раз.')
+    set('recognizing')
+    active.timer = window.setTimeout(() => cancel('Whisper не ответил вовремя.'), 190000)
+    try {
+      const response = await ekzaTransport()!.request('/voice', { pcm: encode(clip) }, active.control.signal)
+      if (current.current !== active) return
+      if (response.status === 422) return cancel('Не удалось разобрать речь. Попробуйте ещё раз.')
+      if (response.status === 429) return cancel('Whisper занят. Попробуйте чуть позже.')
+      if (!response.ok) throw Error()
+      const text = (await response.json()).text
+      if (current.current !== active) return
+      if (typeof text !== 'string' || !text.trim() || text.length > 8000) throw Error()
+      clearTimeout(active.timer)
+      current.current = null
+      set('idle')
+      // The time limit always returns a draft. Only an explicit send submits it.
+      result(text.trim(), active.action === 'send')
+    } catch {
+      if (current.current === active) cancel('Ошибка распознавания. Проверьте подключение к компьютеру.')
+    }
+  }
+  async function start() {
+    if (current.current) return
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode)
+      return warn('Запись недоступна в этом браузере.')
+    warn('')
+    time(0)
+    meter(0)
+    set('asking')
+    let active: Recording | undefined
+    try {
+      const context = new AudioContext()
+      const rec: Recording = { control: new AbortController(), context }
+      active = current.current = rec
+      const ready = context.resume().then(
+        () => true,
+        () => false,
+      )
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true },
+      })
+      if (current.current !== rec) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      rec.stream = stream
+      stream.getAudioTracks()[0].onended = () => {
+        if (current.current === rec) cancel('Микрофон отключён.')
+      }
+      rec.timer = window.setTimeout(() => {
+        if (current.current === rec) cancel('Не удалось запустить запись.')
+      }, 12000)
+      if (!(await ready)) throw Error()
+      if (current.current !== rec) return
+      await context.audioWorklet.addModule(processor)
+      if (current.current !== rec) return
+      const node = (rec.node = new AudioWorkletNode(context, 'kepos-voice', {
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      }))
+      node.onprocessorerror = () => {
+        if (current.current === rec) cancel('Не удалось записать звук.')
+      }
+      node.port.onmessage = ({ data }) => {
+        if (current.current !== rec) return
+        if (data.clip) return void recognize(rec, data.clip)
+        time(data.seconds)
+        meter(Math.min(1, Math.sqrt(data.peak) * 2))
+      }
+      context.createMediaStreamSource(stream).connect(node)
+      node.connect(context.destination) // Worklet outputs silence.
+      clearTimeout(rec.timer)
+      set('recording')
+      rec.timer = window.setTimeout(() => {
+        if (current.current === rec) cancel('Запись прервана.')
+      }, 95000)
+    } catch (e) {
+      if (!active || current.current === active)
+        cancel(
+          e instanceof DOMException && e.name === 'NotAllowedError'
+            ? 'Разрешите доступ к микрофону в браузере.'
+            : 'Не удалось включить микрофон.',
+        )
+    }
+  }
+  function finish(action: Action) {
+    const rec = current.current
+    if (!rec?.node || rec.action) return
+    rec.action = action
+    rec.node.port.postMessage('finish')
+  }
+  if (phase === 'idle')
+    return (
+      <>
+        {error && (
+          <div className="voice-error" role="alert">
+            {error}
+          </div>
+        )}
+        <button
+          className="voice-mic"
+          type="button"
+          onClick={() => void start()}
+          aria-label="Записать голосовое сообщение"
+          title="Записать голосовое сообщение"
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <rect x="9" y="2" width="6" height="13" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6" />
+          </svg>
+        </button>
+      </>
+    )
+  return (
+    <div className="voice-active">
+      {phase === 'recording' ? (
+        <>
+          <div className="voice-time">
+            <i style={{ transform: 'scale(' + (1 + level) + ')' }} />
+            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} / 1:30
+          </div>
+          <button type="button" onClick={() => finish('review')}>
+            В черновик
+          </button>
+          <button type="button" className="primary" onClick={() => finish('send')}>
+            Отправить
+          </button>
+        </>
+      ) : (
+        <span role="status">{phase === 'asking' ? 'Подключаю микрофон…' : 'Whisper распознаёт речь…'}</span>
+      )}
+      <button
+        type="button"
+        className="voice-cancel"
+        aria-label="Отменить голосовое сообщение"
+        onClick={() => cancel()}
+      >
+        ×
+      </button>
+    </div>
+  )
+}

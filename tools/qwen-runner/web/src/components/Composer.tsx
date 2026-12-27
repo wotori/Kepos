@@ -12,6 +12,7 @@ type Props = ReplyProps & {
   stop: () => void
   notice: string
   children?: ReactNode
+  voice?: ReactNode
   queued?: boolean
   enqueue?: boolean
   label?: string
@@ -34,6 +35,7 @@ export function Composer({
   disabled,
   focus,
   children,
+  voice,
   queued,
   enqueue,
 }: Props) {
@@ -59,6 +61,7 @@ export function Composer({
           {notice}
         </div>
         <div id="box">
+          {voice}
           <textarea
             ref={input}
             id="input"
