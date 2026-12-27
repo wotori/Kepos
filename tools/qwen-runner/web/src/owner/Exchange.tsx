@@ -4,11 +4,12 @@ import type { Anchor } from '../api/owner'
 import type { Pending } from '../state/threads'
 import { CopyAnswer } from '../components/CopyAnswer'
 import { CopyLink } from './Bookmarks'
+import { Thinking } from './Thinking'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
 
-type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions }
-function Message({ turn, index, actions, side, insights }: Props & { side: Anchor['side'] }) {
+type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions; trace?: Pending['trace'] }
+function Message({ turn, index, actions, side, insights, trace }: Props & { side: Anchor['side'] }) {
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
   const stars = insights?.filter((n) => n.side === side)
@@ -67,6 +68,7 @@ function Message({ turn, index, actions, side, insights }: Props & { side: Ancho
             <Markdown text={turn.answer} />
           )}
         </div>
+        {!user && <Thinking stream={turn.stream} trace={trace ?? turn.trace} />}
         {!user && (turn.stream ? <LiveUsage stream={turn.stream} /> : <Usage data={turn.energy} />)}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>

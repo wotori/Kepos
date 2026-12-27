@@ -82,6 +82,14 @@ On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .
 
 No arbitrary shell commands or package installations are available. Temporary, guest, remote and static web sessions have no local file tools. See the [action workflow](tools/qwen-runner/web/README.md#local-file-actions).
 
+### Follow a local reply
+
+Click **Thinking…** just above the timer to read a compatible local model’s separate reasoning stream. It becomes **Размышления модели** once the answer starts. The control appears only when the model provides text. **Настройки → Агент → Размышления модели** is enabled by default for ordinary local chats with a budget of at least 1,024 tokens. Reasoning shares that budget and can delay the answer. Switch it off for faster replies. Collapsing the panel only hides the text.
+
+For file tasks, expand **Ход работы** to see the current step and a live count of generated characters per draft, including JSON formatting. When reasoning is enabled and the budget allows, the model can provide a short plan for creation and edits. Open the file itself to inspect the code.
+
+The tab retains the latest 64 sets of details across navigation until reload. Chat history, tree exports, future prompts and **Copy answer** use the answer alone.
+
 ## Kepos on a Linux desktop
 
 Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Repeat `make kepos` or press Enter in the original terminal to open another tab on the same server. Use Ctrl+C in the original terminal before switching launch profiles or updating the running version. The owner session key stays out of terminal output.

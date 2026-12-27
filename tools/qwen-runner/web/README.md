@@ -16,6 +16,14 @@ Only a permanent local owner conversation has a [workspace](../kepos/workspace.m
 
 The optional `agent` field on local owner requests contains a [validated snapshot](../kepos/strategy-settings.mjs) such as `{"strategy":"repair","maxRepairs":1,"checkSeconds":2}`. The owner keeps it in browser storage under `kepos.agent.v1`. Each queued job retains its own snapshot. `chat` skips automatic tools, `once` stops on the first error, and `repair` allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
 
+## Live generation details
+
+The local owner UI adds `thinking: true` to the `agent` snapshot by default. Older three-field preferences retain their strategy and limits. Requests without an explicit true value keep their previous behavior. The server skips thinking for budgets below 1,024 tokens. It keeps internal generators, temporary chats, guests and remote sessions separate.
+
+- For ordinary replies the [local adapter](../local.mjs) forwards an available Ollama `message.thinking` or llama.cpp `delta.reasoning_content` as NDJSON `{thinking}` events. It never interprets Markdown or tags inside `content` as metadata. The server limits the side stream to 16,384 UTF-16 code units and marks truncation with `truncated: true`.
+- For file creation and edits, the question-only router can add a short `{plan}` label before opening a file. This is display text. Only the validated tool choice controls execution. Drafts publish throttled `{characters}` counts under the current `{stage}`. A new attempt starts a new counter. No file body or repair prompt is streamed.
+- [Answer](src/state/answer.ts) publishes immutable detail snapshots independently of answer Markdown. [Threads](src/state/threads.ts) caches up to 64 recent traces in tab memory, keyed by conversation and turn. They never enter the serialized conversation, clipboard action or future context.
+
 ## Optional AirLLM host
 
 The [CPU launcher](../../air-runner/README.md) serves the same static site on

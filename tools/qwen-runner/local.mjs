@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {basename} from 'node:path'
 import {measured} from './kepos/power.mjs'
 import {defaultChatTokens} from './kepos/prompt.mjs'
+import {minThinkingTokens} from './kepos/strategy-settings.mjs'
 export {defaultChatTokens}
 
 // The server endpoints are fixed. No URL, command or credential comes from a prompt.
@@ -60,11 +61,13 @@ export async function ollamaCompletion(body,features,timeout) {
 export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter,schema) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
+  const thinking=!schema&&maxTokens>=minThinkingTokens?meter?.thinking:undefined
   let url,body
   if(isOllama) {
     const model=id.slice(7)
     url=ollama+'/api/chat'
     body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
+    if(thinking&&'think' in body)body.think=true
     if(schema){body.format=schema;body.options.temperature=0}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads
   } else {
@@ -80,21 +83,24 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     }
     if(!Number.isSafeInteger(room)||room<160) throw Error('context')
     url=llama+'/v1/chat/completions'
-    body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:false}}
+    const enable=!!thinking&&room>=minThinkingTokens
+    body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:enable}}
+    if(enable)body.reasoning_format='deepseek'
     if(schema){
       body.response_format={type:'json_schema',json_schema:{name:'kepos_action',strict:true,schema}}
       body.temperature=0
     }
   }
-  const run=()=>completion(url,body,signal,emit,isOllama)
+  const enabled=isOllama?body.think:body.chat_template_kwargs.enable_thinking
+  const run=()=>completion(url,body,signal,emit,isOllama,enabled?thinking:undefined)
   if(meter)return measured(meter.power,meter.report,run)
   await run()
 }
 
-async function completion(url,body,signal,emit,isOllama){
+async function completion(url,body,signal,emit,isOllama,thinking){
   const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!res.ok) throw Error('api_'+res.status)
-  let pending=''
+  let pending='',reasoned=false,answered=false
   for await(const part of res.body.pipeThrough(new TextDecoderStream())) {
     const lines=(pending+part).split('\n')
     pending=lines.pop()
@@ -102,13 +108,26 @@ async function completion(url,body,signal,emit,isOllama){
       if(!isOllama&&!line.startsWith('data:')) continue
       line=line.replace(/^data:\s*/,'').trim()
       if(!line) continue
-      if(line==='[DONE]') return
+      if(line==='[DONE]') {
+        if(reasoned&&!answered)throw Error('thinking_only')
+        return
+      }
       const data=JSON.parse(line)
       if(data.error) throw Error(data.error.message==='Compute error.'?'compute':'generation')
       const choice=data.choices?.[0]
-      const text=isOllama?data.message?.content:choice?.delta?.content
-      if(text) emit(text)
+      const delta=isOllama?data.message:choice?.delta
+      const thought=isOllama?delta?.thinking:delta?.reasoning_content??delta?.reasoning
+      if(thinking&&typeof thought==='string'&&thought){
+        reasoned=true
+        thinking(thought)
+      }
+      const text=delta?.content
+      if(text){
+        if(text.trim())answered=true
+        emit(text)
+      }
       if(data.done||choice?.finish_reason) {
+        if(reasoned&&!answered)throw Error('thinking_only')
         if((data.done_reason||choice?.finish_reason)==='length') emit('\n\n[Достигнут лимит ответа]')
         return isOllama?data.eval_count:data.timings?.predicted_n??data.usage?.completion_tokens
       }

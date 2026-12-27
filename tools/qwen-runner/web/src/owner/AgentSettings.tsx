@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../kepos/strategy-settings.mjs'
+import {
+  agentSettings,
+  checkDurations,
+  defaultAgent,
+  maxRepairs,
+  minThinkingTokens,
+} from '../../../kepos/strategy-settings.mjs'
 import type { AgentSettings } from '../api/owner'
 import './agent-settings.css'
 
@@ -38,9 +44,10 @@ export function agentPreferences() {
 
 export function AgentPanel({ preferences }: { preferences: ReturnType<typeof agentPreferences> }) {
   const [settings, set] = useState(preferences.read)
-  const { strategy, checkSeconds, maxRepairs: retries } = settings
+  const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
   const changed =
     strategy !== defaultAgent.strategy ||
+    thinking !== defaultAgent.thinking ||
     retries !== defaultAgent.maxRepairs ||
     checkSeconds !== defaultAgent.checkSeconds
   useEffect(() => {
@@ -119,6 +126,20 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
           </div>
         </div>
       )}
+      <div>
+        <label className="agent-option">
+          Размышления модели
+          <input
+            type="checkbox"
+            checked={thinking}
+            onChange={(e) => change({ thinking: e.currentTarget.checked })}
+          />
+        </label>
+        <div className="agent-hint">
+          В обычном чате с совместимой моделью при лимите от {minThinkingTokens} токенов. Размышления
+          расходуют часть лимита и могут замедлить ответ. Для файлов всегда видны этапы работы.
+        </div>
+      </div>
       <div className="appearance-actions">
         <span>
           {preferences.temporary

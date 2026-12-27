@@ -3,7 +3,7 @@
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
-import {agentSettings} from './strategy-settings.mjs'
+import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
@@ -12,6 +12,19 @@ import {reflectionLimit,reflectionTokens,reflectionError,reflectionProgress} fro
 import {ideaLimit,ideaTokens} from './ideas.mjs'
 
 const residentId=model=>model?.startsWith('llama:')?'llama':model
+
+// The owner's explicit opt-in is checked after validation. No copy of the
+// side channel enters the completed turn, next prompt or file generator.
+function thoughtStream(emit,signal){
+  let remaining=maxThinkingChars
+  return chunk=>{
+    signal.throwIfAborted()
+    if(remaining<0||typeof chunk!=='string'||!chunk)return
+    const thinking=chunk.slice(0,remaining)
+    remaining-=chunk.length
+    emit(remaining<0?{thinking,truncated:true}:{thinking})
+  }
+}
 
 export function modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
@@ -117,10 +130,11 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
       catch{return {status:400,error:'Не удалось прочитать выбранный файл. Проверьте его имя, размер и доступ в панели «Файл».'}}
     }
     const power=budget(data.power,maxTokens)
+    const preview=data.agent?.thinking===true && (power.limit??Infinity)>=minThinkingTokens
     const emit=openStream()
     const intent=!temporary && files && !file && agent.strategy!=='chat' && candidate(data)
     if(intent){
-      const task=await harness({data,files,intent,messages,generate,signal,emit,power,agent})
+      const task=await harness({data,files,intent,messages,generate,signal,emit,power,agent,preview})
       if(task){
         signal.throwIfAborted()
         let result
@@ -134,13 +148,14 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
         return {streamed:true}
       }
     }
+    const thinking=preview?thoughtStream(emit,signal):undefined
     let text=''
     const result=await generate(model,messages,signal,chunk=>{
       signal.throwIfAborted()
       text+=chunk
       if(text.length>64000)throw Error('context')
       emit({text:chunk})
-    },power.limit,{power,report:meter=>{if(!signal.aborted)emit({meter})}})
+    },power.limit,{power,thinking,report:meter=>{if(!signal.aborted)emit({meter})}})
     if(!text.trim()||signal.aborted)throw Error('aborted')
     if(temporary){
       emit({id:'temporary',energy:result?.energy})

@@ -26,7 +26,16 @@ function fixture(t) {
     durations = [],
     runs = []
   const controller = new AbortController()
-  async function prepare({ question = example, target, choice, agent, answers = [], checks = [] } = {}) {
+  async function prepare({
+    question = example,
+    target,
+    choice,
+    planText,
+    agent,
+    answers = [],
+    checks = [],
+    stream,
+  } = {}) {
     const data = { id: '', branch: 'root', ...target, model: 'llama', question }
     const { messages, finish } = chats.begin(data)
     const intent = candidate(data)
@@ -35,6 +44,7 @@ function fixture(t) {
       data,
       files,
       intent,
+      preview: planText !== undefined,
       agent: agentSettings(agent),
       messages,
       power: { mode: 'standard' },
@@ -46,10 +56,13 @@ function fixture(t) {
         const plan = schema.properties.tool
         const request = prompt.at(-1).content
         queries.push(plan ? request : JSON.parse(request))
-        const result = plan ? { tool: choice ?? intent.operation } : answers.shift()
+        const result = plan ? { tool: choice ?? intent.operation, plan: planText } : answers.shift()
         const raw = typeof result === 'string' ? result : JSON.stringify(result)
-        emit(raw.slice(0, 4))
-        emit(raw.slice(4))
+        if (!plan && stream) stream(raw, emit)
+        else {
+          emit(raw.slice(0, 4))
+          emit(raw.slice(4))
+        }
         return { energy: { mode: 'standard', seconds: 2, samples: 3, tokens: 5 } }
       },
       check: async ({ source, checkSeconds }) => {
@@ -101,6 +114,56 @@ test('a private draft, repair and publication record only a short receipt, then 
   assert.equal(runs.at(-1), 'print(43)')
   assert.match((await send({ target: after, question: 'Покажи файлы этой ветки' })).text, /game-of-life.py/)
   assert.equal(read().length, 4)
+})
+
+test('private generation emits only throttled counts, with a fresh counter on repair', async (t) => {
+  const { send, events } = fixture(t)
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const first = { source: 'print(private_source)' }
+  const fixed = { source: 'print("Привет 🌱")' }
+  await send({
+    answers: [first, fixed],
+    checks: [bad, ok],
+    stream(raw, emit) {
+      emit(raw.slice(0, 4))
+      now += 249
+      emit(raw.slice(4, 10))
+      now++
+      emit(raw.slice(10, 12))
+      emit(raw.slice(12))
+    },
+  })
+  const progress = (draft) => [
+    { characters: 4 },
+    { characters: 12 },
+    { characters: [...JSON.stringify(draft)].length },
+  ]
+  assert.deepEqual(events, [
+    { stage: 'Определяю действие…' },
+    { stage: 'Готовлю файл · ~/game-of-life.py' },
+    ...progress(first),
+    { stage: 'Проверяю запуск · ~/game-of-life.py' },
+    { stage: 'Исправляю · 1 из 1 · ~/game-of-life.py' },
+    ...progress(fixed),
+    { stage: 'Проверяю запуск · ~/game-of-life.py' },
+    { stage: 'Сохраняю · ~/game-of-life.py' },
+  ])
+})
+
+test('the plan is a display-only label and cannot change the selected action or reach future turns', async (t) => {
+  const { send, prepare, events, queries, chats, dir } = fixture(t)
+  const planText = 'Сохраню другой файл.'
+  const saved = await send({ planText, answers: [{ source: 'print(4)' }] })
+  assert.deepEqual(events[1], { plan: planText })
+  assert.ok(events[2].stage.startsWith('Готовлю файл'))
+  assert.equal(queries[1].file, '~/game-of-life.py')
+  assert.ok(!JSON.stringify(queries).includes(planText))
+  assert.equal(readFileSync(join(dir, 'game-of-life.py'), 'utf8'), 'print(4)')
+  assert.ok(!JSON.stringify(chats.edit('/read', { id: saved.id, branch: 'root' })).includes(planText))
+  events.length = 0
+  await prepare({ planText, choice: 'chat' })
+  assert.deepEqual(events, [{ stage: 'Определяю действие…' }, { stage: '' }])
 })
 
 test('second failure stops without leaking code or overwriting the last good version', async (t) => {
@@ -172,8 +235,19 @@ test('stale turn guard and cancellation both precede publication', async (t) => 
 })
 
 test('an exhausted budget stops before retrying a truncated file', async (t) => {
-  const { send, runs, queries, dir } = fixture(t)
-  const receipt = await send({ answers: ['{"source":"partial\n\n[Достигнут лимит ответа]'] })
+  const { send, runs, queries, dir, events } = fixture(t)
+  const partial = '{"source":"partial'
+  const receipt = await send({
+    answers: [partial],
+    stream(raw, emit) {
+      emit(raw)
+      emit('\n\n[Достигнут лимит ответа]')
+    },
+  })
+  assert.deepEqual(
+    events.filter((e) => 'characters' in e),
+    [{ characters: partial.length }],
+  )
   assert.match(receipt.text, /Не хватило токенов/)
   assert.equal(queries.length, 2)
   assert.deepEqual(runs, [])
@@ -267,6 +341,7 @@ test('untrusted agent settings are rejected before inference; chat never enters 
     { ...defaultAgent, strategy: 'constructor' },
     { ...defaultAgent, command: 'anything' },
     { ...defaultAgent, checkSeconds: 4 },
+    { ...defaultAgent, thinking: 'true' },
     ...[0, -1, 6, 1.2, '1', Infinity].map((maxRepairs) => ({ ...defaultAgent, maxRepairs })),
   ]) {
     await assert.rejects(start(agent), /agent/)

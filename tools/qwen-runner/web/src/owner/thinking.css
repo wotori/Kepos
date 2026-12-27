@@ -1,0 +1,76 @@
+.thinking {
+  margin-top: 10px;
+  color: var(--dim);
+  font: 11.5px/1.55 var(--mono);
+}
+.reading .thinking {
+  display: none;
+}
+.thinking + .answer-energy {
+  margin-top: 0;
+}
+.thinking summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 28px;
+  gap: 5px;
+  margin: 0;
+  padding: 3px 4px;
+  list-style: none;
+  font: inherit;
+  user-select: none;
+}
+.thinking summary::-webkit-details-marker {
+  display: none;
+}
+.thinking summary svg {
+  flex: none;
+}
+.thinking[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.thinking[open] summary {
+  color: var(--ink);
+}
+.thinking[data-live='true'] summary svg:first-child,
+.thinking summary:hover {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thinking[data-live='true'] summary svg:first-child {
+    animation: stream-pulse 1s ease-in-out infinite alternate;
+  }
+}
+.thinking-body {
+  max-height: min(16rem, 32dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--soft) transparent;
+  margin: 3px 0 6px 10px;
+  padding: 0 10px 0 13px;
+  border-left: 1px solid var(--soft);
+  color: var(--ink);
+}
+.thinking-source,
+.thinking-body li::marker,
+.thinking-body li span {
+  color: var(--dim);
+}
+.thinking-body ol {
+  margin: 4px 0 0;
+  padding-left: 2.7em;
+  list-style: decimal-leading-zero;
+}
+.thinking-body li span {
+  white-space: nowrap;
+}
+.thinking-body .thinking-source:not(:first-child) {
+  margin-top: 10px;
+}
+.thinking-text {
+  white-space: pre-wrap;
+  font: 13px/1.6 var(--reader-font, system-ui);
+}

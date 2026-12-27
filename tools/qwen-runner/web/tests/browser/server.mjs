@@ -97,7 +97,12 @@ export async function start(personal = false) {
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
     if (schema?.properties.tool) {
-      emit(JSON.stringify({ tool: schema.properties.tool.enum.find((name) => name !== 'chat') }))
+      emit(
+        JSON.stringify({
+          tool: schema.properties.tool.enum.find((name) => name !== 'chat'),
+          plan: schema.properties.plan ? 'Соберу поле из ячеек и добавлю смену поколений.' : undefined,
+        }),
+      )
       return
     }
     if (schema?.properties.source) {
@@ -136,7 +141,14 @@ export async function start(personal = false) {
     }
     if (request === 'Поток' || request.endsWith('\n\nПоток')) {
       return new Promise((resolve) => {
-        stream = { emit, finish: () => resolve(undefined) }
+        stream = {
+          emit,
+          think(text) {
+            metrics?.thinking?.(text)
+            metrics?.report({ mode: metrics.power.mode, seconds: 1, samples: 0 })
+          },
+          finish: () => resolve(undefined),
+        }
         signal.addEventListener('abort', stream.finish, { once: true })
       })
     }
@@ -180,6 +192,9 @@ export async function start(personal = false) {
     ideas,
     releases,
     url: personal ? local : app.url(),
+    think(text) {
+      stream.think(text)
+    },
     chunk(text) {
       stream.emit(text)
     },

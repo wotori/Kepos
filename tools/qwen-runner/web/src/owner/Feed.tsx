@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { Anchor, Conversation, Note } from '../api/owner'
-import type { Pending } from '../state/threads'
+import type { Pending, Threads } from '../state/threads'
 import type { Actions } from './Editor'
 import { feedSections } from './feedSections'
 import { BranchDivider } from './BranchDivider'
@@ -26,11 +26,17 @@ export type Navigation = {
   goTo: (id: string, side?: Anchor['side']) => void
   jump: (anchor: Anchor) => void
 }
-type Props = { chat: Conversation; pending?: Pending; actions: Actions; ref: Ref<Navigation> }
+type Props = {
+  chat: Conversation
+  pending?: Pending
+  actions: Actions
+  ref: Ref<Navigation>
+  traceFor?: Threads['traceFor']
+}
 
 // Keep the question map complete. Only mount a page of expensive answers
 // until the reader requests adjacent history or jumps to another question.
-export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
+export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }: Props) {
   const turns = useMemo(() => (pending ? [...chat.turns, pending] : chat.turns), [chat.turns, pending])
   const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns])
   const insights = useMemo(() => {
@@ -248,6 +254,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
                     key={first + i}
                     insights={insights.get(turn.id)}
                     turn={turn}
+                    trace={traceFor?.(chat.id, turn.id)}
                     index={first + i}
                     actions={actions}
                   />

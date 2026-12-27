@@ -73,13 +73,22 @@ export async function readAnswer(
   response: Response,
   onChunk: (text: string) => void,
   onMeter?: (meter: Energy) => void,
-  onStage?: (stage: string) => void,
+  progress?: {
+    stage: (label: string) => void
+    characters: (count: number) => void
+    plan: (text: string) => void
+    think: (chunk: string, truncated: boolean) => void
+  },
 ) {
   let answer = '',
     saved: Receipt | undefined
   for await (const event of readEvents(response)) {
     if (event.error) throw Error(event.error)
-    if (typeof event.stage === 'string') onStage?.(event.stage)
+    if (typeof event.stage === 'string') progress?.stage(event.stage)
+    if (typeof event.plan === 'string') progress?.plan(event.plan)
+    if (Number.isSafeInteger(event.characters) && event.characters >= 0)
+      progress?.characters(event.characters)
+    if (typeof event.thinking === 'string') progress?.think(event.thinking, event.truncated === true)
     if (event.meter) onMeter?.(event.meter)
     if (typeof event.id === 'string') saved = event
     if (typeof event.text === 'string') {

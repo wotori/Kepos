@@ -18,13 +18,13 @@ import type {
 } from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
 import type { MapView } from './graph'
-import { Answer } from './answer'
+import { Answer, type Trace } from './answer'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
 const key = ({ id, branch }: Target) => id + '/' + branch
 type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
-export type Pending = Turn & { stream?: Answer }
+export type Pending = Turn & { stream?: Answer; trace?: Trace }
 export type ThreadState = {
   chats: Summary[]
   projects: Project[]
@@ -83,6 +83,15 @@ export class Threads {
   }
   private listeners = new Set<() => void>()
   readonly mapViews = new Map<string, MapView>()
+  // Per tab, outside the conversation data. Keep recent traces across navigation
+  // and discard them when their source branch disappears.
+  private traces = new Map<string, { source: string; trace: Trace }>()
+  traceFor = (id: string, turn: string) => this.traces.get(id + '/' + turn)?.trace
+  private remember(saved: Saved, branch: string, trace?: Trace) {
+    if (!trace) return
+    this.traces.set(saved.id + '/' + saved.turn, { source: key({ id: saved.id, branch }), trace })
+    if (this.traces.size > 64) this.traces.delete(this.traces.keys().next().value!)
+  }
   private inactive = new Map<string, Local>()
   private newDrafts = new Map<string, string>()
   private jobs: Job[] = []
@@ -197,6 +206,7 @@ export class Threads {
       }
       for (const id of this.mapViews.keys()) if (!keys.has(id + '/root')) this.mapViews.delete(id)
       for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.inactive.delete(draft)
+      for (const [id, entry] of this.traces) if (!keys.has(entry.source)) this.traces.delete(id)
       const active = this.state.chat
       if (!this.jobs.length && active.id && !keys.has(key(active))) {
         this.fresh()
@@ -531,9 +541,10 @@ export class Threads {
         draft: draft.trim() === question ? '' : draft,
         notice: '',
       })
-      const result = await readAnswer(response, stream.append, stream.meter, stream.stage)
+      const result = await readAnswer(response, stream.append, stream.meter, stream)
       if (!result.saved.turn) throw Error('Ответ прерван.')
       saved = { id: result.saved.id, turn: result.saved.turn }
+      this.remember(saved, target.branch, stream.trace())
       const { chat } = this.state
       const turn: Turn = {
         question,
@@ -576,7 +587,13 @@ export class Threads {
         notice: signal.aborted ? 'Генерация остановлена.' : describe(error),
         draft: local?.draft || question,
         pending: pending
-          ? { ...pending, id: 'unsaved', stream: undefined, answer: stream.snapshot() + ' [не сохранено]' }
+          ? {
+              ...pending,
+              id: 'unsaved',
+              stream: undefined,
+              trace: stream.trace(),
+              answer: (stream.snapshot() || 'Ответ не получен.') + ' [не сохранено]',
+            }
           : undefined,
       })
       if (key(this.state.chat) === key(target)) this.onFailure(error)

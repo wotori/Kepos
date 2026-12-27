@@ -325,7 +325,14 @@ function Kepos({ credential }: { credential: string }) {
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
           <WriteCode.Provider value={localFiles && !busy && chat.id && !pending ? writeCode : undefined}>
-            <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+            <Feed
+              key={revision}
+              ref={navigation}
+              chat={chat}
+              pending={pending}
+              actions={actions}
+              traceFor={threads.traceFor}
+            />
           </WriteCode.Provider>
         </BookmarkContext.Provider>
         <Composer

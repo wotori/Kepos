@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.0 — 2026-12-28
+
+- Expand **Thinking…** above the response timer to read the separate reasoning stream from a compatible local model. **Настройки → Агент → Размышления модели** controls the feature. It starts enabled for ordinary local chats with a generation budget of at least 1,024 tokens.
+- File tasks show **Ход работы** with live stages and a character count for each draft. When enabled, the model can also supply a short plan before creating or editing a file. The private draft stays out of the chat.
+- Recent details stay available while navigating within the tab. Reloading clears them. History, exports, prompts and the answer copy button use only the final answer.
+
 ## 0.83.0 — 2026-12-28
 
 - Mark a quote, note or reply as a private insight. The notebook shows when you marked it. A gold dot on the question rail jumps to the quote and cycles through multiple insights in the same exchange.
