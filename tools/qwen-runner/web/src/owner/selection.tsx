@@ -10,7 +10,16 @@ export function contentFor(feed: HTMLElement, { at, side }: Anchor) {
 export function anchorRange(host: HTMLElement, { start, quote }: Anchor) {
   const text = host.textContent
   if (!text.startsWith(quote, start)) start = text.indexOf(quote)
-  if (start < 0) return
+  // Model citations refer to the saved Markdown; the feed shows rendered text.
+  if (start < 0) {
+    quote = quote
+      .replace(/(\*\*|__|`{1,3})/g, '')
+      .replace(/^#{1,6}\s+/gm, '')
+      .trim()
+    if (!quote) return
+    start = text.indexOf(quote)
+    if (start < 0) return
+  }
   const end = start + quote.length
   const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
@@ -49,7 +58,7 @@ function readSelection(feed: HTMLElement) {
     trimmed: quote,
     style: {
       top: Math.max(5, Math.min(innerHeight - 52, rect.top > 60 ? rect.top - 52 : rect.bottom + 6)),
-      left: Math.min(innerWidth - 205, Math.max(5, rect.left + rect.width / 2 - 100)),
+      left: Math.min(innerWidth - 298, Math.max(5, rect.left + rect.width / 2 - 100)),
     },
   }
 }
@@ -100,6 +109,13 @@ export function SelectionMenu({
   }
   return (
     <div id="selection" style={selection.style} onMouseDown={(event) => event.preventDefault()}>
+      <button
+        id="remember"
+        title="Сохранить мысль на карте и в заметках"
+        onClick={() => apply(actions.remember)}
+      >
+        ◦ Мысль
+      </button>
       <button id="annotate" onClick={() => apply(actions.annotate)}>
         ＋ Заметка
       </button>

@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, useLayoutEffect } from 'react'
 import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
-import { byParent } from '../state/tree'
+import { navigationTree } from './BranchBar'
 import type { Actions } from './Editor'
 
 type TreeProps = {
@@ -14,20 +14,19 @@ type TreeProps = {
 const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreeProps) {
   const [collapsed, set] = useState(new Set<string>())
   const { id, branches, label } = summary
-  const children = useMemo(() => byParent(branches), [branches])
+  const { children, byId } = useMemo(() => navigationTree(branches), [branches])
   useLayoutEffect(() => {
     if (!active || active === 'root') return
-    const parents = new Map(branches.map((b) => [b.id, b.parent]))
     set((old) => {
       const next = new Set(old)
-      let current = parents.get(active)
-      for (let i = 0; current && i <= branches.length; i++) {
+      let current = byId.get(active)?.parent
+      for (let i = 0; current && i <= byId.size; i++) {
         next.delete(current)
-        current = parents.get(current)
+        current = byId.get(current)?.parent
       }
       return next.size === old.size ? old : next
     })
-  }, [active, branches])
+  }, [active, byId])
   function toggle(branch: string) {
     set((old) => {
       const next = new Set(old)

@@ -167,3 +167,66 @@
 .tree-view > svg:focus:not(:focus-visible) {
   outline: none;
 }
+
+.tree-segment {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 15px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.tree-idea {
+  color: var(--dim);
+  cursor: pointer;
+}
+.idea-stalk {
+  stroke: currentColor;
+  stroke-width: 0.9;
+  fill: none;
+}
+.idea-target {
+  r: clamp(3px, calc(var(--tree-gap) * 0.34), 11px);
+}
+.idea-dot {
+  fill: var(--bg);
+  stroke: currentColor;
+  stroke-width: 1.25;
+  pointer-events: none;
+}
+.tree-idea[data-kind='note'] {
+  color: var(--accent);
+}
+.tree-idea[data-kind='note'] .idea-dot {
+  fill: currentColor;
+}
+.tree-idea:hover,
+.tree-idea[aria-pressed='true'] {
+  color: var(--accent);
+}
+.tree-idea:hover .idea-dot,
+.tree-idea[aria-pressed='true'] .idea-dot {
+  r: 5px;
+  stroke-width: 2;
+}
+.tree-idea text {
+  display: none;
+  font: 11px var(--mono);
+  fill: currentColor;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+[data-dense] .tree-idea:not([data-active]) {
+  display: none;
+}
+[data-detail] .tree-idea text[data-fits],
+.tree-idea[data-active] text[data-fits],
+.tree-idea:hover text[data-fits] {
+  display: block;
+}
+@media (pointer: coarse) {
+  .idea-target {
+    r: clamp(4px, calc(var(--tree-gap) * 0.34), 16px);
+  }
+}

@@ -2,7 +2,36 @@ import type { Step } from './graph'
 
 export type Point3 = [number, number, number]
 export type Spline = [Point3, Point3, Point3, Point3]
-export type Shoot = { step: Step; stem: Spline; leaf: Point3 }
+export type Shoot = { step: Step; stem: Spline; leaf: Point3; petioles: Spline[] }
+
+// Sample the actual cubic, including the bend at the start of a fork. A
+// thought belongs to the interval ending at its own question. Adding one
+// never changes the branch topology or moves an existing question.
+function unfold(step: Step, stem: Spline, reach: number): Spline[] {
+  if (step.empty || !step.ideas?.length) return []
+  const count = step.ideas.length
+  const [a, b, c, d] = stem
+  const rise = d[1] - a[1]
+  return step.ideas.map((_, index): Spline => {
+    const t = 0.13 + (0.74 * (index + 0.5)) / count
+    const u = 1 - t
+    const sample = (k: number) => u ** 3 * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t ** 3 * d[k]
+    const root: Point3 = [sample(0), sample(1), sample(2)]
+    const phase = step.depth * 2.4 + step.lane * 1.7 + index * 1.3
+    const sign = (step.depth + step.lane + index) % 2 === 0 ? 1 : -1
+    const length = reach * (0.87 + 0.13 * Math.cos(phase))
+    const dx = sign * length
+    const dz = length * 0.56 * Math.sin(phase + 0.6)
+    const lift = Math.min(rise * 0.18, length * 0.48)
+    const [x, y, z] = root
+    return [
+      root,
+      [x + dx * 0.38, y + lift * 0.08, z + dz * 0.33],
+      [x + dx * 0.81, y + lift * 0.34, z + dz * 0.78],
+      [x + dx, y + lift, z + dz],
+    ]
+  })
+}
 
 // The graph assigns a lane only on explicit forks. Spread the primary forks
 // across both sides of the trunk, keeping nested lanes with their parent.
@@ -26,7 +55,9 @@ export function growTree(nodes: Map<string, Step>) {
   const shoots = new Map<string, Shoot>()
   if (!steps.length) return shoots
   const { offsets, spacing } = columns(steps, nodes)
-  const rise = Math.min(1.18, 8 / (1 + Math.max(...steps.map((s) => s.depth))))
+  const levels = 1 + Math.max(...steps.map((s) => s.depth))
+  const rise = Math.min(1.18, 8 / levels)
+  const reach = Math.min(spacing * 0.42, 0.8 * Math.sqrt(rise), 0.28 * levels * rise)
   const sway = Math.min(0.44, spacing * 0.2)
   function point(lane: number, y: number, tangent: number): Point3 {
     const side = offsets.get(lane)!
@@ -48,7 +79,7 @@ export function growTree(nodes: Map<string, Step>) {
       ? ([start[0] + (leaf[0] - start[0]) * 0.52, start[1] + rise * 0.18, start[2]] as Point3)
       : point(lane, start[1], rise / 3)
     const stem: Spline = [start, entry, point(lane, y, -rise / 3), leaf]
-    shoots.set(id, { step, stem, leaf })
+    shoots.set(id, { step, stem, leaf, petioles: unfold(step, stem, reach) })
   }
   return shoots
 }

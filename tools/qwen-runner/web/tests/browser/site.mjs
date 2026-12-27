@@ -66,6 +66,10 @@ export async function site() {
       return res.end()
     }
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
+    if (JSON.parse(body).options?.num_predict === 384) {
+      const content = JSON.stringify([{ text: 'Проверка модели', quote: '**Тест** завершён' }])
+      return res.end(JSON.stringify({ message: { content }, done: true }))
+    }
     res.write('{"message":{"content":"**Тест**"}}\n')
     res.end(JSON.stringify({ message: { content: ' завершён\n\n```plot\ncos(x)\n```' }, done: true }))
   })

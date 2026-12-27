@@ -1,9 +1,12 @@
 import { transport } from './transport'
 export type Target = { id: string; branch: string }
-export type Turn = Target & { question: string; answer: string; model: string }
+export type Idea = { text: string; quote: string; start: number }
+export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
+export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model' }
+export type Turn = Target & { question: string; answer: string; model: string; ideas?: Idea[] }
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }
-export type Branch = { id: string; parent: string; title: string; originalTitle?: string }
+export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
 export type Summary = { id: string; label: string; branches: Branch[] }
 export type Conversation = Target & {
   turns: Turn[]
@@ -13,8 +16,14 @@ export type Conversation = Target & {
 }
 export type GraphData = {
   title: string
-  turns: (Target & { question: string; preview: string; notes: number })[]
-  branches: (Pick<Branch, 'id' | 'title'> & Pick<Anchor, 'at' | 'side' | 'quote'>)[]
+  turns: (Target & {
+    question: string
+    preview: string
+    notes: number
+    ideas?: Thought[]
+    analyzed?: boolean
+  })[]
+  branches: (Pick<Branch, 'id' | 'title'> & Omit<Anchor, 'start'> & { start?: number })[]
 }
 export type Model = { id: string; name: string }
 export type Settings = {
@@ -55,7 +64,7 @@ type Policy = { allowMultiple: boolean }
 export type Routes = {
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[] }]
-  '/graph': [{ id: string }, GraphData]
+  '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
   '/read': [Target, Conversation]
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
@@ -91,6 +100,11 @@ export function ownerApi(token: string, remote = false) {
       ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
     ): Promise<Routes[K][1]> {
       const result = await (await request(path, token, args[0])).json()
+      if (result.error) throw Error(result.error)
+      return result
+    },
+    async ideas(data: IdeaRequest, signal: AbortSignal): Promise<{ ideas: Idea[] }> {
+      const result = await (await request('/ideas', token, data, signal)).json()
       if (result.error) throw Error(result.error)
       return result
     },

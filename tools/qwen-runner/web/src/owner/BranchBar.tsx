@@ -1,39 +1,82 @@
-import { useLayoutEffect, useRef } from 'react'
-import type { Conversation, Target } from '../api/owner'
+import { useLayoutEffect, useMemo, useRef, Fragment, type ReactNode } from 'react'
+import type { Branch, Conversation, Target } from '../api/owner'
+import { byParent } from '../state/tree'
 
 type Props = { chat: Conversation; activity: string[]; open: (target: Target) => void }
 
+// History and breadcrumbs use the same hierarchy. Graph edges and model
+// context still use the branch that actually contains the quoted turn.
+export function navigationTree(branches: Branch[]) {
+  const rows = branches.map((b) => (b.folder ? { ...b, parent: b.folder } : b))
+  return { children: byParent(rows), byId: new Map(rows.map((b) => [b.id, b])) }
+}
+
 export function BranchBar({ chat, activity, open }: Props) {
   const list = useRef<HTMLDivElement>(null)
+  const { children, byId } = useMemo(() => navigationTree(chat.branches), [chat.branches])
   useLayoutEffect(() => {
     const host = list.current
-    const active = host?.querySelector<HTMLElement>('[aria-pressed=true]')
-    if (host && active) host.scrollLeft = active.offsetLeft - (host.clientWidth - active.offsetWidth) / 2
+    if (!host) return
+    const active = host.querySelector<HTMLElement>('[aria-pressed=true]')
+    host.scrollLeft = active ? active.offsetLeft - (host.clientWidth - active.offsetWidth) / 2 : 0
   }, [chat.branch, chat.id])
   if (!chat.branches.length) return null
-  function item(branch: string, title: string) {
-    const position = activity.indexOf(branch)
-    const state = position === 0 ? 'Отвечает' : position > 0 ? 'В очереди' : ''
+
+  const path: Branch[] = []
+  let current = byId.get(chat.branch)
+  while (current && path.length < byId.size) {
+    path.push(current)
+    current = byId.get(current.parent)
+  }
+  function status(branch: string) {
+    const index = activity.indexOf(branch)
+    return index === 0 ? 'Отвечает' : index > 0 ? 'В очереди' : ''
+  }
+  function go(branch: string) {
+    if (branch !== chat.branch) open({ id: chat.id, branch })
+  }
+  function item(branch: string, title: string, prefix?: string) {
+    const state = status(branch)
     return (
       <button
         key={branch}
         type="button"
         title={state ? title + ' · ' + state : title}
         aria-pressed={branch === chat.branch}
-        onClick={() => {
-          if (branch !== chat.branch) open({ id: chat.id, branch })
-        }}
+        onClick={() => go(branch)}
       >
-        {branch !== 'root' && <span aria-hidden>↳</span>}
+        {prefix && <span aria-hidden>{prefix}</span>}
         <span>{title}</span>
         {state && <small>{state}</small>}
       </button>
     )
   }
+  function options(parent: string, depth: number): ReactNode {
+    return children.get(parent)?.map((b) => (
+      <Fragment key={b.id}>
+        <option value={b.id} disabled={b.id === chat.branch}>
+          {'\u00a0\u00a0'.repeat(Math.min(depth, 8)) + (depth ? '↳ ' : '') + b.title}
+          {status(b.id) && ' · ' + status(b.id)}
+        </option>
+        {options(b.id, depth + 1)}
+      </Fragment>
+    ))
+  }
   return (
     <nav className="branch-bar" aria-label="Ветки беседы">
       {item('root', 'Основная беседа')}
-      <div ref={list}>{chat.branches.map((b) => item(b.id, b.title))}</div>
+      <div ref={list}>
+        {path.reverse().map((b) => item(b.id, b.title, '/'))}
+        {children.get(chat.branch)?.map((b) => item(b.id, b.title, '↳'))}
+      </div>
+      {chat.branches.length > 1 && (
+        <select aria-label="Все ветки" value="" onChange={(event) => go(event.target.value)}>
+          <option disabled value="">
+            Ветки
+          </option>
+          {options('root', 0)}
+        </select>
+      )}
     </nav>
   )
 }

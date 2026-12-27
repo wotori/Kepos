@@ -111,6 +111,31 @@ use Shift-drag to pan, pinch or scroll to zoom. The play button repeats growth
 from the root. Select a circle to preview the answer or double-click to open it.
 The map is available in local and personal remote owner sessions.
 
+### Exploring ideas
+
+The path above the input and sidebar place a new fork under the branch open
+when you select an inherited message. The map follows the original turn.
+Deleting a branch removes its nested entries as shown in the sidebar. Older
+files keep their original nesting.
+
+Select text and click **Мысль** to save the quote as a private note.
+Top-level notes appear as solid leaves. Hover along a branch to skim replies,
+click a leaf to pin an idea, or use Shift + Left/Right at the selected turn.
+**К источнику** opens the source message with a highlight when possible.
+**Углубиться** starts a branch using the source quotation. The note body stays
+private. Zoom in for labels or select a question on dense trees.
+
+In the map, **Извлечь тезисы** processes one answer, a branch's own answers,
+or all answers. Click **Начать** to run the selected model. It receives only
+the first 8,000 characters of one saved answer at a time, plus instructions.
+Up to three ideas with matching quotations are kept per answer. A matching
+quote verifies text, not the interpretation. Empty results are cached too.
+Stop or close the map to cancel. Completed answers are skipped on the next run.
+Desktop auto mode is off by default. Opt in for new replies in this tab only.
+It requires the same resident model, yields to foreground work and skips busy
+periods. Extraction is disabled during guest sharing. Static Kepos Web only
+runs manual extraction and loses its in-memory results on reload.
+
 Hover the question rail on the right to preview and click to jump. Streaming does
 not follow the bottom. Use the swatches or the **Тема** menu below the history
 tree to switch between OLED, classic green, graphite and light. The selection

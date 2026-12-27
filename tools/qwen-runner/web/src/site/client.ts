@@ -1,4 +1,6 @@
 import { conversations } from '../../../kepos/conversations.mjs'
+import { ideaLimit, ideaTokens } from '../../../kepos/ideas.mjs'
+import { readAnswer } from '../api/transport'
 import type { Conversation, Model, OwnerApi, Routes, Summary } from '../api/owner'
 import { complete, type Config } from './local'
 
@@ -37,8 +39,10 @@ export function siteClient() {
       switch (path) {
         case '/sessions':
           return { chats: store.list() }
-        case '/graph':
-          return store.graph((data as { id: string }).id)
+        case '/graph': {
+          const graph = data as Routes['/graph'][0]
+          return store.graph(graph.id, graph.withThoughts === true)
+        }
         case '/title':
           return {}
         case '/read':
@@ -50,6 +54,21 @@ export function siteClient() {
         default:
           throw Error('Операция доступна только в настольной версии Kepos.')
       }
+    },
+    async ideas(data, signal) {
+      const { id, turn, model } = data
+      if (data.auto) throw Error('В браузере доступно только ручное извлечение тезисов.')
+      const job = store.ideaRequest(data)
+      if (job.ideas) return { ideas: job.ideas }
+      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
+      const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      const response = await complete(local.config, model, job.messages!, abort, () => ({ id, turn }), {
+        tokens: ideaTokens,
+        characters: ideaLimit,
+      })
+      const { answer } = await readAnswer(response, () => {})
+      abort.throwIfAborted()
+      return job.apply!(answer)
     },
     async send({ model, ...target }, signal) {
       if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')

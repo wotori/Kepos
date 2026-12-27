@@ -1,10 +1,31 @@
-import { useMemo, useState, useRef, useLayoutEffect } from 'react'
-import { ancestry, type MapProps } from '../state/graph'
+import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
+import { ancestry, type MapProps, type Step } from '../state/graph'
 import { growTree } from '../state/growth'
+import type { Position } from './treeCamera'
 import { attachView } from './treeView'
 import './tree.css'
 
-export default function TreeCanvas({ nodes, selected, current, select, visit }: MapProps) {
+type Props = MapProps & {
+  ideaIndex?: number
+  chooseIdea?: (step: Step, index: number) => void
+  preview?: (step?: Step, index?: number) => void
+}
+
+function short(text: string) {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  return clean.length > 23 ? clean.slice(0, 22).trimEnd() + '…' : clean
+}
+
+export default function TreeCanvas({
+  nodes,
+  selected,
+  current,
+  select,
+  visit,
+  preview,
+  chooseIdea,
+  ideaIndex,
+}: Props) {
   const shoots = useMemo(() => [...growTree(nodes).values()], [nodes])
   const path = useMemo(() => ancestry(nodes, selected), [nodes, selected])
   const [hover, setHover] = useState<string>()
@@ -14,21 +35,57 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
   const down = useRef<{ x: number; y: number } | null>(null)
   const index = shoots.findIndex((s) => s.step.id === selected)
   const questions = shoots.filter(({ step }) => !step.empty).length
-  const preview = hover ? nodes.get(hover) : null
+  const active = shoots[index]
+  const hasIdeas = shoots.some((shoot) => shoot.petioles.length > 0)
+  const animated = useRef(false)
+  const position = useRef<Position | undefined>(undefined)
 
   useLayoutEffect(() => {
-    const view = attachView(svg.current!, shoots, setZoom)
+    const view = attachView(svg.current!, shoots, setZoom, position.current)
     controls.current = view
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
+    if (!animated.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
+    animated.current = true
     return () => {
+      position.current = view.position()
       view.dispose()
       controls.current = null
     }
   }, [shoots])
 
+  // The reading pane can also select a thought while the camera is zoomed.
+  useLayoutEffect(() => {
+    if (ideaIndex !== undefined && active.petioles[ideaIndex]) controls.current?.reveal(index, ideaIndex)
+  }, [active, ideaIndex, index])
+  function clear() {
+    setHover(undefined)
+    preview?.()
+  }
+  function interact(step: Step, i?: number) {
+    return {
+      onPointerEnter(e: PointerEvent) {
+        if (e.pointerType !== 'mouse' || e.buttons) return
+        setHover(i === undefined ? step.question : step.ideas?.[i].text)
+        preview?.(step, i)
+      },
+      onPointerLeave: clear,
+      onClick(e: MouseEvent) {
+        if (!down.current && e.detail) return
+        if (i === undefined) select(step.id)
+        else chooseIdea?.(step, i)
+      },
+    }
+  }
+  function moveIdea(direction: number) {
+    const n = active.petioles.length
+    if (!n) return
+    const i = ((ideaIndex ?? (direction === 1 ? -1 : 0)) + direction + n) % n
+    clear()
+    chooseIdea?.(active.step, i)
+  }
   function move(i: number) {
     const next = shoots[i]
     if (!next) return
+    clear()
     select(next.step.id)
     controls.current?.reveal(i)
   }
@@ -39,9 +96,11 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
         ref={svg}
         tabIndex={0}
         role="group"
-        aria-label="Кружок — вопрос, ответвление — созданная вручную ветка. Стрелки переключают вопросы, Enter открывает чат."
+        aria-label="Кружок — вопрос, ответвление — созданная вручную ветка. Стрелки переключают вопросы, Shift и стрелки переключают мысли. Enter открывает чат."
         onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowRight') move(index + 1)
+          if (e.shiftKey && e.key === 'ArrowRight') moveIdea(1)
+          else if (e.shiftKey && e.key === 'ArrowLeft') moveIdea(-1)
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowRight') move(index + 1)
           else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') move(index - 1)
           else if (e.key === 'Enter') visit(shoots[index].step)
           else return
@@ -49,7 +108,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
         }}
         onPointerDownCapture={(e) => {
           down.current = { x: e.clientX, y: e.clientY }
-          setHover(undefined)
+          clear()
         }}
         onPointerMoveCapture={(e) => {
           if (down.current && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 5)
@@ -75,6 +134,36 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
             />
           ))}
         </g>
+        <g className="tree-strokes" aria-hidden="true">
+          {shoots.map(({ step }) => (
+            <path key={step.id} className="tree-segment" data-turn={step.id} {...interact(step)} />
+          ))}
+        </g>
+        <g className="tree-ideas">
+          {shoots.map(({ step }) =>
+            step.ideas?.map((idea, i) => (
+              <g
+                key={step.id + ':' + i}
+                className="tree-idea"
+                data-turn={step.id}
+                data-index={i}
+                data-kind={idea.kind}
+                data-active={step.id === selected || undefined}
+                role="button"
+                aria-label={(idea.kind === 'note' ? 'Заметка · ' : 'Тезис · ') + idea.text}
+                aria-pressed={step.id === selected && ideaIndex === i}
+                {...interact(step, i)}
+              >
+                <path className="idea-stalk" pathLength="1" />
+                <g className="idea-tip">
+                  <circle className="idea-target" r="10" fill="transparent" />
+                  <circle className="idea-dot" r="3.5" />
+                  <text y="4">{short(idea.text)}</text>
+                </g>
+              </g>
+            )),
+          )}
+        </g>
         <g className="tree-leaves">
           {shoots.map(({ step }, i) => (
             <g
@@ -84,13 +173,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
               aria-label={step.empty ? step.title + ' · Ветка без вопросов' : step.question}
               aria-pressed={selected === step.id}
               aria-current={step.id === current ? 'step' : undefined}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse' && !e.buttons) setHover(step.id)
-              }}
-              onPointerLeave={() => setHover(undefined)}
-              onClick={(e) => {
-                if (down.current || !e.detail) select(step.id)
-              }}
+              {...interact(step)}
               onDoubleClick={() => visit(step)}
             >
               <circle className="leaf-target" r="13" fill="transparent" />
@@ -128,7 +211,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
           ›
         </button>
       </div>
-      {preview && <div className="tree-preview">{preview.question}</div>}
+      {hover && <div className="tree-preview">{hover}</div>}
       <div className="tree-actions">
         <button
           title="Показать рост дерева"
@@ -152,7 +235,9 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
           ↺
         </button>
       </div>
-      <span className="tree-hint">Кружок — вопрос · Линия — ветка</span>
+      <span className="tree-hint">
+        {hasIdeas ? 'На линии — вопрос · На листе — мысль' : 'Кружок — вопрос · Линия — ветка'}
+      </span>
     </div>
   )
 }

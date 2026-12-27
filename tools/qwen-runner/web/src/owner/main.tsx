@@ -276,22 +276,9 @@ function Kepos({ credential }: { credential: string }) {
       {panel === 'map' && (
         <Suspense fallback={null}>
           <ConversationMap
-            api={api}
-            chat={chat}
-            current={navigation.current?.current()}
-            close={close}
-            visit={async (step) => {
-              close()
-              if (step.branch !== chat.branch && !(await open({ id: chat.id, branch: step.branch }))) return
-              if (!step.empty) requestAnimationFrame(() => navigation.current?.goTo(step.id))
-            }}
-            fork={(step) => {
-              close()
-              actions.fork(
-                { at: step.id, side: 'question', start: 0, quote: step.question.slice(0, 2000) },
-                { id: chat.id, branch: step.branch },
-              )
-            }}
+            {...{ threads, chat, model, actions, open, navigation, close }}
+            allowMultiple={allowMultiple}
+            autoAvailable
           />
         </Suspense>
       )}

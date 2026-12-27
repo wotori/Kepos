@@ -92,6 +92,20 @@ a table, emphasis or code block. Model text is passed as text nodes. Graphs use 
 bounded expression grammar. Mermaid runs inside an isolated sandbox with a
 separate classic script. The guest sees source for diagrams and plots.
 
+## Branches and ideas
+
+The optional `folder` of a fork records where it was created for breadcrumbs,
+sidebar grouping and subtree removal. `parent` and `at` still locate the
+source turn for context, graph edges and jumps. Old records use `parent` for both.
+
+The owner requests `/graph` with `withThoughts` to include top-level private
+notes and cited ideas. Compact graphs omit both. The authenticated `/ideas`
+operation and static tab client share [ideas.mjs](../kepos/ideas.mjs).
+They read one answer, validate exact quotes and re-read the conversation
+before saving `turn.ideas`. An empty array means processed. No generated
+summaries or note bodies enter chat prompts. The tree attaches separate
+leaf geometry to existing edges without changing question or fork counts.
+
 ## Data and limits
 
 The existing per-conversation JSON stays in

@@ -71,3 +71,31 @@ test('static site connects only on request, isolates tabs and sends no messages 
     app.close()
   }
 })
+
+test('mobile browser builds a cited leaf locally and keeps extraction manual', async ({ page }) => {
+  const app = await site()
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto(app.url)
+    await page.getByLabel('Порт').fill(String(app.model.port))
+    await page.locator('.connect .primary').click()
+    await page.fill('#input', 'Тестовая беседа')
+    await page.press('#input', 'Enter')
+    await expect(page.locator('.answer strong')).toHaveText('Тест')
+    await page.click('#openMap')
+    await page.getByRole('button', { name: 'Дерево 3D' }).click()
+    await page.click('.idea-toggle')
+    await expect(page.locator('.idea-settings input')).toHaveCount(0)
+    await page.locator('.idea-run button').click()
+    await expect(page.locator('.tree-idea')).toHaveCount(1)
+    await page.click('.idea-toggle')
+    await page.locator('.idea-target').click()
+    await expect(page.locator('.idea-quote')).toBeInViewport()
+    await expect(page.locator('.idea-quote')).toHaveText('**Тест** завершён')
+    expect(app.calls).toHaveLength(3)
+    expect(app.requests.every(([method]: string[]) => method === 'GET')).toBe(true)
+  } finally {
+    app.close()
+  }
+})

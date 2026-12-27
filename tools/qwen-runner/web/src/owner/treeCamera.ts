@@ -2,12 +2,21 @@ import type { Point3 } from '../state/growth'
 
 type Draw = (project: (p: Point3) => Point3, zoom: number) => void
 
-export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: Draw) {
+export type Position = { yaw: number; tilt: number; zoom: number; x: number; y: number }
+export function orbit(
+  svg: SVGSVGElement,
+  height: number,
+  radius: number,
+  center: Point3,
+  draw: Draw,
+  prior?: Position,
+) {
   let yaw = 0.21,
     tilt = 0.24,
     zoom = 1,
     x = 0,
     y = 0
+  if (prior) ({ yaw, tilt, zoom, x, y } = prior)
   let w = 0,
     h = 0,
     scale = 1
@@ -15,6 +24,8 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
   const { signal } = listeners
   const active = new Map<number, { x: number; y: number }>()
   function project([a, b, c]: Point3): Point3 {
+    a -= center[0]
+    c -= center[2]
     const u = a * Math.cos(yaw) - c * Math.sin(yaw)
     const z = a * Math.sin(yaw) + c * Math.cos(yaw)
     const v = (b - height / 2) * Math.cos(tilt) - z * Math.sin(tilt)
@@ -23,10 +34,17 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
   function render() {
     draw(project, zoom)
   }
-  function zoomBy(k: number) {
+  function zoomBy(k: number, anchor?: { clientX: number; clientY: number }) {
     const next = Math.max(0.25, Math.min(12, zoom * k))
-    x *= next / zoom
-    y *= next / zoom
+    const factor = next / zoom
+    x *= factor
+    y *= factor
+    // Keep the thought under the pointer still while zooming in to read it.
+    if (anchor) {
+      const box = svg.getBoundingClientRect()
+      x += (1 - factor) * (anchor.clientX - box.left - w / 2)
+      y += (1 - factor) * (anchor.clientY - box.top - h / 2)
+    }
     zoom = next
     render()
   }
@@ -48,14 +66,15 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
     'wheel',
     (e) => {
       e.preventDefault()
-      zoomBy(Math.exp(-e.deltaY * 0.002))
+      zoomBy(Math.exp(-e.deltaY * 0.002), e)
     },
     { passive: false, signal },
   )
   svg.addEventListener(
     'pointerdown',
     (e) => {
-      if (!(e.target as Element).closest('.tree-leaves > g')) svg.setPointerCapture(e.pointerId)
+      if (!(e.target as Element).closest('.tree-leaves > g, .tree-idea, .tree-segment'))
+        svg.setPointerCapture(e.pointerId)
       active.set(e.pointerId, { x: e.clientX, y: e.clientY })
     },
     { signal },
@@ -74,7 +93,10 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
         const dist = Math.hypot(p.x - other.x, p.y - other.y)
         x += dx / 2
         y += dy / 2
-        return zoomBy(dist / Math.max(1, Math.hypot(p.x - dx - other.x, p.y - dy - other.y)))
+        return zoomBy(dist / Math.max(1, Math.hypot(p.x - dx - other.x, p.y - dy - other.y)), {
+          clientX: (p.x + other.x) / 2,
+          clientY: (p.y + other.y) / 2,
+        })
       } else if (e.shiftKey || e.buttons === 2) {
         x += dx
         y += dy
@@ -91,9 +113,11 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
   }
   svg.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
   return {
+    position: () => ({ yaw, tilt, zoom, x, y }),
     zoomBy,
     reset,
     reveal(point: Point3) {
+      if (!w || !h) return
       const [a, b] = project(point)
       if (a < 30 || b < 40 || a > w - 40 || b > h - 45) {
         x += w / 2 - a

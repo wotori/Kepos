@@ -27,7 +27,8 @@ export async function start(personal = false) {
   const dir = mkdtempSync(join(tmpdir(), 'kepos-ui-'))
   const calls = [],
     releases = []
-  const rows = []
+  const rows = [],
+    ideas = []
   const memory = {
     snapshot: async () => ({
       rows,
@@ -41,8 +42,18 @@ export async function start(personal = false) {
       rows.length = 0
     },
   }
-  let stream
+  let stream, pauseAt
   async function generate(model, messages, signal, emit, limit) {
+    if (limit === 384) {
+      ideas.push(messages)
+      if (ideas.length === pauseAt) {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+        return
+      }
+      const quote = messages.at(-1).content.includes('**Интерфейс**') ? '**Интерфейс** RS-485' : 'Разберём'
+      emit(JSON.stringify([{ text: 'Сигнал RS-485', quote }]))
+      return
+    }
     if (limit === 32) {
       emit('Обмен данными')
       return
@@ -77,6 +88,7 @@ export async function start(personal = false) {
     pairing: access?.code,
     dir,
     calls,
+    ideas,
     releases,
     url: personal ? local : app.url(),
     chunk(text) {
@@ -84,6 +96,9 @@ export async function start(personal = false) {
     },
     end() {
       stream.finish()
+    },
+    pauseIdea(n) {
+      pauseAt = n
     },
     resident() {
       rows.push({

@@ -295,3 +295,115 @@
     padding-inline: 5px;
   }
 }
+
+.idea-controls {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.idea-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  justify-content: space-between;
+  background: transparent;
+  color: var(--dim);
+  font: 13px/1.5 var(--mono);
+  padding: 12px 22px;
+  border: none;
+  border-radius: 0;
+}
+.idea-toggle[aria-expanded='true'] {
+  color: var(--accent);
+}
+.idea-settings {
+  padding: 0 16px 14px;
+  overflow: auto;
+  max-height: min(26dvh, 250px);
+}
+.idea-settings p,
+.idea-settings label {
+  color: var(--dim);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.idea-settings label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.idea-settings input {
+  min-width: 0;
+  flex: none;
+  width: auto;
+  accent-color: var(--accent);
+}
+.idea-run {
+  display: flex;
+  gap: 6px;
+}
+.idea-run select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.idea-run button,
+.idea-run select {
+  font-size: 13px;
+  padding: 7px 9px;
+}
+.idea-list {
+  margin-bottom: 22px;
+}
+.idea-list > div {
+  border-top: 1px solid var(--line);
+}
+.idea-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.idea-row span {
+  display: block;
+  color: var(--dim);
+  font: 11px/1.5 var(--mono);
+  margin-bottom: 3px;
+}
+.idea-row[data-kind='note'] span,
+.idea-row[aria-pressed='true'] {
+  color: var(--accent);
+}
+.idea-row[aria-pressed='false'] {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.idea-quote {
+  margin: 2px 0 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .idea-toggle {
+    padding: 6px 12px;
+  }
+  .idea-controls:has([aria-expanded='true']) .idea-settings {
+    position: absolute;
+    inset: auto 0 100%;
+    background: var(--panel);
+    border-block: 1px solid var(--line);
+    padding-top: 12px;
+    z-index: 2;
+  }
+}

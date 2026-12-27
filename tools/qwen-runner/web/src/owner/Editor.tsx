@@ -164,6 +164,35 @@ export function useActions(
         submit: (question, signal) => source.fork(question, { model, allowMultiple }, signal),
       })
     }
-    return { manage, annotate, fork }
+    function remember(anchor: Anchor) {
+      const source = selection(anchor)
+      if (!source) return
+      const { chat } = threads.snapshot()
+      if (
+        chat.notes.some(
+          (n) =>
+            n.at === anchor.at &&
+            n.side === anchor.side &&
+            n.start === anchor.start &&
+            n.quote === anchor.quote &&
+            !n.parent,
+        )
+      ) {
+        threads.notice('Эта мысль уже есть на карте.')
+        return
+      }
+      void source.note(anchor.quote).then(
+        () => {
+          if (threads.snapshot().chat.id === chat.id && threads.snapshot().chat.branch === chat.branch)
+            threads.notice(
+              anchor.at === 'pending'
+                ? 'Мысль появится на карте после сохранения ответа.'
+                : 'Мысль сохранена в заметках и на карте.',
+            )
+        },
+        (error) => threads.notice(describe(error)),
+      )
+    }
+    return { manage, annotate, fork, remember }
   }, [threads, show, notes, model, allowMultiple])
 }

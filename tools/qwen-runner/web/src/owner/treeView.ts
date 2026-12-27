@@ -1,5 +1,5 @@
 import type { Point3, Shoot, Spline } from '../state/growth'
-import { orbit } from './treeCamera'
+import { orbit, type Position } from './treeCamera'
 
 // A small reference plane makes the camera angle visible even for one question.
 function base(radius: number) {
@@ -19,59 +19,122 @@ function base(radius: number) {
   return [[ring(radius)], [ring(radius * 0.69)], ticks]
 }
 
-export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: number) => void) {
+export function attachView(
+  svg: SVGSVGElement,
+  shoots: Shoot[],
+  onZoom: (zoom: number) => void,
+  prior?: Position,
+) {
   const stems = svg.querySelectorAll<SVGPathElement>('.tree-lines > path')
   const leaves = svg.querySelectorAll<SVGGElement>('.tree-leaves > g')
+  const strokes = svg.querySelectorAll<SVGPathElement>('.tree-segment')
+  const thoughts = svg.querySelectorAll<SVGGElement>('.tree-idea')
+  let next = 0
   const ground = svg.querySelectorAll<SVGPathElement>('.tree-ground path')
-  const layers = shoots.map(({ stem, leaf, step }, i) => ({
+  const layers = shoots.map(({ stem, leaf, step, petioles }, i) => ({
     stem,
     leaf,
     depth: step.depth,
     branch: stems[i],
     node: leaves[i],
+    hit: strokes[i],
+    ideas: petioles.map((petiole) => {
+      const item = thoughts[next++]
+      return {
+        petiole,
+        item,
+        stalk: item.querySelector<SVGPathElement>('.idea-stalk')!,
+        tip: item.querySelector<SVGGElement>('.idea-tip')!,
+        label: item.querySelector<SVGTextElement>('text')!,
+      }
+    }),
   }))
-  const points = shoots.flatMap(({ stem }) => stem)
-  const height = Math.max(...points.map((p) => p[1]))
-  const radius = Math.max(...points.map(([x, , z]) => Math.hypot(x, z)), height * 0.24)
+  const points = shoots.flatMap(({ stem, petioles }) => [...stem, ...petioles.flat()])
+  const height = Math.max(...shoots.map((s) => s.leaf[1]))
+  // Fit the whole crown on mobile, including one-sided nested conversations.
+  const bounds = (axis: number) => {
+    const values = points.map((p) => p[axis])
+    return (Math.min(-height * 0.22, ...values) + Math.max(height * 0.22, ...values)) / 2
+  }
+  const center: Point3 = [bounds(0), 0, bounds(2)]
+  const radius = Math.max(
+    ...points.map(([x, , z]) => Math.hypot(x - center[0], z - center[2])),
+    Math.hypot(center[0], center[2]) + height * 0.22,
+  )
   const plane = base(height * 0.19)
   const depth = Math.max(...layers.map((v) => v.depth))
   const animations: Animation[] = []
 
   // Orthographic projection preserves cubic Bézier curves exactly. Only their
   // control points need projecting. Leave the DOM alone between interactions.
-  const camera = orbit(svg, height, radius, (project, zoom) => {
-    // Scale dots and hit targets with the projected distance between questions.
-    const gap = project([0, 0, 0])[1] - project([0, height / (depth + 1), 0])[1]
-    svg.style.setProperty('--tree-gap', gap.toFixed(2) + 'px')
-    function xy(v: Point3) {
-      const [x, y] = project(v)
-      return x.toFixed(2) + ',' + y.toFixed(2)
-    }
-    function curve(el: SVGPathElement, points: Spline) {
-      el.setAttribute(
-        'd',
-        'M' + xy(points[0]) + 'C' + xy(points[1]) + ' ' + xy(points[2]) + ' ' + xy(points[3]),
+  const camera = orbit(
+    svg,
+    height,
+    radius,
+    center,
+    (project, zoom) => {
+      // Scale dots and hit targets with the projected distance between questions.
+      const gap = project([0, 0, 0])[1] - project([0, height / (depth + 1), 0])[1]
+      const width = svg.clientWidth,
+        heightPx = svg.clientHeight
+      svg.style.setProperty('--tree-gap', gap.toFixed(2) + 'px')
+      svg.toggleAttribute('data-dense', gap < 16 || zoom < 0.54)
+      svg.toggleAttribute('data-detail', zoom >= 1.28)
+
+      function xy(v: Point3) {
+        const [x, y] = project(v)
+        return x.toFixed(2) + ',' + y.toFixed(2)
+      }
+      function curve(el: SVGPathElement, points: Spline, hit?: SVGPathElement) {
+        const d = 'M' + xy(points[0]) + 'C' + xy(points[1]) + ' ' + xy(points[2]) + ' ' + xy(points[3])
+        el.setAttribute('d', d)
+        hit?.setAttribute('d', d)
+        el.style.opacity = String(0.58 + 0.28 * project(points[3])[2])
+      }
+      plane.forEach((paths, i) =>
+        ground[i].setAttribute('d', paths.map((p) => 'M' + p.map(xy).join('L')).join('')),
       )
-      el.style.opacity = String(0.58 + 0.28 * project(points[3])[2])
-    }
-    plane.forEach((paths, i) =>
-      ground[i].setAttribute('d', paths.map((p) => 'M' + p.map(xy).join('L')).join('')),
-    )
-    for (const { stem, leaf, branch, node } of layers) {
-      curve(branch, stem)
-      const [x, y, z] = project(leaf)
-      node.setAttribute('transform', 'translate(' + x + ',' + y + ')')
-      node.style.opacity = String(0.79 + 0.2 * z)
-    }
-    onZoom(Math.round(zoom * 100))
-  })
+      // Reserve space around every question. Labels are optional, targets are not.
+      const occupied: { x: number; y: number; end: number }[] = []
+      for (const { stem, leaf, branch, node, hit } of layers) {
+        curve(branch, stem, hit)
+        const [x, y, z] = project(leaf)
+        node.setAttribute('transform', 'translate(' + x + ',' + y + ')')
+        node.style.opacity = String(0.79 + 0.2 * z)
+        occupied.push({ x: x - 11, y, end: x + 11 })
+      }
+      for (const { ideas } of layers) {
+        for (const { petiole, stalk, tip, label } of ideas) {
+          curve(stalk, petiole)
+          const [x, y] = project(petiole[3])
+          tip.setAttribute('transform', 'translate(' + x + ',' + y + ')')
+          const right = x > project(petiole[0])[0]
+          label.setAttribute('text-anchor', right ? 'start' : 'end')
+          label.setAttribute('x', right ? '10' : '-10')
+          const length = (label.textContent?.length ?? 0) * 7
+          const start = right ? x + 10 : x - 10 - length
+          const end = start + length
+          const fits =
+            start > 5 &&
+            end < width - 5 &&
+            y > 48 &&
+            y < heightPx - 48 &&
+            !occupied.some((box) => Math.abs(box.y - y) < 16 && box.x < end + 8 && box.end > start - 8)
+          label.toggleAttribute('data-fits', fits)
+          if (fits) occupied.push({ x: start, y, end })
+        }
+      }
+      onZoom(Math.round(zoom * 100))
+    },
+    prior,
+  )
   function stop() {
     for (const a of animations.splice(0)) a.cancel()
   }
   function grow() {
     stop()
     const duration = Math.min(310, 1480 / (depth + 2))
-    for (const { depth: d, branch, node } of layers) {
+    for (const { depth: d, branch, node, ideas } of layers) {
       const delay = duration * d
       animations.push(
         branch.animate(
@@ -82,6 +145,15 @@ export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: n
           { duration, delay, fill: 'backwards' },
         ),
       )
+      for (const { item } of ideas) {
+        animations.push(
+          item.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: Math.max(80, duration * 0.6),
+            delay: delay + duration,
+            fill: 'backwards',
+          }),
+        )
+      }
       animations.push(
         node.animate([{ visibility: 'hidden' }, { visibility: 'visible' }], {
           delay: delay + duration,
@@ -94,7 +166,8 @@ export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: n
   return {
     ...camera,
     grow,
-    reveal: (i: number) => camera.reveal(shoots[i].leaf),
+    reveal: (i: number, idea?: number) =>
+      camera.reveal(idea === undefined ? shoots[i].leaf : shoots[i].petioles[idea][3]),
     dispose() {
       stop()
       camera.dispose()

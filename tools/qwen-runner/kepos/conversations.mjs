@@ -1,6 +1,7 @@
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {prompt} from './prompt.mjs'
+import {ideaRequest} from './ideas.mjs'
 
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
@@ -42,7 +43,7 @@ function anchor(turns,{at,side,start,quote}){
 function prune(rows,id){
   // New descendants are appended after their parents.
   const removed=new Set([id])
-  for(const row of rows)if(removed.has(row.parent))removed.add(row.id)
+  for(const row of rows)if(removed.has(row.folder??row.parent))removed.add(row.id)
   return rows.filter(row=>!removed.has(row.id))
 }
 
@@ -61,24 +62,33 @@ function displayBranches(chat){
 }
 
 function summary(chat){
-  const branches=displayBranches(chat).map(({id,parent,title,originalTitle})=>
-    Object.freeze({id,parent,title,originalTitle}))
+  const branches=displayBranches(chat).map(({id,parent,folder,title,originalTitle})=>
+    Object.freeze({id,parent,folder,title,originalTitle}))
   return Object.freeze({id:chat.id,label:chat.title||shortTitle(chat.turns[0].question),branches:Object.freeze(branches)})
 }
 
 export function conversations({load,save,remove,list:scan},randomUUID){
   const list=()=>scan(summary)
-  // Read all paths once, without copying inherited turns or exposing note bodies.
-  function graph(id){
+  // Only the owner's detailed map asks for note texts. Never include
+  // annotations in the sidebar, inference prompts or the compact graph.
+  function graph(id,withThoughts=false){
     const chat=load(id)
-    const counts=new Map()
-    for(const note of chat.notes)counts.set(note.at,(counts.get(note.at)||0)+1)
+    const counts=new Map(),manual=new Map()
+    for(const {at,parent,text,side,quote,start} of chat.notes){
+      counts.set(at,(counts.get(at)||0)+1)
+      if(!withThoughts||parent)continue
+      if(!manual.has(at))manual.set(at,[])
+      manual.get(at).push({kind:'note',text,side,quote,start})
+    }
     return {
       title:chat.title||shortTitle(chat.turns[0].question),
-      turns:chat.turns.map(({id,branch,question,answer})=>({
-        id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0
-      })),
-      branches:displayBranches(chat).map(({id,at,title,quote,side})=>({id,at,title,quote,side}))
+      turns:chat.turns.map(({id,branch,question,answer,ideas})=>{
+        const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
+        if(!withThoughts)return turn
+        const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]
+        return {...turn,analyzed:Array.isArray(ideas),ideas:[...(manual.get(id)||[]),...extracted]}
+      }),
+      branches:displayBranches(chat).map(({id,at,title,quote,side,start})=>({id,at,title,quote,side,start}))
     }
   }
   function view(chat,branch){
@@ -105,7 +115,11 @@ export function conversations({load,save,remove,list:scan},randomUUID){
       const origin=turns.find(t=>t.id===a.at)
       const title=data.title?text(data.title,100):shortTitle(
         data.question===undefined?a.quote:text(data.question,8000),a.quote,origin.question)
-      chat.branches.push({...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'})
+      // The selected turn owns the context. A fork of an inherited turn
+      // belongs under the open branch in the sidebar, even in this case.
+      const fork={...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'}
+      if(origin.branch!==branch)fork.folder=branch
+      chat.branches.push(fork)
     }else if(route==='/note'){
       const content=text(data.text,4000)
       if(note){
@@ -123,7 +137,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         if(!view(chat,branch).notes.some(n=>n.id===note))throw Error('note')
         chat.notes=prune(chat.notes,note)
       }else if(item){
-        target=item.parent
+        target=item.folder??item.parent
         chat.branches=prune(chat.branches,branch)
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))
@@ -182,5 +196,5 @@ export function conversations({load,save,remove,list:scan},randomUUID){
         return title
       }}
   }
-  return {list,edit,begin,titleRequest,graph}
+  return {list,edit,begin,titleRequest,graph,ideaRequest:data=>ideaRequest(load,save,data)}
 }

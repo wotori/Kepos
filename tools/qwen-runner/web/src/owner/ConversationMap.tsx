@@ -1,35 +1,87 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import type { Conversation, GraphData, OwnerApi } from '../api/owner'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
+import type { Anchor, Conversation, GraphData, Idea, Target, Thought } from '../api/owner'
 import { describe } from '../api/transport'
 import { Markdown, Visuals } from '../markdown/Markdown'
 import { Modal } from '../components/Modal'
 import { layout, type Step } from '../state/graph'
+import type { Threads } from '../state/threads'
+import type { Actions } from './Editor'
+import type { Navigation } from './Feed'
 import { MapCanvas } from './MapCanvas'
+import { ExtractIdeas } from './ExtractIdeas'
 import './conversation-map.css'
 
 const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
 type Props = {
-  api: OwnerApi
+  threads: Threads
   chat: Conversation
-  current?: string
+  model: string
+  allowMultiple: boolean
+  autoAvailable?: boolean
   close: () => void
-  visit: (step: Step) => void
-  fork: (step: Step) => void
+  navigation: RefObject<Navigation | null>
+  open: (target: Target) => Promise<Conversation | undefined>
+  actions: Actions
+}
+type Focus = { id: string; index?: number }
+
+function source(step: Step, thought?: Thought): Anchor {
+  return thought
+    ? { at: step.id, side: thought.side, start: thought.start, quote: thought.quote }
+    : { at: step.id, side: 'question', start: 0, quote: step.question.slice(0, 2000) }
 }
 
-export default function ConversationMap(props: Props) {
-  const {
-    api,
-    chat: { id },
-    close,
-  } = props
+export default function ConversationMap({
+  threads,
+  chat,
+  model,
+  allowMultiple,
+  autoAvailable,
+  close,
+  navigation,
+  open,
+  actions,
+}: Props) {
+  const { id } = chat
+  const { api } = threads
+  const { autoIdeas, ideaRevision, analyzing, activity } = useSyncExternalStore(
+    threads.subscribe,
+    threads.snapshot,
+  )
   const [tree, showTree] = useState(false)
   const [graph, setGraph] = useState<GraphData>()
   const [error, setError] = useState('')
+  const [current] = useState(() => navigation.current?.current())
+  const [focus, setFocus] = useState<Focus>()
+  const [hover, setHover] = useState<Focus>()
+  const preview = useCallback(
+    (step?: Step, index?: number) => setHover(step ? { id: step.id, index } : undefined),
+    [],
+  )
+  const select = useCallback((id: string) => {
+    setFocus({ id })
+    setHover(undefined)
+  }, [])
+  const chooseIdea = useCallback((step: Step, index: number) => {
+    setFocus({ id: step.id, index })
+    setHover(undefined)
+  }, [])
+
   useEffect(() => {
     let active = true
-    api.call('/graph', { id }).then(
+    api.call('/graph', { id, withThoughts: true }).then(
       (data) => {
         if (active) setGraph(data)
       },
@@ -40,7 +92,73 @@ export default function ConversationMap(props: Props) {
     return () => {
       active = false
     }
-  }, [api, id])
+  }, [api, id, ideaRevision])
+  function save(turn: string, ideas: Idea[]) {
+    const generated = ideas.map((idea): Thought => ({ ...idea, side: 'answer', kind: 'model' }))
+    setGraph(
+      (previous) =>
+        previous && {
+          ...previous,
+          turns: previous.turns.map((t) =>
+            t.id === turn
+              ? {
+                  ...t,
+                  analyzed: true,
+                  ideas: [...(t.ideas ?? []).filter((i) => i.kind === 'note'), ...generated],
+                }
+              : t,
+          ),
+        },
+    )
+  }
+  const data = useMemo(() => graph && layout(graph), [graph])
+  const tail = data?.last.get(chat.branch)
+  const here = tail && data?.nodes.get(tail)?.empty ? tail : current
+  const pinned =
+    data?.nodes.get(focus?.id ?? here ?? '') ??
+    data?.nodes.get(tail ?? '') ??
+    data?.nodes.values().next().value
+  const hovered = tree && hover ? data?.nodes.get(hover.id) : undefined
+  const step = hovered ?? pinned
+  const index = hovered ? hover?.index : focus?.index
+  const thought = index === undefined ? undefined : step?.ideas?.[index]
+  const ideaRow = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const row = ideaRow.current
+    const reader = row?.closest('.map-reader')
+    if (!row || !reader) return
+    const observer = new ResizeObserver(() => row.scrollIntoView({ block: 'nearest' }))
+    observer.observe(reader)
+    return () => observer.disconnect()
+  }, [step?.id, index])
+  async function visit(target: Step, idea?: Thought) {
+    close()
+    if (target.branch !== chat.branch && !(await open({ id, branch: target.branch }))) return
+    if (!target.empty)
+      requestAnimationFrame(() => {
+        if (idea) navigation.current?.jump(source(target, idea))
+        else navigation.current?.goTo(target.id)
+      })
+  }
+  function fork(target: Step, idea?: Thought) {
+    close()
+    // An inherited quote belongs in the reader's current folder. A separate
+    // path opened from the overview supplies its own folder and context.
+    const branch = chat.turns.some((t) => t.id === target.id) ? chat.branch : target.branch
+    actions.fork(source(target, idea), { id, branch })
+  }
+  const view = data &&
+    pinned && {
+      nodes: data.nodes,
+      selected: pinned.id,
+      current: here,
+      select,
+      visit: (target: Step) =>
+        visit(
+          target,
+          target.id === focus?.id && focus?.index !== undefined ? target.ideas?.[focus.index] : undefined,
+        ),
+    }
   return (
     <Modal
       id="conversationMap"
@@ -50,10 +168,17 @@ export default function ConversationMap(props: Props) {
         graph && (
           <>
             <span className="map-summary">
-              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length}
+              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length} · Мыслей{' '}
+              {graph.turns.reduce((n, t) => n + (t.ideas?.length ?? 0), 0)}
             </span>
             <div className="map-mode" role="group" aria-label="Вид карты">
-              <button aria-pressed={!tree} onClick={() => showTree(false)}>
+              <button
+                aria-pressed={!tree}
+                onClick={() => {
+                  showTree(false)
+                  setHover(undefined)
+                }}
+              >
                 Схема
               </button>
               <button aria-pressed={tree} onClick={() => showTree(true)}>
@@ -64,70 +189,82 @@ export default function ConversationMap(props: Props) {
         )
       }
     >
-      {graph ? (
-        <MapContent {...props} graph={graph} tree={tree} />
+      {graph && view && step && pinned ? (
+        <div className={tree ? 'map-layout map-tree' : 'map-layout'}>
+          {tree ? (
+            <Suspense fallback={<span role="status">Загружаю дерево…</span>}>
+              <TreeCanvas {...view} ideaIndex={focus?.index} chooseIdea={chooseIdea} preview={preview} />
+            </Suspense>
+          ) : (
+            <MapCanvas {...view} />
+          )}
+          <section className="map-detail" aria-label="Выбранный вопрос">
+            <ExtractIdeas
+              {...{ id, api, graph, model, allowMultiple, save }}
+              selected={pinned}
+              occupied={analyzing || activity.length > 0}
+              auto={autoAvailable ? autoIdeas : undefined}
+              setAuto={threads.setAutoIdeas}
+            />
+            <div key={step.id} className="map-reader">
+              <div className="map-label" data-tone={step.lane % 5}>
+                {step.title}
+              </div>
+              <h3>{step.empty ? 'Ветка без вопросов' : step.question}</h3>
+              {!!step.ideas?.length && (
+                <div className="idea-list">
+                  <small>Мысли · {step.ideas.length}</small>
+                  {step.ideas.map((idea, i) => (
+                    <div key={i} ref={i === index ? ideaRow : undefined}>
+                      <button
+                        className="idea-row"
+                        data-kind={idea.kind}
+                        aria-pressed={i === index}
+                        onClick={() => (i === index ? select(step.id) : chooseIdea(step, i))}
+                      >
+                        <span>{idea.kind === 'note' ? 'Моё' : 'Модель'}</span>
+                        {idea.text}
+                      </button>
+                      {i === index && idea.text !== idea.quote && (
+                        <blockquote className="idea-quote">{idea.quote}</blockquote>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {step.fork && (
+                <>
+                  <small>
+                    Из {step.fork.side === 'answer' ? 'ответа' : 'вопроса'} · {step.depth}
+                  </small>
+                  <blockquote>{step.fork.quote}</blockquote>
+                </>
+              )}
+              {step.preview && (
+                <>
+                  <small>Начало ответа</small>
+                  <Visuals.Provider value={null}>
+                    <Markdown text={step.preview} />
+                  </Visuals.Provider>
+                </>
+              )}
+              {step.notes > 0 && <small>Заметок · {step.notes}</small>}
+            </div>
+            <div className="map-actions">
+              <button className="primary" onClick={() => visit(step, thought)}>
+                {step.empty ? 'Перейти в ветку' : thought ? 'К источнику' : 'Открыть в чате'} ↗
+              </button>
+              {!step.empty && (
+                <button onClick={() => fork(step, thought)}>
+                  {thought ? 'Углубиться' : 'Создать ветку'}
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
       ) : (
-        <p role="status">{error || 'Загружаю вопросы…'}</p>
+        <p role="status">{error || (graph ? 'Нет сохранённых вопросов.' : 'Загружаю вопросы…')}</p>
       )}
     </Modal>
-  )
-}
-
-function MapContent({
-  graph,
-  chat,
-  current,
-  visit,
-  fork,
-  tree,
-}: Props & { graph: GraphData; tree: boolean }) {
-  const { nodes, last } = useMemo(() => layout(graph), [graph])
-  const tail = last.get(chat.branch)
-  const here = tail && nodes.get(tail)?.empty ? tail : current
-  const [selected, select] = useState(here)
-  const step = nodes.get(selected ?? '') ?? nodes.get(tail ?? '') ?? nodes.values().next().value
-  if (!step) return <p>Нет сохранённых вопросов.</p>
-  const view = { nodes, selected: step.id, current: here, select, visit }
-  return (
-    <div className={tree ? 'map-layout map-tree' : 'map-layout'}>
-      {tree ? (
-        <Suspense fallback={<span role="status">Загружаю дерево…</span>}>
-          <TreeCanvas {...view} />
-        </Suspense>
-      ) : (
-        <MapCanvas {...view} />
-      )}
-      <section className="map-detail" aria-label="Выбранный вопрос">
-        <div key={step.id} className="map-reader">
-          <div className="map-label" data-tone={step.lane % 5}>
-            {step.title}
-          </div>
-          <h3>{step.empty ? 'Ветка без вопросов' : step.question}</h3>
-          {step.fork && (
-            <>
-              <small>
-                Из {step.fork.side === 'answer' ? 'ответа' : 'вопроса'} · {step.depth}
-              </small>
-              <blockquote>{step.fork.quote}</blockquote>
-            </>
-          )}
-          {step.preview && (
-            <>
-              <small>Начало ответа</small>
-              <Visuals.Provider value={null}>
-                <Markdown text={step.preview} />
-              </Visuals.Provider>
-            </>
-          )}
-          {step.notes > 0 && <small>Заметок · {step.notes}</small>}
-        </div>
-        <div className="map-actions">
-          <button className="primary" onClick={() => visit(step)}>
-            {step.empty ? 'Перейти в ветку' : 'Открыть в чате'} ↗
-          </button>
-          {!step.empty && <button onClick={() => fork(step)}>Создать ветку</button>}
-        </div>
-      </section>
-    </div>
   )
 }

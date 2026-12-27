@@ -16,6 +16,9 @@ export type ThreadState = {
   busy: boolean
   // First branch is generating, the others are waiting for the same model slot.
   activity: string[]
+  autoIdeas: boolean
+  ideaRevision: number
+  analyzing: boolean
   focus: number
   revision: number
   temporary: Temporary[]
@@ -43,6 +46,9 @@ export class Threads {
     notice: '',
     busy: false,
     activity: [],
+    autoIdeas: false,
+    ideaRevision: 0,
+    analyzing: false,
     revision: 0,
     focus: 1,
     temporary: [],
@@ -50,6 +56,7 @@ export class Threads {
   private listeners = new Set<() => void>()
   private inactive = new Map<string, Local>()
   private jobs: Job[] = []
+  private analysis?: AbortController
   private writes = 0
   private reading = 0
   private listing = 0
@@ -269,6 +276,31 @@ export class Threads {
       /* Keep the server's immediate title if generation is unavailable. */
     }
   }
+  setAutoIdeas = (autoIdeas: boolean) => {
+    if (!autoIdeas) this.analysis?.abort()
+    this.update({ autoIdeas })
+  }
+  // Background work is optional and never holds up a question. A title gets
+  // first use of an idle model. Reopening a saved chat never starts a job.
+  private async afterReply(saved: Saved, job: Job) {
+    const enabled = this.state.autoIdeas
+    if (job.first) await this.suggest(job.target, saved.turn)
+    if (!enabled || !this.state.autoIdeas || this.jobs.length || this.analysis) return
+    const task = (this.analysis = new AbortController())
+    this.update({ analyzing: true })
+    try {
+      await this.api.ideas({ ...saved, ...job.options, auto: true }, task.signal)
+      this.update({ ideaRevision: this.state.ideaRevision + 1 })
+    } catch {
+      // Non-resident models, a new prompt or an invalid quote leave this
+      // answer available for manual extraction from the map.
+    } finally {
+      if (this.analysis === task) {
+        this.analysis = undefined
+        this.update({ analyzing: false })
+      }
+    }
+  }
   private activeJob() {
     return this.jobs.find((j) => key(j.target) === key(this.state.chat))
   }
@@ -301,6 +333,7 @@ export class Threads {
     })
     const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
     const job = { target, options, question, first, controller: new AbortController(), done, resolve }
+    this.analysis?.abort()
     this.jobs.push(job)
     if (this.jobs.length === 1) void this.run(job)
     else
@@ -369,7 +402,6 @@ export class Threads {
         this.update({ chat: { ...chat, id: saved.id, turns }, pending: undefined })
       } else this.patch(target, { pending: undefined })
       void this.refresh()
-      if (job.first && this.jobs.length === 1) void this.suggest(target, turn.id)
     } catch (error) {
       const local = this.local(target)
       const pending = local?.pending
@@ -389,6 +421,7 @@ export class Threads {
       job.resolve(saved)
       const next = this.jobs[0]
       if (next) void this.run(next, true)
+      else if (saved) void this.afterReply(saved, job)
     }
   }
 }

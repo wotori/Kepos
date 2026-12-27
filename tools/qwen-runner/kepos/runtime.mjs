@@ -5,9 +5,10 @@ import {lstatSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
+import {ideaLimit,ideaTokens} from './ideas.mjs'
 
 export function modelRuntime({chats,models,memory,generate,invite,discover,launcher}){
-  let opened=0,busy=false,guest,naming,recentTurn,stopped=false
+  let opened=0,busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   const occupied=()=>busy||!!guest?.busy
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
@@ -15,6 +16,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   async function share(model){
     if(stopped||occupied()||guest?.active||typeof model!=='string')throw Error('Проверьте выбор модели и дождитесь завершения ответа.')
     naming?.abort()
+    extracting?.abort()
     busy=true
     try{
       guest=await invite({model,generate,memory,ownerBusy:()=>busy})
@@ -26,7 +28,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
   // Only the last completed turn may request a title. Foreground work always
   // wins. An unavailable title leaves the immediately usable local label.
   async function title(data,disconnected){
-    if(!recentTurn||data.turn!==recentTurn||occupied()||guest?.active)return {}
+    if(extracting||!recentTurn||data.turn!==recentTurn||occupied()||guest?.active)return {}
     recentTurn=undefined
     const cancel=naming=new AbortController()
     const signal=AbortSignal.any([disconnected,cancel.signal,AbortSignal.timeout(12000)])
@@ -41,6 +43,36 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
       return signal.aborted?{}:{title:job.apply(raw)}
     }catch{return {}}
     finally{if(naming===cancel)naming=undefined}
+  }
+
+  // Lower priority than foreground actions, including requests from another tab.
+  async function ideas(data,disconnected){
+    const {model,auto}=data
+    if(typeof model!=='string'||!model||model.length>170||typeof data.turn!=='string')return {status:400}
+    const job=chats.ideaRequest(data)
+    if(job.ideas)return {status:200,body:job}
+    if(stopped||occupied()||extracting||guest?.active||(auto&&naming))return {status:409}
+    naming?.abort()
+    const cancel=extracting=new AbortController()
+    const signal=AbortSignal.any([shutdown.signal,disconnected,cancel.signal,AbortSignal.timeout(120000)])
+    try{
+      const state=await memory.snapshot()
+      if(auto&&!state.rows.some(row=>row.id===model))return {status:409}
+      if(data.allowMultiple!==true&&needsConfirmation(state,model))return {status:412}
+      signal.throwIfAborted()
+      let raw=''
+      await generate(model,job.messages,signal,chunk=>{
+        signal.throwIfAborted()
+        raw+=chunk
+        if(raw.length>ideaLimit)throw Error('limit')
+      },ideaTokens)
+      signal.throwIfAborted()
+      return {status:200,body:job.apply(raw)}
+    }catch(error){
+      if(cancel.signal.aborted)return {status:409}
+      if(error.message==='context'||error.message==='stale'||error.code==='ENOENT')throw error
+      return {status:200,body:{error:'Не удалось извлечь тезисы с точными цитатами. Повторите попытку.'}}
+    }finally{extracting=undefined}
   }
 
   async function answer(data,disconnected,openStream){
@@ -87,6 +119,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     if(!['/release','/load','/start','/send'].includes(route))return {status:400}
     if(occupied()||stopped)return {status:409}
     naming?.abort()
+    extracting?.abort()
     recentTurn=undefined
     busy=true
     try{
@@ -111,11 +144,12 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     stopped=true
     shutdown.abort()
     naming?.abort()
+    extracting?.abort()
     guest?.close()
     models.stop()
   }
   return {
-    share,stop,occupied,title,foreground,
+    share,stop,occupied,title,ideas,foreground,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>({models:await discover(),canLaunch:canLaunch(),guest:!!guest?.active}),
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})

@@ -67,7 +67,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         catch(error){return send(200,{error:error.message})}
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
-      if(req.url==='/graph')return send(200,chats.graph(data.id))
+      if(req.url==='/graph')return send(200,chats.graph(data.id,data.withThoughts===true))
       if(req.url==='/sessions')return send(200,{chats:chats.list()})
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
@@ -76,6 +76,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(res.destroyed)return
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
+      if(req.url==='/ideas'){
+        const {status,body}=await runtime.ideas(data,controller.signal)
+        if(!res.destroyed)send(status,body)
+        return
+      }
       if(req.url==='/title'){
         const result=await runtime.title(data,controller.signal)
         if(!res.destroyed)send(200,result)

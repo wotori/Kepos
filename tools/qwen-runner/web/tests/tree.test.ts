@@ -75,3 +75,34 @@ test('a fork at the last question has its own lane even before the main chat con
   assert.deepEqual(extended.get('c')!.leaf, tree.get('c')!.leaf)
   assert.equal([...extended.values()].filter((s) => s.step.fork).length, 1)
 })
+
+test('only real thoughts sprout leaves, anchored between the question and its parent', () => {
+  const { nodes } = layout({
+    title: 'test',
+    turns: [turn('a'), turn('b'), turn('c', 'side'), turn('d', 'side')],
+    branches: [fork('side', 'a'), fork('empty', 'b')],
+  })
+  const bare = growTree(nodes)
+  for (const shoot of bare.values()) assert.deepEqual(shoot.petioles, [])
+  const idea = { kind: 'model' as const, text: 'Модель', side: 'answer' as const, quote: 'пример', start: 1 }
+  nodes.get('a')!.ideas = [idea]
+  nodes.get('c')!.ideas = [idea, { ...idea, kind: 'note', text: 'Моя заметка' }, idea]
+  const grown = growTree(nodes)
+  for (const [id, shoot] of grown) {
+    assert.deepEqual(shoot.stem, bare.get(id)!.stem)
+    assert.equal(shoot.petioles.length, shoot.step.ideas?.length ?? 0)
+    let prev = shoot.stem[0][1]
+    for (const curve of shoot.petioles) {
+      assert.ok(curve.flat().every(Number.isFinite))
+      assert.ok(curve[0][1] > prev && curve[0][1] < shoot.leaf[1])
+      assert.notDeepEqual(curve[0], curve[3])
+      prev = curve[0][1]
+    }
+  }
+  const { stem, petioles } = grown.get('c')!
+  // The middle thought lies on the cubic at t=0.5, not its straight chord.
+  for (const i of [0, 1, 2]) {
+    const mid = (stem[0][i] + 3 * stem[1][i] + 3 * stem[2][i] + stem[3][i]) / 8
+    assert.ok(Math.abs(petioles[1][0][i] - mid) < 1e-9)
+  }
+})

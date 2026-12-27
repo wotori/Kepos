@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.0 — 2026-12-27
+
+- Kepos nests new forks under the branch you were reading, even for inherited text. The map and model context still follow the exact source question. Navigate by the clickable path above the input.
+- Save a selection with **Мысль** or use existing notes as leaves. Hover to preview, pin to read the quotation, jump to its source or explore it in a fork.
+- Extract cited ideas from one answer, a branch or the conversation. Each completed result is saved, so a stopped batch can resume. Desktop background extraction for new replies is opt-in per tab. The browser-only client supports manual extraction.
+
 ## 0.37.4 — 2026-12-27
 
 - Kepos 3D now places each question directly on its conversation line. Only explicit forks create new branches. Old chats stay on a single stem, and dots scale with zoom in long conversations.

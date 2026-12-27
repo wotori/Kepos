@@ -179,6 +179,9 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
                     <small>ВЕТКА</small>
                     <strong>{fork.title}</strong>
                     <p>{fork.quote}</p>
+                    <button className="minor" onClick={() => jump(fork)}>
+                      ↑ К исходной цитате
+                    </button>
                   </div>
                 )}
                 <Exchange turn={turn} index={index} actions={actions} />

@@ -54,3 +54,43 @@ test('a partial SSE reply never commits a turn', async (t) => {
   )
   assert.equal(partial, 'partial')
 })
+
+test('manual extraction targets the selected local model once and stores no extra messages', async (t) => {
+  const site = siteClient()
+  const model = 'test'
+  site.connect(local, [{ id: model, name: 'Test' }])
+  const calls: object[] = []
+  const source = 'Сигнал передаёт разность напряжений.'
+  const quote = 'разность напряжений'
+  const idea = { text: 'Передача сигнала', quote }
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, 'http://127.0.0.1:8080/v1/chat/completions')
+    const data = JSON.parse(String(options.body))
+    calls.push(data)
+    const content = calls.length === 1 ? source : JSON.stringify([idea])
+    return new Response(
+      'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n',
+    )
+  })
+  const signal = new AbortController().signal
+  const response = await site.api.send(
+    { id: '', branch: 'root', model, allowMultiple: false, question: 'Private question' },
+    signal,
+  )
+  const { saved } = await readAnswer(response, () => {})
+  const request = { model, id: saved.id, turn: saved.turn!, allowMultiple: false }
+  await assert.rejects(site.api.ideas({ ...request, auto: true }, signal))
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await site.api.ideas(request, signal), {
+      ideas: [{ ...idea, start: source.indexOf(quote) }],
+    })
+  assert.equal(calls.length, 2)
+  assert.match(JSON.stringify(calls[1]), /разность напряжений/)
+  assert.doesNotMatch(JSON.stringify(calls[1]), /Private/)
+  const chat = await site.api.call('/read', { id: saved.id, branch: 'root' })
+  assert.equal(chat.turns.length, 1)
+  assert.equal(chat.turns[0].ideas?.[0].quote, quote)
+  const graph = await site.api.call('/graph', { id: saved.id, withThoughts: true })
+  assert.equal(graph.turns[0].analyzed, true)
+  assert.equal(graph.turns[0].ideas?.[0].kind, 'model')
+})
