@@ -140,3 +140,23 @@
 #workFile [role='alert'] {
   color: var(--danger, var(--ink));
 }
+#workFile .file-intro {
+  color: var(--ink);
+  font-size: 15px;
+}
+.file-example {
+  background: var(--bg);
+  border-left: 2px solid var(--soft);
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.file-example span {
+  display: block;
+  font: 12px var(--mono);
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+.file-info {
+  margin-bottom: 16px;
+}

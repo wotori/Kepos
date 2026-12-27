@@ -343,7 +343,9 @@
   font: 11px/1.5 var(--mono);
   margin-bottom: 3px;
 }
-.idea-row[data-kind='note'] span,
+.idea-row[data-kind='note'] span {
+  color: var(--marker);
+}
 .idea-row[aria-pressed='true'] {
   color: var(--accent);
 }

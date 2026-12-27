@@ -1,3 +1,4 @@
+import { markerOf } from '../../../kepos/markers.mjs'
 import { PruneButton } from './PruneButton'
 import {
   lazy,
@@ -223,7 +224,7 @@ export default function ConversationMap({
         graph && (
           <>
             <span className="map-summary">
-              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length} · Мыслей{' '}
+              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length} · Листьев{' '}
               {graph.turns.reduce((n, t) => n + (t.ideas?.length ?? 0), 0)}
             </span>
             <div className="map-mode" role="group" aria-label="Вид карты">
@@ -314,16 +315,23 @@ export default function ConversationMap({
                 <h3>{step.empty ? 'Ветка без вопросов' : step.question}</h3>
                 {!!step.ideas?.length && (
                   <div className="idea-list">
-                    <small>Мысли · {step.ideas.length}</small>
+                    <small>Листья · {step.ideas.length}</small>
                     {step.ideas.map((idea, i) => (
                       <div key={i} ref={i === index ? ideaRow : undefined}>
                         <button
                           className="idea-row"
                           data-kind={idea.kind}
+                          data-marker={idea.kind === 'note' ? markerOf(idea) : undefined}
                           aria-pressed={i === index}
                           onClick={() => (i === index ? select(step.id) : chooseIdea(step, i))}
                         >
-                          <span>{idea.kind === 'note' ? 'Моё' : 'Модель'}</span>
+                          <span>
+                            {idea.kind === 'model'
+                              ? 'Тезис модели'
+                              : markerOf(idea) === 'note'
+                                ? 'Заметка'
+                                : 'Мысль'}
+                          </span>
                           {idea.text}
                         </button>
                         {i === index && idea.text !== idea.quote && (

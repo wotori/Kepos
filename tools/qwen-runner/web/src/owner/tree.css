@@ -197,14 +197,14 @@
   pointer-events: none;
 }
 .tree-idea[data-kind='note'] {
-  color: var(--accent);
+  color: var(--marker);
 }
 .tree-idea[data-kind='note'] .idea-dot {
   fill: currentColor;
 }
 .tree-idea:hover,
 .tree-idea[aria-pressed='true'] {
-  color: var(--accent);
+  color: var(--marker, var(--accent));
 }
 .tree-idea:hover .idea-dot,
 .tree-idea[aria-pressed='true'] .idea-dot {

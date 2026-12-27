@@ -285,10 +285,23 @@ article {
   }
 }
 article.user {
-  background: var(--card);
-  padding: 14px 0 16px;
-  border-bottom: 1px solid var(--line);
-  border-top: 1px solid var(--soft);
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+  border-block: 1px solid color-mix(in srgb, var(--accent) 16%, var(--bg));
+  padding: 16px 0 20px;
+}
+article.user .wrap {
+  position: relative;
+}
+article.user .wrap::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px -13px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.temporary-log article.user {
+  border-left: 3px solid var(--accent);
 }
 article.user .content {
   font-weight: 550;

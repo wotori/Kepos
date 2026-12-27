@@ -12,7 +12,7 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
   const label = user
-    ? (turn.model === '' ? 'ИМПОРТ  /  ' : 'ВЫ  /  ') + String(index + 1).padStart(2, '0')
+    ? (turn.model === '' ? 'ИМПОРТ  ' : 'ВОПРОС  ') + String(index + 1).padStart(2, '0')
     : turn.model === 'llama'
       ? 'LLAMA.CPP'
       : turn.model?.replace(/^llama:[a-f0-9]{24}:/, 'LLAMA.CPP · ').replace('ollama:', 'OLLAMA · ') ||
@@ -30,7 +30,16 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
     <article className={user ? 'user' : 'answer'} data-index={index} data-at-branch={turn.branch}>
       <div className="wrap">
         <div className="meta">
-          <small>{label}</small>
+          <small title={label}>
+            {user || !turn.model ? (
+              label
+            ) : (
+              <>
+                <b>ОТВЕТ</b>
+                <span className="answer-model">{label}</span>
+              </>
+            )}
+          </small>
           <CopyLink turn={turn.id} side={side} />
           <button
             className="minor"

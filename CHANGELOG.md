@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.76.0 — 2026-12-27
+
+- Questions now have a full-width band and a vertical rule. Answers show a separate heading and the model name from the start of streaming.
+- Save a quote as a blue, mint or pink thought, or add an amber comment. Colors follow the quote into the notebook and tree. Square comments and hollow model ideas stay distinct from round highlights. Earlier entries matching their own quote appear as blue thoughts. Private annotations stay out of tree exports.
+- The local file dialog now explains how to create a file with a prompt, review changes and request corrections before approving a write.
+
 ## 0.75.1 — 2026-12-27
 
 - Repeating `make kepos` opens the running local owner on port 8788, including when given a saved chat link. A private launcher socket keeps session keys out of the second terminal. A port conflict no longer suggests running a second copy. The old `KEPOS_PORT` override is ignored.

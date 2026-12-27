@@ -1,3 +1,4 @@
+import {markerLabels,markerOf} from './markers.mjs'
 import {classifyTree,validateDirections} from './directions.mjs'
 import {projectCatalog} from './projects.mjs'
 import {subtreeIds} from './subtree.mjs'
@@ -84,11 +85,11 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
   function graph(id,withThoughts=false){
     const chat=load(id)
     const counts=new Map(),manual=new Map()
-    for(const {id:noteId,at,parent,text,side,quote,start} of chat.notes){
+    for(const {id:noteId,at,parent,text,side,quote,start,marker} of chat.notes){
       counts.set(at,(counts.get(at)||0)+1)
       if(!withThoughts||parent)continue
       if(!manual.has(at))manual.set(at,[])
-      manual.get(at).push({kind:'note',noteId,text,side,quote,start})
+      manual.get(at).push({kind:'note',noteId,text,side,quote,start,marker:markerOf({marker,text,quote})})
     }
     return {
       ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
@@ -139,15 +140,18 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       chat.branches.push(fork)
     }else if(route==='/note'){
       const content=text(data.text,4000)
+      const {marker}=data
+      if(marker!==undefined&&(typeof marker!=='string'||!Object.hasOwn(markerLabels,marker)))throw Error('marker')
       if(note){
         const existing=view(chat,branch).notes.find(n=>n.id===note)
         if(!existing)throw Error('note')
+        existing.marker=marker??markerOf(existing)
         existing.text=content
       }else{
         if(chat.notes.length>=1000)throw Error('context')
         const a=anchor(turns,data)
         if(parent&&!chat.notes.some(n=>n.id===parent&&n.at===a.at&&n.side===a.side&&n.start===a.start&&n.quote===a.quote))throw Error('parent')
-        chat.notes.push({...a,id:randomUUID(),parent,text:content})
+        chat.notes.push({...a,id:randomUUID(),parent,text:content,marker:marker??'note'})
       }
     }else if(route==='/delete'&&data.confirm===true){
       // Never turn a stale branch confirmation into a whole chat deletion.

@@ -1,9 +1,11 @@
+import type { Marker } from '../../../kepos/markers.mjs'
 import { ekzaTransport } from './access'
 import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
 import { readEvents, transport } from './transport'
+export type { Marker }
 export type BranchCut = { branches: string[]; questions: number }
 export type DiskFile = { name: string; source: string | null; version: string | null }
 export type WorkingFile = DiskFile & { proposal?: string }
@@ -11,7 +13,12 @@ export type Target = { id: string; branch: string }
 export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; snippet: string }
 export type Idea = { text: string; quote: string; start: number }
 export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
-export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model'; noteId?: string }
+export type Thought = Idea & {
+  marker?: Marker
+  side: 'question' | 'answer'
+  kind: 'note' | 'model'
+  noteId?: string
+}
 export type Turn = Target & {
   energy?: Energy
   question: string
@@ -21,7 +28,7 @@ export type Turn = Target & {
 }
 export type TemporaryTurn = Pick<Turn, 'question' | 'answer' | 'model' | 'energy'>
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
-export type Note = Anchor & { id: string; parent: string; text: string }
+export type Note = Anchor & { marker?: Marker; id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
 export type Project = { id: string; name: string }
 export type ProjectChange =
@@ -127,7 +134,7 @@ export type Routes = {
   '/read': [Target, Conversation]
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
-  '/note': [Target & Anchor & { note?: string; parent?: string; text: string }, Conversation]
+  '/note': [Target & Anchor & { marker?: Marker; note?: string; parent?: string; text: string }, Conversation]
   '/delete': [Target & { confirm: true; note?: string; cut?: BranchCut }, Conversation | { deleted: true }]
   '/title': [Target & { turn: string }, { title?: string }]
   '/theme': [{ theme: Theme }, { theme: Theme }]

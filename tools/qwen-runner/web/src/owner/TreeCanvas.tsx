@@ -1,3 +1,4 @@
+import { markerOf } from '../../../kepos/markers.mjs'
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
 import { ancestry, project, type MapProps, type Step, type TreePosition } from '../state/graph'
 import { visualizers, type TreeLayout } from '../../../tree/visualizers'
@@ -124,7 +125,7 @@ export default function TreeCanvas({
           '. ' +
           renderer.legend +
           '.' +
-          ' Стрелки переключают вопросы, Shift и стрелки переключают мысли. Enter открывает чат.'
+          ' Стрелки переключают вопросы, Shift и стрелки переключают листики. Enter открывает чат.'
         }
         onKeyDown={(e) => {
           if (e.shiftKey && e.key === 'ArrowRight') moveIdea(1)
@@ -181,6 +182,7 @@ export default function TreeCanvas({
           {shoots.map(({ step, petioles }) =>
             petioles.map((_, i) => {
               const idea = step.ideas![i]
+              const marker = idea.kind === 'note' ? markerOf(idea) : undefined
               return (
                 <g
                   key={step.id + ':' + i}
@@ -188,16 +190,23 @@ export default function TreeCanvas({
                   data-turn={step.id}
                   data-index={i}
                   data-kind={idea.kind}
+                  data-marker={marker}
                   data-active={step.id === selected || undefined}
                   role="button"
-                  aria-label={(idea.kind === 'note' ? 'Заметка · ' : 'Тезис · ') + idea.text}
+                  aria-label={
+                    (marker === 'note' ? 'Заметка · ' : marker ? 'Мысль · ' : 'Тезис · ') + idea.text
+                  }
                   aria-pressed={step.id === selected && ideaIndex === i}
                   {...interact(step, i)}
                 >
                   <path className="idea-stalk" pathLength="1" />
                   <g className="idea-tip">
                     <circle className="idea-target" r="10" fill="transparent" />
-                    <circle className="idea-dot" r="3.5" />
+                    {marker === 'note' ? (
+                      <rect className="idea-dot" x="-4" y="-4" width="8" height="8" rx="1.5" />
+                    ) : (
+                      <circle className="idea-dot" r="3.5" />
+                    )}
                     <text y="4">{short(idea.text)}</text>
                   </g>
                 </g>
@@ -300,7 +309,7 @@ export default function TreeCanvas({
         {active.step.topic
           ? 'Ветка — тема · Точка — вопрос'
           : hasIdeas
-            ? 'На линии — вопрос · На листе — мысль'
+            ? '● Мысль · ■ Заметка · ○ Тезис'
             : renderer.legend}
       </span>
     </div>

@@ -133,3 +133,18 @@ test('an empty result survives a model switch and automatic retries without anot
   }
   assert.equal(calls,1)
 })
+
+test('private markers survive SQLite, allow recoloring and stay out of exports and compact graphs',t=>{
+  const {dir,chats,id,turn}=store(t)
+  const anchor={id,at:turn,side:'answer',quote:'RS-485',start:answer.indexOf('RS-485')}
+  const [thought]=chats.edit('/note',{...anchor,text:anchor.quote,marker:'mint'}).notes
+  chats.edit('/note',{...anchor,text:anchor.quote})
+  assert.throws(()=>chats.edit('/note',{...anchor,text:'bad',marker:'toString'}))
+  chats.edit('/note',{...anchor,text:thought.text,note:thought.id,marker:'rose'})
+  chats.close()
+  const reopened=history(dir)
+  t.after(()=>reopened.close())
+  assert.deepEqual(reopened.graph(id,true).turns[0].ideas.map(i=>i.marker),['rose','note'])
+  assert.doesNotMatch(JSON.stringify(reopened.graph(id)),/marker|rose/)
+  assert.doesNotMatch(JSON.stringify(reopened.exportTree(id)),/marker|rose/)
+})

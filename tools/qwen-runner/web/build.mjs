@@ -34,6 +34,7 @@ const sources = digest([
     .map((name) => join('../tree', name)),
   '../kepos/tree-transfer.mjs',
   '../kepos/links.mjs',
+  '../kepos/markers.mjs',
   '../kepos/conversations.mjs',
   '../kepos/directions.mjs',
   '../kepos/repository.mjs',

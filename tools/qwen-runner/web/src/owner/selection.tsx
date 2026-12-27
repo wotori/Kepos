@@ -1,3 +1,4 @@
+import { markerLabels } from '../../../kepos/markers.mjs'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Anchor } from '../api/owner'
 import type { Actions } from './Editor'
@@ -52,14 +53,19 @@ function readSelection(feed: HTMLElement) {
   const start = (before.cloneContents().textContent?.length ?? 0) + raw.indexOf(quote)
   const anchor: Anchor = { at, side, start, quote: quote.slice(0, 2000) }
   const rect = range.getBoundingClientRect()
+  const viewport = feed.getBoundingClientRect()
+  if (rect.bottom < viewport.top || rect.top > viewport.bottom) return
   return {
+    palette: false,
     anchor,
     host,
     trimmed: quote,
-    scrollTop: feed.scrollTop,
     style: {
       top: Math.max(5, Math.min(innerHeight - 52, rect.top > 60 ? rect.top - 52 : rect.bottom + 6)),
-      left: Math.min(innerWidth - 298, Math.max(5, rect.left + rect.width / 2 - 100)),
+      left: Math.max(
+        5,
+        Math.min(innerWidth - 295, Math.max(viewport.left + 5, rect.left + rect.width / 2 - 130)),
+      ),
     },
   }
 }
@@ -73,15 +79,31 @@ export function SelectionMenu({
   const [selection, set] = useState<ReturnType<typeof readSelection>>()
   useEffect(() => {
     const host = feed.current!
-    const select = () => set(readSelection(host))
-    // Following the last token can queue a scroll event before the reader
-    // selects text. Dismiss only if the viewport moved since that selection.
-    const clear = () => set((current) => (current?.scrollTop === host.scrollTop ? current : undefined))
+    const select = () => {
+      const next = readSelection(host)
+      set((current) => {
+        if (
+          current?.palette &&
+          next?.host === current.host &&
+          next.anchor.start === current.anchor.start &&
+          next.trimmed === current.trimmed
+        )
+          return { ...next, palette: true }
+        return next
+      })
+    }
+    // A diagram resolving below the selection may change scrollTop even
+    // between pointer events. Keep both menus anchored to the visible quote.
+    const reposition = () => {
+      const selection = getSelection()
+      if (selection?.anchorNode && host.contains(selection.anchorNode)) select()
+      else set(undefined)
+    }
     document.addEventListener('selectionchange', select)
-    host.addEventListener('scroll', clear)
+    host.addEventListener('scroll', reposition)
     return () => {
       document.removeEventListener('selectionchange', select)
-      host.removeEventListener('scroll', clear)
+      host.removeEventListener('scroll', reposition)
     }
   }, [feed])
   // Finalizing a streamed block can replace its text nodes. Keep the exact
@@ -112,19 +134,52 @@ export function SelectionMenu({
   }
   return (
     <div id="selection" style={selection.style} onMouseDown={(event) => event.preventDefault()}>
-      <button
-        id="remember"
-        title="Сохранить мысль на карте и в заметках"
-        onClick={() => apply(actions.remember)}
-      >
-        ◦ Мысль
-      </button>
-      <button id="annotate" onClick={() => apply(actions.annotate)}>
-        ＋ Заметка
-      </button>
-      <button id="forkHere" onClick={() => apply(actions.fork)}>
-        ⑂ Ветка
-      </button>
+      {selection.palette ? (
+        <>
+          <button onClick={() => set({ ...selection, palette: false })}>‹ Цвет мысли</button>
+          {(['blue', 'mint', 'rose'] as const).map((marker) => (
+            <button
+              key={marker}
+              data-marker={marker}
+              aria-label={markerLabels[marker]}
+              title={'Выделить и добавить на дерево · ' + markerLabels[marker]}
+              onClick={() => apply((anchor) => actions.remember(anchor, marker))}
+            >
+              <i aria-hidden />
+            </button>
+          ))}
+        </>
+      ) : (
+        <>
+          <button
+            id="remember"
+            data-marker="blue"
+            title="Выделить цитату и добавить её на дерево без комментария"
+            onClick={() => apply(actions.remember)}
+          >
+            <i aria-hidden /> Мысль
+          </button>
+          <button
+            className="pick-marker"
+            aria-label="Выбрать цвет мысли"
+            title="Выбрать цвет мысли"
+            onClick={() => set({ ...selection, palette: true })}
+          >
+            ⌄
+          </button>
+          <button
+            id="annotate"
+            data-marker="note"
+            title="Написать комментарий к цитате"
+            onClick={() => apply(actions.annotate)}
+          >
+            <i aria-hidden /> Заметка
+          </button>
+          <button id="forkHere" onClick={() => apply(actions.fork)}>
+            ⑂ Ветка
+          </button>
+        </>
+      )}
     </div>
   )
 }

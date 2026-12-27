@@ -5,6 +5,7 @@ import type {
   Anchor,
   BranchCut,
   Conversation,
+  Marker,
   Note,
   OwnerApi,
   Project,
@@ -20,7 +21,7 @@ import { Answer } from './answer'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
 const key = ({ id, branch }: Target) => id + '/' + branch
-type Temporary = Anchor & { text: string; waiting: boolean }
+type Temporary = Anchor & { marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
 export type Pending = Turn & { stream?: Answer }
 export type ThreadState = {
@@ -284,19 +285,38 @@ export class Threads {
         void this.refresh()
         void this.send(options)
       },
-      note: async (text: string, edit?: Pick<Note, 'id'>, parent?: string) => {
+      note: async (text: string, edit?: Pick<Note, 'id'>, parent?: string, marker?: Marker) => {
         if (at === 'pending' && pending && job === this.activeJob() && this.state.pending?.stream) {
-          this.update({ temporary: [...this.state.temporary, { ...anchor, text, waiting: true }] })
+          const { temporary } = this.state
+          const prior =
+            marker &&
+            temporary.find(
+              (item) =>
+                item.waiting &&
+                item.marker &&
+                item.side === side &&
+                item.start === start &&
+                item.quote === quote,
+            )
+          const next = { ...anchor, text, marker, waiting: true }
+          this.update({
+            temporary: prior ? temporary.map((item) => (item === prior ? next : item)) : [...temporary, next],
+          })
           return
         }
         const source = at === 'pending' ? await resolve() : anchor
-        await this.saveNote(target, source, text, edit?.id, parent)
+        await this.saveNote(target, source, text, { note: edit?.id, parent, marker })
       },
     }
   }
   discard = (item: Temporary) => this.update({ temporary: this.state.temporary.filter((n) => n !== item) })
-  private async saveNote(target: Target, anchor: Anchor, text: string, note?: string, parent?: string) {
-    const result = await this.api.call('/note', { ...target, ...anchor, note, parent, text })
+  private async saveNote(
+    target: Target,
+    anchor: Anchor,
+    text: string,
+    options: { note?: string; parent?: string; marker?: Marker },
+  ) {
+    const result = await this.api.call('/note', { ...target, ...anchor, ...options, text })
     this.writes++
     if (key(this.state.chat) === key(target))
       this.update({ chat: { ...this.state.chat, notes: result.notes } })
@@ -307,7 +327,7 @@ export class Threads {
       if (saved) {
         try {
           const { quote, side, start, text } = item
-          await this.saveNote(target, { at: saved.turn, quote, side, start }, text)
+          await this.saveNote(target, { at: saved.turn, quote, side, start }, text, { marker: item.marker })
           this.patch(target, { temporary: this.local(target)?.temporary.filter((n) => n !== item) ?? [] })
           continue
         } catch {

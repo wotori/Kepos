@@ -1,3 +1,4 @@
+import { markerOf } from '../../../kepos/markers.mjs'
 import { useFollowStream } from '../components/useFollowStream'
 import {
   memo,
@@ -96,16 +97,17 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
 
   useLayoutEffect(() => {
     if (!CSS.highlights) return
-    const ranges: Range[] = []
+    const ranges = { notes: [] as Range[], blue: [] as Range[], mint: [] as Range[], rose: [] as Range[] }
     for (const note of chat.notes) {
       if (note.parent) continue
       const host = contentFor(feed.current!, note)
       const range = host && anchorRange(host, note)
-      if (range) ranges.push(range)
+      const marker = markerOf(note)
+      if (range) ranges[marker === 'note' ? 'notes' : marker].push(range)
     }
-    CSS.highlights.set('notes', new Highlight(...ranges))
+    for (const [key, items] of Object.entries(ranges)) CSS.highlights.set(key, new Highlight(...items))
     return () => {
-      CSS.highlights.delete('notes')
+      for (const key of Object.keys(ranges)) CSS.highlights.delete(key)
     }
   }, [chat.notes, page])
   useLayoutEffect(

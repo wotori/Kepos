@@ -263,6 +263,23 @@ article .meta small {
   text-overflow: ellipsis;
   color: var(--accent);
 }
+#feed article .meta small {
+  font: 600 12px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+}
+#feed article.answer .meta small b {
+  color: var(--ink);
+  font-weight: 600;
+}
+#feed .answer-model {
+  color: var(--dim);
+  letter-spacing: normal;
+  font-weight: 400;
+  margin-left: 12px;
+}
+#feed article.answer {
+  padding-block: 20px 36px;
+}
 article .minor {
   white-space: nowrap;
   padding: 3px 6px;
@@ -380,22 +397,94 @@ blockquote {
   font-size: 13px;
   box-shadow: 0 4px 18px #0003;
 }
+/* The same marker follows a selection through the feed, notebook and tree. */
+:root {
+  --marker-note: #f2bc68;
+  --marker-blue: #83bcff;
+  --marker-mint: #6ddbb4;
+  --marker-rose: #f297bd;
+}
+:root[data-theme='light'] {
+  --marker-note: #955300;
+  --marker-blue: #175bae;
+  --marker-mint: #007656;
+  --marker-rose: #ae2e61;
+}
+[data-marker='blue'] {
+  --marker: var(--marker-blue);
+}
+[data-marker='mint'] {
+  --marker: var(--marker-mint);
+}
+[data-marker='rose'] {
+  --marker: var(--marker-rose);
+}
+[data-marker='note'] {
+  --marker: var(--marker-note);
+}
 #selection {
   display: flex;
   max-width: calc(100vw - 10px);
   padding: 4px;
 }
 #selection button {
-  padding-inline: clamp(5px, 2.4vw, 12px);
+  padding: 8px;
   white-space: nowrap;
   border: 0;
   color: var(--accent);
   font-weight: 550;
 }
+#selection #remember {
+  padding-right: 3px;
+}
+#selection .pick-marker {
+  font: 17px/1 var(--mono);
+  color: var(--dim);
+  padding-inline: 5px;
+}
+#selection i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--marker);
+}
+#selection #annotate i {
+  border-radius: 2px;
+}
+#selection [aria-label][data-marker] {
+  padding-inline: 12px;
+}
+#selection [aria-label][data-marker] i {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+#selection [aria-label][data-marker]:hover i {
+  outline: 1px solid var(--marker);
+  outline-offset: 3px;
+}
+@media (max-width: 340px) {
+  #selection button {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+}
 ::highlight(notes) {
-  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
-  text-decoration: underline;
-  text-decoration-color: var(--dim);
+  background-color: color-mix(in srgb, var(--marker-note) 21%, transparent);
+  text-decoration: underline var(--marker-note);
+}
+::highlight(blue) {
+  background-color: color-mix(in srgb, var(--marker-blue) 21%, transparent);
+  text-decoration: underline var(--marker-blue);
+}
+::highlight(mint) {
+  background-color: color-mix(in srgb, var(--marker-mint) 21%, transparent);
+  text-decoration: underline var(--marker-mint);
+}
+::highlight(rose) {
+  background-color: color-mix(in srgb, var(--marker-rose) 21%, transparent);
+  text-decoration: underline var(--marker-rose);
 }
 ::highlight(focus) {
   background-color: var(--accent);
@@ -418,10 +507,16 @@ blockquote {
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
+.note > small {
+  color: var(--marker);
+  display: block;
+  margin-bottom: 7px;
+  font: 12px var(--mono);
+}
 .note .quote {
   display: block;
   border-radius: 0;
-  border-left: 2px solid var(--soft);
+  border-left: 2px solid var(--marker, var(--soft));
   padding: 0 9px;
   text-align: left;
   max-height: 78px;
@@ -555,9 +650,6 @@ blockquote {
 :root[data-theme='green'] .plot-button {
   color: var(--accent);
   border-color: #22534e;
-}
-:root[data-theme='green'] article.user {
-  background: #15252c;
 }
 :root[data-theme='green'] #box {
   background: #101e24;

@@ -940,7 +940,7 @@ test('automatic ideas are opt-in per tab, apply to new answers and survive reope
   await saved(page)
   await expect.poll(() => app.ideas.length).toBe(1)
   await page.click('#openMap')
-  await expect(page.locator('.map-summary')).toContainText('Мыслей 1')
+  await expect(page.locator('.map-summary')).toContainText('Листьев 1')
   await page.click('.idea-toggle')
   await expect(toggle).toBeChecked()
   await toggle.uncheck()
@@ -948,7 +948,7 @@ test('automatic ideas are opt-in per tab, apply to new answers and survive reope
   await ask(page, 'Ещё пример')
   await saved(page)
   await page.click('#openMap')
-  await expect(page.locator('.map-summary')).toContainText('Мыслей 1')
+  await expect(page.locator('.map-summary')).toContainText('Листьев 1')
   expect(app.ideas).toHaveLength(1)
 })
 
@@ -2904,6 +2904,10 @@ test('local file mode proposes, rereads external edits and writes only approved 
 }) => {
   await enter(page, app.url)
   await page.click('.file-open')
+  await expect(page.locator('#workFile h2')).toHaveText('Создать файл с моделью')
+  await expect(page.locator('.file-example')).toContainText('таймером')
+  await page.locator('.file-info summary').click()
+  await expect(page.locator('.file-info')).toContainText('не запускает код')
   await page.getByLabel('Имя нового файла').fill('answer.js')
   await page.click('#workFile .primary')
   await expect(page.locator('.file-chip')).toContainText('answer.js')
@@ -2965,4 +2969,63 @@ test('a saved code block becomes a file, a later editor change blocks overwritin
   await page.click('#workFile .primary')
   await expect(page.locator('#workFile [role=alert]')).toContainText('изменился')
   expect(readFileSync(path, 'utf8')).toBe('const one = 5')
+})
+
+test('a highlighted thought and a comment on the same quote keep separate markers', async ({ page, app }) => {
+  await enter(page, app.url)
+  await ask(page, 'Modbus')
+  await saved(page)
+  await expect(page.locator('article.user .meta small')).toContainText('ВОПРОС')
+  await expect(page.locator('article.answer .meta small')).toContainText('ОТВЕТ')
+  const phrase = page.locator('.answer strong').last()
+  for (const [color, key] of [
+    ['Мятный', 'mint'],
+    ['Розовый', 'rose'],
+  ]) {
+    await phrase.scrollIntoViewIfNeeded()
+    await select(page, '.answer strong')
+    await page.getByRole('button', { name: 'Выбрать цвет мысли' }).click()
+    await page.getByRole('button', { name: color, exact: true }).click()
+    await expect.poll(() => page.evaluate((name) => CSS.highlights.get(name)?.size, key)).toBe(1)
+    await expect(page.locator('#count')).toHaveText('1')
+  }
+  await select(page, '.answer strong')
+  await page.click('#annotate')
+  await page.fill('#value', 'Уточнить у коллеги')
+  await page.click('#apply')
+  await expect(page.locator('.note[data-marker=note]')).toContainText('Уточнить у коллеги')
+  await page.reload()
+  await expect(page.locator('#count')).toHaveText('2')
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  const note = page.locator('.tree-idea[data-marker=note] rect.idea-dot')
+  const thought = page.locator('.tree-idea[data-marker=rose] circle.idea-dot')
+  await expect(note).toBeVisible()
+  await expect(thought).toBeVisible()
+  expect(await note.evaluate((el) => getComputedStyle(el).fill)).not.toBe(
+    await thought.evaluate((el) => getComputedStyle(el).fill),
+  )
+  await expect(page.locator('.idea-row[data-marker=note] span')).toHaveText('Заметка')
+  await expect(page.locator('.idea-row[data-marker=rose] span')).toHaveText('Мысль')
+})
+
+test('streaming on a phone keeps the last color on a single leaf', async ({ page, app }) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect.poll(() => app.calls.length).toBe(1)
+  app.chunk('**Цитата** в начале ответа.\n\n')
+  await expect(page.locator('.answer strong')).toHaveText('Цитата')
+  await expect(page.locator('.answer .meta small')).toContainText('ОТВЕТ')
+  for (const color of ['Розовый', 'Мятный']) {
+    await select(page, '.answer strong')
+    await expect(page.locator('#selection')).toBeInViewport({ ratio: 1 })
+    await page.click('.pick-marker')
+    await page.getByRole('button', { name: color, exact: true }).click()
+  }
+  app.end()
+  await saved(page)
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('mint')?.size)).toBe(1)
+  const chat = new URL(page.url()).searchParams.get('chat')!
+  expect(app.read(chat).notes.map((n: { marker: string }) => n.marker)).toEqual(['mint'])
 })

@@ -42,7 +42,7 @@ export function FileTool({
         type="button"
         className="file-open"
         aria-label="Файл"
-        title="Создать файл или продолжить работу с ним"
+        title="Создать или изменить файл с помощью модели"
         disabled={busy}
         onClick={open}
       >
@@ -63,7 +63,7 @@ export function FileTool({
     )
   return (
     <div className="file-chip">
-      <button type="button" onClick={open} disabled={busy} title="Работа с файлом">
+      <button type="button" onClick={open} disabled={busy} title="Открыть файл этой ветки">
         <strong>{file.name}</strong>
         <span>{file.proposal ? 'Проверить изменения' : file.version ? 'Файл подключён' : 'Новый файл'}</span>
       </button>
@@ -174,13 +174,48 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
   return (
     <Modal
       id="workFile"
-      title={saved ? 'Файл сохранён' : changed ? 'Проверка кода' : 'Работа с файлом'}
+      title={
+        saved
+          ? 'Файл сохранён'
+          : changed
+            ? 'Проверьте перед сохранением'
+            : existing
+              ? 'Файл этой ветки'
+              : 'Создать файл с моделью'
+      }
       close={close}
     >
-      <p>
-        К каждому сообщению в этой ветке прикладывается актуальная версия одного файла. Запись только после
-        подтверждения. Код не запускается. До 16 384 символов.
-      </p>
+      {!saved && (
+        <>
+          <p className="file-intro">
+            {changed
+              ? existing
+                ? 'После сохранения этот вариант заменит содержимое файла. Сравните обе версии ниже.'
+                : 'Проверьте текст и укажите имя. Файл появится в папке этой ветки, когда вы нажмёте «Создать файл».'
+              : existing
+                ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
+                : 'Укажите имя файла, затем напишите в чате, что в нём должно быть. Модель предложит содержимое, а вы решите, сохранять ли его.'}
+          </p>
+          {!changed && !existing && (
+            <div className="file-example">
+              <span>Пример для index.html</span>
+              «Сделай страницу с таймером на 25 минут». После сохранения можно попросить «Добавь кнопку
+              паузы».
+            </div>
+          )}
+          <details className="file-info">
+            <summary>Что видит модель и где хранится файл?</summary>
+            <p>
+              Пока файл подключён, с каждым запросом в этой ветке модель получает его текущий текст. Можно
+              подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
+            </p>
+            <p>
+              Файл хранится на компьютере в папке ветки и останется после удаления чата. Запись требует вашего
+              подтверждения. Kepos не запускает код.
+            </p>
+          </details>
+        </>
+      )}
       {!saved && !current?.proposal && names.length > 0 && (
         <select
           aria-label="Файлы ветки"
@@ -276,7 +311,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
                 : 'Создать файл'
               : existing
                 ? 'Подключить файл'
-                : 'Задать имя и продолжить'}
+                : 'Продолжить в чате'}
           </button>
         )}
       </div>
