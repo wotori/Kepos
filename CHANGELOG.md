@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.0 — 2026-12-27
+
+- Preview saved messages in the 2D and 3D garden without switching conversations. A single click opens a reading pane on the right (below the trees on narrow screens). Selecting a fork shows the source quote and its own exchanges. Double-click or use the open button to continue chatting. The sidebar reveals the selected conversation when navigating.
+
 ## 0.51.0 — 2026-12-27
 
 - Move theme controls from the conversation sidebar to **Настройки → Оформление** in Kepos and Kepos Web. Preview five presets including Matrix with green monospace text on black. Customize color, saturation, weight and dark-theme brightness, or reset just the current preset. Personal Kepos remembers reading preferences per theme in the browser, while the standalone site keeps changes until reload.

@@ -1,14 +1,17 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Summary, Target } from '../api/owner'
+import type { OwnerApi, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
 import { arrangement, seed, silhouette } from './gardenLayout'
+import { GardenPreview } from './GardenPreview'
+import { useShortcut } from './shortcuts'
 import GardenScene from './GardenScene'
 import { calendar, dayLabel, type Plant } from './gardenSpace'
 import type { orbit } from './treeCamera'
 import './garden.css'
 
 type Props = {
+  api: OwnerApi
   chats: Summary[]
   current: Target
   busy: boolean
@@ -83,9 +86,17 @@ function Grove({
   )
 }
 
-export default function Garden({ chats, current, busy, close, visit }: Props) {
+export default function Garden({ api, chats, current, busy, close, visit }: Props) {
   const viewport = useRef<HTMLDivElement>(null)
-  const [size, resize] = useState({ width: 0, height: 0 })
+  const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
+  const [preview, showPreview] = useState('')
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  function hidePreview() {
+    window.clearTimeout(timer.current)
+    showPreview('')
+  }
+  useShortcut('Escape', preview ? hidePreview : undefined, 'garden')
   const [query, search] = useState('')
   const [picked, pick] = useState(current)
   const [zoom, scale] = useState<number | 'fit'>(0)
@@ -118,7 +129,11 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
   const fit = zoom === 'fit'
   const level = fit ? 0 : zoom
   function chooseTree({ chat, branch: target }: Plant) {
-    if (chat.id !== active.id) pick({ id: chat.id, branch: target })
+    pick({ id: chat.id, branch: chat.id === active.id ? branch : target })
+    window.clearTimeout(timer.current)
+    // Don't move the tree out from under a double click when the panel first opens.
+    if (preview) showPreview(chat.id)
+    else timer.current = window.setTimeout(() => showPreview(chat.id), 250)
   }
   function openTree({ chat, branch: target }: Plant) {
     if (!busy || current.id === chat.id)
@@ -128,7 +143,13 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
   useLayoutEffect(() => {
     const node = viewport.current!
     const observer = new ResizeObserver(([entry]) =>
-      resize({ width: entry.contentRect.width, height: entry.contentRect.height }),
+      resize({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+        // The orbit camera handles viewport resizing. Keep the same 3D scene
+        // (and camera pose) when a preview takes part of the available space.
+        aspect: node.parentElement!.clientWidth / Math.max(1, node.parentElement!.clientHeight),
+      }),
     )
     observer.observe(node)
     return () => observer.disconnect()
@@ -159,6 +180,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
             aria-label="Поиск в саду"
             value={query}
             onChange={(e) => {
+              hidePreview()
               search(e.target.value)
               setDay('')
               pick({ id: '', branch: 'root' })
@@ -193,7 +215,14 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
         </div>
         {space ? (
           <>
-            <select aria-label="День беседы" value={filter} onChange={(e) => setDay(e.target.value)}>
+            <select
+              aria-label="День беседы"
+              value={filter}
+              onChange={(e) => {
+                hidePreview()
+                setDay(e.target.value)
+              }}
+            >
               <option value="">Все дни · {days.size}</option>
               {[...days].map(([date, plants]) => (
                 <option key={date} value={date}>
@@ -219,7 +248,7 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
         ) : (
           <>
             <span className="garden-legend">
-              Дерево — беседа · точка — вопрос<span> · кольцо — развилка</span>
+              Клик — просмотр<span> · двойной клик — открыть беседу</span>
             </span>
             <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
               Весь сад
@@ -244,59 +273,71 @@ export default function Garden({ chats, current, busy, close, visit }: Props) {
           </>
         )}
       </div>
-      <div
-        className="garden-view"
-        role="group"
-        aria-label="Деревья бесед"
-        tabIndex={-1}
-        data-focus
-        data-compact={spacing < 105 || rise < 105 || undefined}
-        ref={viewport}
-      >
-        {!active && (
-          <p>{chats.length ? 'Нет совпадений.' : 'После первого ответа здесь вырастет дерево беседы.'}</p>
-        )}
-        {space && active && size.width > 0 && (
-          <GardenScene
-            reflected={reflected}
-            days={visibleDays}
-            aspect={size.width / Math.max(1, size.height)}
-            camera={camera}
-            active={active.id}
-            select={chooseTree}
-            open={openTree}
+      <div className="garden-workspace">
+        <div
+          className="garden-view"
+          role="group"
+          aria-label="Деревья бесед"
+          tabIndex={-1}
+          data-focus
+          data-compact={spacing < 105 || rise < 105 || undefined}
+          ref={viewport}
+        >
+          {!active && (
+            <p>{chats.length ? 'Нет совпадений.' : 'После первого ответа здесь вырастет дерево беседы.'}</p>
+          )}
+          {space && active && size.width > 0 && (
+            <GardenScene
+              reflected={reflected}
+              days={visibleDays}
+              aspect={size.aspect}
+              camera={camera}
+              active={active.id}
+              select={chooseTree}
+              open={openTree}
+            />
+          )}
+          {!space &&
+            size.width > 0 &&
+            Array.from({ length: rows }, (_, i) => (
+              <Grove key={i} index={i} height={rise} width={columns === 1 ? 0 : spacing}>
+                {(visible) =>
+                  results.slice(i * columns, (i + 1) * columns).map((plant) => {
+                    const { chat } = plant
+                    const chosen = active.id === chat.id
+                    const sway = seed(chat.id + 'soil') - 0.5
+                    return (
+                      <button
+                        key={chat.id}
+                        className="garden-tree"
+                        aria-pressed={chosen}
+                        aria-label={chat.label}
+                        title={
+                          chat.label + ' · вопросов ' + chat.questions + ' · веток ' + chat.branches.length
+                        }
+                        style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
+                        onClick={() => chooseTree(plant)}
+                        onDoubleClick={() => openTree(plant)}
+                      >
+                        {visible && <Crown chat={chat} reflected={reflected} />}
+                        <span>{chat.label}</span>
+                      </button>
+                    )
+                  })
+                }
+              </Grove>
+            ))}
+        </div>
+        {active && preview === active.id && (
+          <GardenPreview
+            key={active.id + '/' + branch}
+            api={api}
+            id={active.id}
+            title={active.label}
+            branch={branch}
+            close={hidePreview}
           />
         )}
-        {!space &&
-          size.width > 0 &&
-          Array.from({ length: rows }, (_, i) => (
-            <Grove key={i} index={i} height={rise} width={columns === 1 ? 0 : spacing}>
-              {(visible) =>
-                results.slice(i * columns, (i + 1) * columns).map((plant) => {
-                  const { chat } = plant
-                  const chosen = active.id === chat.id
-                  const sway = seed(chat.id + 'soil') - 0.5
-                  return (
-                    <button
-                      key={chat.id}
-                      className="garden-tree"
-                      aria-pressed={chosen}
-                      aria-label={chat.label}
-                      title={
-                        chat.label + ' · вопросов ' + chat.questions + ' · веток ' + chat.branches.length
-                      }
-                      style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
-                      onClick={() => chooseTree(plant)}
-                      onDoubleClick={() => openTree(plant)}
-                    >
-                      {visible && <Crown chat={chat} reflected={reflected} />}
-                      <span>{chat.label}</span>
-                    </button>
-                  )
-                })
-              }
-            </Grove>
-          ))}
       </div>
       {active && (
         <div className="garden-details">

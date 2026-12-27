@@ -138,6 +138,13 @@ the topology and projects the map's crown geometry without fetching individual
 messages, graphs or notes. The optional sidebar folder never changes a fork position.
 Only nearby rows draw SVGs at normal zoom. **Весь сад** fits the whole collection.
 
+Selecting a tree opens a [read-only preview](src/owner/GardenPreview.tsx).
+Only the selected path is requested via `/read`. The preview uses its own state,
+renders up to eight saved exchanges at a time, and displays the source quote
+instead of repeating inherited messages. It does not render private notes,
+activate interactive diagrams, start inference or navigate the main thread.
+The standalone client reads its in-memory store through the same interface.
+
 [3D garden](src/owner/GardenScene.tsx) reuses the tree orbit camera. Its
 [layout](src/owner/gardenSpace.ts) groups summaries by browser-local day, newest
 nearest the camera. `createdAt` is the time of the first question or import in

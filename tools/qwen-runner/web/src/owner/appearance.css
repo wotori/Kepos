@@ -1,5 +1,6 @@
 /* Keep controls legible even if the chosen reading color matches the paper. */
 #feed article .content,
+.garden-reading article,
 #input,
 #conversationMap :is(.map-text, .map-reader),
 .text-preview {

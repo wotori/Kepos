@@ -112,6 +112,10 @@ export const History = memo(function History({
   ...tree
 }: Props) {
   const [garden, setGarden] = useState(false)
+  useLayoutEffect(() => {
+    // A tree can be far below the current sidebar scroll position.
+    if (id) document.querySelector('#sessions [aria-current=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [id, branch])
   function toggleGarden() {
     if (!garden) void threads.refresh()
     setGarden(!garden)
@@ -182,6 +186,7 @@ export const History = memo(function History({
       {garden && (
         <Suspense fallback={null}>
           <Garden
+            api={threads.api}
             chats={chats}
             current={{ id, branch }}
             busy={tree.busy}

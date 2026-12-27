@@ -414,3 +414,127 @@
     display: none;
   }
 }
+
+.garden-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+.garden-workspace > .garden-view {
+  min-width: 0;
+}
+.garden-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(325px, 37%, 520px);
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+.garden-preview-head,
+.garden-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px 12px 20px;
+  gap: 10px;
+}
+.garden-preview-head > div {
+  min-width: 0;
+}
+.garden-preview-head strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
+}
+.garden-preview small,
+.garden-pages {
+  font: 12px var(--mono);
+  color: var(--dim);
+}
+.garden-preview-head small {
+  display: block;
+  margin-bottom: 4px;
+}
+.garden-preview button {
+  padding: 5px 9px;
+  background: transparent;
+}
+.garden-pages {
+  padding: 5px 18px;
+}
+.garden-pages button {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.garden-preview button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.garden-reading {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 20px;
+  overflow-wrap: anywhere;
+}
+.garden-reading:focus-visible {
+  outline-offset: -2px;
+}
+.garden-reading p,
+.garden-reading blockquote {
+  margin: 16px 0;
+  font-size: 14px;
+}
+.garden-reading blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+  color: var(--dim);
+}
+.garden-reading article {
+  padding: 18px 0 22px;
+  font-size: 15px;
+  line-height: 1.58;
+}
+.garden-reading article + article {
+  border-top: 1px solid var(--soft);
+}
+.garden-question {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  white-space: pre-wrap;
+  font-size: 16px;
+  font-weight: min(900, calc(var(--reader-weight, 400) + 150));
+}
+.garden-question small {
+  color: var(--accent);
+  line-height: 25px;
+}
+@media (max-width: 760px) {
+  .garden-workspace {
+    flex-direction: column;
+  }
+  .garden-preview {
+    flex-basis: 56%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .garden-preview-head {
+    padding: 7px 12px 7px 15px;
+  }
+  .garden-preview-head small {
+    display: none;
+  }
+  .garden-reading {
+    padding: 0 15px;
+  }
+  .garden-reading article {
+    padding: 12px 0;
+  }
+}
