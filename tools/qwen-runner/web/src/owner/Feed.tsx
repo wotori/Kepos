@@ -11,7 +11,7 @@ import {
   type Ref,
 } from 'react'
 import { flushSync } from 'react-dom'
-import type { Anchor, Conversation } from '../api/owner'
+import type { Anchor, Conversation, Note } from '../api/owner'
 import type { Pending } from '../state/threads'
 import type { Actions } from './Editor'
 import { feedSections } from './feedSections'
@@ -39,6 +39,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const [below, setBelow] = useState(false)
   const feed = useRef<HTMLElement>(null)
   const messages = useRef<HTMLDivElement>(null)
+  const thoughts = useRef(new Map<Note, Range>())
   useFollowStream(feed, pending?.stream)
   const timeout = useRef<number>(undefined)
   const { from, to } = page
@@ -97,17 +98,27 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
 
   useLayoutEffect(() => {
     if (!CSS.highlights) return
-    const ranges = { notes: [] as Range[], blue: [] as Range[], mint: [] as Range[], rose: [] as Range[] }
+    const ranges = new Map<string, Highlight>()
+    const visible = thoughts.current
+    // A separate comment on the exact same words must not override the
+    // thought's colour or bring back an underline the reader turned off.
+    const quoteKey = ({ at, side, start, quote }: Anchor) => JSON.stringify([at, side, start, quote])
+    const marked = new Set(chat.notes.filter((n) => !n.parent && markerOf(n) !== 'note').map(quoteKey))
     for (const note of chat.notes) {
-      if (note.parent) continue
+      if (note.parent || (markerOf(note) === 'note' && marked.has(quoteKey(note)))) continue
       const host = contentFor(feed.current!, note)
       const range = host && anchorRange(host, note)
       const marker = markerOf(note)
-      if (range) ranges[marker === 'note' ? 'notes' : marker].push(range)
+      if (!range) continue
+      if (marker !== 'note') visible.set(note, range)
+      const key = marker === 'note' ? 'notes' : marker + (note.underline === false ? '-fill' : '')
+      if (!ranges.has(key)) ranges.set(key, new Highlight())
+      ranges.get(key)!.add(range)
     }
-    for (const [key, items] of Object.entries(ranges)) CSS.highlights.set(key, new Highlight(...items))
+    for (const [key, group] of ranges) CSS.highlights.set(key, group)
     return () => {
-      for (const key of Object.keys(ranges)) CSS.highlights.delete(key)
+      visible.clear()
+      for (const key of ranges.keys()) CSS.highlights.delete(key)
     }
   }, [chat.notes, page])
   useLayoutEffect(
@@ -249,7 +260,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
           К последнему ↓
         </button>
       )}
-      <SelectionMenu feed={feed} actions={actions} />
+      <SelectionMenu feed={feed} actions={actions} notes={chat.notes} thoughts={thoughts} />
     </div>
   )
 })

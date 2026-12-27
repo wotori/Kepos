@@ -138,6 +138,12 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       const fork={...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'}
       if(origin.branch!==branch)fork.folder=branch
       chat.branches.push(fork)
+    }else if(route==='/note'&&data.underline!==undefined){
+      // Change only the presentation. Text and replies may have been edited in another tab.
+      const existing=view(chat,branch).notes.find(n=>n.id===note)
+      if(!existing||existing.parent||markerOf(existing)==='note'||typeof data.underline!=='boolean')throw Error('note')
+      if(data.underline)delete existing.underline
+      else existing.underline=false
     }else if(route==='/note'){
       const content=text(data.text,4000)
       const {marker}=data

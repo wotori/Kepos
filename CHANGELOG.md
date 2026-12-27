@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79.0 — 2026-12-27
+
+- Thoughts now offer the seven rainbow colours plus mint and pink. The text uses the chosen colour over a lighter tint, with room below the letters for a continuous underline.
+- Click or tap a thought to change its colour, hide or restore its underline, or delete it with confirmation. The underline setting stays with each thought. A separate comment on the same quote survives deletion.
+
 ## 0.78.0 — 2026-12-27
 
 - Idea extraction on the conversation map shows elapsed time and a progress bar for the selected answer, branch or conversation. The counter includes previously saved results and stays visible when the controls are collapsed.

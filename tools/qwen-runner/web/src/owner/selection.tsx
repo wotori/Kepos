@@ -1,8 +1,19 @@
-import { markerLabels } from '../../../kepos/markers.mjs'
-import { useEffect, useLayoutEffect, useState } from 'react'
-import type { Anchor } from '../api/owner'
+import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mjs'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Anchor, Note } from '../api/owner'
 import type { Actions } from './Editor'
 
+export function thoughtAt(notes: Note[], anchor: Anchor) {
+  return notes.find(
+    (n) =>
+      !n.parent &&
+      n.at === anchor.at &&
+      n.side === anchor.side &&
+      n.start === anchor.start &&
+      n.quote === anchor.quote &&
+      markerOf(n) !== 'note',
+  )
+}
 export function contentFor(feed: HTMLElement, { at, side }: Anchor) {
   return feed.querySelector<HTMLElement>(
     '.content[data-at="' + CSS.escape(at) + '"][data-side="' + side + '"]',
@@ -40,7 +51,9 @@ function readSelection(feed: HTMLElement) {
   const selection = getSelection()
   if (!selection?.rangeCount || selection.isCollapsed || document.querySelector('dialog[open]')) return
   const range = selection.getRangeAt(0)
-  const host = range.startContainer.parentElement?.closest<HTMLElement>('.content')
+  const startNode = range.startContainer
+  const element = startNode instanceof Element ? startNode : startNode.parentElement
+  const host = element?.closest<HTMLElement>('.content')
   if (!host || !feed.contains(host) || !host.contains(range.endContainer)) return
   const { at, side } = host.dataset
   if (!at || at === 'unsaved' || (side !== 'answer' && side !== 'question')) return
@@ -55,33 +68,82 @@ function readSelection(feed: HTMLElement) {
   const rect = range.getBoundingClientRect()
   const viewport = feed.getBoundingClientRect()
   if (rect.bottom < viewport.top || rect.top > viewport.bottom) return
-  return {
-    palette: false,
-    anchor,
-    host,
-    trimmed: quote,
-    style: {
-      top: Math.max(5, Math.min(innerHeight - 52, rect.top > 60 ? rect.top - 52 : rect.bottom + 6)),
-      left: Math.max(
-        5,
-        Math.min(innerWidth - 295, Math.max(viewport.left + 5, rect.left + rect.width / 2 - 130)),
-      ),
-    },
-  }
+  return { palette: false, anchor, host, trimmed: quote, rect, clicked: false }
 }
 export function SelectionMenu({
   feed,
   actions,
+  notes,
+  thoughts,
 }: {
   feed: React.RefObject<HTMLElement | null>
   actions: Actions
+  notes: Note[]
+  thoughts: React.RefObject<Map<Note, Range>>
 }) {
   const [selection, set] = useState<ReturnType<typeof readSelection>>()
+  const menu = useRef<HTMLDivElement>(null)
+  const thought = selection && thoughtAt(notes, selection.anchor)
+  useLayoutEffect(() => {
+    if (!selection || !menu.current) return
+    const { rect } = selection
+    const { width, height } = menu.current.getBoundingClientRect()
+    const left = rect.left + (rect.width - width) / 2
+    const top = rect.top > height + 11 ? rect.top - height - 6 : rect.bottom + 6
+    menu.current.style.left = Math.max(5, Math.min(innerWidth - width - 5, left)) + 'px'
+    menu.current.style.top = Math.max(5, Math.min(innerHeight - height - 5, top)) + 'px'
+  }, [selection, thought])
+  useEffect(() => {
+    const feedHost = feed.current!
+    function click(event: MouseEvent) {
+      if (!(event.target instanceof Element) || menu.current?.contains(event.target)) return
+      const host = event.target.closest<HTMLElement>('.content')
+      if (
+        !host ||
+        !feedHost.contains(host) ||
+        event.target.closest('a, button, input') ||
+        !getSelection()?.isCollapsed ||
+        document.querySelector('dialog[open]')
+      ) {
+        set((current) => (current?.clicked ? undefined : current))
+        return
+      }
+      // Test individual lines so a tap in the unmarked margin doesn't match.
+      // For overlapping thoughts, prefer the more specific quote.
+      let hit: Note | undefined
+      for (const [note, range] of thoughts.current) {
+        if (!host.contains(range.startContainer) || (hit && hit.quote.length <= note.quote.length)) continue
+        if (
+          [...range.getClientRects()].some(
+            (r) =>
+              r.left <= event.clientX &&
+              event.clientX <= r.right &&
+              r.top <= event.clientY &&
+              event.clientY <= r.bottom,
+          )
+        )
+          hit = note
+      }
+      if (!hit) return set(undefined)
+      const rect = new DOMRect(event.clientX, event.clientY - 12, 0, 24)
+      set({ palette: true, anchor: hit, host, trimmed: hit.quote, rect, clicked: true })
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') set(undefined)
+    }
+    document.addEventListener('click', click)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', click)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [feed, thoughts])
   useEffect(() => {
     const host = feed.current!
     const select = () => {
       const next = readSelection(host)
       set((current) => {
+        if (current?.clicked && !next && getSelection()?.isCollapsed) return current
         if (
           current?.palette &&
           next?.host === current.host &&
@@ -96,7 +158,7 @@ export function SelectionMenu({
     // between pointer events. Keep both menus anchored to the visible quote.
     const reposition = () => {
       const selection = getSelection()
-      if (selection?.anchorNode && host.contains(selection.anchorNode)) select()
+      if (selection?.anchorNode && !selection.isCollapsed && host.contains(selection.anchorNode)) select()
       else set(undefined)
     }
     document.addEventListener('selectionchange', select)
@@ -126,29 +188,59 @@ export function SelectionMenu({
     observer.observe(host, { childList: true, characterData: true, subtree: true })
     return () => observer.disconnect()
   }, [selection])
-  if (!selection) return null
+  if (!selection || (selection.clicked && !thought)) return null
   function apply(action: (anchor: Anchor) => void) {
     set(undefined)
     const at = selection?.host.dataset.at
     if (at && at !== 'unsaved' && selection?.host.isConnected) action({ ...selection.anchor, at })
   }
   return (
-    <div id="selection" style={selection.style} onMouseDown={(event) => event.preventDefault()}>
+    <div id="selection" ref={menu} onMouseDown={(event) => event.preventDefault()}>
       {selection.palette ? (
-        <>
-          <button onClick={() => set({ ...selection, palette: false })}>‹ Цвет мысли</button>
-          {(['blue', 'mint', 'rose'] as const).map((marker) => (
+        <div className="marker-palette">
+          <div className="marker-swatches">
             <button
-              key={marker}
-              data-marker={marker}
-              aria-label={markerLabels[marker]}
-              title={'Выделить и добавить на дерево · ' + markerLabels[marker]}
-              onClick={() => apply((anchor) => actions.remember(anchor, marker))}
+              aria-label={selection.clicked ? 'Закрыть' : 'Назад'}
+              onClick={() => set(selection.clicked ? undefined : { ...selection, palette: false })}
             >
-              <i aria-hidden />
+              {selection.clicked ? '×' : '‹'}
             </button>
-          ))}
-        </>
+            {thoughtColors.map((marker) => (
+              <button
+                key={marker}
+                data-marker={marker}
+                aria-pressed={thought ? markerOf(thought) === marker : undefined}
+                aria-label={markerLabels[marker]}
+                title={
+                  (thought ? 'Изменить цвет · ' : 'Выделить и добавить на дерево · ') + markerLabels[marker]
+                }
+                onClick={() => apply((anchor) => actions.remember(anchor, marker))}
+              >
+                <i aria-hidden />
+              </button>
+            ))}
+          </div>
+          {thought && (
+            <div className="marker-actions">
+              <button
+                onClick={() => {
+                  set(undefined)
+                  actions.toggleUnderline(thought)
+                }}
+              >
+                {thought.underline === false ? 'Подчеркнуть' : 'Убрать линию'}
+              </button>
+              <button
+                onClick={() => {
+                  set(undefined)
+                  actions.removeThought(thought)
+                }}
+              >
+                Удалить мысль
+              </button>
+            </div>
+          )}
+        </div>
       ) : (
         <>
           <button

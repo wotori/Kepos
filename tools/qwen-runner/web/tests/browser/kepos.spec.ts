@@ -3093,6 +3093,93 @@ test('a highlighted thought and a comment on the same quote keep separate marker
   await expect(page.locator('.idea-row[data-marker=rose] span')).toHaveText('Мысль')
 })
 
+test('rainbow thoughts keep readable multiline quotes, toggle their line and delete separately from comments', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(1)
+  const chat = app.read(id)
+  chat.notes = []
+  chat.turns[0].answer =
+    '**Первый подход:** Смысл задан извне. Здесь смысл — это **служение и сопричастность высшему порядку**.'
+  app.save(chat)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  const answer = page.locator('.answer .content')
+  const original = await answer.textContent()
+  await answer.evaluate((el) => {
+    const range = new Range()
+    range.selectNodeContents(el)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+  })
+  await page.click('.pick-marker')
+  const palette = page.locator('#selection')
+  await expect(palette.locator('[data-marker]')).toHaveCount(9)
+  const first = answer.locator('strong').first()
+  for (const color of ['Красный', 'Оранжевый', 'Жёлтый', 'Зелёный', 'Голубой', 'Синий', 'Фиолетовый']) {
+    const button = palette.getByRole('button', { name: color, exact: true })
+    const key = await button.getAttribute('data-marker')
+    await button.click()
+    await expect(palette).toHaveCount(0)
+    await expect.poll(() => app.read(id).notes[0]?.marker).toBe(key)
+    await first.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+  }
+  await expect(page.locator('#count')).toHaveText('1')
+  expect(await answer.textContent()).toBe(original)
+  const [thought] = app.read(id).notes
+  expect(thought.quote).toBe(original)
+  await palette.getByText('Убрать линию').click()
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('violet-fill')?.size)).toBe(1)
+  const updated = app.read(id)
+  updated.notes.push({ ...thought, id: 'comment', marker: 'note', text: 'Независимый комментарий' })
+  app.save(updated)
+  await page.reload()
+  await expect(page.locator('#count')).toHaveText('2')
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('violet-fill')?.size)).toBe(1)
+  expect(await page.evaluate(() => CSS.highlights.has('notes'))).toBe(false)
+  await first.click()
+  await palette.getByText('Подчеркнуть').click()
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('violet')?.size)).toBe(1)
+  await first.click()
+  await palette.getByText('Удалить мысль').click()
+  await expect(page.locator('#apply')).toHaveText('Удалить мысль')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#count')).toHaveText('2')
+  await first.click()
+  await palette.getByText('Удалить мысль').click()
+  await page.click('#apply')
+  await expect(page.locator('#count')).toHaveText('1')
+  expect(app.read(id).notes[0].text).toBe('Независимый комментарий')
+  expect(await answer.textContent()).toBe(original)
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('notes')?.size)).toBe(1)
+})
+
+test('on a narrow screen a tap edits only the marked occurrence', async ({ page, app }) => {
+  const id = app.seed(1)
+  const chat = app.read(id)
+  chat.notes = []
+  chat.turns[0].answer = '**Повтор** и **Повтор**'
+  app.save(chat)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await page.setViewportSize({ width: 320, height: 660 })
+  await select(page, '.answer strong')
+  await page.click('.pick-marker')
+  await expect(page.locator('#selection')).toBeInViewport({ ratio: 1 })
+  await page.getByLabel('Жёлтый', { exact: true }).click()
+  await expect(page.locator('#count')).toHaveText('1')
+  const words = page.locator('.answer strong')
+  await words.first().click()
+  await expect(page.locator('#selection')).toHaveCount(0)
+  await words.last().click()
+  await expect(page.locator('#selection')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('#selection [aria-pressed=true]')).toHaveAttribute('aria-label', 'Жёлтый')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#selection')).toHaveCount(0)
+})
+
 test('streaming on a phone keeps the last color on a single leaf', async ({ page, app }) => {
   await page.setViewportSize({ width: 360, height: 760 })
   await enter(page, app.url)

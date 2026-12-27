@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { thoughtAt } from './selection'
 import { markerOf } from '../../../kepos/markers.mjs'
 import type { Anchor, Marker, Note, Project, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
@@ -322,15 +323,7 @@ export function useActions(
       const source = selection(anchor)
       if (!source) return
       const { chat } = threads.snapshot()
-      const prior = chat.notes.find(
-        (n) =>
-          n.at === anchor.at &&
-          n.side === anchor.side &&
-          n.start === anchor.start &&
-          n.quote === anchor.quote &&
-          !n.parent &&
-          markerOf(n) !== 'note',
-      )
+      const prior = thoughtAt(chat.notes, anchor)
       if (prior && markerOf(prior) === marker) {
         threads.notice('Эта мысль уже есть на карте.')
         return
@@ -349,6 +342,22 @@ export function useActions(
         (error) => threads.notice(describe(error)),
       )
     }
-    return { manage, project, prune, annotate, fork, remember }
+    function toggleUnderline(note: Note) {
+      getSelection()?.removeAllRanges()
+      void threads
+        .setUnderline(note.id, note.underline === false)
+        .catch((error) => threads.notice(describe(error)))
+    }
+    function removeThought(note: Note) {
+      getSelection()?.removeAllRanges()
+      show({
+        title: 'Удалить мысль?',
+        quote: note.quote,
+        caption: 'Выделение, лист на дереве и ответы на эту мысль будут удалены. Текст беседы останется.',
+        label: 'Удалить мысль',
+        submit: () => threads.deleteNote(note.id),
+      })
+    }
+    return { manage, project, prune, annotate, fork, remember, toggleUnderline, removeThought }
   }, [threads, show, notes, model, allowMultiple])
 }

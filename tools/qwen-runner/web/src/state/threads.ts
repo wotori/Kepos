@@ -247,9 +247,18 @@ export class Threads {
     }
     await this.refresh()
   }
+  async setUnderline(note: string, underline: boolean) {
+    const target = this.target()
+    const result = await this.api.call('/note', { ...target, note, underline })
+    this.writes++
+    if (key(this.state.chat) === key(target))
+      this.update({ chat: { ...this.state.chat, notes: result.notes } })
+  }
   async deleteNote(note: string) {
+    if (!note) throw Error('Не найдена запись для удаления.')
     const target = this.target()
     const result = await this.api.call('/delete', { ...target, note, confirm: true })
+    this.writes++
     if (!('deleted' in result) && key(this.state.chat) === key(target))
       this.update({ chat: { ...this.state.chat, notes: result.notes } })
   }

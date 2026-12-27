@@ -148,3 +148,23 @@ test('private markers survive SQLite, allow recoloring and stay out of exports a
   assert.doesNotMatch(JSON.stringify(reopened.graph(id)),/marker|rose/)
   assert.doesNotMatch(JSON.stringify(reopened.exportTree(id)),/marker|rose/)
 })
+
+test('a thought can lose just the underline and retain its colour, replies and edited text',t=>{
+  const {dir,chats,id,turn}=store(t)
+  const anchor={id,at:turn,side:'answer',quote:'RS-485',start:answer.indexOf('RS-485')}
+  const [thought]=chats.edit('/note',{...anchor,text:'Моя мысль',marker:'violet'}).notes
+  const note=thought.id
+  const reply=chats.edit('/note',{...anchor,text:'Комментарий',parent:note}).notes[1]
+  assert.throws(()=>chats.edit('/note',{id,note,underline:'no'}))
+  assert.throws(()=>chats.edit('/note',{id,note:reply.id,underline:false}))
+  assert.throws(()=>chats.edit('/note',{id,note:'missing',underline:false}))
+  chats.edit('/note',{id,note,underline:false})
+  chats.close()
+  const reopened=history(dir)
+  t.after(()=>reopened.close())
+  const {notes}=reopened.edit('/read',{id})
+  assert.deepEqual(notes,[{...thought,underline:false},reply])
+  assert.doesNotMatch(JSON.stringify(reopened.exportTree(id)),/underline|violet|Моя мысль/)
+  const restored=reopened.edit('/note',{id,note,underline:true})
+  assert.deepEqual(restored.notes,[thought,reply])
+})

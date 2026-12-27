@@ -399,22 +399,52 @@ blockquote {
 }
 /* The same marker follows a selection through the feed, notebook and tree. */
 :root {
-  --marker-note: #f2bc68;
-  --marker-blue: #83bcff;
+  --marker-red: #ff8886;
+  --marker-orange: #ffab69;
+  --marker-yellow: #ead860;
+  --marker-green: #86d779;
   --marker-mint: #6ddbb4;
+  --marker-blue: #83bcff;
+  --marker-indigo: #939dff;
+  --marker-violet: #c199ff;
   --marker-rose: #f297bd;
+  --marker-note: #f2bc68;
 }
 :root[data-theme='light'] {
-  --marker-note: #955300;
-  --marker-blue: #175bae;
+  --marker-red: #b3202e;
+  --marker-orange: #a14308;
+  --marker-yellow: #785d00;
+  --marker-green: #267322;
   --marker-mint: #007656;
+  --marker-blue: #175bae;
+  --marker-indigo: #394dc2;
+  --marker-violet: #7636b2;
   --marker-rose: #ae2e61;
+  --marker-note: #955300;
+}
+[data-marker='red'] {
+  --marker: var(--marker-red);
+}
+[data-marker='orange'] {
+  --marker: var(--marker-orange);
+}
+[data-marker='yellow'] {
+  --marker: var(--marker-yellow);
+}
+[data-marker='green'] {
+  --marker: var(--marker-green);
+}
+[data-marker='mint'] {
+  --marker: var(--marker-mint);
 }
 [data-marker='blue'] {
   --marker: var(--marker-blue);
 }
-[data-marker='mint'] {
-  --marker: var(--marker-mint);
+[data-marker='indigo'] {
+  --marker: var(--marker-indigo);
+}
+[data-marker='violet'] {
+  --marker: var(--marker-violet);
 }
 [data-marker='rose'] {
   --marker: var(--marker-rose);
@@ -452,14 +482,38 @@ blockquote {
 #selection #annotate i {
   border-radius: 2px;
 }
-#selection [aria-label][data-marker] {
-  padding-inline: 12px;
+#selection .marker-palette {
+  width: min(350px, calc(100vw - 20px));
+}
+#selection .marker-swatches {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+#selection .marker-swatches button {
+  padding: 0;
+  height: 36px;
+  font: 20px/1 var(--mono);
+  color: var(--dim);
+}
+#selection .marker-actions {
+  display: flex;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  margin-top: 4px;
+}
+#selection .marker-actions button {
+  flex: 1;
+  font-size: 13px;
+}
+#selection .marker-actions button:last-child {
+  color: var(--marker-red);
 }
 #selection [aria-label][data-marker] i {
   width: 16px;
   height: 16px;
   vertical-align: middle;
 }
+#selection [aria-pressed='true'] i,
 #selection [aria-label][data-marker]:hover i {
   outline: 1px solid var(--marker);
   outline-offset: 3px;
@@ -470,21 +524,68 @@ blockquote {
     font-size: 13px;
   }
 }
+::highlight(red),
+::highlight(red-fill) {
+  color: var(--marker-red);
+  background-color: color-mix(in srgb, var(--marker-red) 10%, transparent);
+}
+::highlight(orange),
+::highlight(orange-fill) {
+  color: var(--marker-orange);
+  background-color: color-mix(in srgb, var(--marker-orange) 10%, transparent);
+}
+::highlight(yellow),
+::highlight(yellow-fill) {
+  color: var(--marker-yellow);
+  background-color: color-mix(in srgb, var(--marker-yellow) 10%, transparent);
+}
+::highlight(green),
+::highlight(green-fill) {
+  color: var(--marker-green);
+  background-color: color-mix(in srgb, var(--marker-green) 10%, transparent);
+}
+::highlight(mint),
+::highlight(mint-fill) {
+  color: var(--marker-mint);
+  background-color: color-mix(in srgb, var(--marker-mint) 10%, transparent);
+}
+::highlight(blue),
+::highlight(blue-fill) {
+  color: var(--marker-blue);
+  background-color: color-mix(in srgb, var(--marker-blue) 10%, transparent);
+}
+::highlight(indigo),
+::highlight(indigo-fill) {
+  color: var(--marker-indigo);
+  background-color: color-mix(in srgb, var(--marker-indigo) 10%, transparent);
+}
+::highlight(violet),
+::highlight(violet-fill) {
+  color: var(--marker-violet);
+  background-color: color-mix(in srgb, var(--marker-violet) 10%, transparent);
+}
+::highlight(rose),
+::highlight(rose-fill) {
+  color: var(--marker-rose);
+  background-color: color-mix(in srgb, var(--marker-rose) 10%, transparent);
+}
 ::highlight(notes) {
-  background-color: color-mix(in srgb, var(--marker-note) 21%, transparent);
-  text-decoration: underline var(--marker-note);
+  color: var(--marker-note);
+  background-color: color-mix(in srgb, var(--marker-note) 10%, transparent);
 }
-::highlight(blue) {
-  background-color: color-mix(in srgb, var(--marker-blue) 21%, transparent);
-  text-decoration: underline var(--marker-blue);
-}
-::highlight(mint) {
-  background-color: color-mix(in srgb, var(--marker-mint) 21%, transparent);
-  text-decoration: underline var(--marker-mint);
-}
-::highlight(rose) {
-  background-color: color-mix(in srgb, var(--marker-rose) 21%, transparent);
-  text-decoration: underline var(--marker-rose);
+::highlight(red),
+::highlight(orange),
+::highlight(yellow),
+::highlight(green),
+::highlight(mint),
+::highlight(blue),
+::highlight(indigo),
+::highlight(violet),
+::highlight(rose),
+::highlight(notes) {
+  text-decoration: underline 1px;
+  text-underline-offset: 0.24em;
+  text-decoration-skip-ink: none;
 }
 ::highlight(focus) {
   background-color: var(--accent);

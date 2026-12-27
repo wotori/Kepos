@@ -28,7 +28,7 @@ export type Turn = Target & {
 }
 export type TemporaryTurn = Pick<Turn, 'question' | 'answer' | 'model' | 'energy'>
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
-export type Note = Anchor & { marker?: Marker; id: string; parent: string; text: string }
+export type Note = Anchor & { marker?: Marker; underline?: boolean; id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
 export type Project = { id: string; name: string }
 export type ProjectChange =
@@ -134,7 +134,14 @@ export type Routes = {
   '/read': [Target, Conversation]
   '/branch': [Target & Anchor & { question: string }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
-  '/note': [Target & Anchor & { marker?: Marker; note?: string; parent?: string; text: string }, Conversation]
+  '/note': [
+    Target &
+      (
+        | (Anchor & { marker?: Marker; note?: string; parent?: string; text: string })
+        | { note: string; underline: boolean }
+      ),
+    Conversation,
+  ]
   '/delete': [Target & { confirm: true; note?: string; cut?: BranchCut }, Conversation | { deleted: true }]
   '/title': [Target & { turn: string }, { title?: string }]
   '/theme': [{ theme: Theme }, { theme: Theme }]
