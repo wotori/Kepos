@@ -52,7 +52,7 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     const {model,auto}=data
     if(typeof model!=='string'||!model||model.length>170||(reflect?auto:typeof data.turn!=='string'))return {status:400}
     const job=reflect?chats.reflectionRequest(data):chats.ideaRequest(data)
-    if(job.ideas)return {status:200,body:job}
+    if(job.ideas||job.topics)return {status:200,body:job}
     if(stopped||occupied()||extracting||guest?.active||(auto&&naming))return {status:409}
     naming?.abort()
     const cancel=extracting=new AbortController()

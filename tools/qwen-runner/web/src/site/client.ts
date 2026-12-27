@@ -66,16 +66,17 @@ export function siteClient() {
     },
     async reflect(data, signal) {
       const { id, model } = data
-      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
       const job = store.reflectionRequest(data)
+      if (job.topics) return { topics: job.topics }
+      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
       const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
-      const response = await complete(local.config, model, job.messages, abort, () => ({ id, turn: '' }), {
+      const response = await complete(local.config, model, job.messages!, abort, () => ({ id, turn: '' }), {
         tokens: reflectionTokens,
         characters: reflectionLimit,
       })
       const { answer } = await readAnswer(response, () => {})
       abort.throwIfAborted()
-      return job.apply(answer)
+      return job.apply!(answer)
     },
     async ideas(data, signal) {
       const { id, turn, model } = data

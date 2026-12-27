@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.56.1 — 2026-12-27
+
+- Reflection now reuses saved topics and classifies only unassigned questions across branches. **Всё разобрано** disables repeat work, including direct requests to the local server. **Есть новые вопросы** finds partially covered conversations in history and the garden. Updates include existing topic titles and a branch hint without resending earlier questions or answers.
+- Pruning a fork retains independent topics and drops groups whose titles were derived from removed questions. The portable tree format still supports up to twelve topics.
+
 ## 0.56.0 — 2026-12-27
 
 - Kepos reflection now asks the selected model for categories, task types and tags in the same pass as topic grouping. Filter conversations across projects in history and the 2D or 3D garden. Counts include each conversation once per label. Previously reflected and imported trees can be filtered by topic title without another model call. The new labels stay local and folders remain unchanged.

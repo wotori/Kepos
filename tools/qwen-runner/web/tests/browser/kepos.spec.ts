@@ -1466,6 +1466,7 @@ test('reflection is opt-in and preserves the original stem and selected question
   await page.getByRole('button', { name: 'Разобрать по темам' }).click()
   const choose = page.getByLabel('Перейти к теме')
   await expect(choose.locator('option')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: 'Всё разобрано' })).toBeDisabled()
   await expect(page.locator('#history .library-filter option')).toHaveText([
     'Все категории и теги',
     'Философия · 1',
@@ -1893,6 +1894,12 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   app,
 }) => {
   const file = seedPruning(app)
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  data.topics = [
+    { title: 'Датчики', turns: ['t0', 't1', 'qc'] },
+    { title: 'Пример', turns: ['qa', 'qb'] },
+  ]
+  writeFileSync(file, JSON.stringify(data))
   const original = readFileSync(file, 'utf8')
   await enter(page, app.url)
   await page.locator('.tree .title').first().click()
@@ -1913,6 +1920,7 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   await page.locator('#garden .prune').click()
   await expect(page.locator('#snippet')).toHaveText('Тест')
   await expect(page.locator('#caption')).toContainText('(2)')
+  await expect(page.locator('#caption')).toContainText('Темы и метки, созданные по удалённым вопросам')
   await page.locator('.cut-branches summary').click()
   await expect(page.locator('.cut-branches li')).toHaveText(['Подветка'])
   await page.keyboard.press('Escape')
@@ -1928,6 +1936,7 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   await expect(page).toHaveURL(/branch=root$/)
   await expect(page.locator('#input')).toHaveValue('Черновик основной беседы')
   const savedData = JSON.parse(readFileSync(file, 'utf8'))
+  expect(savedData.topics).toEqual([data.topics[0]])
   expect(savedData.branches.map((b: { id: string }) => b.id)).toEqual(['c'])
   expect(savedData.turns.map((t: { id: string }) => t.id)).toEqual(['t0', 't1', 'qc'])
   expect(savedData.notes.map((n: { id: string }) => n.id)).toEqual(['first'])
@@ -2183,4 +2192,40 @@ test('reflection filters span projects and the garden without changing chat file
   await expect(filter).toHaveValue('')
   expect(app.calls).toHaveLength(0)
   unchanged()
+})
+
+test('incremental reflection only offers the unassigned part and leaves the old classification in place', async ({
+  page,
+  app,
+}) => {
+  const file = join(app.dir, app.seed(3, 'Частичный разбор') + '.json')
+  const chat = JSON.parse(readFileSync(file, 'utf8'))
+  chat.topics = [{ title: 'Обмен по Modbus', category: 'Электроника', tags: ['RS-485'], turns: ['t0', 't1'] }]
+  writeFileSync(file, JSON.stringify(chat))
+  app.seed(1, 'Пока не разбирали')
+  let calls = 0
+  page.on('request', (req) => {
+    if (req.url().endsWith('/reflect')) calls++
+  })
+  await enter(page, app.url)
+  const filter = page.getByLabel('Категории в истории')
+  await filter.selectOption('updates')
+  await expect(page.locator('#sessions .title')).toHaveText(['Частичный разбор'])
+  await page.locator('#sessions .title').click()
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'Дополнить · +1' }).click()
+  await expect(page.locator('.reflect-setup')).toContainText('только новые вопросы')
+  await page.getByRole('button', { name: 'Разобрать новые' }).click()
+  const done = page.getByRole('button', { name: 'Всё разобрано' })
+  await expect(done).toBeDisabled()
+  await expect(page.getByLabel('Перейти к теме').locator('option')).toHaveText(['Обмен по Modbus · 3'])
+  await page.keyboard.press('Escape')
+  await expect(filter).toHaveValue('')
+  await expect(filter.locator('option[value="updates"]')).toHaveCount(0)
+  await page.click('#openMap')
+  await expect(done).toBeDisabled()
+  expect(calls).toBe(1)
+  expect(JSON.parse(readFileSync(file, 'utf8')).topics).toMatchObject([
+    { ...chat.topics[0], turns: ['t0', 't1', 't2'] },
+  ])
 })

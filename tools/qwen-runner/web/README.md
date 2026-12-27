@@ -122,13 +122,22 @@ leaf geometry to existing edges without changing question or fork counts.
 [Reflection](../kepos/reflection.mjs) sends bounded, numbered questions to the
 selected model only after a manual request. The owner route `/reflect` shares
 the extraction lock, abort handling and memory checks with `/ideas`. The static
-client runs the same validator in its tab. Only a complete partition of the
-unchanged questions replaces the saved topics. The detailed graph returns
+client runs the same validator in its tab. Both clients return existing topics
+immediately when every turn ID is assigned. For partial coverage, the model
+receives only unassigned questions, numbered locally, plus the saved titles
+and the nearest known topic number on the branch or its fork anchor. A title
+match appends turn IDs in conversation order and preserves the original labels.
+Only a complete partition of the new questions within the twelve-topic limit
+is accepted. Before saving, the job rechecks both the questions and the prior
+grouping, so a stale response cannot overwrite a more recent one.
+
+The detailed graph returns
 topic titles, local turn IDs and optional classification fields. Each topic can
 have a broad `category`, a `type` from the task vocabulary and up to three
 `tags`. The model receives no vocabulary from other conversations. Invalid
-optional labels are ignored. Deleting a branch clears the derived grouping
-and labels together. Portable v2 topics retain only titles and turn references.
+optional labels are ignored. A topic extended after creation records the initial
+turn IDs in local `sources` for pruning. Portable v2 topics retain only titles
+and turn references. Imported topics initially treat all members as sources.
 
 The shared summary cache also holds a projection for the owner's `/sessions`
 and the standalone tab. Reflected chats include `labels: {categories, types, tags}`
@@ -191,7 +200,9 @@ present, otherwise the message parent. The client sends the affected branch IDs
 and question count in `cut` with the existing confirmed `/delete` request.
 The shared store checks both against the current conversation before saving
 and rejects a cut targeting the root. Changes to note content or titles alone
-do not invalidate the count. Removing a fork clears the derived topic groups.
+do not invalidate the count. Removing a fork clears topics derived from removed
+sources. Other topics retain surviving members while the chat has at least
+two questions, the minimum for reflection and portable topic groups.
 The main conversation can still be removed separately from its history menu.
 
 ## Data and limits

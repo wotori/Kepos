@@ -5,7 +5,7 @@ import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
-import {reflectionLabels,reflectionRequest} from './reflection.mjs'
+import {pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
 
 function text(value,max){
@@ -153,11 +153,10 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         }
         chat.branches=chat.branches.filter(b=>!removed.has(b.id))
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
-        // A topic title can disclose a deleted branch. Discard the derived view.
-        delete chat.topics
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))
         const visible=new Set(chat.turns.map(t=>t.id))
         chat.notes=chat.notes.filter(n=>visible.has(n.at))
+        pruneTopics(chat,visible)
       }else{
         remove(id)
         return {deleted:true}

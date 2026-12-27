@@ -33,6 +33,7 @@ export function Reflection({
   jump,
   save,
 }: Props) {
+  const complete = !!topics && !remaining
   const [setup, configure] = useState(false)
   const [error, report] = useState('')
   const task = useRef<AbortController | null>(null)
@@ -44,7 +45,7 @@ export function Reflection({
     [],
   )
   async function run() {
-    if (task.current || !model || busy) return
+    if (task.current || !model || busy || complete) return
     const controller = new AbortController()
     task.current = controller
     setRunning(true)
@@ -92,18 +93,18 @@ export function Reflection({
       {!running && (
         <button
           className="reflect-button"
-          aria-expanded={setup}
+          disabled={complete}
+          aria-expanded={complete ? undefined : setup}
           onClick={() => {
             configure(!setup)
             report('')
           }}
         >
-          {setup ? 'Отмена' : topics ? 'Обновить темы' : 'Рефлексия'}
-          {!setup && !!remaining && ' · +' + remaining}
+          {complete ? 'Всё разобрано' : setup ? 'Отмена' : topics ? 'Дополнить · +' + remaining : 'Рефлексия'}
         </button>
       )}
       {!topics && !setup && <span>Сгруппировать вопросы и добавить категории и теги в историю</span>}
-      {setup && (
+      {setup && !complete && (
         <div className="reflect-setup">
           <span role="status">
             {error ||
@@ -113,16 +114,18 @@ export function Reflection({
                   ? 'Дождитесь, пока модель освободится.'
                   : !model
                     ? 'Выберите модель в чате.'
-                    : model +
-                      ' получит только текст вопросов из всех веток. Длинные вопросы будут сокращены. ' +
-                      (topics ? 'Новая группировка заменит предыдущую. ' : '') +
-                      'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.')}
+                    : topics
+                      ? model +
+                        ' получит только новые вопросы и названия прежних тем. Сохранённые темы и метки останутся на месте.'
+                      : model +
+                        ' получит только текст вопросов из всех веток. Длинные вопросы будут сокращены. ' +
+                        'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.')}
           </span>
           {running ? (
             <button onClick={() => task.current?.abort()}>Стоп</button>
           ) : (
             <button className="primary" disabled={!model || busy} onClick={() => void run()}>
-              Разобрать по темам
+              {topics ? 'Разобрать новые' : 'Разобрать по темам'}
             </button>
           )}
         </div>

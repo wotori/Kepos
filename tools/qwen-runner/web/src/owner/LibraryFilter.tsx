@@ -32,6 +32,10 @@ function library(chats: Summary[]) {
   const pending = new Set(chats.filter((c) => !c.topicSizes?.length))
   if (pending.size && pending.size < chats.length)
     options.set('pending', { key: 'pending', label: 'Без рефлексии', matches: pending })
+  const updates = new Set(
+    chats.filter((c) => c.topicSizes?.length && c.topicSizes.reduce((n, size) => n + size, 0) < c.questions),
+  )
+  if (updates.size) options.set('updates', { key: 'updates', label: 'Есть новые вопросы', matches: updates })
   return { options, sections }
 }
 
@@ -46,7 +50,14 @@ export function useLibraryFilter(chats: Summary[]) {
     () => (active ? chats.filter((c) => active.matches.has(c)) : chats),
     [chats, active],
   )
-  return { sections, active, pending: options.get('pending'), visible, choose }
+  return {
+    sections,
+    active,
+    pending: options.get('pending'),
+    updates: options.get('updates'),
+    visible,
+    choose,
+  }
 }
 
 export type Library = ReturnType<typeof useLibraryFilter>
@@ -68,7 +79,7 @@ export function LibraryFilter({
   garden?: boolean
   onChange?: () => void
 }) {
-  const { sections, active, pending, choose } = filter
+  const { sections, active, pending, updates, choose } = filter
   if (!sections.some((section) => section.items.length)) return null
   function select(key: string) {
     onChange?.()
@@ -84,6 +95,7 @@ export function LibraryFilter({
         >
           <option value="">Все категории и теги</option>
           {pending && option(pending)}
+          {updates && option(updates)}
           {sections.map(
             ({ title, items }) =>
               items.length > 0 && (

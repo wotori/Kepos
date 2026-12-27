@@ -45,6 +45,11 @@ export async function start(personal = false) {
   let stream, pauseAt
   async function generate(model, messages, signal, emit, limit) {
     if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
+      if (messages[1].content.startsWith('{')) {
+        const { topics, questions } = JSON.parse(messages[1].content)
+        emit(JSON.stringify([{ title: topics[0].title, questions: questions.map((q) => q.number) }]))
+        return
+      }
       emit(
         JSON.stringify([
           {
