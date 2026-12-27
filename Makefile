@@ -14,6 +14,7 @@ help:
 	  '  make guest    Выбрать модель и открыть гостевой чат на 30 минут в своей сети' \
 	  '  make math     Открыть интерактивную математику' \
 	  '  make plasma   Запустить Plasma Reactor на вкладке «Агент»' \
+	  '  make power    Проверить датчики питания и температуры за две секунды' \
 	  '  make airllm-check  Проверить место для Gemma 4 26B на CPU' \
 	  '  make airllm-selftest  Сравнить AirLLM с Transformers на маленькой тестовой модели' \
 	  '  make airllm-download  Скачать веса Gemma 4 26B-A4B IT (~52 ГБ)' \

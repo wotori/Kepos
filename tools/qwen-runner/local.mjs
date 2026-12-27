@@ -1,3 +1,4 @@
+import {measured} from './kepos/power.mjs'
 import {defaultChatTokens} from './kepos/prompt.mjs'
 export {defaultChatTokens}
 
@@ -44,7 +45,7 @@ export async function ollamaCompletion(body,features,timeout) {
   return {choices:[{message:out.message,finish_reason:out.done_reason||'stop'}]}
 }
 
-export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id)) {
+export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
   let url,body
@@ -52,6 +53,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     const model=id.slice(7)
     url=ollama+'/api/chat'
     body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
+    if(meter?.power.threads)body.options.num_thread=meter.power.threads
   } else {
     if(id!=='llama') throw Error('not_installed')
     const model=(await localRequest('/v1/models')).data[0].id
@@ -66,6 +68,12 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     url=llama+'/v1/chat/completions'
     body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:false}}
   }
+  const run=()=>completion(url,body,signal,emit,isOllama)
+  if(meter)return measured(meter.power,meter.report,run)
+  await run()
+}
+
+async function completion(url,body,signal,emit,isOllama){
   const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!res.ok) throw Error('api_'+res.status)
   let pending=''
@@ -84,7 +92,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
       if(text) emit(text)
       if(data.done||choice?.finish_reason) {
         if((data.done_reason||choice?.finish_reason)==='length') emit('\n\n[Достигнут лимит ответа]')
-        return
+        return isOllama?data.eval_count:data.timings?.predicted_n??data.usage?.completion_tokens
       }
     }
   }

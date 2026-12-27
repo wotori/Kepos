@@ -21,8 +21,8 @@ export function ReplyControl({
   const custom = typeof replyLength !== 'string'
   const mode = custom ? replyLength.mode : replyLength
   const profile = replyLengths[mode]
-  const preset = profile.tokens ?? autoTokens
-  const limit = custom ? replyLength.tokens : preset && Math.min(preset, tokenCeiling)
+  const preset = profile.tokens ?? autoTokens ?? (tokenCeiling < maxReplyTokens ? tokenCeiling : undefined)
+  const limit = custom ? Math.min(tokenCeiling, replyLength.tokens) : preset && Math.min(preset, tokenCeiling)
   const value = limit ? 'до ' + limit + ' токенов' : 'лимит сервера'
   return (
     <div className="reply-length" role="group" aria-label="Параметры ответа">

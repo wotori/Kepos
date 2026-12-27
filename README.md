@@ -59,6 +59,8 @@ For an experimental CPU-only run of Gemma 4 26B-A4B IT, see the
 or `.\airllm.cmd selftest` on Windows before downloading the model. The launcher
 uses a separate Web instance and requires no changes to the main Python environment.
 
+In the Mac owner chat and the AirLLM web launcher, use the lightning icon to set a [power profile](tools/power/README.md). Expand the line below a reply for its estimated energy, timing and available CPU readings. Run `make power` to check sensors without starting a model.
+
 To use your own history and model controls from another computer, connect both
 devices to Tailscale as the same user and run `make kepos-remote` on the home
 Mac. Open the printed URL and enter the code from the terminal. Keep the lid

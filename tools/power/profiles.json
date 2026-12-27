@@ -1,0 +1,7 @@
+{
+  "standard": { "name": "Стандарт", "threads": null, "tokens": null },
+  "eco": { "name": "Экономичный", "threads": 2, "tokens": 64 },
+  "balanced": { "name": "Баланс", "threads": 4, "tokens": 128 },
+  "fast": { "name": "Производительность", "threads": 8, "tokens": 256 },
+  "plugged": { "name": "От сети", "threads": "all", "tokens": null }
+}

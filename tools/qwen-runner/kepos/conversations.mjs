@@ -189,14 +189,15 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
     const messages=[{role:'system',content:system},...context(chat,branch,question)]
-    return {messages,maxTokens,finish(answer){
+    return {messages,maxTokens,finish(answer,energy){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       if(path(latest,branch).at(-1)?.id!==turns.at(-1)?.id||latest.turns.length>=200)throw Error('stale')
       const turn={id:randomUUID(),branch,model,question,answer}
+      if(energy)turn.energy=energy
       latest.turns.push(turn)
       save(latest)
-      return {id:latest.id,turn:turn.id}
+      return {id:latest.id,turn:turn.id,...(energy?{energy}:{})}
     }}
   }
   function titleRequest({id,branch='root',turn}){

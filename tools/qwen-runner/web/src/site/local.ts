@@ -1,3 +1,4 @@
+import type { Energy, PowerMode } from '../state/energy'
 import type { Model } from '../api/owner'
 
 export const providers = {
@@ -66,18 +67,23 @@ export async function complete(
   model: string,
   messages: Message[],
   signal: AbortSignal,
-  finish: (answer: string) => { id: string; turn: string } | Promise<{ id: string; turn: string }>,
-  limits?: { tokens?: number; characters?: number },
+  finish: (
+    answer: string,
+    energy?: Energy,
+  ) => { id: string; turn: string } | Promise<{ id: string; turn: string }>,
+  limits?: { power?: PowerMode; tokens?: number; characters?: number },
 ) {
   const ollama = config.provider === 'ollama'
   const response = await local(config, ollama ? '/api/chat' : '/v1/chat/completions', signal, {
     model,
     messages,
     stream: true,
+    ...(config.provider === 'airllm' ? { power: limits?.power } : {}),
     ...(limits?.tokens &&
       (ollama ? { options: { num_predict: limits.tokens } } : { max_tokens: limits.tokens })),
   })
   if (!response.body) throw Error('Нет потока ответа.')
+  let energy: Energy | undefined
   let rest = '',
     answer = '',
     done = false
@@ -88,6 +94,9 @@ export async function complete(
     const json = ollama ? value : value.slice(5).trim()
     const event = json === '[DONE]' && !ollama ? null : JSON.parse(json)
     if (event?.error) throw Error('Ошибка локальной модели. Проверьте журнал сервера.')
+    if (config.provider === 'airllm' && event?.meter)
+      controller.enqueue(enc.encode(JSON.stringify({ meter: event.meter }) + '\n'))
+    if (config.provider === 'airllm' && event?.energy) energy = event.energy
     const content = ollama ? event?.message?.content : event?.choices?.[0]?.delta?.content
     if (typeof content === 'string' && content) {
       answer += content
@@ -98,7 +107,7 @@ export async function complete(
       signal.throwIfAborted()
       if (!answer.trim()) throw Error('Модель вернула пустой ответ.')
       done = true
-      controller.enqueue(enc.encode(JSON.stringify(await finish(answer)) + '\n'))
+      controller.enqueue(enc.encode(JSON.stringify(await finish(answer, energy)) + '\n'))
       controller.terminate()
     }
   }

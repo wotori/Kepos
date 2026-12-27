@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.63.0 — 2026-12-27
+
+- Added [power profiles and per-answer energy estimates](tools/power/README.md) to the Mac owner chat and the AirLLM launcher. Compare elapsed time, token rate, power, CPU load and temperature where available. Saved turns keep their readings.
+- Run `make power` to check local sensors without loading a model. Whole-system estimates include background work. On Linux, CPU package energy is marked separately when only Intel RAPL is available.
+- Verified live power readings on Apple Silicon and generation on a miniature Gemma model. Linux and Windows sensor paths were tested with fixtures. The full model on a ThinkPad still needs device testing.
+
 ## 0.62.0 — 2026-12-27
 
 - Added an optional [AirLLM CPU launcher](tools/air-runner/README.md) for Gemma 4 26B-A4B IT. Run a small local compatibility check before choosing to download the 51.6 GB checkpoint. The adapter maps tensors from the original safetensors files and streams text through a terminal or a dedicated Kepos Web instance.

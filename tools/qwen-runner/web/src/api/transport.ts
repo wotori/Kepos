@@ -1,3 +1,4 @@
+import type { Energy } from '../state/energy'
 export class RequestError extends Error {
   constructor(
     readonly status: number,
@@ -36,8 +37,12 @@ export function transport(header: string, errors: Record<number, string>, offlin
   }
 }
 
-export type Receipt = { id: string; turn?: string }
-export async function readAnswer(response: Response, onChunk: (text: string) => void) {
+export type Receipt = { energy?: Energy; id: string; turn?: string }
+export async function readAnswer(
+  response: Response,
+  onChunk: (text: string) => void,
+  onMeter?: (meter: Energy) => void,
+) {
   const interrupted = 'Ответ прерван.'
   if (!response.body) throw Error(interrupted)
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -53,6 +58,7 @@ export async function readAnswer(response: Response, onChunk: (text: string) => 
       for (const line of lines) {
         const event = JSON.parse(line)
         if (event.error) throw Error(event.error)
+        if (event.meter) onMeter?.(event.meter)
         if (typeof event.id === 'string') saved = event
         if (typeof event.text === 'string') {
           answer += event.text

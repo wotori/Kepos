@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import engine
 import web
+from energy import Meter
 
 
 def message(role, text):
@@ -96,13 +97,17 @@ class WebTests(unittest.TestCase):
         self.entered = threading.Event()
         self.release = threading.Event()
 
-        def generate(messages, limit, emit):
+        def generate(messages, limit, emit, threads):
             self.called.append((messages, limit))
             self.entered.set()
             self.release.wait(timeout=3)
             emit("hello")
             return 1, True
 
+        # No hardware probes while exercising the HTTP protocol.
+        probe = patch("web.Meter", lambda report: Meter(report, reader=lambda: None))
+        probe.start()
+        self.addCleanup(probe.stop)
         server = web.ThreadingHTTPServer(
             ("127.0.0.1", 0), web.handler(generate, "test", 32, site)
         )
@@ -148,10 +153,26 @@ class WebTests(unittest.TestCase):
         for bad in [
             {"model": "elsewhere"},
             {"max_tokens": -1},
+            {"power": "other"},
             {"messages": [message("assistant", "x")]},
         ]:
             self.assertEqual(self.call(body={**self.request, **bad})[0], 400)
         self.assertFalse(self.called)
+
+    def test_energy_receipt_uses_profile_and_does_not_invent_watts(self):
+        self.release.set()
+        with patch("energy.os.cpu_count", return_value=8):
+            status, body = self.call(body={**self.request, "power": "eco"})
+        self.assertEqual(status, 200)
+        energy = next(
+            json.loads(line[6:])["energy"]
+            for line in body.splitlines()
+            if line.startswith(b'data: {"energy":')
+        )
+        self.assertEqual(energy["mode"], "eco")
+        self.assertEqual(energy["threads"], 2)
+        self.assertEqual(energy["tokens"], 1)
+        self.assertNotIn("wh", energy)
 
     def test_serializes_generation_caps_output_and_finishes_stream(self):
         result = []
@@ -166,5 +187,21 @@ class WebTests(unittest.TestCase):
         status, body = result[0]
         self.assertEqual(status, 200)
         self.assertIn(b"hello", body)
+        self.assertIn(b'"energy":', body)
         self.assertTrue(body.endswith(b"data: [DONE]\n\n"))
         self.assertEqual(self.called, [(self.request["messages"], 32)])
+
+
+class ProfileTests(unittest.TestCase):
+    def test_x1_threads_and_caps(self):
+        from energy import settings
+
+        with patch("energy.os.cpu_count", return_value=8):
+            self.assertEqual(settings("standard"), (4, 32))
+            self.assertEqual(settings("eco"), (2, 64))
+            self.assertEqual(settings("balanced"), (4, 128))
+            self.assertEqual(settings("fast"), (8, 256))
+            self.assertEqual(settings("plugged"), (8, 512))
+            self.assertEqual(settings("fast", 2, 100), (2, 100))
+            with self.assertRaises(ValueError):
+                settings("other")

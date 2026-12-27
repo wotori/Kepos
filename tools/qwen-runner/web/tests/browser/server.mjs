@@ -45,7 +45,7 @@ export async function start(personal = false) {
     },
   }
   let stream, pauseAt
-  async function generate(model, messages, signal, emit, limit) {
+  async function generate(model, messages, signal, emit, limit, metrics) {
     if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
       if (messages[1].content.startsWith('{')) {
         const { topics, questions } = JSON.parse(messages[1].content)
@@ -89,6 +89,24 @@ export async function start(personal = false) {
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
+    if (request === 'Проверка энергии' && metrics) {
+      const point = {
+        mode: metrics.power.mode,
+        seconds: 2,
+        samples: 3,
+        wh: 0.01,
+        watts: 18,
+        source: 'system',
+        cpuPct: 20,
+        tempC: 55,
+      }
+      metrics.report(point)
+      emit('Ответ для проверки.')
+      return new Promise((resolve) => {
+        stream = { emit, finish: () => resolve({ energy: { ...point, tokens: 12 } }) }
+        signal.addEventListener('abort', stream.finish, { once: true })
+      })
+    }
     if (request === 'Поток' || request.endsWith('\n\nПоток')) {
       return new Promise((resolve) => {
         stream = { emit, finish: () => resolve(undefined) }

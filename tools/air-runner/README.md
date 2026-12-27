@@ -44,6 +44,12 @@ make airllm-chat
 uv run --locked --python 3.11 tools/air-runner/run.py chat --threads 4 --tokens 8 --prompt "Привет!"
 ```
 
+## Энергия и производительность
+
+На Linux выполните `make power`, затем при наличии весов `make airllm-chat MODE=eco`. На Windows используйте `python tools/power/sensors.py --check` и `.\airllm.cmd chat --mode eco`. Для веб-интерфейса выберите профиль под полем ввода. Указанные при старте `--threads` и `--tokens` ограничивают максимумы профиля.
+
+[Как читать расход, сравнивать профили и проверять датчики](../power/README.md).
+
 ## Режимы работы
 
 - По умолчанию веса находятся в `~/.cache/kepos-air/gemma-4-26B-A4B-it`. Если уже есть оригинальная папка Hugging Face, пропустите скачивание и передайте её через `--model ПУТЬ` команде `doctor`, `chat` или `serve`. Нужны оба файла safetensors, индекс, конфигурации, токенизатор и шаблон чата из одной версии. Используйте доверенные веса. Форматы Ollama и GGUF сюда не подходят.

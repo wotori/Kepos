@@ -1,3 +1,4 @@
+import { Usage, LiveUsage } from '../components/Energy'
 import { memo, useRef } from 'react'
 import type { Anchor } from '../api/owner'
 import type { Pending } from '../state/threads'
@@ -50,6 +51,7 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
             <Markdown text={turn.answer} />
           )}
         </div>
+        {!user && (turn.stream ? <LiveUsage stream={turn.stream} /> : <Usage data={turn.energy} />)}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>
     </article>

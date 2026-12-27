@@ -1,3 +1,4 @@
+import type { Energy, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { transport } from './transport'
@@ -7,7 +8,13 @@ export type SearchHit = Target & { turn: string; side: 'question' | 'answer'; sn
 export type Idea = { text: string; quote: string; start: number }
 export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
 export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model'; noteId?: string }
-export type Turn = Target & { question: string; answer: string; model: string; ideas?: Idea[] }
+export type Turn = Target & {
+  energy?: Energy
+  question: string
+  answer: string
+  model: string
+  ideas?: Idea[]
+}
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }
 export type Branch = { id: string; parent: string; folder?: string; title: string; originalTitle?: string }
@@ -87,7 +94,7 @@ export const themes = {
 }
 export type Theme = keyof typeof themes
 type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
-type Policy = { allowMultiple: boolean }
+type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type Routes = {
   '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]

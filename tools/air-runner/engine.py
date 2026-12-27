@@ -229,7 +229,9 @@ def load(path, index, threads):
             enable_thinking=False,
         )
 
-    def generate(messages, limit, emit):
+    def generate(messages, limit, emit, cpu_threads):
+        if torch.get_num_threads() != cpu_threads:
+            torch.set_num_threads(cpu_threads)
         ids = fit(tokenize, messages, limit)
 
         class Output(TextStreamer):

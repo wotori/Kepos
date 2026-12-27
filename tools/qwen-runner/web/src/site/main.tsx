@@ -1,3 +1,4 @@
+import { powerMode } from '../state/energy'
 import {
   lazy,
   Suspense,
@@ -43,6 +44,7 @@ function Site() {
     chat,
     chats,
     projects,
+    power,
     replyLength,
     activity,
     busy,
@@ -92,6 +94,9 @@ function Site() {
   function connected(config: Config, list: Model[]) {
     setOffline(false)
     client.connect(config, list)
+    threads.setPower(
+      config.provider === 'airllm' ? powerMode(document.documentElement.dataset.mode) : 'standard',
+    )
     setProvider(config.provider)
     setModels(list)
     select(list[0].id)
@@ -187,6 +192,9 @@ function Site() {
         </header>
         <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         <Composer
+          power={
+            provider === 'airllm' ? { mode: power, change: threads.setPower, engine: 'airllm' } : undefined
+          }
           replyLength={replyLength}
           setReplyLength={threads.setReplyLength}
           value={draft}

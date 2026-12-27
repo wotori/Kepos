@@ -1,3 +1,5 @@
+import { Usage, LiveUsage } from '../components/Energy'
+import type { PowerMode, Energy } from '../state/energy'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { ownerApi } from '../api/owner'
@@ -11,12 +13,13 @@ type Props = {
   request: ReturnType<typeof ownerApi>['temporary']
   model: string
   allowMultiple: boolean
+  power: PowerMode
   replyLength: ReplyLength
   close: () => void
 }
-type Turn = { question: string; answer: string }
+type Turn = { energy?: Energy; question: string; answer: string }
 
-export function TemporaryChat({ request, model, allowMultiple, replyLength, close }: Props) {
+export function TemporaryChat({ request, model, allowMultiple, power, replyLength, close }: Props) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, show] = useState<{ question: string; live: Answer }>()
   const [draft, change] = useState('')
@@ -42,11 +45,18 @@ export function TemporaryChat({ request, model, allowMultiple, replyLength, clos
     report('')
     try {
       const response = await request(
-        { question, model, allowMultiple, replyLength, turns: turns.slice(-12) },
+        {
+          question,
+          model,
+          allowMultiple,
+          power,
+          replyLength,
+          turns: turns.slice(-12).map(({ question, answer }) => ({ question, answer })),
+        },
         controller.signal,
       )
-      const { answer } = await readAnswer(response, (chunk) => live.append(chunk))
-      setTurns((old) => [...old, { question, answer }])
+      const { answer, saved } = await readAnswer(response, (chunk) => live.append(chunk), live.meter)
+      setTurns((old) => [...old, { question, answer, energy: saved.energy }])
     } catch (e) {
       report(controller.signal.aborted ? 'Ответ остановлен.' : describe(e))
       change(question)
@@ -64,7 +74,7 @@ export function TemporaryChat({ request, model, allowMultiple, replyLength, clos
       </p>
       <Visuals.Provider value={null}>
         <div ref={log} className="temporary-log" tabIndex={0}>
-          {turns.map(({ question, answer }, i) => (
+          {turns.map(({ question, answer, energy }, i) => (
             <Fragment key={i}>
               <article className="user">
                 <div className="content">{question}</div>
@@ -73,6 +83,7 @@ export function TemporaryChat({ request, model, allowMultiple, replyLength, clos
                 <div className="content">
                   <Markdown text={answer} />
                 </div>
+                <Usage data={energy} />
               </article>
             </Fragment>
           ))}
@@ -85,6 +96,7 @@ export function TemporaryChat({ request, model, allowMultiple, replyLength, clos
                 <div className="content">
                   <Streaming answer={pending.live} />
                 </div>
+                <LiveUsage stream={pending.live} />
               </article>
             </>
           )}

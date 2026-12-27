@@ -74,10 +74,13 @@ export function siteClient() {
       abort.throwIfAborted()
       return job.apply!(answer)
     },
-    async send({ model, ...target }, signal) {
+    async send({ model, power, ...target }, signal) {
       if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
       const task = store.begin({ ...target, model })
-      return complete(local.config, model, task.messages, signal, task.finish, { tokens: task.maxTokens })
+      return complete(local.config, model, task.messages, signal, task.finish, {
+        power,
+        tokens: task.maxTokens,
+      })
     },
   }
   return {

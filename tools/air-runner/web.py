@@ -7,6 +7,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from energy import Meter, settings
+
 SITE = Path(__file__).resolve().parents[1] / "qwen-runner/web/dist/site"
 PORT = 8181
 TYPES = {
@@ -17,7 +19,7 @@ TYPES = {
 }
 
 
-def parse(body, model, cap):
+def parse(body, model, cap, threads=None, default="standard"):
     data = json.loads(body)
     if (
         not isinstance(data, dict)
@@ -26,6 +28,8 @@ def parse(body, model, cap):
     ):
         raise ValueError("Invalid model or stream setting.")
     messages = data.get("messages")
+    mode = data.get("power", default)
+    count, cap = settings(mode, threads, cap)
     limit = data.get("max_tokens", cap)
     if (
         type(limit) is not int
@@ -47,10 +51,10 @@ def parse(body, model, cap):
         turns.append({"role": role, "content": item["content"]})
     if expected != "assistant" or not turns[-1]["content"].strip():
         raise ValueError("Expected a user question.")
-    return turns, min(limit, cap)
+    return turns, min(limit, cap), mode, count
 
 
-def handler(generate, model, cap, site=SITE):
+def handler(generate, model, cap, site=SITE, threads=None, default="standard"):
     busy = threading.Lock()
 
     class Client(BaseHTTPRequestHandler):
@@ -96,12 +100,14 @@ def handler(generate, model, cap, site=SITE):
                 return self.send_error(404)
             body = path.read_bytes()
             if path.suffix == ".html":
-                body = body.replace(b"<html ", b'<html data-airllm="true" ', 1)
+                tag = f'<html data-airllm="true" data-mode="{default}" data-cap="{cap or 0}" '
+                body = body.replace(b"<html ", tag.encode(), 1)
             self.respond(TYPES[path.suffix], body)
 
         def event(self, data):
-            self.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
-            self.wfile.flush()
+            with self.output:
+                self.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                self.wfile.flush()
 
         def do_POST(self):
             if not self.trusted(post=True):
@@ -117,18 +123,35 @@ def handler(generate, model, cap, site=SITE):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 2**20:
                     return self.send_error(413)
-                messages, limit = parse(self.rfile.read(length), model, cap)
+                messages, limit, mode, count = parse(
+                    self.rfile.read(length), model, cap, threads, default
+                )
             except (ValueError, TypeError, RecursionError):
                 return self.send_error(400)
             if not busy.acquire(blocking=False):
                 return self.send_error(409)
             try:
+                self.output = threading.Lock()
                 self.respond("text/event-stream")
 
                 def emit(text):
                     self.event({"choices": [{"delta": {"content": text}}]})
 
-                _, capped = generate(messages, limit, emit)
+                def report(point):
+                    self.event({"meter": {**point, "mode": mode, "threads": count}})
+
+                with Meter(report) as meter:
+                    tokens, capped = generate(messages, limit, emit, count)
+                self.event(
+                    {
+                        "energy": {
+                            **meter.result,
+                            "tokens": tokens,
+                            "mode": mode,
+                            "threads": count,
+                        }
+                    }
+                )
                 if capped:
                     emit("\n\n[Достигнут лимит ответа]")
                 self.wfile.write(b"data: [DONE]\n\n")
@@ -143,9 +166,10 @@ def handler(generate, model, cap, site=SITE):
     return Client
 
 
-def serve(generate, model, cap):
+def serve(generate, model, cap, threads, default):
     with ThreadingHTTPServer(
-        ("127.0.0.1", PORT), handler(generate, model, cap)
+        ("127.0.0.1", PORT),
+        handler(generate, model, cap, threads=threads, default=default),
     ) as server:
         print(f"Kepos Web · http://127.0.0.1:{PORT}/ · Ctrl+C to stop", flush=True)
         server.serve_forever()

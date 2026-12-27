@@ -3,6 +3,7 @@
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {spawn} from 'node:child_process'
+import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
@@ -100,20 +101,21 @@ export function modelRuntime({chats,models,memory,generate,invite,discover,launc
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const {messages,maxTokens,finish}=temporary?temporaryJob(data):chats.begin(data)
+    const power=budget(data.power,maxTokens)
     const emit=openStream()
     let text=''
-    await generate(model,messages,signal,chunk=>{
+    const result=await generate(model,messages,signal,chunk=>{
       signal.throwIfAborted()
       text+=chunk
       if(text.length>64000)throw Error('context')
       emit({text:chunk})
-    },maxTokens)
+    },power.limit,{power,report:meter=>{if(!signal.aborted)emit({meter})}})
     if(!text.trim()||signal.aborted)throw Error('aborted')
     if(temporary){
-      emit({id:'temporary'})
+      emit({id:'temporary',energy:result?.energy})
       return {streamed:true}
     }
-    const saved=finish(text)
+    const saved=finish(text,result?.energy)
     recentTurn=saved.turn
     emit(saved)
     return {streamed:true}

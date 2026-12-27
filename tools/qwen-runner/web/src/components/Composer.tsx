@@ -1,7 +1,10 @@
+import { PowerSelector, type PowerControl } from './Energy'
+import { ceiling } from '../state/energy'
 import { ReplyControl, type ReplyProps } from './ReplyControl'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 type Props = ReplyProps & {
+  power?: PowerControl
   value: string
   change: (text: string) => void
   busy: boolean
@@ -16,6 +19,7 @@ type Props = ReplyProps & {
   focus?: number
 }
 export function Composer({
+  power,
   replyLength,
   setReplyLength,
   autoTokens,
@@ -73,8 +77,20 @@ export function Composer({
             }}
           />
           <div id="bar">
-            <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
-            <ReplyControl {...{ replyLength, setReplyLength, autoTokens, tokenCeiling, disabled }} />
+            {power ? (
+              <PowerSelector {...power} />
+            ) : (
+              <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
+            )}
+            <ReplyControl
+              {...{
+                replyLength,
+                setReplyLength,
+                autoTokens,
+                tokenCeiling: power ? ceiling(power.mode, power.engine === 'airllm') : tokenCeiling,
+                disabled,
+              }}
+            />
             <button id="send" disabled={disabled} className={busy ? 'stop' : ''}>
               {queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь ↑' : 'Отправить ↑'}
             </button>

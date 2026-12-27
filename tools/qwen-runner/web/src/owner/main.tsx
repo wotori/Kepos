@@ -101,6 +101,7 @@ function Kepos({ credential }: { credential: string }) {
     chat,
     chats,
     projects,
+    power,
     replyLength,
     activity,
     notice,
@@ -291,6 +292,11 @@ function Kepos({ credential }: { credential: string }) {
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         </BookmarkContext.Provider>
         <Composer
+          power={{
+            mode: power,
+            change: threads.setPower,
+            engine: model.startsWith('ollama:') ? 'ollama' : 'llama',
+          }}
           autoTokens={model ? defaultChatTokens(model) : undefined}
           replyLength={replyLength}
           setReplyLength={threads.setReplyLength}
@@ -335,7 +341,7 @@ function Kepos({ credential }: { credential: string }) {
         </Suspense>
       )}
       {panel === 'temporary' && (
-        <TemporaryChat request={api.temporary} {...{ model, allowMultiple, replyLength, close }} />
+        <TemporaryChat request={api.temporary} {...{ model, allowMultiple, power, replyLength, close }} />
       )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}

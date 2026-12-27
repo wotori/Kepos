@@ -1,3 +1,4 @@
+import type { PowerMode } from './energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type {
   Anchor,
@@ -25,6 +26,7 @@ export type ThreadState = {
   projects: Project[]
   chat: Conversation
   draft: string
+  power: PowerMode
   replyLength: ReplyLength
   notice: string
   pending?: Pending
@@ -38,7 +40,7 @@ export type ThreadState = {
   revision: number
   temporary: Temporary[]
 }
-type SendOptions = { model: string; allowMultiple: boolean }
+type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
 
 type Local = Pick<ThreadState, 'draft' | 'pending' | 'temporary' | 'notice'>
 type Job = {
@@ -61,6 +63,7 @@ export class Threads {
     projects: [],
     chat: empty(),
     draft: '',
+    power: 'standard',
     replyLength: 'auto',
     notice: '',
     busy: false,
@@ -103,6 +106,7 @@ export class Threads {
     for (const listener of this.listeners) listener()
   }
   notice = (notice: string) => this.update({ notice })
+  setPower = (power: PowerMode) => this.update({ power })
   setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
   type = (draft: string) => this.update({ draft })
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
@@ -373,7 +377,7 @@ export class Threads {
     const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
     const job = {
       target,
-      options,
+      options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength: this.state.replyLength,
       question,
@@ -432,10 +436,14 @@ export class Threads {
         draft: draft.trim() === question ? '' : draft,
         notice: 'Модель готовит ответ…',
       })
-      const result = await readAnswer(response, (text) => {
-        if (!stream.snapshot()) this.patch(target, { notice: '' })
-        stream.append(text)
-      })
+      const result = await readAnswer(
+        response,
+        (text) => {
+          if (!stream.snapshot()) this.patch(target, { notice: '' })
+          stream.append(text)
+        },
+        stream.meter,
+      )
       if (!result.saved.turn) throw Error('Ответ прерван.')
       saved = { id: result.saved.id, turn: result.saved.turn }
       const { chat } = this.state
@@ -445,6 +453,7 @@ export class Threads {
         branch: target.branch,
         id: saved.turn,
         answer: result.answer,
+        ...(result.saved.energy ? { energy: result.saved.energy } : {}),
       }
       this.writes++
       this.listing++

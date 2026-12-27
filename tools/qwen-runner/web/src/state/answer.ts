@@ -1,7 +1,14 @@
+import type { Energy } from './energy'
 // Only the current answer subscribes. A fast local model can send many tokens
 // between frames. Keep the entire text for stop/retry, publish once per frame.
 export class Answer {
   private text = ''
+  private point?: Energy
+  energy = () => this.point
+  meter = (point: Energy) => {
+    this.point = point
+    for (const listener of this.listeners) listener()
+  }
   private listeners = new Set<() => void>()
   private frame?: number
   snapshot = () => this.text
