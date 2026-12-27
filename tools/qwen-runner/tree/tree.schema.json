@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kepos portable conversation tree",
+  "description": "Structural validation only. Use readTree for UTF-16 and byte limits, reference order, ownership, topic assignment and exact citations.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "title", "turns", "branches"],
+  "properties": {
+    "format": { "enum": ["kepos.tree/v1", "kepos.tree/v2"] },
+    "title": { "$ref": "#/$defs/title" },
+    "turns": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/turn" } },
+    "branches": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/branch" } },
+    "topics": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/topic" } },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layout", "structure"],
+      "properties": {
+        "layout": { "enum": ["lines", "crown"] },
+        "structure": { "enum": ["original", "topics"] }
+      }
+    }
+  },
+  "if": { "properties": { "format": { "const": "kepos.tree/v1" } } },
+  "then": {
+    "properties": {
+      "view": false,
+      "topics": false,
+      "turns": { "type": "array", "items": { "type": "object", "properties": { "ideas": false } } }
+    }
+  },
+  "else": {
+    "required": ["view"],
+    "if": { "properties": { "view": { "type": "object", "properties": { "structure": { "const": "topics" } } } } },
+    "then": { "required": ["topics"] }
+  },
+  "dependentSchemas": { "topics": { "properties": { "turns": { "type": "array", "minItems": 2 } } } },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "title": { "type": "string", "pattern": "\\S", "maxLength": 100 },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "branch", "question", "answer"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "branch": { "$ref": "#/$defs/id" },
+        "question": { "type": "string", "pattern": "\\S", "maxLength": 8000 },
+        "answer": { "type": "string", "maxLength": 500000 },
+        "ideas": { "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/idea" } }
+      }
+    },
+    "branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "parent", "at", "title", "side", "start", "quote"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "not": { "const": "root" } },
+        "parent": { "$ref": "#/$defs/id" },
+        "folder": { "$ref": "#/$defs/id" },
+        "at": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "side": { "enum": ["question", "answer"] },
+        "start": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "quote": { "type": "string", "pattern": "\\S", "maxLength": 2000 }
+      }
+    },
+    "idea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "quote", "start"],
+      "properties": {
+        "text": { "$ref": "#/$defs/title" },
+        "quote": { "type": "string", "pattern": "\\S", "maxLength": 240 },
+        "start": { "type": "integer", "minimum": 0, "maximum": 499999 }
+      }
+    },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "turns"],
+      "properties": {
+        "title": { "type": "string", "pattern": "\\S", "maxLength": 72 },
+        "turns": { "type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/id" } }
+      }
+    }
+  }
+}

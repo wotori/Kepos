@@ -3,6 +3,7 @@ import { readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { start } from './server.mjs'
+import { site } from './site.mjs'
 
 const test = base.extend<{ app: Awaited<ReturnType<typeof start>> }>({
   app: async ({ page }, use) => {
@@ -1560,4 +1561,77 @@ test('model ideas use shorter stems than notes at the same anchor without shifti
   expect(model.length / note.length).toBeCloseTo(0.42, 2)
   await page.locator('.idea-target').click()
   await expect(page.locator('.idea-quote')).toHaveText('Разберём')
+})
+
+test('share the owner tree with an independent offline client and return a compatible copy', async ({
+  page,
+  app,
+  browser,
+}) => {
+  const id = app.seed(5)
+  const path = join(app.dir, id + '.json')
+  const chat = JSON.parse(readFileSync(path, 'utf8'))
+  chat.turns[0].ideas = [{ text: 'Модельный тезис', quote: 'Разберём', start: 0 }]
+  chat.turns[1].ideas = []
+  chat.topics = [
+    { title: 'Первая', turns: ['t0', 't2'] },
+    { title: 'Вторая', turns: ['t1', 't3', 't4'] },
+  ]
+  writeFileSync(path, JSON.stringify(chat))
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'После рефлексии' }).click()
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  await page.getByRole('button', { name: 'Крона', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.click('#transfer')
+  async function download(client: Page) {
+    const toggle = client.getByLabel('Включить тезисы, темы и вид дерева')
+    await expect(toggle).not.toBeChecked()
+    await toggle.check()
+    const download = client.waitForEvent('download')
+    await client.getByText('Скачать дерево JSON').click()
+    return readFileSync(await (await download).path())
+  }
+  const buffer = await download(page)
+  const doc = JSON.parse(buffer.toString())
+  expect(doc.view).toEqual({ layout: 'crown', structure: 'topics' })
+  expect(buffer.toString()).not.toContain('К началу')
+  const viewer = await site()
+  const other = await browser.newPage()
+  try {
+    await other.goto(viewer.url)
+    await other.getByText('Открыть дерево без модели').click()
+    await other
+      .getByLabel('Файл дерева')
+      .setInputFiles({ name: 'tree.json', mimeType: 'application/json', buffer })
+    await expect(other.locator('.transfer-preview svg [data-index]')).toHaveCount(5)
+    await other.getByText('Импортировать как новую беседу').click()
+    await other.click('#openMap')
+    await expect(other.getByRole('button', { name: 'Крона', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(other.locator('.tree-lines [data-topic="Первая"]')).toHaveCount(2)
+    await other.getByRole('button', { name: 'Линии', exact: true }).click()
+    await expect(other.locator('.tree-idea[data-kind=model]')).toHaveCount(1)
+    await expect(other.locator('.tree-idea[data-kind=note]')).toHaveCount(0)
+    await other.keyboard.press('Escape')
+    await other.click('#transfer')
+    const copy = await download(other)
+    expect(JSON.parse(copy.toString())).toEqual({ ...doc, view: { ...doc.view, layout: 'lines' } })
+    await page
+      .getByLabel('Файл дерева')
+      .setInputFiles({ name: 'copy.json', mimeType: 'application/json', buffer: copy })
+    await page.getByText('Импортировать как новую беседу').click()
+    await expect(page.locator('#sessions .tree')).toHaveCount(2)
+    await page.click('#openMap')
+    await expect(page.locator('.tree-idea[data-kind=model]')).toHaveCount(1)
+    expect(app.calls).toHaveLength(0)
+    expect(viewer.calls).toHaveLength(0)
+  } finally {
+    await other.close()
+    viewer.close()
+  }
 })

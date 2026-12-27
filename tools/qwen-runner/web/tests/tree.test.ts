@@ -147,7 +147,13 @@ test('standalone API and the chat project the same geometry without passing mess
   })
   const { nodes } = layout({
     title: doc.title,
-    turns: doc.turns.map((t) => ({ ...t, preview: t.answer, notes: 0 })),
+    turns: doc.turns.map(({ id, branch, question, answer }) => ({
+      id,
+      branch,
+      question,
+      preview: answer,
+      notes: 0,
+    })),
     branches: doc.branches,
   })
   const shape = topology(doc).nodes
@@ -220,4 +226,46 @@ test('topic projections share a base, keep real targets and leave new questions 
     for (const { stem, leaf } of geometry.values())
       assert.ok([...stem.flat(), ...leaf].every(Number.isFinite))
   }
+})
+
+test('standalone v2 renderer matches Kepos geometry, including new questions outside topic groups', async () => {
+  const { parseTree, stringifyTree, sceneSvg, treeScene, appendTurn, maxBytes } =
+    await import('../../tree/index')
+  const { compactIdea } = await import('../../tree/scene')
+  const { readFileSync } = await import('node:fs')
+  const json = readFileSync(new URL('../../tree/example-v2.tree.json', import.meta.url), 'utf8')
+  const shared = parseTree(json)
+  assert.throws(() => parseTree(' '.repeat(maxBytes) + json))
+  const doc = appendTurn(shared, { id: 'extra', branch: 'root', question: '?', answer: '!' })
+  const graph = {
+    ...doc,
+    turns: doc.turns.map(({ id, branch, question, answer, ideas }) => ({
+      id,
+      branch,
+      question,
+      preview: answer,
+      notes: 0,
+      ideas: ideas?.map((idea) => ({ ...idea, kind: 'model' as const, side: 'answer' as const })),
+    })),
+  }
+  const original = layout(graph).nodes
+  const grouped = byTopic(graph, original, doc.topics!).nodes
+  for (const renderer of visualizers) {
+    for (const structure of ['original', 'topics'] as const) {
+      const scene = treeScene(doc, { visualizer: renderer, structure })
+      const app = project(structure === 'original' ? original : grouped, renderer.grow)
+      for (const [id, { step, ...geometry }] of app) {
+        assert.deepEqual(scene.geometry.get(id), {
+          ...geometry,
+          petioles: geometry.petioles.map(compactIdea),
+        })
+        assert.equal(scene.nodes.get(id)?.parent, step.parent)
+      }
+      assert.equal(scene.geometry.size, doc.turns.length)
+    }
+  }
+  const svg = sceneSvg(treeScene(doc))
+  assert.equal((svg.match(/data-idea=/g) ?? []).length, 3)
+  assert.equal(sceneSvg(treeScene(parseTree(stringifyTree(doc)))), svg)
+  assert.doesNotMatch(svg, /Фототропизм|q1|дерев/)
 })

@@ -1,5 +1,5 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
-import type { TreeDocument } from '../../../tree/document.mjs'
+import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { transport } from './transport'
 export type Target = { id: string; branch: string }
 export type Idea = { text: string; quote: string; start: number }
@@ -19,6 +19,7 @@ export type Summary = {
   branches: (Branch & { questions: number; forkAt: number })[]
 }
 export type Conversation = Target & {
+  treeView?: TreeView
   turns: Turn[]
   branches: (Branch & Anchor)[]
   notes: Note[]
@@ -77,7 +78,7 @@ export type Routes = {
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[] }]
   '/tree/import': [TreeDocument, Target]
-  '/tree/export': [{ id: string }, TreeDocument]
+  '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]
   '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
   '/read': [Target, Conversation]
   '/branch': [Target & Anchor & { question: string }, Conversation]

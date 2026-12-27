@@ -42,8 +42,10 @@ export function siteClient() {
           return { chats: store.list() }
         case '/tree/import':
           return store.importTree(data)
-        case '/tree/export':
-          return store.exportTree((data as Routes['/tree/export'][0]).id)
+        case '/tree/export': {
+          const { id, view } = data as Routes['/tree/export'][0]
+          return store.exportTree(id, view)
+        }
         case '/graph': {
           const graph = data as Routes['/graph'][0]
           return store.graph(graph.id, graph.withThoughts === true)

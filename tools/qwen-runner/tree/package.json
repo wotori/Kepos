@@ -1,10 +1,11 @@
 {
   "name": "@kepos/tree",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./tree.schema.json": "./tree.schema.json"
   },
-  "files": ["dist/*.js", "dist/*.mjs", "dist/*.d.ts", "dist/*.d.mts", "example.tree.json"]
+  "files": ["dist/*.js", "dist/*.mjs", "dist/*.d.ts", "dist/*.d.mts", "example.tree.json", "example-v2.tree.json", "tree.schema.json", "examples/render.mjs"]
 }

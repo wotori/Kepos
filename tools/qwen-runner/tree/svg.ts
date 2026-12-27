@@ -1,12 +1,17 @@
+import type { TreeScene } from './scene.js'
 import type { TreeNode } from './topology.js'
 import { visualizers, type Visualizer, type Spline, type Point3 } from './visualizers.js'
 
 // Portable static SVG. Only finite coordinates and numeric indices enter the markup.
 export function treeSvg(nodes: ReadonlyMap<string, TreeNode>, renderer: Visualizer = visualizers[0]) {
-  const shape = renderer.grow(nodes)
+  return sceneSvg({ nodes, geometry: renderer.grow(nodes) })
+}
+
+export function sceneSvg({ nodes, geometry: shape }: TreeScene) {
   const points: Point3[] = []
   const edges: string[] = []
   const tips: string[] = []
+  const ideas: string[] = []
   const n = (x: number) => {
     if (!Number.isFinite(x)) throw Error('Invalid tree coordinate')
     return Number(x.toFixed(4))
@@ -21,7 +26,21 @@ export function treeSvg(nodes: ReadonlyMap<string, TreeNode>, renderer: Visualiz
     if (!curve) throw Error('Missing geometry')
     draw(curve.stem)
     if (curve.twig) draw(curve.twig)
-    for (const line of curve.petioles) draw(line)
+    for (const [i, line] of curve.petioles.entries()) {
+      draw(line)
+      const [x, y] = line[3]
+      ideas.push(
+        '<circle data-turn-index="' +
+          tips.length +
+          '" data-idea="' +
+          i +
+          '" cx="' +
+          n(x) +
+          '" cy="' +
+          n(-y) +
+          '" r=".04" fill="none" stroke="currentColor" stroke-width=".015"/>',
+      )
+    }
     const [x, y] = curve.leaf
     points.push(curve.leaf)
     tips.push(
@@ -47,6 +66,7 @@ export function treeSvg(nodes: ReadonlyMap<string, TreeNode>, renderer: Visualiz
     '" fill="currentColor"><path d="' +
     edges.join('') +
     '" fill="none" stroke="currentColor" stroke-width=".016"/>' +
+    ideas.join('') +
     tips.join('') +
     '</svg>'
   )

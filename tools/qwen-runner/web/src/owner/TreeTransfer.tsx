@@ -1,5 +1,13 @@
-import { useState } from 'react'
-import { maxBytes, readTree, type TreeDocument } from '../../../tree/document.mjs'
+import { useMemo, useState } from 'react'
+import {
+  maxBytes,
+  parseTree,
+  stringifyTree,
+  sceneSvg,
+  treeScene,
+  type TreeDocument,
+  type TreeView,
+} from '../../../tree/index'
 import { describe } from '../api/transport'
 import { Modal } from '../components/Modal'
 import type { Threads } from '../state/threads'
@@ -8,7 +16,7 @@ type Props = { threads: Threads; id?: string; close: () => void; imported: () =>
 
 function download(doc: TreeDocument) {
   const link = document.createElement('a')
-  const url = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }))
+  const url = URL.createObjectURL(new Blob([stringifyTree(doc)], { type: 'application/json' }))
   link.href = url
   link.download = 'kepos.tree.json'
   link.click()
@@ -17,6 +25,20 @@ function download(doc: TreeDocument) {
 
 export function TreeTransfer({ threads, id, close, imported }: Props) {
   const [file, setFile] = useState<TreeDocument>()
+  const [shareView, setShareView] = useState(false)
+  // The built-in serializer emits only numeric geometry. Never insert markup from a file.
+  const preview = useMemo(() => file && sceneSvg(treeScene(file)), [file])
+  async function save(id: string) {
+    const current = threads.mapViews.get(id)
+    const source = threads.snapshot().chat.treeView
+    const view: TreeView | undefined = shareView
+      ? {
+          layout: current?.layout ?? source?.layout ?? 'lines',
+          structure: (current?.reflected ?? source?.structure === 'topics') ? 'topics' : 'original',
+        }
+      : undefined
+    download(await threads.api.call('/tree/export', { id, view }))
+  }
   const [busy, setBusy] = useState(false)
   const [error, report] = useState('')
   async function run(action: () => Promise<void>) {
@@ -50,12 +72,23 @@ export function TreeTransfer({ threads, id, close, imported }: Props) {
           <h3>Текущая беседа</h3>
           <p>
             Файл содержит все ветки, вопросы, полные ответы, названия и цитаты. Перед отправкой проверьте
-            личные данные. Заметки, тезисы и настройки останутся у вас.
+            личные данные. Личные заметки, имена моделей и настройки подключения в файл не попадут.
           </p>
-          <button
-            disabled={busy}
-            onClick={() => void run(async () => download(await threads.api.call('/tree/export', { id })))}
-          >
+          <label className="share-view">
+            <input
+              type="checkbox"
+              checked={shareView}
+              disabled={busy}
+              onChange={(e) => setShareView(e.target.checked)}
+            />
+            Включить тезисы, темы и вид дерева
+          </label>
+          <small>
+            {shareView
+              ? 'v2 · Сохранённые тезисы, темы и выбранная форма 3D-дерева. Модель не запускается.'
+              : 'v1 · Только переписка и развилки. Совместимо с прежними версиями.'}
+          </small>
+          <button disabled={busy} onClick={() => void run(() => save(id))}>
             Скачать дерево JSON
           </button>
         </section>
@@ -75,13 +108,33 @@ export function TreeTransfer({ threads, id, close, imported }: Props) {
             setFile(undefined)
             void run(async () => {
               if (next.size > maxBytes) throw Error('Файл больше 4 МиБ.')
-              setFile(readTree(JSON.parse(await next.text())))
+              setFile(parseTree(await next.text()))
             })
           }}
         />
         {file && (
           <>
             <strong>{file.title}</strong>
+            {preview && (
+              <div
+                className="transfer-preview"
+                role="img"
+                aria-label="Предпросмотр дерева"
+                dangerouslySetInnerHTML={{ __html: preview }}
+              />
+            )}
+            <small>
+              {file.format}
+              {file.view && (
+                <>
+                  {' '}
+                  · {file.view.layout === 'lines' ? 'Линии' : 'Крона'} ·{' '}
+                  {file.view.structure === 'topics' ? 'После рефлексии' : 'Оригинал'} · Тезисов{' '}
+                  {file.turns.reduce((n, t) => n + (t.ideas?.length ?? 0), 0)} · Тем{' '}
+                  {file.topics?.length ?? 0}
+                </>
+              )}
+            </small>
             <details>
               <summary>
                 Вопросов {file.turns.length} · Ответвлений {file.branches.length}

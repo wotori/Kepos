@@ -1,4 +1,4 @@
-import { growTopics } from '../state/graph'
+import { growTopics } from '../../../tree/scene'
 import { topology, type TreeNode } from '../../../tree/topology'
 import { growCrown } from '../../../tree/crown'
 import type { Point3, Spline } from '../../../tree/visualizers'

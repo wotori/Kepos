@@ -1005,7 +1005,18 @@ progress::-moz-progress-bar {
   font-size: 16px;
   margin: 0;
 }
-#treeTransfer input {
+#treeTransfer .share-view {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#treeTransfer .transfer-preview svg {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 21vh, 200px);
+  color: var(--accent);
+}
+#treeTransfer input[type='file'] {
   width: 100%;
   font-size: 13px;
 }

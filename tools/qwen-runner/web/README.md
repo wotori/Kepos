@@ -25,7 +25,7 @@ The public client accepts ports 1024–65535. Only the two Chat Completions adap
 
 ## Tree exchange
 
-[TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` and `POST /tree/import` with the document as its body. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. Download the file before reloading.
+[TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` for v1 or `{"id":"…","view":{"layout":"lines","structure":"topics"}}` for v2 and `POST /tree/import` with the document as its body. The optional view requests cited ideas and existing topics. Without a saved grouping the export uses `original`. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. Download the file before reloading.
 
 The [adapter](../kepos/tree-transfer.mjs) remaps IDs and selects allowed fields. The portable [tree module](../tree/README.md) owns the versioned format, ancestry, model context, topology and geometry. Use `make kepos-tree` to build a local ESM tarball with declarations. Only trusted modules registered in [visualizers.ts](../tree/visualizers.ts) run in the app. They receive topology and idea counts. The React view joins geometry to private reader data by node ID.
 

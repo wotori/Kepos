@@ -182,7 +182,7 @@ export function conversations({load,save,remove,list:scan},randomUUID){
       }}
   }
   return {list,edit,begin,titleRequest,graph,
-    exportTree:id=>exportTree(load(id)),
+    exportTree:(id,view)=>exportTree(load(id),view),
     importTree:input=>{
       const chat=importTree(input,randomUUID)
       chat.createdAt=Date.now()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.49.0 — 2026-12-27
+
+- Share a tree with its saved ideas, citations, topic groups and 3D layout through the opt-in `kepos.tree/v2` file. Both Kepos clients preview the file and import an independent conversation without calling a model. The default v1 export remains compatible with earlier clients. Neither format includes personal notes.
+- Ship the local `@kepos/tree` 0.2.0 archive with JSON Schema, two example files, a custom renderer and shared APIs for validating, exchanging and visualizing documents in other applications.
+
 ## 0.48.0 — 2026-12-27
 
 - Reopen **Карта** at the last pinned question, note or extracted idea after reading the chat, including across forks. Keep the diagram position, 3D camera, tree shape, topic view and reader scroll for each conversation until the tab reloads. Hover previews do not change the return point.

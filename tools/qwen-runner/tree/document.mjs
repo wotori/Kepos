@@ -1,11 +1,16 @@
 // Dependency-free wire contract for browsers and Node. No storage, model or UI.
 export const format = 'kepos.tree/v1'
+export const sharedFormat = 'kepos.tree/v2'
 export const maxBytes = 4 * 1024 * 1024
 
 /**
- * @typedef {{id:string, branch:string, question:string, answer:string}} Exchange
+ * @typedef {{text:string, quote:string, start:number}} TreeIdea
+ * @typedef {{title:string, turns:string[]}} TreeTopic
+ * @typedef {{layout:'lines'|'crown', structure:'original'|'topics'}} TreeView
+ * @typedef {{id:string, branch:string, question:string, answer:string, ideas?:TreeIdea[]}} Exchange
  * @typedef {{id:string, parent:string, folder?:string, title:string, at:string, side:'question'|'answer', start:number, quote:string}} Fork
- * @typedef {{format:typeof format, title:string, turns:Exchange[], branches:Fork[]}} TreeDocument
+ * @typedef {{title:string, turns:Exchange[], branches:Fork[]}} TreeBase
+ * @typedef {TreeBase & ({format:typeof format, view?:never, topics?:never} | {format:typeof sharedFormat, view:TreeView, topics?:TreeTopic[]})} TreeDocument
  */
 
 function check(ok) {
@@ -29,18 +34,57 @@ function record(row, keys) {
  */
 export function readTree(input) {
   const doc = /** @type {TreeDocument} */ (input)
-  record(doc, ['format', 'title', 'turns', 'branches'])
-  if (doc.format !== format) throw Error('Нужен файл kepos.tree/v1.')
+  const shared = doc?.format === sharedFormat
+  const keys = ['format', 'title', 'turns', 'branches']
+  record(doc, shared ? [...keys, 'view', 'topics'] : keys)
+  if (doc.format !== format && !shared) throw Error('Нужен файл kepos.tree/v1 или kepos.tree/v2.')
   text(doc.title, 100)
   check(Array.isArray(doc.turns) && doc.turns.length > 0 && doc.turns.length <= 200)
   check(Array.isArray(doc.branches) && doc.branches.length <= 200)
   const turns = new Map()
+  const fields = ['id', 'branch', 'question', 'answer']
+  if (shared) fields.push('ideas')
   for (const turn of doc.turns) {
-    record(turn, ['id', 'branch', 'question', 'answer'])
+    record(turn, fields)
     identifier(turn.id, turns)
     text(turn.question, 8000)
     check(typeof turn.answer === 'string' && turn.answer.length <= 500000)
+    if (turn.ideas !== undefined) {
+      check(Array.isArray(turn.ideas) && turn.ideas.length <= 3)
+      for (const idea of turn.ideas) {
+        record(idea, ['text', 'quote', 'start'])
+        text(idea.text, 100)
+        text(idea.quote, 240)
+        check(
+          Number.isInteger(idea.start) && idea.start >= 0 && turn.answer.startsWith(idea.quote, idea.start),
+        )
+      }
+    }
     turns.set(turn.id, turn)
+  }
+  if (shared) {
+    record(doc.view, ['layout', 'structure'])
+    check(['lines', 'crown'].includes(doc.view.layout))
+    check(['original', 'topics'].includes(doc.view.structure))
+    if (doc.view.structure === 'topics') check(doc.topics !== undefined)
+    if (doc.topics !== undefined) {
+      check(
+        doc.turns.length >= 2 &&
+          Array.isArray(doc.topics) &&
+          doc.topics.length > 0 &&
+          doc.topics.length <= 12,
+      )
+      const assigned = new Set()
+      for (const topic of doc.topics) {
+        record(topic, ['title', 'turns'])
+        text(topic.title, 72)
+        check(Array.isArray(topic.turns) && topic.turns.length > 0)
+        for (const id of topic.turns) {
+          check(turns.has(id) && !assigned.has(id))
+          assigned.add(id)
+        }
+      }
+    }
   }
   const known = new Set(['root'])
   const forks = new Map()
@@ -71,6 +115,20 @@ export function readTree(input) {
   }
   if (new TextEncoder().encode(JSON.stringify(doc)).length > maxBytes) throw Error('Дерево больше 4 МиБ.')
   return doc
+}
+
+/** Parse a UTF-8 JSON file after checking the raw size, including whitespace.
+ * @param {string} json
+ */
+export function parseTree(json) {
+  if (typeof json !== 'string' || json.length > maxBytes || new TextEncoder().encode(json).length > maxBytes)
+    throw Error('Нужен JSON до 4 МиБ.')
+  return readTree(JSON.parse(json))
+}
+
+/** @param {TreeDocument} tree */
+export function stringifyTree(tree) {
+  return JSON.stringify(readTree(tree))
 }
 
 /** @param {Pick<TreeDocument,'turns'|'branches'>} chat @param {string} branch @returns {Exchange[]} */
@@ -133,7 +191,12 @@ export function context(chat, branch, question) {
 // The host owns IDs, persistence and inference. Edits return a new validated snapshot.
 /** @param {string} title @param {Omit<Exchange,'branch'>} first */
 export function createTree(title, first) {
-  return readTree({ format, title, turns: [{ ...first, branch: 'root' }], branches: [] })
+  return readTree({
+    format,
+    title,
+    turns: [{ ...first, branch: 'root' }],
+    branches: [],
+  })
 }
 
 /** @param {TreeDocument} tree @param {Exchange} turn */
@@ -144,5 +207,8 @@ export function appendTurn(tree, turn) {
 /** @param {TreeDocument} tree @param {Omit<Fork,'parent'>} fork */
 export function forkTree(tree, fork) {
   const parent = tree.turns.find((turn) => turn.id === fork.at)?.branch
-  return readTree({ ...tree, branches: [...tree.branches, { ...fork, parent }] })
+  return readTree({
+    ...tree,
+    branches: [...tree.branches, { ...fork, parent }],
+  })
 }

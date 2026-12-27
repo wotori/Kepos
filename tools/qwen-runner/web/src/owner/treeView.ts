@@ -1,19 +1,7 @@
+import { compactIdea } from '../../../tree/scene'
 import type { Shoot, TreePosition } from '../state/graph'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import { orbit } from './treeCamera'
-
-// Scale about the attachment point in world space. Keep the original
-// framing so shortening model stems never zooms in on the rest of the tree.
-function compactIdea([root, a, b, tip]: Spline): Spline {
-  const [x, y, z] = root
-  const scale = 0.42
-  const closer = ([u, v, w]: Point3): Point3 => [
-    x + (u - x) * scale,
-    y + (v - y) * scale,
-    z + (w - z) * scale,
-  ]
-  return [root, closer(a), closer(b), closer(tip)]
-}
 
 // A small reference plane makes the camera angle visible even for one question.
 function base(radius: number) {

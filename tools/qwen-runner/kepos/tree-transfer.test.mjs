@@ -96,3 +96,55 @@ test('reject unknown fields, duplicate IDs, unsafe references, cycles and oversi
   assert.throws(() => readTree(null))
   assert.equal(rows.size, 0)
 })
+
+test('v2 shares verified citations and reflection only on request and remaps every topic ID', () => {
+  const { store, rows } = fixture()
+  const { id } = store.importTree(nested)
+  const original = rows.get(id)
+  original.turns[0].ideas = [{ text: 'Линия', quote: 'RS-485', start: 0, private: 'removed' }]
+  original.turns[1].ideas = []
+  original.notes.push({ text: 'removed' })
+  original.topics = [{ title: 'Сигнал', turns: [original.turns[0].id, original.turns[2].id] }]
+  const view = { layout: 'lines', structure: 'topics' }
+  const shared = store.exportTree(id, view)
+  assert.equal(shared.format, 'kepos.tree/v2')
+  assert.doesNotMatch(JSON.stringify(shared), /local-|removed|private|notes|model/)
+  assert.equal(shared.turns[0].ideas[0].text, 'Линия')
+  assert.deepEqual(shared.turns[1].ideas, [])
+  assert.deepEqual(shared.topics[0].turns, ['q1', 'q3'])
+  const clone = store.importTree(shared)
+  const row = rows.get(clone.id)
+  assert.deepEqual(row.topics[0].turns, [row.turns[0].id, row.turns[2].id])
+  assert.deepEqual(row.treeView, view)
+  assert.deepEqual(store.exportTree(clone.id, view), shared)
+  assert.deepEqual(store.exportTree(clone.id), store.exportTree(id))
+  assert.doesNotMatch(JSON.stringify(store.exportTree(clone.id)), /ideas|view|topics/)
+  assert.deepEqual(context(row, row.branches[0].id, '?'), context(nested, 'line', '?'))
+})
+
+test('reject invalid shared views, extra fields, broken quotes and dangling or duplicate topic references', () => {
+  const { store, rows } = fixture()
+  const base = {
+    ...nested,
+    format: 'kepos.tree/v2',
+    view: { layout: 'lines', structure: 'topics' },
+    topics: [{ title: 'A', turns: ['first'] }],
+  }
+  for (const change of [
+    (d) => (d.view.layout = 'https://example.invalid/renderer.js'),
+    (d) => (d.view.code = 'script'),
+    (d) => delete d.topics,
+    (d) => d.topics[0].turns.push('missing'),
+    (d) => d.topics.push({ title: 'B', turns: ['first'] }),
+    (d) => (d.turns[0].ideas = [{ text: 'ok', quote: 'RS', start: 1 }]),
+    (d) => (d.turns[0].ideas = [{ text: 'ok', quote: 'RS', start: 0, note: 'no' }]),
+    (d) => (d.turns[0].ideas = Array(4).fill({ text: 'ok', quote: 'RS', start: 0 })),
+    (d) => (d.format = 'kepos.tree/v1'),
+    (d) => (d.format = 'kepos.tree/v3'),
+  ]) {
+    const doc = structuredClone(base)
+    change(doc)
+    assert.throws(() => store.importTree(doc))
+  }
+  assert.equal(rows.size, 0)
+})

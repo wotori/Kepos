@@ -75,10 +75,10 @@ export default function ConversationMap({
     () => threads.mapViews.get(id) ?? { original: {}, topics: {} },
     [threads, id],
   )
-  const treeLayout = useState<TreeLayout>(place.layout ?? 'lines')
-  const [tree, showTree] = useState(initialTree || !!place.tree)
+  const treeLayout = useState<TreeLayout>(place.layout ?? chat.treeView?.layout ?? 'lines')
+  const [tree, showTree] = useState(initialTree || (place.tree ?? !!chat.treeView))
   useShortcut('T', () => (tree ? close() : showTree(true)), 'conversationMap')
-  const [reflected, setReflected] = useState(!!place.reflected)
+  const [reflected, setReflected] = useState(place.reflected ?? chat.treeView?.structure === 'topics')
   const [extracting, setExtracting] = useState(false)
   const [reflecting, setReflecting] = useState(false)
   const [jump, setJump] = useState(0)

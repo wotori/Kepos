@@ -58,7 +58,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     try {
       const data=await readBody(req,req.url==='/tree/import'?maxBytes:32000)
       if(req.url==='/tree/import')return send(200,chats.importTree(data))
-      if(req.url==='/tree/export')return send(200,chats.exportTree(data.id))
+      if(req.url==='/tree/export')return send(200,chats.exportTree(data.id,data.view))
       const {model,roots}=data
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
       if(['/read','/branch','/note','/rename','/delete'].includes(req.url))return send(200,chats.edit(req.url,data))

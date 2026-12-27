@@ -1,5 +1,6 @@
 import { topology, type TreeNode } from '../../../tree/topology'
-import type { Geometry, Visualizer, Point3, Spline, TreeLayout } from '../../../tree/visualizers'
+import { growTopics, topicLanes } from '../../../tree/scene'
+import type { Geometry, Visualizer, TreeLayout } from '../../../tree/visualizers'
 import type { GraphData, Topic } from '../api/owner'
 
 export type Step = GraphData['turns'][number] & {
@@ -36,29 +37,17 @@ export function layout(graph: GraphData) {
 // Topic edges describe a reading order, never a real fork. Keep branch and
 // turn IDs unchanged so opening a question still targets its original chat.
 export function byTopic(graph: GraphData, original: Map<string, Step>, topics: Topic[]) {
+  const { lanes, groups, remaining } = topicLanes(graph.turns, topics)
   const nodes = new Map<string, Step>()
-  const pending = new Set(graph.turns.map((t) => t.id))
-  const groups: Topic[] = []
-  function add(title: string, ids: string[]) {
-    const turns = ids.filter((id) => pending.delete(id))
-    if (!turns.length) return
-    const lane = groups.length
-    groups.push({ title, turns })
-    turns.forEach((id, depth) => {
-      const step = original.get(id)!
-      nodes.set(id, {
-        ...step,
-        topic: title,
-        topicEnd: depth === turns.length - 1,
-        lane,
-        depth,
-        parent: turns[depth - 1],
-      })
+  for (const place of lanes) {
+    const group = groups[place.lane]
+    nodes.set(place.id, {
+      ...original.get(place.id)!,
+      ...place,
+      topic: group.title,
+      topicEnd: place.depth === group.turns.length - 1,
     })
   }
-  for (const group of topics) add(group.title, group.turns)
-  const remaining = pending.size
-  if (remaining) add('Без разбора', [...pending])
   return { nodes, groups, remaining }
 }
 
@@ -84,36 +73,6 @@ export function project(nodes: Map<string, Step>, grow: Visualizer['grow']) {
     const curve = geometry.get(id)
     if (!curve) throw Error('Нет геометрии узла ' + id)
     result.set(id, { ...curve, step })
-  }
-  return result
-}
-
-// Both renderers expect one root. Give separate topic columns a common
-// geometric origin without turning it into a selectable fake question.
-export function growTopics(nodes: ReadonlyMap<string, TreeNode>, grow: Visualizer['grow']) {
-  const root = ':topics'
-  const shape = new Map<string, TreeNode>()
-  shape.set(root, { id: root, branch: root, depth: 0, lane: 0, empty: true, fork: false, ideaCount: 0 })
-  for (const node of nodes.values())
-    shape.set(node.id, {
-      ...node,
-      parent: node.parent ?? root,
-      depth: node.depth + 1,
-      fork: !node.parent && node.lane > 0,
-    })
-  const geometry = grow(shape)
-  const origin = geometry.get(root)!.stem[3]
-  const shift = ([x, y, z]: Point3): Point3 => [x - origin[0], y - origin[1], z - origin[2]]
-  const spline = (curve: Spline) => curve.map(shift) as Spline
-  const result = new Map<string, Geometry>()
-  for (const id of nodes.keys()) {
-    const curve = geometry.get(id)!
-    result.set(id, {
-      stem: spline(curve.stem),
-      twig: curve.twig && spline(curve.twig),
-      leaf: shift(curve.leaf),
-      petioles: curve.petioles.map(spline),
-    })
   }
   return result
 }
