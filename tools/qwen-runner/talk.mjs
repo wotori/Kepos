@@ -13,6 +13,7 @@ import {library} from './library.mjs'
 import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
+import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -156,6 +157,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try{remote=personalAccess(readRemoteConfig())}
     catch(error){console.error(error.message);process.exit(1)}
   }
+  const guest=process.argv.includes('--guest')
+  const view=guest?'guest':process.argv.includes('--math')?'math':''
+  const link=process.env.KEPOS_LINK
+  const port=ownerPort(view)
+  const reused=()=>console.log('Kepos уже работает · http://127.0.0.1:'+port+'/ · Открываю вкладку.')
+  if(!remote&&!view){
+    try{if(await reopen(base,link)){reused();process.exit(0)}}
+    catch(error){console.error(error.message);process.exit(1)}
+  }
   let app
   try{
     app=conversationServer(join(base,'conversations'),streamChat,
@@ -165,9 +175,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     process.exit(1)
   }
   process.once('exit',app.stop)
-  const guest=process.argv.includes('--guest')
-  const view=guest?'guest':process.argv.includes('--math')?'math':''
-  const link=process.env.KEPOS_LINK
   const startURL=(target)=>view?app.url().replace('/#','/?view='+view+'#'):launchAddress(app.url(),target)
   const open=target=>{
     const command=process.platform==='linux'?'/usr/bin/xdg-open':'/usr/bin/open'
@@ -184,16 +191,26 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try{await run(app,remote)}
     catch(error){console.error(error.message);process.exitCode=1}
   }else{
-    let port
-    try{port=ownerPort(view,process.env.KEPOS_PORT)}
-    catch(error){console.error(error.message);process.exit(1)}
-    app.server.once('error',error=>{
-      console.error(error.code==='EADDRINUSE'
-        ?'Порт '+port+' уже занят. Используйте открытую вкладку Kepos или выберите другой порт через make kepos KEPOS_PORT=8789.'
-        :error.message)
-      process.exitCode=1
+    app.server.once('error',async error=>{
+      if(error.code==='EADDRINUSE'&&!view){
+        // Two launchers can both pass the initial check before either binds.
+        for(let i=0;i<5;i++){
+          await new Promise(resolve=>setTimeout(resolve,100))
+          if(await reopen(base,link)){reused();process.exit(0)}
+        }
+        console.error('Порт '+port+' занят. Проверьте, какая программа его использует. Если это старая версия Kepos, остановите её через Ctrl+C и повторите запуск.')
+      }else console.error(error.message)
+      process.exit(1)
     })
     app.server.listen(port,'127.0.0.1',async()=>{
+      if(!view){
+        try{
+          const launcher=await listenForReopen(base,open)
+          app.server.once('close',()=>launcher.close())
+        }catch{
+          console.error('Не удалось включить повторный запуск. Чтобы открыть вкладку, нажмите Enter в этом терминале.')
+        }
+      }
       if(guest&&process.env.MODEL){
         try{await app.share(process.env.MODEL)}
         catch(error){console.error(error.message)}

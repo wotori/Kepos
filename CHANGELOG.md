@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.75.1 — 2026-12-27
+
+- Repeating `make kepos` opens the running local owner on port 8788, including when given a saved chat link. A private launcher socket keeps session keys out of the second terminal. A port conflict no longer suggests running a second copy. The old `KEPOS_PORT` override is ignored.
+
 ## 0.75.0 — 2026-12-27
 
 - Added first-install and restart instructions for the Lenovo X1 and other Linux laptops. Run `make kepos-lite` for a two-thread CPU profile with a smaller GGUF context. The separate `make kepos-lite-setup` installs a pinned user-local llama.cpp build, with optional checksummed Gemma 1B or 26B downloads.

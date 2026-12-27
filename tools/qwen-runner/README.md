@@ -67,8 +67,9 @@ checkout, or double-click [Kepos.command](../../Kepos.command). From the Agent
 tab in Plasma press **T** or click **Kepos**. You can also run
 `./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
 responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.0.0.1:11434.
-The local owner defaults to `http://127.0.0.1:8788/` and stops after one hour
-of inactivity. Set `make kepos KEPOS_PORT=8789` if another service uses the port.
+The local owner uses `http://127.0.0.1:8788/` and stops after one hour
+of inactivity. Repeating `make kepos` opens a tab through a private Unix socket.
+If another program owns 8788, the launcher stops. The old `KEPOS_PORT` override is ignored.
 The initial launch fragment grants access to your history. Never share it.
 Kepos removes it before showing the chat. Browser bookmarks contain `chat` and
 `branch` IDs. The chain icon beside a saved message adds `turn` and `side`.

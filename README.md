@@ -72,7 +72,7 @@ The workspace accepts one UTF-8 file at a time, up to 16,384 characters. Files r
 
 ## Kepos on a Linux desktop
 
-Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Press Enter in that terminal to reopen it, or Ctrl+C to stop the UI. The owner session key stays out of terminal output.
+Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Repeat `make kepos` or press Enter in the original terminal to open another tab on the same server. Use Ctrl+C in the original terminal before switching launch profiles or updating the running version. The owner session key stays out of terminal output.
 
 Start your local model server on loopback, or put a text GGUF in `~/.local/share/kepos/models/` and select it in Kepos. The built-in launcher looks for a recent `llama-server` in `~/.local/bin`, `/usr/local/bin` and `/usr/bin`. An independently started server on port 8080 manages its own memory and threads.
 

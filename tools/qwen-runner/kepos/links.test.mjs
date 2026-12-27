@@ -41,8 +41,7 @@ test('normal owner port is stable and a launch link cannot redirect the authenti
   assert.equal(ownerPort(''), 8788)
   assert.equal(ownerPort('guest'), 0)
   assert.equal(ownerPort('math'), 0)
-  assert.equal(ownerPort('', '8888'), 8888)
-  assert.throws(() => ownerPort('', '../socket'))
+  assert.equal(ownerPort('', '8888'), 8788)
   const session = 'http://127.0.0.1:8788/#private'
   const link = 'https://other.example.invalid/?chat=' + id
   assert.equal(launchAddress(session, link), 'http://127.0.0.1:8788/?chat=' + id + '&branch=root#private')

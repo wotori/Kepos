@@ -53,13 +53,8 @@ export function localBookmark(input) {
 }
 
 // Special launchers (guest setup, math) may run alongside the owner.
-export function ownerPort(view, override) {
-  if (view) return 0
-  if (override === undefined) return 8788
-  const port = Number(override)
-  if (!/^[0-9]+$/.test(override) || port < 1024 || port > 65535)
-    throw Error('KEPOS_PORT должен быть от 1024 до 65535.')
-  return port
+export function ownerPort(view) {
+  return view ? 0 : 8788
 }
 export function launchAddress(session, link) {
   if (!link) return session
