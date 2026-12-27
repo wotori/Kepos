@@ -200,6 +200,11 @@ a temporary store. Test the exact URL from another device before leaving home.
 
 ### Personal access through Cloudflare
 
+For a two-hour trial without a domain, run `make kepos-quick KEPOS_EMAIL=owner@example.com`
+with your own address. The protected connector handles the email PIN. Use
+the terminal code to pair the [Android Quick client](../../mobile/README.md)
+or a browser. Cloudflare terminates HTTPS. Recheck the URL after each restart.
+
 [Setup and troubleshooting](CLOUDFLARE.md) cover a separate hostname,
 a locally managed tunnel and the Access application. Run
 `make kepos-public-check` to check files, the sign-in redirect and team keys.

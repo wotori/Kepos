@@ -4,7 +4,13 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.ScrollView;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -33,6 +39,9 @@ public final class MainActivity extends Activity {
     private Uri server;
     private FrameLayout root;
     private LinearLayout cover;
+    private ScrollView sheet;
+    private EditText link;
+    private boolean quick;
     private TextView status;
     private Button retry;
     private WebView page;
@@ -40,6 +49,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        quick = getResources().getBoolean(R.bool.kepos_quick);
         server = Uri.parse(getString(R.string.kepos_server));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setDecorFitsSystemWindows(false);
@@ -61,16 +71,65 @@ public final class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF);
         status = text("", 16, Color.WHITE);
         status.setPadding(0, space, 0, space);
-        text(server.getHost(), 13, 0xff99aaa9);
+        if (quick) {
+            text("CLOUDFLARE  /  ВХОД ПО ПОЧТЕ", 12, 0xff99aaa9);
+            link = new EditText(this);
+            link.setText(getString(R.string.kepos_server));
+            link.setHint("https://….trycloudflare.com");
+            link.setTextSize(15);
+            link.setTextColor(Color.WHITE);
+            link.setHintTextColor(0xff99aaa9);
+            link.setMaxLines(3);
+            link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            link.setImeOptions(EditorInfo.IME_ACTION_GO);
+            link.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            link.setOnEditorActionListener((view, action, event) -> {
+                if (action != EditorInfo.IME_ACTION_GO) return false;
+                connect();
+                return true;
+            });
+            cover.addView(link, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            text(server.getHost(), 13, 0xff99aaa9);
+        }
         retry = new Button(this);
-        retry.setText("Подключиться снова");
+        retry.setText(quick ? "Открыть Kepos" : "Подключиться снова");
         retry.setAllCaps(false);
         retry.setOnClickListener(v -> connect());
         cover.addView(retry);
-        root.addView(cover);
-        CookieManager.getInstance().setAcceptCookie(false);
+        sheet = new ScrollView(this);
+        sheet.setFillViewport(true);
+        sheet.setBackgroundColor(getColor(R.color.night));
+        sheet.addView(cover);
+        root.addView(sheet);
+        CookieManager.getInstance().setAcceptCookie(quick);
         WebStorage.getInstance().deleteAllData();
-        connect();
+        if (quick) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::leave);
+            }
+            showAddress();
+        } else connect();
+    }
+
+    private void leave() {
+        if (quick && page != null) showAddress();
+        else finish();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        leave();
+    }
+
+    private void showAddress() {
+        attempt++;
+        discard();
+        sheet.setVisibility(View.VISIBLE);
+        retry.setVisibility(View.VISIBLE);
+        status.setText("Сверьте временную ссылку с командой make kepos-quick на Mac. После перезапуска вставьте новую.");
     }
 
     private TextView text(String value, int size, int color) {
@@ -84,14 +143,27 @@ public final class MainActivity extends Activity {
     }
 
     private void connect() {
+        if (quick) {
+            String address = link.getText().toString().trim();
+            if (!address.matches("https://(?!login[.])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]trycloudflare[.]com/?")) {
+                link.setError("Нужна HTTPS-ссылка из make kepos-quick без пути и параметров");
+                return;
+            }
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(link.getWindowToken(), 0);
+            server = Uri.parse(address.endsWith("/") ? address : address + "/");
+        }
         int token = ++attempt;
-        cover.setVisibility(View.VISIBLE);
+        sheet.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
         status.setText("Подключаемся к домашнему Mac…");
         discard();
         root.postDelayed(() -> {
-            if (attempt == token && cover.isShown()) failed();
+            if (attempt == token && sheet.isShown()) failed();
         }, 20000);
+        if (quick) {
+            open();
+            return;
+        }
         resolver.execute(() -> {
             boolean available = resolvesToTailnet();
             runOnUiThread(() -> {
@@ -119,13 +191,18 @@ public final class MainActivity extends Activity {
     }
 
     private boolean trusted(Uri url) {
-        return server.getScheme().equals(url.getScheme())
-                && server.getEncodedAuthority().equals(url.getEncodedAuthority());
+        if (!server.getScheme().equals(url.getScheme())) return false;
+        String host = url.getEncodedAuthority();
+        if (server.getEncodedAuthority().equals(host)) return true;
+        return quick && "https".equals(url.getScheme())
+                && ("login.trycloudflare.com".equals(host)
+                    || "cf-cloudflare-quicktunnels.cloudflareaccess.com".equals(host));
     }
 
     private void open() {
         WebView web = new WebView(this);
         page = web;
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setBackgroundColor(getColor(R.color.night));
         web.setSaveEnabled(false);
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -142,7 +219,10 @@ public final class MainActivity extends Activity {
                 return !trusted(request.getUrl());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (trusted(request.getUrl())) return null;
+                Uri uri = request.getUrl();
+                if (trusted(uri)) return null;
+                if (quick && !request.isForMainFrame() && "https".equals(uri.getScheme())
+                        && "challenges.cloudflare.com".equals(uri.getEncodedAuthority())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
@@ -154,7 +234,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (view == page && trusted(Uri.parse(url))) {
                     attempt++;
-                    cover.setVisibility(View.GONE);
+                    sheet.setVisibility(View.GONE);
                 }
             }
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
@@ -168,7 +248,12 @@ public final class MainActivity extends Activity {
 
     private void failed() {
         attempt++;
-        cover.setVisibility(View.VISIBLE);
+        if (quick) {
+            showAddress();
+            status.setText("Не удалось открыть ссылку. Проверьте интернет и адрес на Mac. Временный доступ действует два часа.");
+            return;
+        }
+        sheet.setVisibility(View.VISIBLE);
         status.setText("Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac.");
         retry.setVisibility(View.VISIBLE);
         discard();

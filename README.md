@@ -80,7 +80,11 @@ devices to Tailscale as the same user and run `make kepos-remote` on the home
 Mac. Open the printed URL and enter the code from the terminal. Keep the lid
 open and the terminal running. Ctrl+C ends the session. See [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
 
-To use a phone browser without a VPN, set up a dedicated hostname with
+For a two-hour trial without a VPN or domain, run
+`make kepos-quick KEPOS_EMAIL=owner@example.com` with your own email.
+Open the temporary HTTPS link in a browser or [Android Quick](mobile/README.md).
+Confirm the email PIN and enter the separate Kepos code from the Mac.
+Cloudflare processes the traffic. For a permanent hostname, configure
 [Cloudflare Access and a named tunnel](tools/qwen-runner/CLOUDFLARE.md).
 Run `make kepos-public-setup` once, then `make kepos-public`. Cloudflare
 terminates HTTPS and can process chat traffic. Protect the entire hostname

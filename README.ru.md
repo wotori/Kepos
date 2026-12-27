@@ -98,6 +98,8 @@ make kepos
 | --- | --- |
 | `make kepos` или `make chat` | Kepos с выбором локальной модели |
 | `make kepos-remote` | Мой Kepos с историей на другом устройстве через Tailscale |
+| `make kepos-quick KEPOS_EMAIL=owner@example.com` | [Вход на два часа без VPN и домена](tools/qwen-runner/CLOUDFLARE.md) по своей почте и коду Mac |
+| `make kepos-android-quick` | [APK для временной ссылки Cloudflare](mobile/README.md#android-без-vpn) |
 | `make kepos-public-setup` | [Настройка домена и туннеля Cloudflare](tools/qwen-runner/CLOUDFLARE.md) |
 | `make kepos-public-check` | Проверка настроек и страницы входа без запуска сервера |
 | `make kepos-public` | Мой Kepos через Cloudflare Access и код с Mac |

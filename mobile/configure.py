@@ -13,6 +13,9 @@ LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 ADDRESS = re.compile(rf"(http|https)://({LABEL}\.{LABEL}\.ts\.net):8787/?")
 
 
+QUICK = re.compile(r"https://(?!login[.])(" + LABEL + r"[.]trycloudflare[.]com)/?")
+
+
 def discover():
     cli = shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
     status = json.loads(subprocess.check_output([cli, "status", "--json"], timeout=10))
@@ -26,17 +29,25 @@ def discover():
 
 
 def configure(platform, address, root=HERE):
-    match = ADDRESS.fullmatch(address)
-    if not match:
-        raise ValueError("Expected http(s)://mac.tailnet.ts.net:8787 with no credentials, query or path.")
-    scheme, host = match.groups()
-    origin = f"{scheme}://{host}:8787/"
-    if platform == "android":
+    quick = platform == "android-quick"
+    if quick:
+        if address and not QUICK.fullmatch(address):
+            raise ValueError("Expected the HTTPS address from make kepos-quick, without path or parameters.")
+        origin = address.rstrip("/") + "/" if address else ""
+        scheme = "https"
+    else:
+        match = ADDRESS.fullmatch(address)
+        if not match:
+            raise ValueError("Expected http(s)://mac.tailnet.ts.net:8787 with no credentials, query or path.")
+        scheme, host = match.groups()
+        origin = f"{scheme}://{host}:8787/"
+    if platform == "android" or quick:
         res = root / "android/app/src/main/res"
         for directory in ("values", "xml"):
             (res / directory).mkdir(parents=True, exist_ok=True)
         (res / "values/server.xml").write_text(
-            f'<resources><string name="kepos_server" translatable="false">{origin}</string></resources>\n')
+            f'<resources><string name="kepos_server" translatable="false">{origin}</string>'
+            f'<bool name="kepos_quick">{str(quick).lower()}</bool></resources>\n')
         exception = ""
         if scheme == "http":
             exception = (f'<domain-config cleartextTrafficPermitted="true">'
@@ -60,9 +71,10 @@ def configure(platform, address, root=HERE):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("platform", choices=("ios", "android"))
+    parser.add_argument("platform", choices=("ios", "android", "android-quick"))
     args = parser.parse_args()
     try:
-        print("Kepos ·", configure(args.platform, os.environ.get("KEPOS_URL") or discover()))
+        url = os.environ.get("KEPOS_URL") or ("" if args.platform == "android-quick" else discover())
+        print("Kepos ·", configure(args.platform, url) or "Enter the temporary address on the phone")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))

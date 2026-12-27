@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.67.0 — 2026-12-27
+
+- Added `make kepos-quick KEPOS_EMAIL=owner@example.com` for two-hour [protected Cloudflare Quick Tunnels](tools/qwen-runner/CLOUDFLARE.md). The launcher requires a single allowed address and checks the live sign-in redirect before accepting requests. Kepos still requires its terminal code.
+- Added [Android Quick](mobile/README.md) with an editable HTTPS tunnel address. Run `make kepos-android-quick` or `make kepos-android-quick-install`. The usual Android and iOS builds retain the Tailscale connection.
+- Verified a live protected tunnel, rejection of an invalid address and the Cloudflare sign-in screen on an Android 16 emulator. Email verification and physical phone login remain unverified.
+
 ## 0.66.0 — 2026-12-27
 
 - Added an opt-in Ekza connection to the Kepos owner editor. At [Kepos](https://kepos.ekza.io/) a signed-in owner can select an enrolled computer and use the existing history and tree tools. The editor no longer needs a terminal pairing code in this mode.

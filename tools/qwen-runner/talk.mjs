@@ -21,6 +21,7 @@ import {inviteGuest} from './guest.mjs'
 
 import {webAssets} from './kepos/assets.mjs'
 import {personalAccess,readRemoteConfig,runRemote} from './kepos/remote.mjs'
+import {quickAccess,runQuick} from './kepos/quick.mjs'
 import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudflare.mjs'
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
@@ -125,7 +126,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const personal=process.argv.includes('--remote')
   let remote=null
   const cloud=process.argv.includes('--public')
-  if(cloud){
+  const quick=process.argv.includes('--quick')
+  if(quick){
+    try{remote=quickAccess(process.env.KEPOS_EMAIL)}
+    catch(error){console.error(error.message);process.exit(1)}
+  }else if(cloud){
     try{remote=cloudflareAccess(await prepareCloudflare())}
     catch(error){console.error(error.message);process.exit(1)}
   }else if(personal){
@@ -148,7 +153,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const open=target=>spawn('/usr/bin/open',[startURL(target)],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   if(remote){
-    try{await (cloud?runCloudflare:runRemote)(app,remote)}
+    const run=quick?runQuick:cloud?runCloudflare:runRemote
+    try{await run(app,remote)}
     catch(error){console.error(error.message);process.exitCode=1}
   }else{
     let port

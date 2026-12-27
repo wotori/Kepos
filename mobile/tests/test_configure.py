@@ -48,6 +48,25 @@ class ConfigurationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure.configure("ios", value)
 
+    def test_quick_is_explicit_https_only_and_does_not_need_tailscale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            url = "https://my-test.trycloudflare.com/"
+            for address in ("", url, url.rstrip("/")):
+                actual = configure.configure("android-quick", address, root)
+                self.assertEqual(actual, url if address else "")
+                res = root / "android/app/src/main/res"
+                self.assertEqual(ElementTree.parse(res / "values/server.xml").find("bool").text, "true")
+                self.assertIsNone(ElementTree.parse(res / "xml/transport.xml").find("domain-config"))
+            for bad in ["http://my-test.trycloudflare.com", "https://login.trycloudflare.com",
+                        url + "?x", url + "#secret", url + "login", "https://test.trycloudflare.com.evil",
+                        "https://foo@example.trycloudflare.com/", "https://example.com"]:
+                with self.assertRaises(ValueError):
+                    configure.configure("android-quick", bad, root)
+            for target in ("ios", "android"):
+                with self.assertRaises(ValueError):
+                    configure.configure(target, url, root)
+
     def test_automatic_address_matches_serve(self):
         data = {"BackendState": "Running", "Self": {"Online": True, "DNSName": "mac.tail123.ts.net."},
                 "CurrentTailnet": {"MagicDNSEnabled": True}}

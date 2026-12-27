@@ -1,13 +1,15 @@
 # The default action is intentionally read-only.
-.PHONY: help kepos kepos-remote kepos-public kepos-public-check kepos-public-setup chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
+.PHONY: help kepos kepos-remote kepos-quick kepos-public kepos-public-check kepos-public-setup chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
+	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \
 	  '  make kepos-public-setup  Настроить поддомен Cloudflare Access' \
 	  '  make kepos-public  Личный Kepos через Cloudflare Access до Ctrl+C' \
 	  '  make kepos-public-check  Проверить настройки Cloudflare без запуска туннеля' \
+	  '  make kepos-android-quick  Собрать APK без VPN для временных ссылок Cloudflare' \
 	  '  make kepos-android  Собрать APK для личного доступа через Tailscale' \
 	  '  make kepos-android-install  Собрать, установить и запустить на Android по USB' \
 	  '  make kepos-iphone   Открыть проект в Xcode для запуска на iPhone' \
@@ -44,6 +46,9 @@ kepos chat:
 
 kepos-remote:
 	@./Kepos.command --remote
+
+kepos-quick:
+	@./Kepos.command --quick
 
 kepos-public:
 	@./Kepos.command --public
