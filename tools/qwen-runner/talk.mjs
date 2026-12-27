@@ -1,5 +1,6 @@
 // Separate loopback UI for conversation only. No agent, browser or file tools.
 import {createServer} from 'node:http'
+import {createInterface} from 'node:readline'
 import {randomBytes} from 'node:crypto'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
@@ -9,6 +10,7 @@ import {pathToFileURL} from 'node:url'
 import {library} from './library.mjs'
 import {available,streamChat} from './local.mjs'
 
+import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
 import {modelRuntime} from './kepos/runtime.mjs'
@@ -50,7 +52,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }catch{return send(400,{})}
     }
     if(req.headers['x-session']!==token)return send(403,{})
-    if(remote&&req.url==='/session')return send(200,{})
+    if(req.url==='/session')return send(200,{})
     if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
@@ -113,20 +115,46 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.once('exit',app.stop)
   const guest=process.argv.includes('--guest')
   const view=guest?'guest':process.argv.includes('--math')?'math':''
-  const startURL=()=>view?app.url().replace('/#','/?view='+view+'#'):app.url()
-  const open=()=>spawn('/usr/bin/open',[startURL()],{stdio:'ignore'})
+  const link=process.env.KEPOS_LINK
+  const startURL=(target)=>view?app.url().replace('/#','/?view='+view+'#'):launchAddress(app.url(),target)
+  const open=target=>spawn('/usr/bin/open',[startURL(target)],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
   if(remote){
     try{await runRemote(app,remote)}
     catch(error){console.error(error.message);process.exitCode=1}
-  }else app.server.listen(0,'127.0.0.1',async()=>{
-    if(guest&&process.env.MODEL){
-      try{await app.share(process.env.MODEL)}
-      catch(error){console.error(error.message)}
-    }
-    console.log('Kepos · Открываю беседу в браузере. Оставьте терминал открытым. Для выхода нажмите Ctrl+C.')
-    open()
-    if(!process.stdin.isTTY) process.stdin.on('data',open)
-    setInterval(()=>{if(app.idle()) process.exit(0)},60000).unref()
-  })
+  }else{
+    let port
+    try{port=ownerPort(view,process.env.KEPOS_PORT)}
+    catch(error){console.error(error.message);process.exit(1)}
+    app.server.once('error',error=>{
+      console.error(error.code==='EADDRINUSE'
+        ?'Порт '+port+' уже занят. Используйте открытую вкладку Kepos или выберите другой порт через make kepos KEPOS_PORT=8789.'
+        :error.message)
+      process.exitCode=1
+    })
+    app.server.listen(port,'127.0.0.1',async()=>{
+      if(guest&&process.env.MODEL){
+        try{await app.share(process.env.MODEL)}
+        catch(error){console.error(error.message)}
+      }
+      try{open(link)}catch(error){
+        console.error(error.message)
+        app.server.close()
+        process.exitCode=1
+        return
+      }
+      console.log('Kepos · http://127.0.0.1:'+app.server.address().port+'/ · Открываю браузер. Для выхода нажмите Ctrl+C.')
+      if(!process.stdin.isTTY)process.stdin.on('data',()=>open())
+      else if(!view){
+        console.log('Enter снова откроет Kepos. Можно вставить ссылку на беседу и нажать Enter.')
+        const input=createInterface({input:process.stdin,output:process.stdout})
+        input.on('SIGINT',()=>process.exit(0))
+        input.on('line',line=>{
+          try{open(line.trim())}catch(error){console.error(error.message)}
+        })
+        app.server.once('close',()=>input.close())
+      }
+      setInterval(()=>{if(app.idle()) process.exit(0)},60000).unref()
+    })
+  }
 }

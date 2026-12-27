@@ -1,6 +1,7 @@
 import { memo, useRef } from 'react'
 import type { Anchor } from '../api/owner'
 import type { Pending } from '../state/threads'
+import { CopyLink } from './Bookmarks'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
 
@@ -27,6 +28,7 @@ function Message({ turn, index, actions, side }: Props & { side: Anchor['side'] 
       <div className="wrap">
         <div className="meta">
           <small>{label}</small>
+          <CopyLink turn={turn.id} side={side} />
           <button
             className="minor"
             disabled={turn.id === 'unsaved'}

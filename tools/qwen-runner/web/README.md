@@ -19,6 +19,10 @@ The [browser adapter](src/site/client.ts) shares [conversation operations](../ke
 
 The public client accepts ports 1024–65535. Only the two Chat Completions adapters accept a local bearer key. The first request lists models. Sending a question includes the system prompt and up to 12 earlier exchanges on the selected path. Switching backends preserves that context until the visitor starts a fresh conversation. See [setup](../../../README.md#kepos-web).
 
+## Owner bookmarks
+
+[links.mjs](../kepos/links.mjs) accepts `/?chat=<id>&branch=<branch>&turn=<id>&side=answer`. The branch defaults to `root` and the message is optional. [Bookmarks.tsx](src/owner/Bookmarks.tsx) synchronizes browser history on chat changes and uses the normal authenticated read operation. The feed mounts the target page before scrolling. A link to an inherited turn keeps the viewing branch. A missing message falls back to that branch with a notice. The initial launch fragment is removed separately, and the remote client ignores URL credentials. Bookmarks do not survive deletion or an export/import cycle that replaces IDs.
+
 ## Tree exchange
 
 [TreeTransfer](src/owner/TreeTransfer.tsx) uses the same two operations in both clients. The desktop listener requires the owner session and origin for `POST /tree/export` with `{"id":"…"}` and `POST /tree/import` with the document as its body. Only import accepts a larger body. It validates before saving and returns the new root target. The guest listener exposes neither operation. The static adapter handles both operations inside the tab. Download the file before reloading.

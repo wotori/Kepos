@@ -87,6 +87,7 @@ const Tree = memo(function Tree({ summary, active, busy, actions, open }: TreePr
 const batch = 60
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
+    bookmark?: React.ReactNode
     threads: Threads
     chats: Summary[]
     theme: Theme
@@ -100,6 +101,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
 export const History = memo(function History({
   chats,
   threads,
+  bookmark,
   id,
   branch,
   theme,
@@ -157,6 +159,7 @@ export const History = memo(function History({
       >
         Импорт и экспорт дерева
       </button>
+      {bookmark}
       {transfer && (
         <TreeTransfer
           threads={threads}

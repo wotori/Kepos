@@ -21,7 +21,7 @@ import { SelectionMenu, anchorRange, contentFor } from './selection'
 const batch = 24
 export type Navigation = {
   current: () => string | undefined
-  goTo: (id: string) => void
+  goTo: (id: string, side?: Anchor['side']) => void
   jump: (anchor: Anchor) => void
 }
 type Props = { chat: Conversation; pending?: Pending; actions: Actions; ref: Ref<Navigation> }
@@ -159,14 +159,17 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   useImperativeHandle(ref, () => ({
     jump,
     current: () => turns[active]?.id,
-    goTo(id) {
+    goTo(id, side = 'question') {
       const index = turns.findIndex((t) => t.id === id)
       if (index < 0) return
-      question(index)
+      if (side === 'answer') reveal(index)
+      else question(index)
+      const article = feed.current?.querySelector(
+        'article.' + (side === 'answer' ? 'answer' : 'user') + '[data-index="' + index + '"]',
+      )
+      if (side === 'answer') article?.scrollIntoView({ block: 'start' })
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-        feed.current
-          ?.querySelector('article.user[data-index="' + index + '"]')
-          ?.animate([{ backgroundColor: 'var(--hover)' }, { backgroundColor: 'transparent' }], 1200)
+        article?.animate([{ backgroundColor: 'var(--hover)' }, { backgroundColor: 'transparent' }], 1200)
     },
   }))
   return (

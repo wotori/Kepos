@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.0 — 2026-12-27
+
+- Bookmark an owner conversation or fork in the address bar. Copy a direct link from a saved question or answer. Back, Forward, reload and Tailscale login restore the target, including older pages of long threads.
+- `make kepos` now uses `127.0.0.1:8788` by default. Reopen a saved link from the sidebar or the running terminal even if the port changed. Bookmark IDs confer no access. Temporary public and guest chats have no persistent links.
+
 ## 0.39.1 — 2026-12-27
 
 - Kepos shows the start of each inherited branch with a sticky level and title, a link to the source quote and a marker on the question map. Click a title to jump to the first question, including in long paged threads. The current branch is marked **Текущая**.

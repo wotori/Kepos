@@ -31,7 +31,7 @@ export function webAssets(app,theme){
     files.set('/diagram.js',readFileSync(join(runner,'web/dist/frame/diagram.js')))
   }
   return (url,res,remote=false)=>{
-    if(url==='/'||owner&&(url==='/?view=math'||url==='/?view=guest')){
+    if(url==='/'||owner&&(url==='/?view=math'||url==='/?view=guest'||url.startsWith('/?chat='))){
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
       const shell=remote?page.replace('<html ','<html data-remote="true" '):page
       res.end(owner?shell.replace('data-theme="oled"','data-theme="'+theme()+'"'):page)

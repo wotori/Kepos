@@ -8,13 +8,24 @@ export function lockRemote() {
 
 // Never accept a URL fragment as a remote credential. The owner enters the
 // pairing code once in this tab. Discard it as soon as the server responds.
-export function Remote({ children }: { children: (token: string) => ReactNode }) {
-  const [token, unlock] = useState('')
+export function OwnerSession({
+  children,
+  remote,
+  launch,
+}: {
+  children: (token: string) => ReactNode
+  remote: boolean
+  launch: string
+}) {
+  const storageKey = remote ? storage : 'token'
+
+  const [token, unlock] = useState(launch)
   const [value, change] = useState('')
   const [busy, wait] = useState(false)
   const [error, report] = useState('')
   useEffect(() => {
-    const prior = sessionStorage.getItem(storage)
+    if (launch) return
+    const prior = sessionStorage.getItem(storageKey)
     if (!prior) return
     wait(true)
     void fetch('/session', {
@@ -25,12 +36,32 @@ export function Remote({ children }: { children: (token: string) => ReactNode })
     })
       .then((response) => {
         if (response.ok) unlock(prior)
-        else sessionStorage.removeItem(storage)
+        else sessionStorage.removeItem(storageKey)
       })
-      .catch(() => report('Проверьте подключение к Tailscale и обновите страницу.'))
+      .catch(() => report('Проверьте подключение к Kepos и обновите страницу.'))
       .finally(() => wait(false))
-  }, [])
+  }, [storageKey, launch])
   if (token) return children(token)
+  if (!remote)
+    return (
+      <main id="pairing">
+        <div className="locked-local">
+          <div className="brand">
+            <span className="kepos-mark" aria-hidden />
+            <span className="wordmark">Kepos</span>
+          </div>
+          <h1>Откройте ссылку в своей вкладке</h1>
+          <p>
+            Ссылка указывает место в переписке. Доступ к истории остаётся в той вкладке, которую открыл Kepos.
+          </p>
+          <p>
+            Вставьте адрес в «Открыть по ссылке» в авторизованной вкладке или в терминал, где работает{' '}
+            <code>make kepos</code>, и нажмите Enter.
+          </p>
+          {error && <p role="status">{error}</p>}
+        </div>
+      </main>
+    )
   async function enter() {
     const code = value.replace(/\s/g, '')
     if (busy || !/^\d{12}$/.test(code)) return
@@ -54,7 +85,7 @@ export function Remote({ children }: { children: (token: string) => ReactNode })
       }
       const session = await response.json()
       change('')
-      sessionStorage.setItem(storage, session.token)
+      sessionStorage.setItem(storageKey, session.token)
       unlock(session.token)
     } catch {
       report('Проверьте подключение к Tailscale и домашнему Mac.')

@@ -33,6 +33,7 @@ const sources = digest([
     .filter((name) => /\.(mjs|ts)$/.test(name) || name === 'package.json')
     .map((name) => join('../tree', name)),
   '../kepos/tree-transfer.mjs',
+  '../kepos/links.mjs',
   '../kepos/conversations.mjs',
   '../kepos/prompt.mjs',
   '../titles.mjs',

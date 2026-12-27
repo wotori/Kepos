@@ -346,13 +346,13 @@ test('mobile navigation, model errors, compatibility with a second tab', async (
 base('personal mode requires pairing, restores a tab and can lock it again', async ({ page }) => {
   const app = await start(true)
   try {
-    app.seed(1, 'Личный чат')
+    const id = app.seed(1, 'Личный чат')
     await page.setExtraHTTPHeaders({
       'Tailscale-User-Login': 'owner@example.invalid',
       'X-Forwarded-Host': 'home.example.ts.net:8787',
       'X-Forwarded-Proto': 'https',
     })
-    await page.goto(app.url)
+    await page.goto(app.url + '?chat=' + id + '&branch=root&turn=t0&side=answer')
     await expect(page.locator('#pairing')).toBeVisible()
     await expect(page.locator('#history')).toHaveCount(0)
     const code = app.pairing!
@@ -363,6 +363,8 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
     await page.press('#pairCode', 'Enter')
     await expect(page.getByText('Личный чат')).toBeVisible()
     await expect(page.locator('#invite')).toHaveCount(0)
+    await expect(page.locator('.answer .content')).toBeInViewport()
+    expect(new URL(page.url()).searchParams.get('turn')).toBe('t0')
     await page.reload()
     await expect(page.getByText('Личный чат')).toBeVisible()
     await page.click('#remoteLock')
@@ -926,4 +928,100 @@ test('five levels keep their real boundaries, sticky titles and source links acr
   await page.locator('.branch-bar>button').click()
   await expect(page.locator('.branch-divider')).toHaveCount(0)
   await expect(page.locator('#map [data-fork]')).toHaveCount(0)
+})
+
+test('bookmarks restore a branch, a paged answer and browser history without copying credentials', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(45, 'Сохранённый чат')
+  const path = join(app.dir, id + '.json')
+  const chat = JSON.parse(readFileSync(path, 'utf8'))
+  const branch = randomUUID()
+  chat.branches.push({
+    id: branch,
+    parent: 'root',
+    at: 't40',
+    title: 'Дочерняя тема',
+    quote: 'Разберём',
+    side: 'answer',
+    start: 0,
+  })
+  chat.turns.push({
+    id: 'child',
+    branch,
+    question: 'Подробности',
+    answer: 'Ответ в ветке',
+    model: 'ollama:local',
+  })
+  writeFileSync(path, JSON.stringify(chat))
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.copied = value
+        },
+      },
+    }),
+  )
+  await enter(page, app.url)
+  await page.locator('#sessions .tree .title').first().click()
+  await expect(page).toHaveURL(new RegExp('chat=' + id + '&branch=root$'))
+  await page.fill('#input', 'Черновик основы')
+  await page.locator('#sessions .tree .title').last().click()
+  await expect(page).toHaveURL(new RegExp('branch=' + branch + '$'))
+  await page.locator('header .copy-link').click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', page.url())
+  await page.locator('#map button').nth(2).click()
+  await page.locator('article.answer[data-index="2"] .copy-link').click()
+  const saved = page.url()
+  expect(saved).toBe(new URL(app.url).origin + '/?chat=' + id + '&branch=' + branch + '&turn=t2&side=answer')
+  await expect(page.locator('body')).toHaveAttribute('data-copied', saved)
+  await page.goBack()
+  await expect(page.locator('#input')).toHaveValue('Черновик основы')
+  await page.goForward()
+  const answer = page.locator('article.answer[data-index="2"]')
+  await expect(answer).toBeInViewport()
+  await page.reload()
+  await expect(answer).toBeInViewport()
+  await expect(page.locator('#model')).toHaveValue('ollama:local')
+  await page.click('#fresh')
+  await expect(page).toHaveURL(new URL(app.url).origin + '/')
+  await page.click('#openBookmark')
+  const input = page.getByLabel('Ссылка Kepos')
+  await input.fill(app.url)
+  await expect(page.locator('#openLink .primary')).toBeDisabled()
+  await input.fill(saved.replace(new URL(app.url).origin, 'http://127.0.0.1:12345'))
+  await input.press('Enter')
+  await expect(answer).toBeInViewport()
+  await expect(page).toHaveURL(saved)
+  await page.goto(saved.replace('turn=t2', 'turn=missing'))
+  await expect(page.locator('#notice')).toContainText('Этого сообщения нет')
+  expect(new URL(page.url()).searchParams.has('turn')).toBe(false)
+  expect(app.calls).toHaveLength(0)
+})
+
+test('a clean bookmark carries no authority and a launch on a new session opens the exact target', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(60, 'Закрытая беседа')
+  const session = new URL(app.url)
+  const bookmark = session.origin + '/?chat=' + id + '&branch=root&turn=t1&side=question'
+  await page.goto(bookmark)
+  await expect(page.locator('#pairing')).toBeVisible()
+  await expect(page.locator('#sessions')).toHaveCount(0)
+  await expect(page).toHaveURL(bookmark)
+  await page.evaluate(() => sessionStorage.setItem('token', 'expired'))
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('token'))).toBe(null)
+  await expect(page).toHaveURL(bookmark)
+  await page.goto(session.origin + '/')
+  await page.goto(bookmark + session.hash)
+  await expect(page).toHaveURL(bookmark)
+  await expect(page.locator('article.user[data-index="1"]')).toBeInViewport()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.locator('article.user[data-index="1"] .copy-link').click()
+  await expect(page.getByLabel('Ссылка', { exact: true })).toHaveValue(bookmark)
+  expect(app.calls).toHaveLength(0)
 })

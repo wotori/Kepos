@@ -15,6 +15,8 @@ import { RequestError, describe } from '../api/transport'
 import { Threads } from '../state/threads'
 import type { TreeLayout } from '../../../tree/visualizers'
 import { Visuals } from '../markdown/Markdown'
+import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
+import { Modal } from '../components/Modal'
 import { BranchBar } from '../owner/BranchBar'
 import { Composer } from '../components/Composer'
 import { Graph, type GraphRequest } from '../math/Graph'
@@ -25,7 +27,7 @@ import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
 import { useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
-import { Remote, lockRemote } from './Remote'
+import { OwnerSession, lockRemote } from './Remote'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
 import '../style.css'
@@ -34,9 +36,9 @@ import './style.css'
 const ConversationMap = lazy(() => import('./ConversationMap'))
 const start = new URLSearchParams(location.search).get('view')
 const remote = document.documentElement.dataset.remote === 'true'
-const token = remote ? '' : location.hash.slice(1) || sessionStorage.getItem('token') || ''
-if (token) sessionStorage.setItem('token', token)
-history.replaceState(null, '', '/')
+const launch = !remote && /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
+if (launch) sessionStorage.setItem('token', launch)
+history.replaceState(null, '', location.search.startsWith('?chat=') ? '/' + location.search : '/')
 const mobile = matchMedia('(max-width:920px)')
 
 function useAppearance(threads: Threads) {
@@ -128,17 +130,26 @@ function Kepos({ credential }: { credential: string }) {
   useEffect(() => {
     if (!working && chat.id) void hub.scan()
   }, [working, chat.id, hub.scan])
+  // A bookmark may resolve before the catalogue. Only restore the model on
+  // explicit visits, never on a fork, a draft change or a streaming update.
+  const [preference, prefer] = useState<{ revision: number; model: string }>()
   const open = useCallback(
     async (target: Target) => {
       const result = await threads.open(target)
       const previous = result?.turns.at(-1)?.model
-      if (!previous) return result
-      if (models.some((m) => m.id === previous)) select(previous)
-      else threads.notice('Предыдущая модель недоступна. Выберите другую.')
+      if (previous) prefer({ revision: threads.snapshot().revision, model: previous })
       return result
     },
-    [models, threads, select],
+    [threads],
   )
+  useEffect(() => {
+    if (!preference || !models.length) return
+    prefer(undefined)
+    if (preference.revision !== revision) return
+    if (models.some((m) => m.id === preference.model)) select(preference.model)
+    else threads.notice('Предыдущая модель недоступна. Выберите другую.')
+  }, [preference, revision, models, select, threads])
+  const links = useBookmarks(threads, chat, open, navigation)
   const fresh = useCallback(() => {
     threads.fresh()
   }, [threads])
@@ -156,6 +167,7 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
+        bookmark={<OpenBookmark visit={links.visit} disabled={working} />}
         threads={threads}
         {...{ chats, theme, choose, hide, fresh, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}
@@ -242,11 +254,14 @@ function Kepos({ credential }: { credential: string }) {
               Карта
             </button>
           )}
+          {chat.id && <CopyLink action={links.copy} branch={chat.branch !== 'root'} />}
           <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
             Заметки <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
         </header>
-        <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+        <BookmarkContext.Provider value={chat.id ? links.copy : null}>
+          <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
+        </BookmarkContext.Provider>
         <Composer
           value={draft}
           change={threads.type}
@@ -290,9 +305,29 @@ function Kepos({ credential }: { credential: string }) {
       {panel === 'preferences' && <Preferences {...{ api, hub, close, memory }} />}
       {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}
       {edit && <Editor key={edit.title} edit={edit} close={() => editor(undefined)} />}
+      {links.feedback && (
+        <div className="link-feedback" role="status">
+          {links.feedback}
+        </div>
+      )}
+      {links.manual && (
+        <Modal id="manualLink" title="Ссылка на переписку" close={links.clear}>
+          <p>Скопируйте адрес. Ссылка работает только с доступом к вашей истории Kepos.</p>
+          <input
+            data-focus
+            readOnly
+            type="text"
+            aria-label="Ссылка"
+            value={links.manual}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </Modal>
+      )}
     </Visuals.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(
-  remote ? <Remote>{(key) => <Kepos credential={key} />}</Remote> : <Kepos credential={token} />,
+  <OwnerSession remote={remote} launch={launch}>
+    {(key) => <Kepos credential={key} />}
+  </OwnerSession>,
 )

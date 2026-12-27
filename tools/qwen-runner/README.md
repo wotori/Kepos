@@ -67,8 +67,15 @@ checkout, or double-click [Kepos.command](../../Kepos.command). From the Agent
 tab in Plasma press **T** or click **Kepos**. You can also run
 `./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
 responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.0.0.1:11434.
-The session URL grants access to local history. Keep it private. The server uses a
-random port and stops after one hour of inactivity. Reopen the UI from Plasma.
+The local owner defaults to `http://127.0.0.1:8788/` and stops after one hour
+of inactivity. Set `make kepos KEPOS_PORT=8789` if another service uses the port.
+The initial launch fragment grants access to your history. Never share it.
+Kepos removes it before showing the chat. Browser bookmarks contain `chat` and
+`branch` IDs. The chain icon beside a saved message adds `turn` and `side`.
+Use **Открыть по ссылке** or paste the link into the running terminal and press
+Enter to open an old port's bookmark. `make kepos KEPOS_LINK='…'` accepts the
+same address at startup. Only the validated target is used. Another host never
+receives the session key. The guest and static web clients have no saved links.
 Conversations have no tool access. Only successful turns are saved as plain JSON in
 `~/Library/Application Support/QwenRunner/conversations`. A conversation file holds up to
 200 turns, 200 branches and 1,000 notes within 4 MiB. The active path supplies up

@@ -3,7 +3,7 @@
 
 help:
 	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
-	  '  make kepos    Открыть Kepos, локальный чат с выбором модели (также make chat)' \
+	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make guest    Выбрать модель и открыть гостевой чат на 30 минут в своей сети' \
 	  '  make math     Открыть интерактивную математику' \
