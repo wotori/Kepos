@@ -91,6 +91,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
     choose: (theme: Theme) => void
     hide: () => void
     fresh: () => void
+    lock?: () => void
     guest: boolean
     invite: () => void
   }
@@ -103,6 +104,7 @@ export const History = memo(function History({
   hide,
   fresh,
   guest,
+  lock,
   invite,
   ...tree
 }: Props) {
@@ -195,10 +197,16 @@ export const History = memo(function History({
             />
           ))}
         </div>
-        <button id="invite" className={guest ? 'active' : ''} aria-haspopup="dialog" onClick={invite}>
-          {guest ? 'Гостевой чат активен' : 'Гостевой доступ'}
-        </button>
-        <p>На этом Mac · контекст до 12 последних пар сообщений</p>
+        {lock ? (
+          <button id="remoteLock" onClick={lock}>
+            Заблокировать вкладку
+          </button>
+        ) : (
+          <button id="invite" className={guest ? 'active' : ''} aria-haspopup="dialog" onClick={invite}>
+            {guest ? 'Гостевой чат активен' : 'Гостевой доступ'}
+          </button>
+        )}
+        <p>{lock ? 'Домашний Mac · Tailscale' : 'На этом Mac'} · контекст до 12 последних пар сообщений</p>
       </footer>
     </aside>
   )

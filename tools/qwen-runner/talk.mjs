@@ -17,16 +17,17 @@ import {memoryService} from './memory.mjs'
 import {inviteGuest} from './guest.mjs'
 
 import {webAssets} from './kepos/assets.mjs'
+import {personalAccess,readRemoteConfig,runRemote} from './kepos/remote.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir)
   const token=randomBytes(32).toString('hex')
   const chats=history(dir),diagram=diagramAssets()
   const theme=themePreference(dir),assets=webAssets('owner',theme)
-  const address=()=> 'http://127.0.0.1:'+server.address().port
+  const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
   const runtime=modelRuntime({chats,models,memory,generate,invite,discover,launcher})
   const {share,stop,occupied}=runtime
@@ -36,11 +37,20 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-    if('http://'+req.headers.host!==address()) return send(403,{})
+    const trusted=remote?remote.accepts(req):'http://'+req.headers.host===address()
+    if(!trusted)return send(403,{})
     if(req.method==='GET'&&diagram(req.url,address(),res))return
-    if(req.method==='GET'&&assets(req.url,res))return
-    if(req.method!=='POST'||req.headers.origin!==address()||req.headers['x-session']!==token)
-      return send(403,{})
+    if(req.method==='GET'&&assets(req.url,res,!!remote))return
+    if(req.method!=='POST'||req.headers.origin!==address())return send(403,{})
+    if(remote&&req.url==='/pair'){
+      try{
+        const status=remote.pair((await readBody(req,128)).code)
+        return send(status,status===200?{token}:{})
+      }catch{return send(400,{})}
+    }
+    if(req.headers['x-session']!==token)return send(403,{})
+    if(remote&&req.url==='/session')return send(200,{})
+    if(remote&&req.url==='/guest')return send(403,{})
     if(!['/memory','/guest'].includes(req.url))last=Date.now()
     try {
       const data=await readBody(req,32000)
@@ -77,21 +87,30 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     }catch(error){failure(res,error)}
   })
   server.once('close',stop)
-  return {server,stop,share,url:()=>address()+'/#'+token,idle:()=>!occupied()&&Date.now()-last>3600000}
+  return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077)
   const base=join(homedir(),'Library/Application Support/QwenRunner')
+  const personal=process.argv.includes('--remote')
+  let remote=null
+  if(personal){
+    try{remote=personalAccess(readRemoteConfig())}
+    catch(error){console.error(error.message);process.exit(1)}
+  }
   const app=conversationServer(join(base,'conversations'),streamChat,
-    process.env.QWEN_START_COMMAND||join(base,'start.command'))
+    process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote)
   process.once('exit',app.stop)
   const guest=process.argv.includes('--guest')
   const view=guest?'guest':process.argv.includes('--math')?'math':''
   const startURL=()=>view?app.url().replace('/#','/?view='+view+'#'):app.url()
   const open=()=>spawn('/usr/bin/open',[startURL()],{stdio:'ignore'})
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,()=>process.exit(0))
-  app.server.listen(0,'127.0.0.1',async()=>{
+  if(remote){
+    try{await runRemote(app,remote)}
+    catch(error){console.error(error.message);process.exitCode=1}
+  }else app.server.listen(0,'127.0.0.1',async()=>{
     if(guest&&process.env.MODEL){
       try{await app.share(process.env.MODEL)}
       catch(error){console.error(error.message)}

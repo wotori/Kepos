@@ -33,6 +33,11 @@ to jump beyond the 24 initially rendered pairs. See the [Kepos architecture
 and checks](tools/qwen-runner/web/README.md). Plasma also needs
 Rust with Cargo and Python 3.9+. See the [Russian quick start](README.ru.md).
 
+To use your own history and model controls from another computer, connect both
+devices to Tailscale as the same user and run `make kepos-remote` on the home
+Mac. Open the printed URL and enter the code from the terminal. Keep the lid
+open and the terminal running. Ctrl+C ends the session. See [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
+
 Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a
 trusted LAN. The one-use QR code or link grants access to one model. The guest
 has no access to owner data or controls. Local HTTP traffic is unencrypted.

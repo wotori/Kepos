@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conversationServer } from '../../../talk.mjs'
+import { personalAccess } from '../../../kepos/remote.mjs'
 import { inviteGuest } from '../../../guest.mjs'
 
 const models = async () => [
@@ -14,7 +15,15 @@ const base =
   'Разберём **пример** обмена. Контроллер посылает запрос устройству с адресом `17`. В ответ устройство возвращает значение регистра. Для проверки сравним два случая и разберём условия.\n\n'
 const answer = base.repeat(5) + '| Режим | Данные |\n|---|---|\n| A | 12 |\n| B | 25 |'
 
-export async function start() {
+export async function start(personal = false) {
+  const access = personal
+    ? personalAccess({
+        login: 'owner@example.invalid',
+        host: 'home.example.ts.net:8787',
+        scheme: 'https',
+        origin: 'https://home.example.ts.net:8787',
+      })
+    : null
   const dir = mkdtempSync(join(tmpdir(), 'kepos-ui-'))
   const calls = [],
     releases = []
@@ -59,13 +68,17 @@ export async function start() {
     memory,
     (args) => inviteGuest({ ...args, models, network, qr: async () => '' }),
     models,
+    access,
   )
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  const local = 'http://127.0.0.1:' + app.server.address().port
+  if (access) access.origin = local
   return {
+    pairing: access?.code,
     dir,
     calls,
     releases,
-    url: app.url(),
+    url: personal ? local : app.url(),
     chunk(text) {
       stream.emit(text)
     },

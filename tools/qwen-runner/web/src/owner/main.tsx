@@ -21,19 +21,21 @@ import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
 import { useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
+import { Remote, lockRemote } from './Remote'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
 import '../style.css'
 import './style.css'
 
 const start = new URLSearchParams(location.search).get('view')
-const token = location.hash.slice(1) || sessionStorage.getItem('token') || ''
+const remote = document.documentElement.dataset.remote === 'true'
+const token = remote ? '' : location.hash.slice(1) || sessionStorage.getItem('token') || ''
 if (token) sessionStorage.setItem('token', token)
 history.replaceState(null, '', '/')
-const api = ownerApi(token)
 const mobile = matchMedia('(max-width:920px)')
 
 function useAppearance(threads: Threads) {
+  const api = threads.api
   const [theme, set] = useState(document.documentElement.dataset.theme as Theme)
   const [visible, show] = useState(!mobile.matches)
   const writes = useRef(Promise.resolve())
@@ -61,9 +63,14 @@ function useAppearance(threads: Threads) {
 }
 
 type Panel = 'preferences' | 'sharing' | 'memory' | GraphRequest
-function Kepos() {
+function Kepos({ credential }: { credential: string }) {
+  const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
-    start === 'guest' ? 'sharing' : start === 'math' ? { mode: 'yang', expression: 'sin(x)' } : undefined,
+    start === 'guest' && !remote
+      ? 'sharing'
+      : start === 'math'
+        ? { mode: 'yang', expression: 'sin(x)' }
+        : undefined,
   )
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
@@ -144,6 +151,7 @@ function Kepos() {
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
         {...{ chats, theme, choose, hide, fresh, guest, invite, busy, actions, open }}
+        lock={remote ? lockRemote : undefined}
         id={chat.id}
         branch={chat.branch}
       />
@@ -243,4 +251,6 @@ function Kepos() {
     </Visuals.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<Kepos />)
+createRoot(document.getElementById('root')!).render(
+  remote ? <Remote>{(key) => <Kepos credential={key} />}</Remote> : <Kepos credential={token} />,
+)

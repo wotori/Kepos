@@ -1,0 +1,95 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { once, EventEmitter } from 'node:events'
+import { remoteConfig, personalAccess, runRemote } from './remote.mjs'
+import { conversationServer } from '../talk.mjs'
+
+const status={
+  BackendState:'Running',
+  Self:{Online:true,UserID:42,DNSName:'home.example.ts.net.'},
+  CurrentTailnet:{MagicDNSEnabled:true},
+  User:{42:{LoginName:'owner@example.invalid'}},
+  CertDomains:['home.example.ts.net']
+}
+test('personal mode requires an online untagged owner and an unused Serve port',()=>{
+  assert.equal(remoteConfig(status,{}).origin,'https://home.example.ts.net:8787')
+  assert.equal(remoteConfig({...status,CertDomains:null},{}).origin,'http://home.example.ts.net:8787')
+  for(const patch of [{BackendState:'Stopped'},{Self:{...status.Self,Online:false}},{User:null},
+    {Self:{...status.Self,Tags:['tag:shared']}},{CurrentTailnet:null},{Self:{...status.Self,DNSName:'other.invalid'}}])
+    assert.throws(()=>remoteConfig({...status,...patch},{}))
+  const conflict={TCP:{8787:{HTTPS:true}}}
+  for(const config of [conflict,{Foreground:{a:conflict}}])assert.throws(()=>remoteConfig(status,config),/8787/)
+})
+
+test('pairing has a cooldown and forwarded identities require a loopback proxy',()=>{
+  let clock=0
+  const access=personalAccess(remoteConfig(status,{}),()=>clock)
+  assert.equal(access.accepts({socket:{remoteAddress:'192.168.1.2'},headers:{
+    'tailscale-user-login':access.login,'x-forwarded-host':access.host,'x-forwarded-proto':access.scheme}}),false)
+  for(let i=0;i<5;i++)assert.equal(access.pair('no'),403)
+  assert.equal(access.pair(access.code),429)
+  clock=60001
+  assert.equal(access.pair(access.code),200)
+})
+
+test('only the paired owner can access remote chats. No guest invites or public proxy',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-personal-'))
+  const access=personalAccess(remoteConfig(status,{}))
+  const app=conversationServer(dir,async(_model,_messages,_signal,emit)=>emit('remote reply'),
+    '',{snapshot:async()=>({rows:[]})},()=>assert.fail('guest listener'),async()=>[],access)
+  app.server.listen(0,'127.0.0.1')
+  await once(app.server,'listening')
+  t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  assert.equal(app.url(),access.origin+'/')
+  const base='http://127.0.0.1:'+app.server.address().port
+  const proxy={'X-Forwarded-Host':access.host,'X-Forwarded-Proto':access.scheme,'Tailscale-User-Login':access.login}
+  const post=(path,body={},headers={})=>fetch(base+path,{method:'POST',
+    headers:{...proxy,origin:access.origin,...headers},body:JSON.stringify(body)})
+  assert.equal((await fetch(base)).status,403)
+  const page=await (await fetch(base,{headers:proxy})).text()
+  assert.match(page,/data-remote="true"/)
+  assert.ok(!page.includes(access.code))
+  const auth={code:access.code}
+  for(const headers of [{origin:'https://different.invalid'},{'X-Forwarded-Host':'different.invalid'},
+    {'X-Forwarded-Proto':'http'},{'Tailscale-User-Login':'other@example.invalid'},{'Tailscale-Funnel-Request':'?1'}])
+    assert.equal((await post('/pair',auth,headers)).status,403)
+  assert.equal((await post('/sessions')).status,403)
+  const {token}=await (await post('/pair',auth)).json()
+  assert.match(token,/^[a-f0-9]{64}$/)
+  assert.ok(!page.includes(token))
+  const session={'X-Session':token}
+  assert.equal((await post('/session',{},session)).status,200)
+  assert.equal((await post('/guest',{action:'open'},session)).status,403)
+  assert.equal((await post('/sessions',{},{...session,'Tailscale-User-Login':'other'})).status,403)
+  assert.equal((await post('/sessions',{},{...session,origin:base})).status,403)
+  const lines=await (await post('/send',{question:'hello',model:'llama'},session)).text()
+  assert.match(lines,/remote reply/)
+  const {chats}=await (await post('/sessions',{},session)).json()
+  assert.equal(chats.length,1)
+  const view=await (await post('/read',{id:chats[0].id},session)).json()
+  assert.equal(view.turns[0].answer,'remote reply')
+})
+
+test('foreground Serve receives only a loopback target and its exit closes Kepos',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kepos-serve-'))
+  const access=personalAccess(remoteConfig(status,{}))
+  const app=conversationServer(dir,async()=>{},'',{},undefined,async()=>[],access)
+  t.after(()=>{app.server.close();app.stop();rmSync(dir,{recursive:true,force:true})})
+  let args
+  function launch(_,argv){
+    args=argv
+    const child=new EventEmitter()
+    child.exitCode=null
+    child.kill=()=>assert.fail('already exited')
+    queueMicrotask(()=>child.emit('spawn'))
+    setImmediate(()=>{child.exitCode=0;child.emit('exit',0,null)})
+    return child
+  }
+  await runRemote(app,access,{launch,log:()=>{}})
+  assert.deepEqual(args.slice(0,-1),['serve','--https=8787'])
+  assert.match(args.at(-1),/^http:\/\/127\.0\.0\.1:\d+$/)
+  assert.equal(app.server.listening,false)
+})

@@ -335,3 +335,33 @@ test('mobile navigation, model errors, compatibility with a second tab', async (
     await second.close()
   }
 })
+
+base('personal mode requires pairing, restores a tab and can lock it again', async ({ page }) => {
+  const app = await start(true)
+  try {
+    app.seed(1, 'Личный чат')
+    await page.setExtraHTTPHeaders({
+      'Tailscale-User-Login': 'owner@example.invalid',
+      'X-Forwarded-Host': 'home.example.ts.net:8787',
+      'X-Forwarded-Proto': 'https',
+    })
+    await page.goto(app.url)
+    await expect(page.locator('#pairing')).toBeVisible()
+    await expect(page.locator('#history')).toHaveCount(0)
+    const code = app.pairing!
+    await page.fill('#pairCode', code === '000000000000' ? '111111111111' : '000000000000')
+    await page.press('#pairCode', 'Enter')
+    await expect(page.locator('#pairing [role=status]')).toContainText('Проверьте код')
+    await page.fill('#pairCode', code.match(/.{4}/g)!.join(' '))
+    await page.press('#pairCode', 'Enter')
+    await expect(page.getByText('Личный чат')).toBeVisible()
+    await expect(page.locator('#invite')).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByText('Личный чат')).toBeVisible()
+    await page.click('#remoteLock')
+    await expect(page.locator('#pairCode')).toBeVisible()
+    await expect(page.getByText('Личный чат')).toHaveCount(0)
+  } finally {
+    app.stop()
+  }
+})

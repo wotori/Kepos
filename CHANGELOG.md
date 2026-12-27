@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0 — 2026-12-27
+
+- Added `make kepos-remote` on macOS. A foreground Tailscale Serve session forwards a private address to a loopback-only owner server. Access requires the same Tailscale user and the code displayed on the Mac.
+- Remote sessions keep running past the local one-hour idle limit and prevent idle sleep while the command runs. Guest sharing stays local to the regular launcher. Added checks for access control, pairing, locking the browser tab and shutdown.
+
 ## 0.33.0 — 2026-12-26
 
 - Moved both Kepos pages to strict TypeScript and React. Vite builds isolated owner and guest assets. `make kepos` and the macOS launchers prepare the locked build automatically. First use requires Node.js 22.12+, npm and access to the packages or a populated cache.

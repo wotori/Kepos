@@ -109,6 +109,30 @@ may browse public websites. Model quality affects planning and verification. Use
 `--ollama=gemma3:4b` with a locally installed model to select it on the command line.
 Choosing an unavailable Ollama model does not fall back to llama.cpp.
 
+### Personal remote access
+
+Run `make kepos-remote` on the Mac with Tailscale connected and MagicDNS
+enabled. Both devices need the same untagged Tailscale owner, with access to
+TCP port 8787 allowed by the tailnet policy. Use the exact URL and 12 digits
+printed in the terminal. The code is valid until shutdown. Treat it as a
+private credential. Five incorrect entries trigger a one-minute cooldown.
+Lock the tab before walking away. Stop the server with Ctrl+C to invalidate
+all sessions. Keep the Mac powered with the lid open. The foreground launcher
+uses `caffeinate -i` to inhibit idle sleep and omits the local idle timeout.
+No login item or permanent serving rule is installed.
+
+[Serve](https://tailscale.com/docs/features/tailscale-serve) forwards the
+tailnet address to a random loopback port. The handler checks the proxy's
+owner login and forwarded host and scheme, then checks the browser origin
+and session credential on API requests. It rejects Funnel traffic and
+remote guest management. The owner's history and model controls are shared.
+The port uses HTTPS when the device has a certificate domain, otherwise
+HTTP inside Tailscale. Issuing a certificate records the device DNS name in
+[certificate transparency logs](https://tailscale.com/docs/how-to/set-up-https-certificates).
+Use `tailscale status` and `tailscale serve status` for diagnostics.
+The automated suite simulates Serve headers and checks the browser flow with
+a temporary store. Test the exact URL from another device before leaving home.
+
 ### Guest access
 
 In Kepos, open **Гостевой доступ**, choose a local model and create a 30-minute

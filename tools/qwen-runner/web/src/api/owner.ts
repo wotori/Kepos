@@ -64,19 +64,21 @@ type Routes = {
   '/release': [{ id: string; key: string; confirm: true }, unknown]
   '/guest': [{ action: 'status' | 'open' | 'close'; model?: string }, Invitation]
 }
-const reopen = 'Снова откройте Kepos через Plasma или командой make kepos.'
-const request = transport(
-  'X-Session',
-  {
-    400: 'Проверьте данные и обновите историю.',
-    403: reopen,
-    409: 'Модель занята в другой вкладке или в гостевом чате.',
-    412: 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
-    422: 'Беседа заполнена. Начните новую.',
-  },
-  reopen,
-)
-export function ownerApi(token: string) {
+export function ownerApi(token: string, remote = false) {
+  const reopen = remote
+    ? 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
+    : 'Снова откройте Kepos через Plasma или командой make kepos.'
+  const request = transport(
+    'X-Session',
+    {
+      400: 'Проверьте данные и обновите историю.',
+      403: reopen,
+      409: 'Модель занята в другой вкладке или в гостевом чате.',
+      412: 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
+      422: 'Беседа заполнена. Начните новую.',
+    },
+    reopen,
+  )
   return {
     async call<K extends keyof Routes>(
       path: K,

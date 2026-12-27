@@ -783,3 +783,51 @@ progress::-moz-progress-bar {
   color: var(--accent);
   text-align: center;
 }
+
+#pairing {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+  place-items: center;
+  padding: 20px;
+  overflow: auto;
+}
+#pairing form {
+  grid-row: 1;
+  display: grid;
+  gap: 14px;
+  max-width: 400px;
+  padding: clamp(20px, 5vw, 32px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+#pairing .brand {
+  margin: 0 0 12px;
+}
+#pairing h1 {
+  font-weight: 550;
+  font-size: 24px;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+  margin: 0;
+}
+#pairing label {
+  margin-top: 10px;
+}
+#pairCode {
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  background: var(--bg);
+  font: 20px var(--mono);
+  letter-spacing: 3px;
+  border: 1px solid var(--soft);
+  border-radius: 10px;
+}
+#pairing button {
+  padding: 13px;
+}
+#pairing [role='status']:empty {
+  display: none;
+}

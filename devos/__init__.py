@@ -1,3 +1,3 @@
 """Vibe Reactor Console: an ASCII workstation, with the compatible devos API."""
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"

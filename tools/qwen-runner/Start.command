@@ -20,6 +20,9 @@ fi
 if [[ "$1" == "--talk" ]]; then
   shift
   node web/build.mjs --ensure || exit 1
+  if [[ "$1" == "--remote" ]]; then
+    exec /usr/bin/caffeinate -i node talk.mjs --remote
+  fi
   exec node talk.mjs "$@"
 fi
 exec node run.mjs --start "$@"
