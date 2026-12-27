@@ -103,7 +103,10 @@ After a reply finishes, open **Карта** to explore all paths in the conversa
 Select a question to see its path and answer preview. Double-click to open it,
 or use **Создать ветку** to ask a follow-up from that point. Drag the canvas
 to pan, pinch or scroll to zoom and use **Вся карта** to fit the tree.
-Switch to **Дерево 3D** to rotate a tree of the same questions. Drag to rotate,
+Switch to **Дерево 3D** to see one continuous line per branch. Each circle
+represents one question. A new line starts only at an explicit fork. A diamond
+marks a branch with no saved questions. Older conversations without branch
+metadata stay on one line, even across topic changes. Drag to rotate,
 use Shift-drag to pan, pinch or scroll to zoom. The play button repeats growth
 from the root. Select a circle to preview the answer or double-click to open it.
 The map is available in local and personal remote owner sessions.

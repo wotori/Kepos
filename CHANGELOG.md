@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.4 — 2026-12-27
+
+- Kepos 3D now places each question directly on its conversation line. Only explicit forks create new branches. Old chats stay on a single stem, and dots scale with zoom in long conversations.
+
 ## 0.37.3 — 2026-12-27
 
 - Switch between the main conversation and its branches above the Kepos composer, even during a reply. Each path keeps its own draft and stream. Questions sent on other paths wait for the model and can be cancelled before they start.

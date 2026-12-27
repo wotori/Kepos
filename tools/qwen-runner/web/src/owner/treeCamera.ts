@@ -55,7 +55,7 @@ export function orbit(svg: SVGSVGElement, height: number, radius: number, draw: 
   svg.addEventListener(
     'pointerdown',
     (e) => {
-      if (!(e.target as Element).closest('.tree-leaf')) svg.setPointerCapture(e.pointerId)
+      if (!(e.target as Element).closest('.tree-leaves > g')) svg.setPointerCapture(e.pointerId)
       active.set(e.pointerId, { x: e.clientX, y: e.clientY })
     },
     { signal },

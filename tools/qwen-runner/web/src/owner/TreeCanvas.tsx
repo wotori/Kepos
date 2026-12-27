@@ -13,6 +13,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
   const controls = useRef<ReturnType<typeof attachView> | null>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
   const index = shoots.findIndex((s) => s.step.id === selected)
+  const questions = shoots.filter(({ step }) => !step.empty).length
   const preview = hover ? nodes.get(hover) : null
 
   useLayoutEffect(() => {
@@ -38,7 +39,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
         ref={svg}
         tabIndex={0}
         role="group"
-        aria-label="Дерево вопросов в 3D. Стрелки переключают вопросы, Enter открывает чат."
+        aria-label="Кружок — вопрос, ответвление — созданная вручную ветка. Стрелки переключают вопросы, Enter открывает чат."
         onKeyDown={(e) => {
           if (e.key === 'ArrowUp' || e.key === 'ArrowRight') move(index + 1)
           else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') move(index - 1)
@@ -64,20 +65,23 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
           <path />
         </g>
         <g className="tree-lines" aria-hidden="true">
-          {shoots.map(({ step, twig }) => (
-            <g key={step.id}>
-              <path className={path.has(step.id) ? 'lit' : ''} pathLength="1" />
-              {twig && <path className={step.id === selected ? 'lit' : ''} pathLength="1" />}
-            </g>
+          {shoots.map(({ step }) => (
+            <path
+              key={step.id}
+              data-branch={step.branch}
+              data-fork={step.fork ? true : undefined}
+              className={path.has(step.id) ? 'lit' : ''}
+              pathLength="1"
+            />
           ))}
         </g>
         <g className="tree-leaves">
           {shoots.map(({ step }, i) => (
             <g
               key={step.id}
-              className="tree-leaf"
+              className={step.empty ? 'tree-bud' : 'tree-leaf'}
               role="button"
-              aria-label={step.question}
+              aria-label={step.empty ? step.title + ' · Ветка без вопросов' : step.question}
               aria-pressed={selected === step.id}
               aria-current={step.id === current ? 'step' : undefined}
               onPointerEnter={(e) => {
@@ -90,12 +94,16 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
               onDoubleClick={() => visit(step)}
             >
               <circle className="leaf-target" r="13" fill="transparent" />
-              <circle className="leaf-dot" r={step.empty ? 3 : 4.5} />
+              {step.empty ? (
+                <path d="M0 -5 L5 0 0 5 -5 0Z" fill="var(--bg)" stroke="currentColor" />
+              ) : (
+                <circle className="leaf-dot" r="4.5" />
+              )}
               {selected === step.id && (
                 <>
                   <circle className="leaf-ring" r="10" />
                   <text x="16" y="-8">
-                    {String(i + 1).padStart(2, '0')}
+                    {step.empty ? '↳' : String(i + 1).padStart(2, '0')}
                   </text>
                 </>
               )}
@@ -108,7 +116,9 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
           ‹
         </button>
         <span>
-          {String(index + 1).padStart(2, '0')} / {String(shoots.length).padStart(2, '0')}
+          {shoots[index].step.empty
+            ? 'Пустая ветка'
+            : String(index + 1).padStart(2, '0') + ' / ' + String(questions).padStart(2, '0')}
         </span>
         <button
           aria-label="Следующий вопрос"
@@ -142,7 +152,7 @@ export default function TreeCanvas({ nodes, selected, current, select, visit }: 
           ↺
         </button>
       </div>
-      <span className="tree-hint">Тяни, чтобы вращать</span>
+      <span className="tree-hint">Кружок — вопрос · Линия — ветка</span>
     </div>
   )
 }

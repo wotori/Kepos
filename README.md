@@ -40,7 +40,7 @@ Use **Основная беседа** above the input to continue the original t
 a branch to resume it. You can switch during a reply. Questions for another
 branch wait for the model, and each branch keeps its own draft in this tab.
 Kepos sends the question immediately and suggests a short title automatically.
-Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate a tree of the same conversation and replay its growth. Run `make help` for all targets.
+Open **Карта** to follow all saved questions and parallel branches. Select a card to preview an answer or start a branch. Double-click to jump to the question. Switch to **Дерево 3D** to rotate the conversation and replay its growth. Each dot is one question on a continuous line. Only an explicit fork starts a new line. Run `make help` for all targets.
 Chat and graphs use Node.js 22.12+ and npm. First launch builds the three
 React and TypeScript pages using the lockfile and an npm cache. Later launches
 reuse the local build. Search by chat or branch title and use the question map

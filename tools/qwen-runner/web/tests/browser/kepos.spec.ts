@@ -1,5 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test'
-import { readdirSync } from 'node:fs'
+import { readdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { start } from './server.mjs'
 
 const test = base.extend<{ app: Awaited<ReturnType<typeof start>> }>({
@@ -464,6 +466,8 @@ test('3D tree rotates, zooms, selects a question and retains it across layouts',
   await tree.click()
   const leaves = page.locator('.tree-leaf[transform]')
   await expect(leaves).toHaveCount(8)
+  await expect(page.locator('.tree-lines path')).toHaveCount(8)
+  await expect(page.locator('.tree-lines [data-fork]')).toHaveCount(0)
   const initial = await leaves.first().getAttribute('transform')
   const surface = page.locator('.tree-view > svg')
   const box = (await surface.boundingBox())!
@@ -497,6 +501,8 @@ test('3D tree rotates, zooms, selects a question and retains it across layouts',
   await page.click('#openMap')
   await tree.click()
   await expect(leaves).toHaveCount(9)
+  await expect(page.locator('.tree-lines [data-fork]')).toHaveCount(1)
+  await expect(page.locator('.tree-lines [data-branch=root]')).toHaveCount(8)
   await leaves.last().locator('.leaf-target').click()
   await expect(page.locator('.tree-lines .lit')).toHaveCount(5)
   await leaves.last().locator('.leaf-target').dblclick()
@@ -594,4 +600,34 @@ test('a fork can stream in the background while the original conversation contin
   await child.click()
   await expect(page.locator('article.user').last()).toContainText('Продолжение ветки')
   expect(JSON.stringify(app.calls[6].messages)).not.toContain('Продолжение основной темы')
+})
+
+test('old history with changing topics is a single stem until an explicit fork', async ({ page, app }) => {
+  const id = randomUUID()
+  const file = join(app.dir, id + '.json')
+  const questions = ['Как устроен Modbus?', 'Зачем нужен RS-485?', 'Что такое сад Эпикура?']
+  const legacy = JSON.stringify({
+    id,
+    turns: questions.map((question) => ({ question, answer: 'Ответ', model: 'llama' })),
+  })
+  writeFileSync(file, legacy)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page, app.url)
+  await page.locator('.tree .title').click()
+  await page.click('#openMap')
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  await expect(page.locator('.tree-leaf[transform]')).toHaveCount(3)
+  await expect(page.locator('.tree-lines path')).toHaveCount(3)
+  await expect(page.locator('.tree-lines [data-branch=root]')).toHaveCount(3)
+  await expect(page.locator('.map-summary')).toContainText('Ответвлений 0')
+  const points = await page.locator('.tree-view > svg').evaluate((svg) => {
+    const paths = svg.querySelectorAll<SVGPathElement>('.tree-lines path')
+    return Array.from(svg.querySelectorAll<SVGGElement>('.tree-leaf'), (node, i) => {
+      const end = paths[i].getPointAtLength(paths[i].getTotalLength())
+      const { e, f } = node.transform.baseVal.getItem(0).matrix
+      return Math.hypot(end.x - e, end.y - f)
+    })
+  })
+  expect(Math.max(...points)).toBeLessThan(0.02)
+  expect(readFileSync(file, 'utf8')).toBe(legacy)
 })

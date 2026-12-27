@@ -45,6 +45,11 @@ test('a linear thread grows in three dimensions with one tip per question', () =
     })
     const shoots = [...growTree(nodes).values()]
     assert.equal(shoots.length, n)
+    for (const shoot of shoots) {
+      assert.equal(shoot.step.lane, 0)
+      assert.equal(shoot.step.fork, undefined)
+      assert.deepEqual(shoot.leaf, shoot.stem[3])
+    }
     assert.equal(new Set(shoots.map((s) => s.leaf.join(','))).size, n)
     assert.ok(shoots.every((s) => s.stem.flat().every(Number.isFinite) && s.leaf.every(Number.isFinite)))
     for (let i = 1; i < n; i++) {
@@ -56,4 +61,17 @@ test('a linear thread grows in three dimensions with one tip per question', () =
       assert.ok(shoots.some((s) => s.leaf[2] > 0))
     }
   }
+})
+
+test('a fork at the last question has its own lane even before the main chat continues', () => {
+  const steps = [turn('a'), turn('b'), turn('c', 'side'), turn('d', 'side')]
+  const branches = [fork('side', 'b')]
+  const tree = growTree(layout({ title: 'test', turns: steps, branches }).nodes)
+  assert.deepEqual(tree.get('c')!.stem[0], tree.get('b')!.leaf)
+  assert.ok(Math.abs(tree.get('c')!.leaf[0] - tree.get('b')!.leaf[0]) > 1)
+  assert.deepEqual(tree.get('d')!.stem[0], tree.get('c')!.leaf)
+  const extended = growTree(layout({ title: 'test', turns: [...steps, turn('e')], branches }).nodes)
+  assert.deepEqual(extended.get('e')!.stem[0], tree.get('b')!.leaf)
+  assert.deepEqual(extended.get('c')!.leaf, tree.get('c')!.leaf)
+  assert.equal([...extended.values()].filter((s) => s.step.fork).length, 1)
 })

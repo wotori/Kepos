@@ -49,19 +49,23 @@
   stroke-width: 1.9;
   opacity: 1 !important;
 }
-.tree-leaf {
+.tree-leaves > g {
   cursor: pointer;
   color: var(--ink);
 }
-.tree-leaf[aria-pressed='true'],
-.tree-leaf:hover {
+.tree-leaves > g[aria-pressed='true'],
+.tree-leaves > g:hover {
   color: var(--accent);
   opacity: 1 !important;
 }
+.leaf-target {
+  r: clamp(1.25px, calc(var(--tree-gap) / 2), 13px);
+}
 .leaf-dot {
+  r: clamp(1px, calc(var(--tree-gap) * 0.39), 4.5px);
   fill: currentColor;
   stroke: var(--bg);
-  stroke-width: 1.5;
+  stroke-width: clamp(0.35px, calc(var(--tree-gap) / 7), 1.5px);
 }
 .tree-leaf:hover .leaf-dot,
 .tree-leaf[aria-pressed='true'] .leaf-dot {
@@ -77,13 +81,13 @@
   stroke: currentColor;
   stroke-width: 1;
 }
-.tree-leaf text {
+.tree-leaves text {
   fill: currentColor;
   font: 11px var(--mono);
   letter-spacing: 1px;
 }
 .leaf-ring,
-.tree-leaf text,
+.tree-leaves text,
 .leaf-dot {
   pointer-events: none;
 }

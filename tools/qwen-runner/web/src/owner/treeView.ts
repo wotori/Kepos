@@ -20,19 +20,17 @@ function base(radius: number) {
 }
 
 export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: number) => void) {
-  const stems = svg.querySelectorAll<SVGGElement>('.tree-lines > g')
-  const leaves = svg.querySelectorAll<SVGGElement>('.tree-leaf')
+  const stems = svg.querySelectorAll<SVGPathElement>('.tree-lines > path')
+  const leaves = svg.querySelectorAll<SVGGElement>('.tree-leaves > g')
   const ground = svg.querySelectorAll<SVGPathElement>('.tree-ground path')
-  const layers = shoots.map(({ stem, twig, leaf, step }, i) => ({
+  const layers = shoots.map(({ stem, leaf, step }, i) => ({
     stem,
-    twig,
     leaf,
     depth: step.depth,
-    branch: stems[i].children[0] as SVGPathElement,
-    petiole: stems[i].children[1] as SVGPathElement | undefined,
+    branch: stems[i],
     node: leaves[i],
   }))
-  const points = shoots.flatMap(({ stem, twig }) => [...stem, ...(twig ?? [])])
+  const points = shoots.flatMap(({ stem }) => stem)
   const height = Math.max(...points.map((p) => p[1]))
   const radius = Math.max(...points.map(([x, , z]) => Math.hypot(x, z)), height * 0.24)
   const plane = base(height * 0.19)
@@ -42,6 +40,9 @@ export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: n
   // Orthographic projection preserves cubic Bézier curves exactly. Only their
   // control points need projecting. Leave the DOM alone between interactions.
   const camera = orbit(svg, height, radius, (project, zoom) => {
+    // Scale dots and hit targets with the projected distance between questions.
+    const gap = project([0, 0, 0])[1] - project([0, height / (depth + 1), 0])[1]
+    svg.style.setProperty('--tree-gap', gap.toFixed(2) + 'px')
     function xy(v: Point3) {
       const [x, y] = project(v)
       return x.toFixed(2) + ',' + y.toFixed(2)
@@ -56,9 +57,8 @@ export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: n
     plane.forEach((paths, i) =>
       ground[i].setAttribute('d', paths.map((p) => 'M' + p.map(xy).join('L')).join('')),
     )
-    for (const { stem, twig, leaf, branch, petiole, node } of layers) {
+    for (const { stem, leaf, branch, node } of layers) {
       curve(branch, stem)
-      if (twig && petiole) curve(petiole, twig)
       const [x, y, z] = project(leaf)
       node.setAttribute('transform', 'translate(' + x + ',' + y + ')')
       node.style.opacity = String(0.79 + 0.2 * z)
@@ -71,28 +71,20 @@ export function attachView(svg: SVGSVGElement, shoots: Shoot[], onZoom: (zoom: n
   function grow() {
     stop()
     const duration = Math.min(310, 1480 / (depth + 2))
-    for (const { depth: d, branch, petiole, node } of layers) {
+    for (const { depth: d, branch, node } of layers) {
       const delay = duration * d
-      const draw = (line: SVGPathElement, at: number) => {
-        animations.push(
-          line.animate(
-            [
-              { strokeDasharray: '1', strokeDashoffset: '1' },
-              { strokeDasharray: '1', strokeDashoffset: '0' },
-            ],
-            {
-              duration,
-              delay: at,
-              fill: 'backwards',
-            },
-          ),
-        )
-      }
-      draw(branch, delay)
-      if (petiole) draw(petiole, delay + duration)
+      animations.push(
+        branch.animate(
+          [
+            { strokeDasharray: '1', strokeDashoffset: '1' },
+            { strokeDasharray: '1', strokeDashoffset: '0' },
+          ],
+          { duration, delay, fill: 'backwards' },
+        ),
+      )
       animations.push(
         node.animate([{ visibility: 'hidden' }, { visibility: 'visible' }], {
-          delay: delay + duration * (petiole ? 2 : 1),
+          delay: delay + duration,
           duration: 1,
           fill: 'backwards',
         }),
