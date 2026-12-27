@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.1 — 2026-12-27
+
+- Remove the React Flow corner link from the conversation map in both Kepos clients. The bundled map retains the MIT notice.
+
 ## 0.40.0 — 2026-12-27
 
 - Bookmark an owner conversation or fork in the address bar. Copy a direct link from a saved question or answer. Back, Forward, reload and Tailscale login restore the target, including older pages of long threads.

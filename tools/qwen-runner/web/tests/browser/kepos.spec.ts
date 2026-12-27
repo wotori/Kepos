@@ -390,6 +390,9 @@ test('conversation graph follows a fork across chats and keeps drafts in the ori
   const cards = page.locator('.react-flow .map-step')
   const edges = page.locator('.react-flow__edge')
   await expect(cards).toHaveCount(2)
+  await expect(
+    page.locator('.map-viewport .react-flow__attribution, .map-viewport a[href*="reactflow.dev"]'),
+  ).toHaveCount(0)
   await expect(edges).toHaveCount(1)
   await cards.filter({ hasText: 'Что такое' }).click()
   await expect(page.locator('.map-reader strong')).toHaveText('Интерфейс')

@@ -46,15 +46,11 @@
 }
 .map-viewport .react-flow {
   --xy-background-color: var(--bg);
-  --xy-attribution-background-color: var(--bg);
   color-scheme: inherit;
 }
 .map-viewport .react-flow__handle {
   pointer-events: none;
   opacity: 0;
-}
-.map-viewport .react-flow__attribution a {
-  color: var(--dim);
 }
 .map-step {
   width: 100%;

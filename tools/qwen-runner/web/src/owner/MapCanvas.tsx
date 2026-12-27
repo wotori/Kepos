@@ -152,6 +152,7 @@ function Canvas({ nodes, current, selected, select, visit }: MapProps) {
       )}
       <div ref={host} className="map-viewport">
         <ReactFlow
+          proOptions={{ hideAttribution: true }}
           nodes={cards}
           edges={edges}
           nodeTypes={nodeTypes}

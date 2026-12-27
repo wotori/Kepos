@@ -84,6 +84,8 @@ if (
 console.log('Kepos · Проверяю TypeScript и собираю интерфейс…')
 execFileSync('node_modules/.bin/tsc', ['--noEmit'], { stdio: 'inherit' })
 const { build } = await import('vite')
+// Keep the MIT notice in the distributed map code, independently of the UI link.
+const flowLicense = readFileSync('node_modules/@xyflow/react/LICENSE', 'utf8')
 for (const app of apps) {
   const site = app === 'site'
   await build({
@@ -99,6 +101,10 @@ for (const app of apps) {
       outDir: 'dist/' + app,
       rolldownOptions: {
         input: join(root, app === 'owner' ? 'index.html' : app + '.html'),
+        output: {
+          postBanner: (chunk) =>
+            chunk.moduleIds.some((id) => id.includes('/@xyflow/react/')) ? '/*!\n' + flowLicense + '*/' : '',
+        },
         onLog(level, log, report) {
           // These directives apply before bundling. Both entry points run entirely in the browser.
           if (
