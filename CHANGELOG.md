@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.56.0 — 2026-12-27
+
+- Kepos reflection now asks the selected model for categories, task types and tags in the same pass as topic grouping. Filter conversations across projects in history and the 2D or 3D garden. Counts include each conversation once per label. Previously reflected and imported trees can be filtered by topic title without another model call. The new labels stay local and folders remain unchanged.
+
 ## 0.55.0 — 2026-12-27
 
 - Drag a conversation by its title to a project or back to **Без проекта** in the Kepos sidebar. Search reveals hidden destinations during a drag. Escape cancels the move. All forks move together and the active branch and draft stay open. The existing move menu remains available.

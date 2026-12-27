@@ -270,6 +270,7 @@ export default function ConversationMap({
                 place.topics = {}
                 setJump((n) => n + 1)
                 setGraph((g) => g && { ...g, topics })
+                void threads.refresh()
                 display(true)
               }}
             />

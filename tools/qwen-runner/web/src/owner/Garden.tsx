@@ -1,3 +1,4 @@
+import { LibraryFilter, type Library } from './LibraryFilter'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +18,7 @@ type Props = {
   api: OwnerApi
   projects: Project[]
   chats: Summary[]
+  library: Library
   current: Target
   busy: boolean
   close: () => void
@@ -90,7 +92,7 @@ function Grove({
   )
 }
 
-export default function Garden({ api, prune, projects, chats, current, busy, close, visit }: Props) {
+export default function Garden({ api, prune, projects, chats, library, current, busy, close, visit }: Props) {
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -113,13 +115,13 @@ export default function Garden({ api, prune, projects, chats, current, busy, clo
   const camera = useRef<ReturnType<typeof orbit> | null>(null)
   const matches = useMemo(
     () =>
-      chats.flatMap((chat) => {
+      library.visible.flatMap((chat) => {
         if (project && (chat.project ?? 'none') !== project) return []
         if (chat.label.toLowerCase().includes(pattern)) return [{ chat, branch: 'root' }]
         const match = chat.branches.find((b) => b.title.toLowerCase().includes(pattern))
         return match ? [{ chat, branch: match.id }] : []
       }),
-    [chats, pattern, project],
+    [library.visible, pattern, project],
   )
   const days = useMemo(() => calendar(matches), [matches])
   const filter = space && days.has(day) ? day : ''
@@ -173,7 +175,7 @@ export default function Garden({ api, prune, projects, chats, current, busy, clo
       tools={
         <>
           <span className="garden-count">
-            {pattern || filter || project ? results.length + ' / ' : ''}
+            {pattern || filter || project || library.active ? results.length + ' / ' : ''}
             {chats.length}
             <span>
               {' '}
@@ -198,6 +200,14 @@ export default function Garden({ api, prune, projects, chats, current, busy, clo
     >
       {(hasTopics || projects.length > 0) && (
         <div className="garden-structure">
+          <LibraryFilter
+            filter={library}
+            garden
+            onChange={() => {
+              hidePreview()
+              setDay('')
+            }}
+          />
           {!!projects.length && (
             <select
               className="garden-project"

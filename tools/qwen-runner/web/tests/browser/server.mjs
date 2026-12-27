@@ -47,8 +47,20 @@ export async function start(personal = false) {
     if (limit === 1536 && messages[0].content.startsWith('Сгруппируй')) {
       emit(
         JSON.stringify([
-          { title: 'Сад Эпикура', questions: [2, 5, 7] },
-          { title: 'Обмен по Modbus', questions: [1, 3, 6] },
+          {
+            title: 'Сад Эпикура',
+            questions: [2, 5, 7],
+            category: 'Философия',
+            type: 'Обсуждение',
+            tags: ['Эпикур'],
+          },
+          {
+            title: 'Обмен по Modbus',
+            questions: [1, 3, 6],
+            category: 'Электроника',
+            type: 'Практика',
+            tags: ['Modbus', 'RS-485'],
+          },
           { title: 'Линейная алгебра', questions: [4, 8, 9] },
         ]),
       )

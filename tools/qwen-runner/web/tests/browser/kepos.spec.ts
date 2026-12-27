@@ -1466,6 +1466,17 @@ test('reflection is opt-in and preserves the original stem and selected question
   await page.getByRole('button', { name: 'Разобрать по темам' }).click()
   const choose = page.getByLabel('Перейти к теме')
   await expect(choose.locator('option')).toHaveCount(3)
+  await expect(page.locator('#history .library-filter option')).toHaveText([
+    'Все категории и теги',
+    'Философия · 1',
+    'Электроника · 1',
+    'Обсуждение · 1',
+    'Практика · 1',
+    'Линейная алгебра · 1',
+    'Эпикур · 1',
+    'Modbus · 1',
+    'RS-485 · 1',
+  ])
   await choose.selectOption({ index: 1 })
   await expect(page.locator('.map-reader h3')).toHaveText(before.turns[1].question)
   await page.getByRole('button', { name: 'Дерево 3D' }).click()
@@ -2115,4 +2126,61 @@ test('rejected project drops leave the original chat available for retry', async
   await root.dragTo(folder)
   await expect(page.locator('.project .title')).toHaveText('Без изменений')
   await expect(page.locator('#sessions [role="alert"]')).toHaveCount(0)
+})
+
+test('reflection filters span projects and the garden without changing chat files', async ({ page, app }) => {
+  const project = randomUUID()
+  writeFileSync(join(app.dir, 'projects'), JSON.stringify([{ id: project, name: 'Лаборатория' }]))
+  const seed = (title: string, topics: unknown[], folder?: string) => {
+    const file = join(app.dir, app.seed(2, title) + '.json')
+    const data = JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), topics, project: folder })
+    writeFileSync(file, data)
+    return () => expect(readFileSync(file, 'utf8')).toBe(data)
+  }
+  const unchanged = seed(
+    'Датчики',
+    [
+      { title: 'Порты', turns: ['t0'], category: 'Электроника', type: 'Сравнение', tags: ['Modbus'] },
+      { title: 'Измерения', turns: ['t1'], category: 'электроника', tags: ['MODBUS'] },
+    ],
+    project,
+  )
+  seed('Протоколы', [
+    { title: 'Кабель', turns: ['t0', 't1'], category: 'Электроника', type: 'Практика', tags: ['modbus'] },
+  ])
+  seed('Древний мир', [{ title: 'Школа Эпикура', turns: ['t0', 't1'] }])
+  app.seed(1, 'Новая тема')
+  await enter(page, app.url)
+  const filter = page.getByLabel('Категории в истории')
+  const titles = page.locator('#sessions .tree .title')
+  await expect(filter.locator('optgroup[label="Категории"] option')).toHaveText(['Электроника · 2'])
+  await page.locator('.quick-categories button').click()
+  await expect(titles).toHaveText(['Датчики', 'Протоколы'])
+  await page.locator('.folder-name').click()
+  await expect(titles).toHaveText(['Протоколы'])
+  await expect(filter).toHaveValue('categories/электроника')
+  await page.fill('#search', 'дат')
+  await expect(titles).toHaveText(['Датчики'])
+  await page.fill('#search', '')
+  await filter.selectOption('types/сравнение')
+  await expect(titles).toHaveText(['Датчики'])
+  await filter.selectOption('tags/modbus')
+  await page.click('#openGarden')
+  const garden = page.getByLabel('Категории в саду')
+  await expect(garden).toHaveValue('tags/modbus')
+  await expect(page.locator('.garden-tree')).toHaveCount(2)
+  await page.getByLabel('Проект в саду').selectOption(project)
+  await expect(page.locator('.garden-tree')).toHaveAttribute('aria-label', 'Датчики')
+  await page.getByLabel('Проект в саду').selectOption('')
+  await garden.selectOption('tags/школа эпикура')
+  await page.getByRole('button', { name: '3D · по дням' }).click()
+  await expect(page.locator('.space-tree')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(titles).toHaveText(['Древний мир'])
+  await filter.selectOption('pending')
+  await expect(titles).toHaveText(['Новая тема'])
+  await page.getByLabel('Сбросить фильтр').click()
+  await expect(filter).toHaveValue('')
+  expect(app.calls).toHaveLength(0)
+  unchanged()
 })

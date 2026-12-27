@@ -5,7 +5,7 @@ import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
-import {reflectionRequest} from './reflection.mjs'
+import {reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
 
 function text(value,max){
@@ -53,17 +53,20 @@ function summary(chat){
 
 export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
   const projects=projectCatalog(storage,randomUUID,load,save)
-  const list=()=>scan(summary)
+  // Cache both projections in one file scan. The legacy list stays count-only.
+  const index=()=>scan(chat=>({row:summary(chat),labels:chat.topics?.length?reflectionLabels(chat.topics):undefined}))
+  const list=()=>index().map(entry=>entry.row)
   function sessions(){
-    const chats=list()
+    const chats=index()
     let folders,projectError
     try{folders=projects.list()}
     catch{folders=[];projectError=true}
     const valid=new Set(folders.map(p=>p.id))
     // Keep cached summaries immutable even when their folder has gone.
-    const visible=chats.map(row=>{
-      if(!row.project||valid.has(row.project))return row
-      const {project,...rest}=row
+    const visible=chats.map(({row,labels})=>{
+      const chat=labels?{...row,labels}:row
+      if(!chat.project||valid.has(chat.project))return chat
+      const {project,...rest}=chat
       return rest
     })
     return {chats:visible,projects:folders,projectError}

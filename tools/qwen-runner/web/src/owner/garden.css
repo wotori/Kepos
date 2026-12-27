@@ -401,6 +401,8 @@
 }
 .garden-structure {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 6px;
   align-items: center;
   padding: 8px 20px 0;
   font-size: 13px;

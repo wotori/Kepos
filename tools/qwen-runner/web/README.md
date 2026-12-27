@@ -124,7 +124,21 @@ selected model only after a manual request. The owner route `/reflect` shares
 the extraction lock, abort handling and memory checks with `/ideas`. The static
 client runs the same validator in its tab. Only a complete partition of the
 unchanged questions replaces the saved topics. The detailed graph returns
-topic titles and local turn IDs. The garden receives counts only.
+topic titles, local turn IDs and optional classification fields. Each topic can
+have a broad `category`, a `type` from the task vocabulary and up to three
+`tags`. The model receives no vocabulary from other conversations. Invalid
+optional labels are ignored. Deleting a branch clears the derived grouping
+and labels together. Portable v2 topics retain only titles and turn references.
+
+The shared summary cache also holds a projection for the owner's `/sessions`
+and the standalone tab. Reflected chats include `labels: {categories, types, tags}`
+with string arrays. Topics without tags contribute their titles, including
+older and imported topics. The legacy list still exposes counts only.
+[LibraryFilter](src/owner/LibraryFilter.tsx) indexes these labels across projects,
+folds case and Russian ё/е, and counts each chat once per label. History and
+both garden views share the current selection in React state. Filtering never
+calls a model or rewrites files.
+
 [Topic layout](src/state/graph.ts) keeps original turn and branch IDs for
 navigation while projecting separate columns from a common geometric base.
 

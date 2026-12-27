@@ -78,6 +78,7 @@ test('reflection is separate from the graph, prompt, real branches and portable 
   })
   store.edit('/delete', { id, branch, confirm: true })
   assert.equal(store.graph(id, true).topics, undefined)
+  assert.equal(store.sessions().chats[0].labels, undefined)
 })
 
 test('authenticated reflection respects memory settings and only sends numbered questions', async (t) => {
@@ -111,4 +112,44 @@ test('authenticated reflection respects memory settings and only sends numbered 
   assert.equal(calls.length, 1)
   assert.equal(calls[0].limit, reflectionTokens)
   assert.equal(calls[0].messages[1].content, '1. RS-485\n2. Эпикур\n3. RS-232')
+})
+
+test('private session labels survive restart and refresh without changing prompts or tree interchange', (t) => {
+  const { dir, store, id } = fixture(t)
+  store.reflectionRequest({ id }).apply(
+    JSON.stringify([
+      {
+        title: 'Порты',
+        questions: [1, 3],
+        category: '  Электроника ',
+        type: 'сравнение',
+        tags: ['#RS-485', ' RS-232 ', '', 22, 'Не '.repeat(20), 'Modbus', 'Extra'],
+      },
+      { title: 'Сад философа', questions: [2], category: 'Философия', type: 'wrong', tags: 42 },
+    ]),
+  )
+  const labels = {
+    categories: ['Электроника', 'Философия'],
+    types: ['Сравнение'],
+    tags: ['RS-485', 'RS-232', 'Modbus', 'Сад философа'],
+  }
+  assert.deepEqual(store.sessions().chats[0].labels, labels)
+  assert.deepEqual(history(dir).sessions().chats[0].labels, labels)
+  assert.doesNotMatch(JSON.stringify(store.sessions()), /private answer|Порты/)
+  for (const value of [
+    store.list(),
+    store.graph(id),
+    store.exportTree(id, { layout: 'lines', structure: 'topics' }),
+    store.begin({ id, model: 'llama', question: 'Дальше' }).messages,
+  ]) {
+    assert.doesNotMatch(JSON.stringify(value), /Электроника|Modbus|Сравнение/)
+  }
+  assert.throws(() => store.reflectionRequest({ id }).apply('[]'))
+  assert.deepEqual(store.sessions().chats[0].labels, labels)
+  store.reflectionRequest({ id }).apply(raw)
+  assert.deepEqual(store.sessions().chats[0].labels, {
+    categories: [],
+    types: [],
+    tags: ['Сигнал', 'Философия'],
+  })
 })

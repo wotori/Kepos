@@ -102,7 +102,7 @@ export function Reflection({
           {!setup && !!remaining && ' · +' + remaining}
         </button>
       )}
-      {!topics && !setup && <span>Сгруппировать вопросы по темам, сохранив исходное дерево</span>}
+      {!topics && !setup && <span>Сгруппировать вопросы и добавить категории и теги в историю</span>}
       {setup && (
         <div className="reflect-setup">
           <span role="status">
@@ -116,7 +116,7 @@ export function Reflection({
                     : model +
                       ' получит только текст вопросов из всех веток. Длинные вопросы будут сокращены. ' +
                       (topics ? 'Новая группировка заменит предыдущую. ' : '') +
-                      'История и контекст чата сохранятся.')}
+                      'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.')}
           </span>
           {running ? (
             <button onClick={() => task.current?.abort()}>Стоп</button>

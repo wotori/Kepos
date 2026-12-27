@@ -1,6 +1,7 @@
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
+import { LibraryFilter, useLibraryFilter } from './LibraryFilter'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
@@ -122,8 +123,13 @@ export const History = memo(function History({
   useShortcut('G', toggleGarden, garden ? 'garden' : undefined)
   const [transfer, setTransfer] = useState(false)
   const [query, search] = useState('')
-  function fresh(project?: string) {
+  const library = useLibraryFilter(chats)
+  function clear() {
     search('')
+    library.choose('')
+  }
+  function fresh(project?: string) {
+    clear()
     threads.fresh(project)
   }
   return (
@@ -167,6 +173,7 @@ export const History = memo(function History({
         <Suspense fallback={null}>
           <Garden
             projects={projects}
+            library={library}
             api={threads.api}
             prune={tree.actions.prune}
             chats={chats}
@@ -192,13 +199,9 @@ export const History = memo(function History({
       </button>
       {bookmark}
       {transfer && (
-        <TreeTransfer
-          threads={threads}
-          id={id}
-          close={() => setTransfer(false)}
-          imported={() => search('')}
-        />
+        <TreeTransfer threads={threads} id={id} close={() => setTransfer(false)} imported={clear} />
       )}
+      <LibraryFilter filter={library} />
       {(chats.length > 12 || projects.length > 0 || query) && (
         <input
           id="search"
@@ -210,8 +213,9 @@ export const History = memo(function History({
         />
       )}
       <ProjectList
-        {...{ projects, chats, fresh, query }}
-        clear={() => search('')}
+        {...{ projects, fresh, query, clear }}
+        chats={library.visible}
+        filter={library.active?.key}
         branch={branch}
         active={id}
         busy={tree.busy}

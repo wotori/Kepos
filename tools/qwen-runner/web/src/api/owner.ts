@@ -21,6 +21,7 @@ export type Summary = {
   createdAt?: number
   estimatedDate?: boolean
   topicSizes?: number[]
+  labels?: { categories: string[]; types: string[]; tags: string[] }
   id: string
   label: string
   questions: number

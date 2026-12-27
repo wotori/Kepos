@@ -37,6 +37,7 @@ type Props = {
   branch: string
   active: string
   query: string
+  filter?: string
   busy: boolean
   manage: Actions['project']
   move: (chat: string, project: string) => Promise<unknown>
@@ -72,6 +73,7 @@ export function ProjectList({
   active,
   branch,
   query,
+  filter,
   busy,
   manage,
   move,
@@ -80,6 +82,11 @@ export function ProjectList({
   render,
 }: Props) {
   const pattern = query.trim().toLowerCase()
+  const filtered = !!filter
+  const [collapsed, setCollapsed] = useState(new Set<string>())
+  useLayoutEffect(() => {
+    setCollapsed(new Set())
+  }, [filter, pattern])
   const [expanded, setExpanded] = useState(new Set<string>())
   const list = useRef<HTMLElement>(null)
   const [drag, setDrag] = useState<Summary>()
@@ -125,7 +132,7 @@ export function ProjectList({
         try {
           await move(source, id)
           if (id) expand(id)
-          if (pattern) clear()
+          if (pattern && !filtered) clear()
         } catch (cause) {
           setError(describe(cause))
         } finally {
@@ -137,7 +144,9 @@ export function ProjectList({
   const { groups, current } = useMemo(() => {
     const folders = new Map(projects.map((p) => [p.id, p.name.toLowerCase()]))
     const groups = new Map<string, Summary[]>([['', []]])
-    for (const p of projects) if (p.name.toLowerCase().includes(pattern)) groups.set(p.id, [])
+    if (!filtered) {
+      for (const p of projects) if (p.name.toLowerCase().includes(pattern)) groups.set(p.id, [])
+    }
     let current = ''
     for (const chat of chats) {
       const key = chat.project && folders.has(chat.project) ? chat.project : ''
@@ -153,20 +162,27 @@ export function ProjectList({
       groups.get(key)!.push(chat)
     }
     return { groups, current }
-  }, [projects, chats, pattern, active])
+  }, [projects, chats, pattern, active, filtered])
   function expand(id: string) {
+    setCollapsed((old) => {
+      if (!old.has(id)) return old
+      const next = new Set(old)
+      next.delete(id)
+      return next
+    })
     setExpanded((old) => (old.has(id) ? old : new Set(old).add(id)))
   }
   useLayoutEffect(() => {
     if (current) expand(current)
   }, [active, current])
-  const open = expanded.has(current)
+  const isOpen = (id: string) => (filtered ? !collapsed.has(id) : !!pattern || expanded.has(id))
+  const open = isOpen(current)
   useLayoutEffect(() => {
     if (active && (!current || open))
       list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, branch, current, open, pattern])
   const other = groups.get('')!
-  const emptyTarget = !pattern && !other.length && projects.length > 0 && chats.length > 0
+  const emptyTarget = !filtered && !pattern && !other.length && projects.length > 0 && chats.length > 0
   return (
     <nav id="sessions" ref={list} aria-label="Беседы" onDragStart={start} onDragEnd={end} aria-busy={moving}>
       {error && <p role="alert">{error}</p>}
@@ -186,7 +202,7 @@ export function ProjectList({
       {projects.map((p) => {
         const rows = groups.get(p.id)
         if (!rows && !drag) return null
-        const show = rows && (!!pattern || expanded.has(p.id))
+        const show = rows && isOpen(p.id)
         return (
           <section className="project" key={p.id} {...destination(p.id)}>
             <div className="project-row">
@@ -195,13 +211,15 @@ export function ProjectList({
                 aria-expanded={show}
                 title={p.name}
                 onClick={() => {
-                  if (pattern) clear()
-                  setExpanded((old) => {
-                    const next = new Set(old)
-                    if (show) next.delete(p.id)
-                    else next.add(p.id)
-                    return next
-                  })
+                  if (pattern && !filtered) clear()
+                  if (!show) expand(p.id)
+                  else if (filtered) setCollapsed((old) => new Set(old).add(p.id))
+                  else
+                    setExpanded((old) => {
+                      const next = new Set(old)
+                      next.delete(p.id)
+                      return next
+                    })
                 }}
               >
                 <svg className="folder-caret" width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">

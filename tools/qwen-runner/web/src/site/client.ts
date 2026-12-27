@@ -2,7 +2,7 @@ import { conversations } from '../../../kepos/conversations.mjs'
 import { reflectionLimit, reflectionTokens } from '../../../kepos/reflection.mjs'
 import { ideaLimit, ideaTokens } from '../../../kepos/ideas.mjs'
 import { readAnswer } from '../api/transport'
-import type { Conversation, Model, OwnerApi, Routes, Summary } from '../api/owner'
+import type { Conversation, Model, OwnerApi, Routes } from '../api/owner'
 import { complete, type Config } from './local'
 
 // This instance belongs to one tab. No localStorage, shared host session,
@@ -21,7 +21,7 @@ export function siteClient() {
         rows.delete(row.id)
         rows.set(row.id, structuredClone(row))
       },
-      list(summary: (row: Record) => Summary) {
+      list<T>(summary: (row: Record) => T) {
         return [...rows.values()].reverse().map(summary)
       },
       remove(id: string) {

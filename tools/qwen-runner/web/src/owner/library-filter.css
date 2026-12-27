@@ -1,0 +1,39 @@
+.library-filter,
+.library-filter select,
+.library-filter button {
+  min-width: 0;
+}
+.library-filter > div {
+  display: flex;
+  gap: 6px;
+}
+.library-filter select,
+.library-filter button {
+  font-size: 13px;
+  padding: 6px 9px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.library-filter select {
+  flex: 1;
+}
+.library-filter select:has(+ button) {
+  color: var(--accent);
+}
+.quick-categories {
+  margin-top: 6px;
+}
+.quick-categories button {
+  color: var(--dim);
+  border-radius: 14px;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.quick-categories button:hover {
+  color: var(--accent);
+}
+.garden-structure .library-filter {
+  width: min(220px, 48vw);
+  margin-right: 8px;
+}
