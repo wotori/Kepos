@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.77.0 — 2026-12-27
+
+- The sidebar keeps all conversations in one timeline, grouped by local start date with a time under each chat. Older estimated dates carry an ≈. Renaming, replying and changing projects preserve the original order.
+- Each project acts as a clickable label for the whole conversation and its branches. Filter by a project or by unassigned chats, combine with search and topic filters, and return to **Все чаты**. Existing project assignments carry over without migrating files.
+
 ## 0.76.0 — 2026-12-27
 
 - Questions now have a full-width band and a vertical rule. Answers show a separate heading and the model name from the start of streaming.

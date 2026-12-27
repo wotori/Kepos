@@ -188,15 +188,22 @@ navigation while projecting separate columns from a common geometric base.
 
 ## Projects
 
-[Project folders](src/owner/Projects.tsx) group complete conversations. The
+[Project labels](src/owner/Projects.tsx) filter a single chronological history.
+[Chronology](src/owner/chronology.ts) sorts by the original `createdAt` timestamp
+and breaks ties by ID. The sidebar groups by local calendar day and marks
+`estimatedDate` with ≈. The repository's modification order stays independent.
+Projects can be combined with title searches and topic filters. Each root
+appears once with its original branches.
+
+The
 [shared catalog](../kepos/projects.mjs) uses the owner-only `POST /projects`
 route or the standalone browser repository. The operations
 are `create` (name), `rename` (id, name), `move` (chat, id, with an empty id
-to unfile), and `remove` (id). The first send in a new conversation may
+to clear the label), and `remove` (id). The first send in a new conversation may
 supply a project ID. The saved conversation keeps that ID across all forks.
 `/sessions` returns the project list and conversation summaries together.
 
-The owner stores the ordered project catalog in SQLite. Names never become paths. Deleting a folder
+The owner stores the ordered project catalog in SQLite. Names never become paths. Deleting a project
 removes its catalog entry only. A conversation with a missing or unknown
 project ID appears in general history, including on older installations or
 when the catalog is unreadable. Recreating a name gets a new ID.
@@ -209,7 +216,7 @@ standalone clients share the same summary format. Each summary includes the tota
 question count. Each branch adds its own question count and `forkAt`, the one-based
 position in its actual parent. [Garden layout](src/owner/gardenLayout.ts) reconstructs
 the topology and projects the map's crown geometry without fetching individual
-messages, graphs or notes. The optional sidebar folder never changes a fork position.
+messages, graphs or notes. A project label never changes a fork position.
 Only nearby rows draw SVGs at normal zoom. **Весь сад** fits the whole collection.
 
 **Ветер** applies a [small cantilever deflection](src/owner/gardenWind.ts) to

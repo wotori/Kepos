@@ -1,3 +1,4 @@
+import { chatDate, newestFirst } from './chronology'
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Project, Summary } from '../api/owner'
 import { describe } from '../api/transport'
@@ -38,26 +39,46 @@ type Props = {
   active: string
   query: string
   filter?: string
+  scope: string
+  choose: (scope: string) => void
   busy: boolean
   manage: Actions['project']
   move: (chat: string, project: string) => Promise<unknown>
   fresh: (project: string) => void
   clear: () => void
-  render: (chat: Summary) => ReactNode
+  render: (chat: Summary, date: ReturnType<typeof chatDate>, project?: string) => ReactNode
 }
 
 // The browser drag payload is only a marker. Conversation IDs and titles
 // never leave this sidebar, and other tabs cannot initiate a move here.
 const dragType = 'application/x-kepos-chat'
 const batch = 60
-function Rows({ rows, active, render }: Pick<Props, 'active' | 'render'> & { rows: Summary[] }) {
+function Rows({
+  rows,
+  active,
+  render,
+  names,
+}: Pick<Props, 'active' | 'render'> & { rows: Summary[]; names: Map<string, string> }) {
   const [limit, setLimit] = useState(batch)
   const shown = rows.slice(0, limit)
   const selected = rows.find((c) => c.id === active)
-  if (selected && !shown.includes(selected)) shown.unshift(selected)
+  // A deep link into older history must not float that chat above newer days.
+  if (selected && !shown.includes(selected)) shown.push(selected)
+  const days = new Map<string, ReactNode[]>()
+  for (const chat of shown) {
+    const date = chatDate(chat)
+    const group = days.get(date.day) ?? []
+    group.push(render(chat, date, chat.project ? names.get(chat.project) : undefined))
+    days.set(date.day, group)
+  }
   return (
     <>
-      {shown.map(render)}
+      {Array.from(days, ([day, items]) => (
+        <section key={day} className="history-group">
+          <h3 className="history-day">{day}</h3>
+          {items}
+        </section>
+      ))}
       {rows.length > shown.length && (
         <button className="more" onClick={() => setLimit(limit + batch)}>
           Ещё беседы · {rows.length - shown.length}
@@ -74,6 +95,8 @@ export function ProjectList({
   branch,
   query,
   filter,
+  scope,
+  choose,
   busy,
   manage,
   move,
@@ -82,12 +105,6 @@ export function ProjectList({
   render,
 }: Props) {
   const pattern = query.trim().toLowerCase()
-  const filtered = !!filter
-  const [collapsed, setCollapsed] = useState(new Set<string>())
-  useLayoutEffect(() => {
-    setCollapsed(new Set())
-  }, [filter, pattern])
-  const [expanded, setExpanded] = useState(new Set<string>())
   const list = useRef<HTMLElement>(null)
   const [drag, setDrag] = useState<Summary>()
   const [over, setOver] = useState<string>()
@@ -98,9 +115,9 @@ export function ProjectList({
     if (!id) return
     const source = chats.find((c) => c.id === id)
     if (busy || moving || !source) return event.preventDefault()
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData(dragType, 'move')
-    setError('')
+    event.dataTransfer.effectAllowed = 'link'
+    event.dataTransfer.setData(dragType, 'link')
+    // Keep a previous error in place until drop so the target stays under the pointer.
     setDrag(source)
   }
   function end() {
@@ -113,7 +130,7 @@ export function ProjectList({
     function highlight(event: DragEvent<HTMLElement>) {
       if (!event.dataTransfer.types.includes(dragType)) return
       event.preventDefault()
-      event.dataTransfer.dropEffect = 'move'
+      event.dataTransfer.dropEffect = 'link'
       setOver(id)
     }
     return {
@@ -125,14 +142,14 @@ export function ProjectList({
         setOver((old) => (old === id ? undefined : old))
       },
       async onDrop(event: DragEvent<HTMLElement>) {
-        if (event.dataTransfer.getData(dragType) !== 'move') return
+        if (event.dataTransfer.getData(dragType) !== 'link') return
         event.preventDefault()
         end()
+        setError('')
         setMoving(true)
         try {
           await move(source, id)
-          if (id) expand(id)
-          if (pattern && !filtered) clear()
+          if (scope) choose('')
         } catch (cause) {
           setError(describe(cause))
         } finally {
@@ -141,48 +158,32 @@ export function ProjectList({
       },
     }
   }
-  const { groups, current } = useMemo(() => {
-    const folders = new Map(projects.map((p) => [p.id, p.name.toLowerCase()]))
-    const groups = new Map<string, Summary[]>([['', []]])
-    if (!filtered) {
-      for (const p of projects) if (p.name.toLowerCase().includes(pattern)) groups.set(p.id, [])
-    }
-    let current = ''
-    for (const chat of chats) {
-      const key = chat.project && folders.has(chat.project) ? chat.project : ''
-      if (chat.id === active) current = key
-      if (
-        pattern &&
-        !folders.get(key)?.includes(pattern) &&
-        !chat.label.toLowerCase().includes(pattern) &&
-        !chat.branches.some((b) => b.title.toLowerCase().includes(pattern))
-      )
-        continue
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key)!.push(chat)
-    }
-    return { groups, current }
-  }, [projects, chats, pattern, active, filtered])
-  function expand(id: string) {
-    setCollapsed((old) => {
-      if (!old.has(id)) return old
-      const next = new Set(old)
-      next.delete(id)
-      return next
-    })
-    setExpanded((old) => (old.has(id) ? old : new Set(old).add(id)))
-  }
+  const { names, matches, counts } = useMemo(() => {
+    const names = new Map(projects.map((p) => [p.id, p.name]))
+    const counts = new Map<string, number>()
+    const matches = chats
+      .filter((chat) => {
+        const key = chat.project ?? ''
+        if (
+          pattern &&
+          !names.get(key)?.toLowerCase().includes(pattern) &&
+          !chat.label.toLowerCase().includes(pattern) &&
+          !chat.branches.some((b) => b.title.toLowerCase().includes(pattern))
+        )
+          return false
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+        return true
+      })
+      .sort(newestFirst)
+    return { names, matches, counts }
+  }, [projects, chats, pattern])
+  const rows = useMemo(
+    () => (scope ? matches.filter((chat) => (chat.project ?? 'none') === scope) : matches),
+    [matches, scope],
+  )
   useLayoutEffect(() => {
-    if (current) expand(current)
-  }, [active, current])
-  const isOpen = (id: string) => (filtered ? !collapsed.has(id) : !!pattern || expanded.has(id))
-  const open = isOpen(current)
-  useLayoutEffect(() => {
-    if (active && (!current || open))
-      list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [active, branch, current, open, pattern])
-  const other = groups.get('')!
-  const emptyTarget = !filtered && !pattern && !other.length && projects.length > 0 && chats.length > 0
+    if (active) list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, branch, scope, pattern, filter])
   return (
     <nav id="sessions" ref={list} aria-label="Беседы" onDragStart={start} onDragEnd={end} aria-busy={moving}>
       {error && <p role="alert">{error}</p>}
@@ -190,9 +191,8 @@ export function ProjectList({
         className="new-project"
         disabled={busy}
         onClick={() =>
-          manage(undefined, (id) => {
+          manage(undefined, () => {
             clear()
-            expand(id)
             if (list.current) list.current.scrollTop = 0
           })
         }
@@ -200,43 +200,33 @@ export function ProjectList({
         <FolderIcon /> Новый проект <span aria-hidden>＋</span>
       </button>
       {projects.map((p) => {
-        const rows = groups.get(p.id)
-        if (!rows && !drag) return null
-        const show = rows && isOpen(p.id)
+        const count = counts.get(p.id) ?? 0
+        if (
+          !drag &&
+          scope !== p.id &&
+          (filter || pattern) &&
+          !count &&
+          !(pattern && p.name.toLowerCase().includes(pattern))
+        )
+          return null
         return (
           <section className="project" key={p.id} {...destination(p.id)}>
             <div className="project-row">
               <button
                 className="folder-name"
-                aria-expanded={show}
-                title={p.name}
-                onClick={() => {
-                  if (pattern && !filtered) clear()
-                  if (!show) expand(p.id)
-                  else if (filtered) setCollapsed((old) => new Set(old).add(p.id))
-                  else
-                    setExpanded((old) => {
-                      const next = new Set(old)
-                      next.delete(p.id)
-                      return next
-                    })
-                }}
+                aria-pressed={scope === p.id}
+                title={scope === p.id ? 'Показать все чаты' : 'Только проект «' + p.name + '»'}
+                onClick={() => choose(scope === p.id ? '' : p.id)}
               >
-                <svg className="folder-caret" width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
-                  <path d="M3 2 7 6 3 10" stroke="currentColor" strokeWidth="1.4" fill="none" />
-                </svg>
                 <FolderIcon />
                 <span>{p.name}</span>
-                <small>{rows?.length}</small>
+                <small>{count}</small>
               </button>
               <button
                 disabled={busy}
                 aria-label={'Новая беседа в проекте «' + p.name + '»'}
                 title={'Новая беседа в проекте «' + p.name + '»'}
-                onClick={() => {
-                  expand(p.id)
-                  fresh(p.id)
-                }}
+                onClick={() => fresh(p.id)}
               >
                 ＋
               </button>
@@ -249,28 +239,33 @@ export function ProjectList({
                 …
               </button>
             </div>
-            {show && (
-              <div className="project-items">
-                {rows.length ? (
-                  <Rows key={pattern} {...{ rows, active, render }} />
-                ) : (
-                  <button className="minor" disabled={busy} onClick={() => fresh(p.id)}>
-                    Начать беседу
-                  </button>
-                )}
-              </div>
-            )}
           </section>
         )
       })}
-      {(other.length > 0 || emptyTarget || !!drag?.project) && (
-        <div className="tag" data-empty={emptyTarget || undefined} {...destination('')}>
-          {projects.length ? 'Без проекта' : 'История'}
+      {projects.length > 0 && (
+        <div className="history-scope" role="group" aria-label="Фильтр проектов">
+          <button aria-pressed={!scope} onClick={() => choose('')}>
+            Все чаты <span>{matches.length}</span>
+          </button>
+          <button
+            className="unassigned"
+            aria-pressed={scope === 'none'}
+            onClick={() => choose(scope === 'none' ? '' : 'none')}
+            {...destination('')}
+          >
+            Без проекта <span>{counts.get('') ?? 0}</span>
+          </button>
         </div>
       )}
-      <Rows key={pattern} rows={other} {...{ active, render }} />
-      {!other.length && groups.size === 1 && (
-        <p>{pattern ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>
+      <Rows key={JSON.stringify([pattern, scope, filter])} {...{ rows, active, render, names }} />
+      {!rows.length && (
+        <p>
+          {pattern || filter
+            ? 'Нет совпадений.'
+            : scope
+              ? 'Здесь пока нет бесед.'
+              : 'Здесь появятся беседы и ветки.'}
+        </p>
       )}
     </nav>
   )

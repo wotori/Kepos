@@ -1,7 +1,3 @@
-#sessions .tag {
-  margin: 17px 8px 7px;
-  text-transform: uppercase;
-}
 #sessions .new-project,
 .project-row,
 .folder-name,
@@ -52,15 +48,12 @@
 .project-badge svg {
   flex: none;
 }
-.folder-name .folder-caret {
-  color: var(--dim);
-}
-.folder-name[aria-expanded='true'] .folder-caret {
-  transform: rotate(90deg);
-}
-.folder-name[aria-expanded='true'] svg:not(.folder-caret) {
+.project-row .folder-name[aria-pressed='true'] {
+  background: var(--hover);
   color: var(--accent);
-  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.folder-name[aria-pressed='true'] svg {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .folder-name small {
   margin-left: auto;
@@ -73,14 +66,84 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.project-items {
-  border-left: 1px solid var(--line);
-  margin: 0 0 6px 25px;
-  padding-left: 6px;
+.history-scope {
+  display: flex;
+  gap: 3px;
+  margin: 9px 0 3px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
 }
-.project-items > .minor {
-  font-size: 13px;
-  padding: 6px 9px;
+.history-scope button {
+  flex: 1 1 auto;
+  padding: 6px 3px;
+  font-size: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dim);
+}
+.history-scope button:is(:hover, [aria-pressed='true']) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.history-scope span {
+  font: 11px var(--mono);
+  margin-left: 2px;
+}
+.history-group {
+  margin-top: 11px;
+}
+.history-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  padding: 5px 6px 5px 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 12px/1.35 var(--mono);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.history-day::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.history-group .title {
+  scroll-margin-top: 28px;
+}
+.chat-name:has(.chat-info) .title {
+  padding-block: 6px 2px;
+}
+.chat-info {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 0 3px 6px;
+  color: var(--dim);
+  min-height: 23px;
+}
+.chat-info time {
+  font: 11px/1.4 var(--mono);
+  white-space: nowrap;
+}
+.tree .chat-project {
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.4;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree .chat-project:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .project-badge {
   margin: 4px 0 8px;
@@ -115,16 +178,12 @@ body.reading .project-badge {
 #sessions .title[draggable='true']:active {
   cursor: grabbing;
 }
-#sessions .tag[data-empty],
-#sessions .tag[data-drop] {
-  padding: 10px 8px;
-  margin-inline: 0;
-  border-radius: 8px;
+.history-scope .unassigned[data-drop] {
   outline: 1px dashed var(--soft);
   outline-offset: -1px;
 }
 .project[data-drop='over'],
-#sessions .tag[data-drop='over'] {
+.history-scope .unassigned[data-drop='over'] {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
   border-radius: 9px;

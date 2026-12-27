@@ -1,5 +1,6 @@
 import type { Point3, Spline } from '../../../tree/visualizers'
 import type { Summary } from '../api/owner'
+import { newestFirst } from './chronology'
 import { gardenCrown, seed } from './gardenLayout'
 
 export type Plant = { chat: Summary; branch: string }
@@ -14,9 +15,7 @@ export function dayLabel(chat: Summary) {
 export function calendar(plants: Plant[]) {
   // Local calendar days, including daylight saving changes. Undated trees go last.
   const days = new Map<string, Plant[]>()
-  for (const plant of [...plants].sort(
-    (a, b) => (b.chat.createdAt ?? -Infinity) - (a.chat.createdAt ?? -Infinity),
-  )) {
+  for (const plant of [...plants].sort((a, b) => newestFirst(a.chat, b.chat))) {
     const key = dayLabel(plant.chat)
     if (!days.has(key)) days.set(key, [])
     days.get(key)!.push(plant)

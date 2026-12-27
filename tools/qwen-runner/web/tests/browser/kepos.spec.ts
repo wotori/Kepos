@@ -2071,7 +2071,7 @@ test('3D scissors prune only a pinned fork and refresh the open map without leav
   expect(app.calls).toHaveLength(0)
 })
 
-test('projects group conversations with their forks, filter the garden and remove only the folder', async ({
+test('project labels keep chats in history, include their forks and still filter the garden', async ({
   page,
   app,
 }) => {
@@ -2086,19 +2086,22 @@ test('projects group conversations with their forks, filter the garden and remov
   await expect(page.locator('.project-badge')).toHaveText('Электроника')
   await ask(page, 'Как работает Modbus?')
   await saved(page)
-  await expect(folder.locator('.tree')).toHaveCount(1)
+  await expect(page.locator('#sessions .chat-project')).toHaveText(['Электроника'])
+  await expect(page.locator('#sessions .tree')).toHaveCount(5)
   expect(JSON.stringify(app.calls)).not.toContain('Электроника')
   await page.reload()
-  await expect(folder.locator('.tree')).toHaveCount(1)
+  await expect(page.locator('#sessions .chat-project')).toHaveText(['Электроника'])
+  await expect(page.locator('#sessions .tree')).toHaveCount(5)
   await page.locator('.tree').filter({ hasText: 'Исходный чат' }).locator('.menu').click()
   await page.click('#moveProject')
   await page.selectOption('#value', { label: 'Электроника' })
   await page.click('#apply')
-  await expect(folder.locator('.tree')).toHaveCount(5)
+  await expect(page.locator('#sessions .chat-project')).toHaveText(['Электроника', 'Электроника'])
+  await expect(page.locator('#sessions .tree')).toHaveCount(5)
   await page.click('.folder-name')
-  await expect(folder.locator('.tree')).toHaveCount(0)
+  await expect(page.locator('.folder-name')).toHaveAttribute('aria-pressed', 'true')
   await page.fill('#search', 'Подветка')
-  await expect(folder.locator('.tree')).toHaveCount(4)
+  await expect(page.locator('#sessions .tree')).toHaveCount(4)
   await page.fill('#search', '')
   await page.getByLabel('Настройки проекта «Электроника»').click()
   await page.fill('#value', 'Протоколы')
@@ -2128,7 +2131,7 @@ test('projects group conversations with their forks, filter the garden and remov
   expect(app.calls).toHaveLength(2)
 })
 
-test('dragging the root moves the whole conversation, keeps the selected fork and draft, and supports unfiling the last chat', async ({
+test('drag changes a label without moving a chat or losing the selected fork and draft', async ({
   page,
   app,
 }) => {
@@ -2155,22 +2158,24 @@ test('dragging the root moves the whole conversation, keeps the selected fork an
   page.on('request', (req) => {
     if (req.url().endsWith('/projects')) moves.push(req.postDataJSON().id)
   })
-  await first.locator('.folder-name').click()
   await root.dragTo(first.locator('.folder-name'))
-  await expect(first.locator('.tree')).toHaveCount(4)
+  await expect(first.locator('small')).toHaveText('1')
+  await expect(page.locator('#sessions .tree')).toHaveCount(4)
   await expect(page.locator('.project-badge')).toHaveText('Физика')
   await root.dragTo(first.locator('.folder-name'))
   await root.dragTo(second.locator('.folder-name'))
-  await expect(second.locator('.tree')).toHaveCount(4)
+  await expect(second.locator('small')).toHaveText('1')
+  await expect(page.locator('#sessions .chat-project')).toHaveText('Электроника')
   await expect(page.locator('.project-badge')).toHaveText('Электроника')
   await expect(page.locator('#input')).toHaveValue('Мой черновик')
   await expect(page).toHaveURL(/branch=b$/)
   expect(moves).toHaveLength(2)
   expect(app.read(id).project).toBe(moves[1])
   await page.reload()
-  await expect(second.locator('.tree')).toHaveCount(4)
-  await root.dragTo(page.locator('#sessions .tag'))
-  await expect(page.locator('.project .tree')).toHaveCount(0)
+  await expect(second.locator('small')).toHaveText('1')
+  await expect(page.locator('#sessions .chat-project')).toHaveText('Электроника')
+  await root.dragTo(page.locator('#sessions .unassigned'))
+  await expect(page.locator('#sessions .chat-project')).toHaveCount(0)
   await expect(page.locator('#sessions .tree')).toHaveCount(4)
   await expect(page.locator('.project-badge')).toHaveCount(0)
   expect(moves).toHaveLength(3)
@@ -2212,8 +2217,9 @@ test('drag during search reveals hidden projects, highlights only the destinatio
   await expect(page.locator('#search')).toHaveValue('Математика')
   await drag()
   await page.mouse.up()
-  await expect(page.locator('.project .title')).toHaveText('Математика')
-  await expect(page.locator('#search')).toHaveValue('')
+  await expect(page.locator('#sessions .chat-project')).toHaveText('Учёба')
+  await expect(root).toHaveText('Математика')
+  await expect(page.locator('#search')).toHaveValue('Математика')
   await expect(page.locator('#feed article')).toHaveCount(0)
   await root.click()
   await expect(page.locator('#feed article.answer')).toHaveCount(1)
@@ -2235,10 +2241,11 @@ test('rejected project drops leave the original chat available for retry', async
   )
   await root.dragTo(folder)
   await expect(page.locator('#sessions [role="alert"]')).toHaveText('Проект недоступен')
-  await expect(page.locator('.project .tree')).toHaveCount(0)
+  await expect(page.locator('#sessions .chat-project')).toHaveCount(0)
   expect(app.read(id)).toEqual(original)
   await root.dragTo(folder)
-  await expect(page.locator('.project .title')).toHaveText('Без изменений')
+  await expect(page.locator('#sessions .chat-project')).toHaveText('Работа')
+  await expect(root).toHaveText('Без изменений')
   await expect(page.locator('#sessions [role="alert"]')).toHaveCount(0)
 })
 
@@ -2247,7 +2254,7 @@ test('reflection filters span projects and the garden without changing chat file
   app.projects([{ id: project, name: 'Лаборатория' }])
   const seed = (title: string, topics: unknown[], folder?: string) => {
     const id = app.seed(2, title)
-    app.save({ ...app.read(id), topics, project: folder })
+    app.save({ ...app.read(id), topics, project: folder, createdAt: folder ? 1000 : 2000 })
     const data = app.read(id)
     return () => expect(app.read(id)).toEqual(data)
   }
@@ -2269,9 +2276,9 @@ test('reflection filters span projects and the garden without changing chat file
   const titles = page.locator('#sessions .tree .title')
   await expect(filter.locator('optgroup[label="Категории"] option')).toHaveText(['Электроника · 2'])
   await page.locator('.quick-categories button').click()
-  await expect(titles).toHaveText(['Датчики', 'Протоколы'])
+  await expect(titles).toHaveText(['Протоколы', 'Датчики'])
   await page.locator('.folder-name').click()
-  await expect(titles).toHaveText(['Протоколы'])
+  await expect(titles).toHaveText(['Датчики'])
   await expect(filter).toHaveValue('categories/электроника')
   await page.fill('#search', 'дат')
   await expect(titles).toHaveText(['Датчики'])
@@ -2279,6 +2286,8 @@ test('reflection filters span projects and the garden without changing chat file
   await filter.selectOption('types/сравнение')
   await expect(titles).toHaveText(['Датчики'])
   await filter.selectOption('tags/modbus')
+  await page.locator('.history-scope button').first().click()
+  await expect(titles).toHaveText(['Протоколы', 'Датчики'])
   await page.click('#openGarden')
   const garden = page.getByLabel('Категории в саду')
   await expect(garden).toHaveValue('tags/modbus')
@@ -3028,4 +3037,52 @@ test('streaming on a phone keeps the last color on a single leaf', async ({ page
   await expect.poll(() => page.evaluate(() => CSS.highlights.get('mint')?.size)).toBe(1)
   const chat = new URL(page.url()).searchParams.get('chat')!
   expect(app.read(chat).notes.map((n: { marker: string }) => n.marker)).toEqual(['mint'])
+})
+
+test('one chronological history keeps labeled chats visible on their start day', async ({ page, app }) => {
+  const project = randomUUID()
+  app.projects([{ id: project, name: 'Лаборатория' }])
+  const seed = (label: string, date: Date, assigned = false, estimatedDate = false) => {
+    const id = app.seed(1, label)
+    app.save({
+      ...app.read(id),
+      createdAt: date.getTime(),
+      project: assigned ? project : undefined,
+      estimatedDate,
+    })
+    return id
+  }
+  const latest = seed('Питание', new Date(2026, 0, 12, 12, 7), true)
+  seed('Контроллер', new Date(2026, 0, 12, 0, 1))
+  const older = seed('Датчик', new Date(2026, 0, 11, 23, 59), false, true)
+  await enter(page, app.url)
+  const titles = page.locator('#sessions .title')
+  const days = page.locator('.history-day')
+  const all = ['Питание', 'Контроллер', 'Датчик']
+  await expect(titles).toHaveText(all)
+  await expect(days).toHaveText(['12-01-2026', '11-01-2026'])
+  await expect(page.locator('.chat-info time')).toHaveText(['12:07', '00:01', '≈ 23:59'])
+  await expect(page.locator('.chat-info time').first()).toHaveAttribute('title', /12-01-2026 12:07/)
+  await titles.last().dragTo(page.locator('.folder-name'))
+  await expect(page.locator('.chat-project')).toHaveCount(2)
+  await expect(titles).toHaveText(all)
+  expect(app.read(older).project).toBe(project)
+  await page.locator('.chat-project').first().click()
+  await expect(titles).toHaveText(['Питание', 'Датчик'])
+  await page.click('.unassigned')
+  await expect(titles).toHaveText(['Контроллер'])
+  await expect(days).toHaveText(['12-01-2026'])
+  await page.locator('.history-scope button').first().click()
+  await expect(titles).toHaveText(all)
+  await page.locator('.tree .menu').last().click()
+  await page.fill('#value', 'Новый заголовок')
+  await page.click('#apply')
+  await expect(titles).toHaveText(['Питание', 'Контроллер', 'Новый заголовок'])
+  await page.reload()
+  await expect(titles).toHaveText(['Питание', 'Контроллер', 'Новый заголовок'])
+  await expect(page.locator('.chat-project')).toHaveCount(2)
+  await page.fill('#search', 'лаборатория')
+  await expect(titles).toHaveText(['Питание', 'Новый заголовок'])
+  expect(app.read(latest).createdAt).toBe(new Date(2026, 0, 12, 12, 7).getTime())
+  expect(app.calls).toHaveLength(0)
 })

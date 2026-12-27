@@ -145,7 +145,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
         )}
         {edit.move && (
           <button id="moveProject" disabled={busy} onClick={edit.move}>
-            В проект…
+            Метка проекта…
           </button>
         )}
         <button id="cancel" data-focus={!edit.max || undefined} onClick={close}>
@@ -224,7 +224,7 @@ export function useActions(
                 title: 'Удалить проект?',
                 quote: item.name,
                 caption: 'Все беседы и их ветки сохранятся в истории без проекта.',
-                label: 'Удалить папку',
+                label: 'Удалить проект',
                 submit: async () => {
                   await threads.changeProject({ action: 'remove', id: item.id })
                 },
@@ -244,12 +244,12 @@ export function useActions(
           root && projects.length
             ? () =>
                 show({
-                  title: 'Переместить беседу',
+                  title: 'Метка проекта',
                   quote: title,
-                  caption: 'Проект для беседы и всех её веток',
+                  caption: 'Метка для беседы и всех её веток. Чат останется в общей истории.',
                   projects,
                   initial: projects.some((p) => p.id === folder) ? folder : '',
-                  label: 'Переместить',
+                  label: 'Сохранить',
                   submit: async (id) => {
                     await threads.changeProject({ action: 'move', id, chat: target.id })
                   },

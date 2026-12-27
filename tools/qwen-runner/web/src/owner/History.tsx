@@ -4,6 +4,7 @@ import type { Branch, Project, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
 import { LibraryFilter, useLibraryFilter } from './LibraryFilter'
 import { ReflectionMark } from './ChatReflection'
+import type { chatDate } from './chronology'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
@@ -12,6 +13,9 @@ import type { Actions } from './Editor'
 
 type TreeProps = {
   summary: Summary
+  date: ReturnType<typeof chatDate>
+  project?: string
+  choose: (scope: string) => void
   transfer: (id: string) => void
   canDrag: boolean
   active?: string
@@ -20,7 +24,18 @@ type TreeProps = {
   open: (target: Target) => void
 }
 
-const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open, transfer }: TreeProps) {
+const Tree = memo(function Tree({
+  summary,
+  date,
+  project,
+  choose,
+  canDrag,
+  active,
+  busy,
+  actions,
+  open,
+  transfer,
+}: TreeProps) {
   const [collapsed, set] = useState(new Set<string>())
   const { id, branches, label } = summary
   const { children, byId } = useMemo(() => navigationTree(branches), [branches])
@@ -63,17 +78,37 @@ const Tree = memo(function Tree({ summary, canDrag, active, busy, actions, open,
           ) : depth > 0 ? (
             <small>↳</small>
           ) : null}
-          <button
-            className="title"
-            draggable={canDrag && depth === 0}
-            data-chat={canDrag && depth === 0 ? id : undefined}
-            title={originalTitle || title}
-            aria-current={active === branch || undefined}
-            disabled={busy && active === undefined}
-            onClick={() => open(target)}
-          >
-            {title}
-          </button>
+          <div className="chat-name">
+            <button
+              className="title"
+              draggable={canDrag && depth === 0}
+              data-chat={canDrag && depth === 0 ? id : undefined}
+              title={originalTitle || title}
+              aria-current={active === branch || undefined}
+              disabled={busy && active === undefined}
+              onClick={() => open(target)}
+            >
+              {title}
+            </button>
+            {depth === 0 && (date.time || project) && (
+              <div className="chat-info">
+                {date.time && (
+                  <time dateTime={date.iso} title={date.title} aria-label={date.title}>
+                    {date.time}
+                  </time>
+                )}
+                {project && (
+                  <button
+                    className="chat-project"
+                    title={'Только проект «' + project + '»'}
+                    onClick={() => choose(summary.project!)}
+                  >
+                    {project}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {depth === 0 && <ReflectionMark chat={summary} />}
           <button
             className="menu"
@@ -129,8 +164,13 @@ export const History = memo(function History({
   useShortcut('G', toggleGarden, garden ? 'garden' : undefined)
   const [transfer, setTransfer] = useState<string>()
   const [query, search] = useState('')
+  const [scope, choose] = useState('')
+  useLayoutEffect(() => {
+    if (scope && scope !== 'none' && !projects.some((p) => p.id === scope)) choose('')
+  }, [scope, projects])
   const library = useLibraryFilter(chats)
   function clear() {
+    choose('')
     search('')
     library.choose('')
   }
@@ -202,6 +242,7 @@ export const History = memo(function History({
             close={() => setGarden(false)}
             visit={(target) => {
               setGarden(false)
+              choose('')
               search('')
               tree.open(target)
             }}
@@ -237,7 +278,7 @@ export const History = memo(function History({
       )}
       <LibraryFilter filter={library} />
       <ProjectList
-        {...{ projects, fresh, query, clear }}
+        {...{ projects, fresh, query, clear, scope, choose }}
         chats={library.visible}
         filter={library.selected.length ? library.signature : undefined}
         branch={branch}
@@ -245,11 +286,14 @@ export const History = memo(function History({
         busy={tree.busy}
         manage={tree.actions.project}
         move={(chat, id) => threads.changeProject({ action: 'move', id, chat })}
-        render={(summary) => (
+        render={(summary, date, project) => (
           <Tree
             key={summary.id}
             transfer={setTransfer}
             summary={summary}
+            date={date}
+            project={project}
+            choose={choose}
             canDrag={projects.length > 0 && !tree.busy}
             active={summary.id === id ? branch : undefined}
             {...tree}
