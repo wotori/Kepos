@@ -1,5 +1,5 @@
 import { topology, type TreeNode } from '../../../tree/topology'
-import type { Geometry, Visualizer, Point3, Spline } from '../../../tree/visualizers'
+import type { Geometry, Visualizer, Point3, Spline, TreeLayout } from '../../../tree/visualizers'
 import type { GraphData, Topic } from '../api/owner'
 
 export type Step = GraphData['turns'][number] & {
@@ -127,7 +127,27 @@ export function ancestry(nodes: Map<string, Step>, id: string) {
   }
   return path
 }
+// Share one return point across all forks of a conversation. Only keep IDs
+// and view coordinates here, never the graph or the user's text.
+type Viewport = { zoom: number; x: number; y: number }
+export type TreePosition = Viewport & { yaw: number; tilt: number }
+export type MapPlacement = {
+  plane?: Viewport & { selected: string }
+  camera?: TreePosition & { selected: string }
+}
+export type MapFocus = { id: string; idea?: string }
+export type MapView = {
+  focus?: MapFocus
+  scroll?: number
+  tree?: boolean
+  layout?: TreeLayout
+  reflected?: boolean
+  original: MapPlacement
+  topics: MapPlacement
+}
+
 export type MapProps = {
+  placement?: MapPlacement
   nodes: Map<string, Step>
   current?: string
   selected: string

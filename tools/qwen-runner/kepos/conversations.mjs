@@ -62,11 +62,11 @@ export function conversations({load,save,remove,list:scan},randomUUID){
   function graph(id,withThoughts=false){
     const chat=load(id)
     const counts=new Map(),manual=new Map()
-    for(const {at,parent,text,side,quote,start} of chat.notes){
+    for(const {id:noteId,at,parent,text,side,quote,start} of chat.notes){
       counts.set(at,(counts.get(at)||0)+1)
       if(!withThoughts||parent)continue
       if(!manual.has(at))manual.set(at,[])
-      manual.get(at).push({kind:'note',text,side,quote,start})
+      manual.get(at).push({kind:'note',noteId,text,side,quote,start})
     }
     return {
       ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),

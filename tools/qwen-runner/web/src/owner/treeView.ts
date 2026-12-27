@@ -1,6 +1,6 @@
-import type { Shoot } from '../state/graph'
+import type { Shoot, TreePosition } from '../state/graph'
 import type { Point3, Spline } from '../../../tree/visualizers'
-import { orbit, type Position } from './treeCamera'
+import { orbit } from './treeCamera'
 
 // Scale about the attachment point in world space. Keep the original
 // framing so shortening model stems never zooms in on the rest of the tree.
@@ -37,7 +37,7 @@ export function attachView(
   svg: SVGSVGElement,
   shoots: Shoot[],
   onZoom: (zoom: number) => void,
-  prior?: Position,
+  prior?: TreePosition,
 ) {
   const stems = svg.querySelectorAll<SVGPathElement>('.tree-lines > path')
   const twigs = svg.querySelectorAll<SVGPathElement>('.tree-twigs > path')

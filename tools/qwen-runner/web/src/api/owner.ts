@@ -4,7 +4,7 @@ import { transport } from './transport'
 export type Target = { id: string; branch: string }
 export type Idea = { text: string; quote: string; start: number }
 export type IdeaRequest = { id: string; turn: string; model: string; allowMultiple: boolean; auto?: boolean }
-export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model' }
+export type Thought = Idea & { side: 'question' | 'answer'; kind: 'note' | 'model'; noteId?: string }
 export type Turn = Target & { question: string; answer: string; model: string; ideas?: Idea[] }
 export type Anchor = { at: string; side: 'question' | 'answer'; start: number; quote: string }
 export type Note = Anchor & { id: string; parent: string; text: string }

@@ -1,6 +1,7 @@
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { Anchor, Conversation, Note, OwnerApi, Summary, Target, Turn } from '../api/owner'
 import { describe, readAnswer } from '../api/transport'
+import type { MapView } from './graph'
 import { Answer } from './answer'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
@@ -58,6 +59,7 @@ export class Threads {
     temporary: [],
   }
   private listeners = new Set<() => void>()
+  readonly mapViews = new Map<string, MapView>()
   private inactive = new Map<string, Local>()
   private jobs: Job[] = []
   private analysis?: AbortController
@@ -151,6 +153,7 @@ export class Threads {
         keys.add(chat.id + '/root')
         for (const branch of chat.branches) keys.add(chat.id + '/' + branch.id)
       }
+      for (const id of this.mapViews.keys()) if (!keys.has(id + '/root')) this.mapViews.delete(id)
       for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.inactive.delete(draft)
       const active = this.state.chat
       if (!this.jobs.length && active.id && !keys.has(key(active))) {

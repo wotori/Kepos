@@ -14,11 +14,11 @@ import type { Anchor, Conversation, GraphData, Idea, Target, Thought } from '../
 import { describe } from '../api/transport'
 import { Markdown, Visuals } from '../markdown/Markdown'
 import { Modal } from '../components/Modal'
-import { byTopic, layout, type Step } from '../state/graph'
+import { byTopic, layout, type MapFocus, type MapView, type Step } from '../state/graph'
 import type { Threads } from '../state/threads'
 import type { Actions } from './Editor'
 import type { Navigation } from './Feed'
-import type { LayoutChoice } from './TreeCanvas'
+import type { TreeLayout } from '../../../tree/visualizers'
 import { MapCanvas } from './MapCanvas'
 import { shortcut, useShortcut } from './shortcuts'
 import { Reflection } from './Reflection'
@@ -29,7 +29,6 @@ const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
 type Props = {
   initialTree: boolean
-  treeLayout: LayoutChoice
   threads: Threads
   chat: Conversation
   model: string
@@ -40,7 +39,13 @@ type Props = {
   open: (target: Target) => Promise<Conversation | undefined>
   actions: Actions
 }
-type Focus = { id: string; index?: number }
+// Manual notes precede the saved model results and can be added or deleted.
+// Identify notes individually and count immutable model results from the end.
+function ideaKey({ ideas }: Step, index?: number) {
+  if (index === undefined || !ideas?.[index]) return
+  const thought = ideas[index]
+  return thought.kind === 'note' ? 'note:' + thought.noteId : 'model:' + (ideas.length - index)
+}
 
 function source(step: Step, thought?: Thought): Anchor {
   return thought
@@ -50,7 +55,6 @@ function source(step: Step, thought?: Thought): Anchor {
 
 export default function ConversationMap({
   initialTree,
-  treeLayout,
   threads,
   chat,
   model,
@@ -67,9 +71,14 @@ export default function ConversationMap({
     threads.subscribe,
     threads.snapshot,
   )
-  const [tree, showTree] = useState(initialTree)
+  const place = useMemo<MapView>(
+    () => threads.mapViews.get(id) ?? { original: {}, topics: {} },
+    [threads, id],
+  )
+  const treeLayout = useState<TreeLayout>(place.layout ?? 'lines')
+  const [tree, showTree] = useState(initialTree || !!place.tree)
   useShortcut('T', () => (tree ? close() : showTree(true)), 'conversationMap')
-  const [reflected, setReflected] = useState(false)
+  const [reflected, setReflected] = useState(!!place.reflected)
   const [extracting, setExtracting] = useState(false)
   const [reflecting, setReflecting] = useState(false)
   const [jump, setJump] = useState(0)
@@ -80,8 +89,8 @@ export default function ConversationMap({
   const [graph, setGraph] = useState<GraphData>()
   const [error, setError] = useState('')
   const [current] = useState(() => navigation.current?.current())
-  const [focus, setFocus] = useState<Focus>()
-  const [hover, setHover] = useState<Focus>()
+  const [focus, setFocus] = useState<MapFocus | undefined>(place.focus)
+  const [hover, setHover] = useState<{ id: string; index?: number }>()
   const preview = useCallback(
     (step?: Step, index?: number) => setHover(step ? { id: step.id, index } : undefined),
     [],
@@ -91,7 +100,7 @@ export default function ConversationMap({
     setHover(undefined)
   }, [])
   const chooseIdea = useCallback((step: Step, index: number) => {
-    setFocus({ id: step.id, index })
+    setFocus({ id: step.id, idea: ideaKey(step, index) })
     setHover(undefined)
   }, [])
 
@@ -136,21 +145,50 @@ export default function ConversationMap({
   const nodes = thematic?.nodes ?? data?.nodes
   const tail = data?.last.get(chat.branch)
   const here = tail && data?.nodes.get(tail)?.empty ? tail : current
-  const pinned = nodes?.get(focus?.id ?? here ?? '') ?? nodes?.get(tail ?? '') ?? nodes?.values().next().value
+  const pinned =
+    nodes?.get(focus?.id ?? '') ??
+    nodes?.get(here ?? '') ??
+    nodes?.get(tail ?? '') ??
+    nodes?.values().next().value
   const hovered = tree && hover ? nodes?.get(hover.id) : undefined
   const step = hovered ?? pinned
-  const index = hovered ? hover?.index : focus?.index
+  const match =
+    pinned && pinned.id === focus?.id && focus.idea
+      ? pinned.ideas?.findIndex((_, i) => ideaKey(pinned, i) === focus.idea)
+      : undefined
+  const ideaIndex = match === -1 ? undefined : match
+  const index = hovered ? hover?.index : ideaIndex
   const thought = index === undefined ? undefined : step?.ideas?.[index]
+  const readerRef = useRef<HTMLDivElement>(null)
   const ideaRow = useRef<HTMLDivElement>(null)
+  const [layoutId] = treeLayout
+  useLayoutEffect(() => {
+    if (!pinned) return
+    const idea = ideaKey(pinned, ideaIndex)
+    if (place.focus?.id !== pinned.id || place.focus.idea !== idea) place.scroll = undefined
+    place.focus = { id: pinned.id, idea }
+    place.tree = tree
+    place.layout = layoutId
+    place.reflected = !!thematic
+    threads.mapViews.set(id, place)
+  }, [threads, id, place, pinned, ideaIndex, tree, layoutId, thematic])
+
+  useLayoutEffect(() => {
+    if (!hovered && readerRef.current) readerRef.current.scrollTop = place.scroll ?? 0
+  }, [place, pinned?.id, hovered])
+
   useLayoutEffect(() => {
     const row = ideaRow.current
-    const reader = row?.closest('.map-reader')
-    if (!row || !reader) return
+    const reader = readerRef.current
+    if (!row || !reader || (!hovered && place.scroll !== undefined)) return
     const observer = new ResizeObserver(() => row.scrollIntoView({ block: 'nearest' }))
     observer.observe(reader)
     return () => observer.disconnect()
-  }, [step?.id, index])
-  async function visit(target: Step, idea?: Thought) {
+  }, [step?.id, index, hovered, place])
+  async function visit(target: Step, selectedIdea?: number) {
+    const idea = selectedIdea === undefined ? undefined : target.ideas?.[selectedIdea]
+    if (place.focus?.id !== target.id) place.scroll = undefined
+    place.focus = { id: target.id, idea: ideaKey(target, selectedIdea) }
     close()
     if (target.branch !== chat.branch && !(await open({ id, branch: target.branch }))) return
     if (!target.empty)
@@ -169,14 +207,11 @@ export default function ConversationMap({
   const view = nodes &&
     pinned && {
       nodes,
+      placement: thematic ? place.topics : place.original,
       selected: pinned.id,
       current: here,
       select,
-      visit: (target: Step) =>
-        visit(
-          target,
-          target.id === focus?.id && focus?.index !== undefined ? target.ideas?.[focus.index] : undefined,
-        ),
+      visit: (target: Step) => visit(target, target.id === pinned.id ? ideaIndex : undefined),
     }
   return (
     <Modal
@@ -227,9 +262,12 @@ export default function ConversationMap({
               show={display}
               jump={(turn) => {
                 select(turn)
+                place.topics = {}
                 setJump((n) => n + 1)
               }}
               save={(topics) => {
+                place.topics = {}
+                setJump((n) => n + 1)
                 setGraph((g) => g && { ...g, topics })
                 display(true)
               }}
@@ -242,7 +280,7 @@ export default function ConversationMap({
                   key={String(!!thematic) + jump}
                   {...view}
                   treeLayout={treeLayout}
-                  ideaIndex={focus?.index}
+                  ideaIndex={ideaIndex}
                   chooseIdea={chooseIdea}
                   preview={preview}
                 />
@@ -259,7 +297,14 @@ export default function ConversationMap({
                 auto={autoAvailable ? autoIdeas : undefined}
                 setAuto={threads.setAutoIdeas}
               />
-              <div key={step.id} className="map-reader">
+              <div
+                key={step.id}
+                ref={readerRef}
+                className="map-reader"
+                onScroll={(event) => {
+                  if (!hovered) place.scroll = event.currentTarget.scrollTop
+                }}
+              >
                 <div className="map-label" data-tone={step.lane % 5}>
                   {step.topic && <strong>{step.topic} · </strong>}
                   {step.title}
@@ -306,7 +351,7 @@ export default function ConversationMap({
                 {step.notes > 0 && <small>Заметок · {step.notes}</small>}
               </div>
               <div className="map-actions">
-                <button className="primary" onClick={() => visit(step, thought)}>
+                <button className="primary" onClick={() => visit(step, index)}>
                   {step.empty ? 'Перейти в ветку' : thought ? 'К источнику' : 'Открыть в чате'} ↗
                 </button>
                 {!step.empty && (

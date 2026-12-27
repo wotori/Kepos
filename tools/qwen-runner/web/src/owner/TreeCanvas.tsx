@@ -1,11 +1,10 @@
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
-import { ancestry, project, type MapProps, type Step } from '../state/graph'
+import { ancestry, project, type MapProps, type Step, type TreePosition } from '../state/graph'
 import { visualizers, type TreeLayout } from '../../../tree/visualizers'
-import type { Position } from './treeCamera'
 import { attachView } from './treeView'
 import './tree.css'
 
-export type LayoutChoice = readonly [TreeLayout, (layout: TreeLayout) => void]
+type LayoutChoice = readonly [TreeLayout, (layout: TreeLayout) => void]
 type Props = MapProps & {
   treeLayout?: LayoutChoice
   ideaIndex?: number
@@ -20,6 +19,7 @@ function short(text: string) {
 
 export default function TreeCanvas({
   nodes,
+  placement,
   treeLayout,
   selected,
   current,
@@ -42,28 +42,41 @@ export default function TreeCanvas({
   const active = shoots[index]
   const hasIdeas = shoots.some((shoot) => shoot.petioles.length > 0)
   const lastLayout = useRef<TreeLayout | undefined>(undefined)
-  const position = useRef<Position | undefined>(undefined)
+  const position = useRef<TreePosition | undefined>(placement?.camera)
+  const focus = useRef(selected)
+  useLayoutEffect(() => {
+    focus.current = selected
+  }, [selected])
 
   useLayoutEffect(() => {
     if (!lastLayout.current) svg.current!.focus({ preventScroll: true })
     const view = attachView(svg.current!, shoots, setZoom, position.current)
     controls.current = view
     const layout = renderer.id
-    if (!lastLayout.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
+    if (!position.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.grow()
     // Switching geometry can move a zoomed-in question outside the viewport.
-    if (lastLayout.current && lastLayout.current !== layout && position.current && position.current.zoom > 1)
+    if (
+      position.current &&
+      (lastLayout.current
+        ? lastLayout.current !== layout && position.current.zoom > 1
+        : placement?.camera?.selected !== selected)
+    )
       view.reveal(index, ideaIndex !== undefined && active.petioles[ideaIndex] ? ideaIndex : undefined)
     lastLayout.current = layout
     return () => {
       position.current = view.position()
+      if (placement) placement.camera = { ...position.current, selected: focus.current }
       view.dispose()
       controls.current = null
     }
-  }, [shoots])
+  }, [shoots, placement])
 
-  // The reading pane can also select a thought while the camera is zoomed.
+  // Reveal new selections, but don't undo a deliberate pan on return.
+  const previousIdea = useRef(placement?.camera ? ideaIndex : undefined)
   useLayoutEffect(() => {
-    if (ideaIndex !== undefined)
+    const changed = previousIdea.current !== ideaIndex
+    previousIdea.current = ideaIndex
+    if (changed && ideaIndex !== undefined)
       controls.current?.reveal(index, active.petioles[ideaIndex] ? ideaIndex : undefined)
   }, [active, ideaIndex, index])
   function clear() {

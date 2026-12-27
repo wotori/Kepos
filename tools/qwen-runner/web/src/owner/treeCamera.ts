@@ -1,15 +1,15 @@
+import type { TreePosition } from '../state/graph'
 import type { Point3 } from '../../../tree/visualizers'
 
 type Draw = (project: (p: Point3) => Point3, zoom: number) => void
 
-export type Position = { yaw: number; tilt: number; zoom: number; x: number; y: number }
 export function orbit(
   svg: SVGSVGElement,
   height: number,
   radius: number,
   center: Point3,
   draw: Draw,
-  prior?: Position,
+  prior?: TreePosition,
   frame?: { yaw: number; tilt: number; fit: (width: number, height: number) => number },
 ) {
   let yaw = frame?.yaw ?? 0.21,

@@ -13,7 +13,6 @@ import { createRoot } from 'react-dom/client'
 import { ownerApi, type Theme, type Target } from '../api/owner'
 import { RequestError, describe } from '../api/transport'
 import { Threads } from '../state/threads'
-import type { TreeLayout } from '../../../tree/visualizers'
 import { Visuals } from '../markdown/Markdown'
 import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
 import { Modal } from '../components/Modal'
@@ -99,7 +98,6 @@ function Kepos({ credential }: { credential: string }) {
   const [edit, editor] = useState<Edit>()
   const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
-  const treeLayout = useState<TreeLayout>('lines')
   const { theme, choose, visible, show } = useAppearance(threads)
   const hub = useModels(api, threads.notice, panel === 'memory', badge, memory)
   const { model, select, models, allowMultiple } = hub
@@ -302,8 +300,9 @@ function Kepos({ credential }: { credential: string }) {
       {(panel === 'map' || panel === 'tree') && (
         <Suspense fallback={null}>
           <ConversationMap
+            key={chat.id}
             initialTree={panel === 'tree'}
-            {...{ threads, chat, model, actions, open, navigation, close, treeLayout }}
+            {...{ threads, chat, model, actions, open, navigation, close }}
             allowMultiple={allowMultiple}
             autoAvailable
           />

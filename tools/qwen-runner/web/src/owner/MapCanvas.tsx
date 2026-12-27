@@ -69,8 +69,8 @@ function ZoomTools({ selected }: { selected: Step }) {
   )
 }
 
-function Canvas({ nodes, current, selected, select, visit }: MapProps) {
-  const { setViewport, viewportInitialized, setCenter } = useReactFlow()
+function Canvas({ nodes, placement, current, selected, select, visit }: MapProps) {
+  const { getViewport, setViewport, viewportInitialized, setCenter } = useReactFlow()
   const host = useRef<HTMLDivElement>(null)
   const focus = useRef(selected)
   useLayoutEffect(() => {
@@ -115,8 +115,25 @@ function Canvas({ nodes, current, selected, select, visit }: MapProps) {
     const element = host.current!
     const w = steps.reduce((m, s) => Math.max(m, position(s).x + width), 0)
     const h = steps.reduce((m, s) => Math.max(m, position(s).y + height), 0)
+    // Store the offset from the canvas centre, independent of the dialog size.
+    let cx = 0,
+      cy = 0
+    function remember() {
+      if (!placement || !cx || !cy) return
+      const { x, y, zoom } = getViewport()
+      placement.plane = { x: x - cx, y: y - cy, zoom, selected: focus.current }
+    }
     const observer = new ResizeObserver(() => {
       const { clientWidth: vw, clientHeight: vh } = element
+      if (!vw || !vh) return
+      remember()
+      cx = vw / 2
+      cy = vh / 2
+      const prior = placement?.plane
+      if (prior && prior.selected === focus.current) {
+        void setViewport({ x: cx + prior.x, y: cy + prior.y, zoom: prior.zoom })
+        return
+      }
       const fit = Math.min(1, (vw - 48) / w, (vh - 54) / h)
       const { x, y } = position(nodes.get(focus.current)!)
       void setViewport(
@@ -126,8 +143,11 @@ function Canvas({ nodes, current, selected, select, visit }: MapProps) {
       )
     })
     observer.observe(element)
-    return () => observer.disconnect()
-  }, [nodes, steps, setViewport, viewportInitialized])
+    return () => {
+      remember()
+      observer.disconnect()
+    }
+  }, [nodes, steps, placement, getViewport, setViewport, viewportInitialized])
 
   return (
     <div className="map-canvas">

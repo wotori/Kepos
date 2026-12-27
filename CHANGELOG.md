@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.48.0 — 2026-12-27
+
+- Reopen **Карта** at the last pinned question, note or extracted idea after reading the chat, including across forks. Keep the diagram position, 3D camera, tree shape, topic view and reader scroll for each conversation until the tab reloads. Hover previews do not change the return point.
+
 ## 0.47.2 — 2026-12-27
 
 - Shorten the stems of extracted ideas in the 3D **Линии** view to 42% of their previous length. Keep note stems, question positions and camera framing unchanged.
