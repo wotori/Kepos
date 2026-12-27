@@ -2,8 +2,10 @@
 .PHONY: help kepos kepos-remote kepos-quick kepos-public kepos-public-check kepos-public-setup chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
 
 help:
-	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS' '' \
+	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS и Linux' '' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
+	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
+	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \
 	  '  make kepos-public-setup  Настроить поддомен Cloudflare Access' \
@@ -43,6 +45,13 @@ help:
 
 kepos chat:
 	@./Kepos.command
+
+.PHONY: kepos-lite kepos-lite-setup
+kepos-lite:
+	@bash tools/qwen-runner/linux-lite.sh run
+
+kepos-lite-setup:
+	@bash tools/qwen-runner/linux-lite.sh setup
 
 kepos-remote:
 	@./Kepos.command --remote

@@ -112,6 +112,17 @@ function desktopOptions(ready, files, preset) {
   return options
 }
 
+// Only servers started by the Linux laptop launcher use the smaller CPU profile.
+export function ggufRuntime(lite,home=homedir()){
+  const bundled=join(home,'.local/share/kepos/llama-b13735/llama-server')
+  const linux=[join(home,'.local/bin/llama-server'),'/usr/local/bin/llama-server','/usr/bin/llama-server']
+  return {
+    candidates:lite?[bundled,...linux]:[...linux,bundled],
+    flags:lite?['--ctx-size','2048','--threads','2','--threads-batch','2','--gpu-layers','0',
+      '--batch-size','128','--ubatch-size','64','--no-warmup']:['--ctx-size','8192']
+  }
+}
+
 export function library(base,launcher='',{launch=spawn,probe=localRequest,portBusy=occupied,timeout=180000}={}) {
   const config=join(base,'folders.json')
   let owned=null,loading=false
@@ -157,14 +168,14 @@ export function library(base,launcher='',{launch=spawn,probe=localRequest,portBu
         if(custom){
           child=launchProfile(preset,options,launch)
         }else{
-          const candidates=process.platform==='linux'
-            ?[join(homedir(),'.local/bin/llama-server'),'/usr/local/bin/llama-server','/usr/bin/llama-server']
-            :['/opt/homebrew/bin/llama-server','/usr/local/bin/llama-server']
+          const linux=process.platform==='linux'
+          const runtime=ggufRuntime(linux&&process.env.KEPOS_LITE==='1')
+          const candidates=linux?runtime.candidates:['/opt/homebrew/bin/llama-server','/usr/local/bin/llama-server']
           const binary=candidates.find(p=>lstatSync(p,{throwIfNoEntry:false}))
           if(!binary||!(await stat(selected.path)).isFile())throw Error('binary')
           const alias='kepos-'+selected.id+'-'+selected.name.replace(/[,\x00-\x1f]/g,'_').slice(0,125)
           child=launch(binary,['--offline','--no-webui','--no-agent','--host','127.0.0.1',
-            '--port','8080','--cors-origins','localhost','--parallel','1','--ctx-size','8192',
+            '--port','8080','--cors-origins','localhost','--parallel','1',...runtime.flags,
             '--alias',alias,'--model',selected.path],options)
         }
         let failure='exit'

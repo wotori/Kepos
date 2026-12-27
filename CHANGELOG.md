@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.75.0 — 2026-12-27
+
+- Added first-install and restart instructions for the Lenovo X1 and other Linux laptops. Run `make kepos-lite` for a two-thread CPU profile with a smaller GGUF context. The separate `make kepos-lite-setup` installs a pinned user-local llama.cpp build, with optional checksummed Gemma 1B or 26B downloads.
+
 ## 0.74.0 — 2026-12-27
 
 - In a local owner chat, choose **Файл** to work on one text file or **В файл** to save an existing code block. Each new request reads the connected file from disk. Compare a proposed replacement with the previous contents before saving.

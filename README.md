@@ -17,6 +17,36 @@ The default session is **DEMO**. Real commands, data connections, recordings and
 managed agent missions start through explicit actions or launch arguments.
 The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
 
+## Lenovo X1 and low-memory Linux laptops
+
+[Пошаговая инструкция на русском](README.ru.md#lenovo-x1-и-другие-слабые-ноутбуки-с-linux)
+
+**After a reboot**, run this in the laptop's graphical desktop session. Adjust the path if you cloned elsewhere.
+
+```sh
+cd ~/git/dev-os
+make kepos-lite
+```
+
+Pick a GGUF from the top menu. Keep the terminal open. Press Enter there to reopen the tab or Ctrl+C to stop Kepos and the model server it started. Your models and local history stay on disk. For an older checkout, run `git pull --ff-only` once to get the new targets.
+
+**First install on Fedora** with [Node.js](https://developer.fedoraproject.org/tech/languages/nodejs/nodejs.html) 22.13+ and npm, on x86_64 or ARM64 Linux with glibc. Use equivalent packages on other distributions.
+
+```sh
+sudo dnf install git make bash zsh nodejs npm python3 xdg-utils curl tar gzip coreutils libgomp openssl-libs
+node -v
+npm -v
+mkdir -p ~/git
+git clone https://github.com/wotori/vibe-reactor-console.git ~/git/dev-os
+cd ~/git/dev-os
+make kepos-lite-setup MODEL=1b
+make kepos-lite
+```
+
+Choose one setup variant. The command above installs [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13735) and [Gemma 3 1B](https://huggingface.co/unsloth/gemma-3-1b-it-GGUF/tree/main) for a small first run (806 MB). For an existing GGUF, omit `MODEL=1b` and add its folder in Settings → Models. To try [Gemma 4 26B-A4B IT UD-IQ2_M](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/tree/main) on a 16 GB X1, use `make kepos-lite-setup MODEL=26b` instead. Allow at least 12 GB of disk space for a roughly 10 GB model and setup. With limited free RAM the SSD can slow generation considerably. Check `free -h` and `df -h "$HOME"` first.
+
+Repeat the setup command to resume an interrupted model download. Setup checks SHA-256 and stores GGUFs in `~/.local/share/kepos/models/`. The first launch installs npm dependencies and builds the UI. Subsequent runs reuse the build until sources change. Lite starts selected GGUFs on two CPU threads with a 2,048-token context. Existing external servers and Ollama keep their settings. Use the lightning control for shorter replies and expand the response time to see token speed and available power measurements.
+
 ## [Kepos Web](https://wotori.github.io/vibe-reactor-console/)
 
 **Each visitor connects to a model on the device running the browser.** The page downloads from GitHub Pages. Clicking **Подключить модели** requests a model list from `127.0.0.1`. The browser sends each prompt directly to that server and displays the streamed reply. On a phone, this address points to the phone. For your home Mac and its saved chats, use [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
