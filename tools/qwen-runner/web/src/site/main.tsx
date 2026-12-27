@@ -11,6 +11,8 @@ import {
 import { createRoot } from 'react-dom/client'
 import type { Model, Theme, Target } from '../api/owner'
 import { BranchBar } from '../owner/BranchBar'
+import { ReadingControls } from '../owner/ReadingControls'
+import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
 import { Modal } from '../components/Modal'
 import { Visuals } from '../markdown/Markdown'
@@ -47,7 +49,7 @@ function Site() {
   const [visible, show] = useState(!narrow.matches)
   const [edit, editor] = useState<Edit>()
   const [notes, notebook] = useState(false)
-  const [panel, setPanel] = useState<'connect' | 'map' | GraphRequest>()
+  const [panel, setPanel] = useState<'connect' | 'map' | 'tree' | GraphRequest>()
   const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
   const treeLayout = useState<TreeLayout>('lines')
@@ -143,13 +145,21 @@ function Site() {
           </button>
           <div className="spacer" />
           {chat.id && (
-            <button id="openMap" disabled={busy} onClick={() => setPanel('map')}>
+            <button
+              id="openMap"
+              disabled={busy}
+              title={
+                busy ? 'Карта будет доступна после ответа' : 'Карта беседы · Дерево 3D — ' + shortcut('T')
+              }
+              onClick={() => setPanel('map')}
+            >
               Карта
             </button>
           )}
           <button id="notes" aria-expanded={notes} onClick={() => notebook(!notes)}>
             Заметки · {chat.notes.length + temporary.length}
           </button>
+          <ReadingControls openTree={chat.id && !busy ? () => setPanel('tree') : undefined} />
         </header>
         <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
         <Composer
@@ -210,9 +220,10 @@ function Site() {
           <p>Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.</p>
         </Modal>
       )}
-      {panel === 'map' && (
+      {(panel === 'map' || panel === 'tree') && (
         <Suspense fallback={null}>
           <ConversationMap
+            initialTree={panel === 'tree'}
             {...{ threads, chat, model, actions, open, navigation, close, treeLayout }}
             allowMultiple={false}
           />

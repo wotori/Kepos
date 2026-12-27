@@ -40,16 +40,20 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref }: Props) {
   const timeout = useRef<number>(undefined)
   const { from, to } = page
   const end = Math.min(turns.length, to)
-  const reading = useRef({ width: 0, atEnd: false })
+  const reading = useRef<{ width: number; pinnedAt?: number }>({ width: 0 })
   const locate = useCallback(() => {
     const host = feed.current!
     // A width change rewraps old answers. Keep the last question current
     // only if the reader was already at the end of a completed conversation.
     const width = host.clientWidth
-    if (reading.current.atEnd && width !== reading.current.width && !pending)
+    // A scroll or focus-mode adjustment may precede its scroll event.
+    if (reading.current.pinnedAt === host.scrollTop && width !== reading.current.width && !pending)
       host.scrollTop = host.scrollHeight
     const remaining = host.scrollHeight - host.scrollTop - host.clientHeight
-    reading.current = { width, atEnd: remaining <= 1 && end === turns.length && !pending }
+    reading.current = {
+      width,
+      pinnedAt: remaining <= 1 && end === turns.length && !pending ? host.scrollTop : undefined,
+    }
     const bottom = remaining < 50
     setBelow(!bottom || end < turns.length)
     const top = host.getBoundingClientRect().top + 44

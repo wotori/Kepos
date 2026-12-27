@@ -1,0 +1,95 @@
+.reading-tools,
+#focusMode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reading-tools {
+  flex: none;
+}
+@media (max-width: 1160px) {
+  body:not(.reading) #focusMode span {
+    display: none;
+  }
+}
+body.reading {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.reading main #showHistory,
+body.reading :is(#openMap, #shade, #history, #map, #preview, #notebook, #bottom, #label),
+body.reading main > header > :not(.reading-tools),
+body.reading .branch-bar,
+body.reading #feed article .meta {
+  display: none;
+}
+body.reading main > header {
+  justify-content: flex-end;
+  border: 0;
+  padding: 5px 12px;
+}
+body.reading .reading-tools button {
+  background: transparent;
+  color: var(--dim);
+  border-color: transparent;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+body.reading .reading-tools button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+body.reading main > form {
+  padding-right: 0;
+}
+body.reading .wrap {
+  max-width: 720px;
+}
+body.reading #notice:empty {
+  display: none;
+}
+body.reading #feed article.user {
+  background: var(--bg);
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+body.reading #feed article.answer {
+  padding: 13px 0 32px;
+}
+body.reading #feed .branch-divider {
+  position: static;
+}
+body.reading #feed .feed-section article {
+  scroll-margin-top: 0;
+}
+body.reading #box {
+  background: var(--bg);
+  border-color: var(--line);
+  padding: 10px 12px;
+}
+body.reading #box:focus-within {
+  border-color: var(--soft);
+}
+body.reading #bar {
+  margin-top: 4px;
+}
+body.reading .reply-length {
+  margin-left: 0;
+}
+body.reading #input {
+  min-height: 38px;
+}
+body.reading #input:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  header :is(#model, #showHistory, #refresh) {
+    order: -2;
+  }
+  header #model {
+    flex-basis: calc(100% - 164px);
+  }
+  header .reading-tools {
+    order: -1;
+  }
+}

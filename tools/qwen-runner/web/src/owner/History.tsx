@@ -1,5 +1,6 @@
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
+import { shortcut, useShortcut } from './shortcuts'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -115,6 +116,11 @@ export const History = memo(function History({
   ...tree
 }: Props) {
   const [garden, setGarden] = useState(false)
+  function toggleGarden() {
+    if (!garden) void threads.refresh()
+    setGarden(!garden)
+  }
+  useShortcut('G', toggleGarden, garden ? 'garden' : undefined)
   const [transfer, setTransfer] = useState(false)
   const [limit, setLimit] = useState(batch)
   const [query, search] = useState('')
@@ -156,11 +162,9 @@ export const History = memo(function History({
         <button
           id="openGarden"
           aria-haspopup="dialog"
-          title="Все беседы в саду"
-          onClick={() => {
-            setGarden(true)
-            void threads.refresh()
-          }}
+          title={'Все беседы в саду · ' + shortcut('G')}
+          aria-keyshortcuts={shortcut('G')}
+          onClick={toggleGarden}
         >
           <svg
             width="17"

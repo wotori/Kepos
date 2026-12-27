@@ -18,6 +18,8 @@ import { Visuals } from '../markdown/Markdown'
 import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
 import { Modal } from '../components/Modal'
 import { BranchBar } from '../owner/BranchBar'
+import { ReadingControls } from '../owner/ReadingControls'
+import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Diagram } from './Diagram'
@@ -69,7 +71,7 @@ function useAppearance(threads: Threads) {
   return { theme, choose, visible, show }
 }
 
-type Panel = 'map' | 'preferences' | 'sharing' | 'memory' | GraphRequest
+type Panel = 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
 function Kepos({ credential }: { credential: string }) {
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
@@ -233,7 +235,9 @@ function Kepos({ credential }: { credential: string }) {
             <button
               id="openMap"
               aria-label="Карта беседы"
-              title={busy ? 'Карта будет доступна после ответа' : 'Карта беседы'}
+              title={
+                busy ? 'Карта будет доступна после ответа' : 'Карта беседы · Дерево 3D — ' + shortcut('T')
+              }
               disabled={busy}
               onClick={() => setPanel('map')}
             >
@@ -258,6 +262,7 @@ function Kepos({ credential }: { credential: string }) {
           <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
             Заметки <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
+          <ReadingControls openTree={chat.id && !busy ? () => setPanel('tree') : undefined} />
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
           <Feed key={revision} ref={navigation} chat={chat} pending={pending} actions={actions} />
@@ -293,9 +298,10 @@ function Kepos({ credential }: { credential: string }) {
           />
         )}
       </main>
-      {panel === 'map' && (
+      {(panel === 'map' || panel === 'tree') && (
         <Suspense fallback={null}>
           <ConversationMap
+            initialTree={panel === 'tree'}
             {...{ threads, chat, model, actions, open, navigation, close, treeLayout }}
             allowMultiple={allowMultiple}
             autoAvailable

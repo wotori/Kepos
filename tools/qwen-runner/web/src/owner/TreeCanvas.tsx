@@ -45,6 +45,7 @@ export default function TreeCanvas({
   const position = useRef<Position | undefined>(undefined)
 
   useLayoutEffect(() => {
+    if (!lastLayout.current) svg.current!.focus({ preventScroll: true })
     const view = attachView(svg.current!, shoots, setZoom, position.current)
     controls.current = view
     const layout = renderer.id

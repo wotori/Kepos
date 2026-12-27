@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.0 — 2026-12-27
+
+- Add a distraction-free reading mode to the Kepos owner and standalone web clients. The composer, branch boundaries and selection actions remain available while sidebars and message controls are hidden.
+- Toggle focus, the current conversation's 3D tree or the garden with Control+Shift+F/T/G on Mac and Alt+Shift+F/T/G elsewhere. Opening the tree moves keyboard focus to its questions.
+
 ## 0.42.0 — 2026-12-27
 
 - Open **Сад** beside New conversation to see a tree for every saved chat. Search by conversation or fork, fit the collection on screen and open a selected branch. The standalone web client shows only trees from the current tab.

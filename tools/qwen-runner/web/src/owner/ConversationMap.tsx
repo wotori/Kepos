@@ -20,12 +20,14 @@ import type { Actions } from './Editor'
 import type { Navigation } from './Feed'
 import type { LayoutChoice } from './TreeCanvas'
 import { MapCanvas } from './MapCanvas'
+import { shortcut, useShortcut } from './shortcuts'
 import { ExtractIdeas } from './ExtractIdeas'
 import './conversation-map.css'
 
 const TreeCanvas = lazy(() => import('./TreeCanvas'))
 
 type Props = {
+  initialTree: boolean
   treeLayout: LayoutChoice
   threads: Threads
   chat: Conversation
@@ -46,6 +48,7 @@ function source(step: Step, thought?: Thought): Anchor {
 }
 
 export default function ConversationMap({
+  initialTree,
   treeLayout,
   threads,
   chat,
@@ -63,7 +66,8 @@ export default function ConversationMap({
     threads.subscribe,
     threads.snapshot,
   )
-  const [tree, showTree] = useState(false)
+  const [tree, showTree] = useState(initialTree)
+  useShortcut('T', () => (tree ? close() : showTree(true)), 'conversationMap')
   const [graph, setGraph] = useState<GraphData>()
   const [error, setError] = useState('')
   const [current] = useState(() => navigation.current?.current())
@@ -184,7 +188,12 @@ export default function ConversationMap({
               >
                 Схема
               </button>
-              <button aria-pressed={tree} onClick={() => showTree(true)}>
+              <button
+                aria-pressed={tree}
+                onClick={() => showTree(true)}
+                title={'Дерево 3D · ' + shortcut('T')}
+                aria-keyshortcuts={shortcut('T')}
+              >
                 Дерево 3D
               </button>
             </div>
