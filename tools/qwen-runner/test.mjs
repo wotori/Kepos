@@ -1227,7 +1227,7 @@ test('legacy conversations branch at a quote, keep annotations private and delet
 test('diagram documents are sandboxed, edits require the session and theme survives restarts',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'devos-theme-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const themes=['oled','green','graphite','light']
+  const themes=['oled','green','graphite','light','matrix']
   for(const [i,theme] of themes.entries()){
     const app=conversationServer(dir)
     await new Promise(r=>app.server.listen(0,'127.0.0.1',r))

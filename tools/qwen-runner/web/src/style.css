@@ -50,6 +50,22 @@
   --accent: color-mix(in srgb, #c8d4ef var(--text-level), #000);
   --soft: #616571;
 }
+[data-theme='matrix'] {
+  color-scheme: dark;
+  --text-level: 100%;
+  --bg: #000;
+  --panel: #030b06;
+  --card: #07190d;
+  --ink: color-mix(in srgb, #83ed9d var(--text-level), #000);
+  --dim: color-mix(in srgb, #67b07b max(84%, var(--text-level)), #000);
+  --line: #143821;
+  --hover: #0e2b18;
+  --accent: color-mix(in srgb, #48ff70 var(--text-level), #000);
+  --soft: #276739;
+  --curve: #48ff70;
+  --tangent: #d1ff84;
+  --reader-font: var(--mono);
+}
 [data-theme='light'] {
   color-scheme: light;
   --bg: #fff;

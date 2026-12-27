@@ -1,7 +1,6 @@
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
-import { themes, type Branch, type Summary, type Target, type Theme } from '../api/owner'
+import type { Branch, Summary, Target } from '../api/owner'
 import { shortcut, useShortcut } from './shortcuts'
-import { TextBrightness } from './TextBrightness'
 import { TreeTransfer } from './TreeTransfer'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -93,9 +92,6 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
     bookmark?: React.ReactNode
     threads: Threads
     chats: Summary[]
-    rememberBrightness?: boolean
-    theme: Theme
-    choose: (theme: Theme) => void
     hide: () => void
     fresh: () => void
     lock?: () => void
@@ -108,9 +104,6 @@ export const History = memo(function History({
   bookmark,
   id,
   branch,
-  theme,
-  rememberBrightness = false,
-  choose,
   hide,
   fresh,
   guest,
@@ -251,28 +244,6 @@ export const History = memo(function History({
         {!filtered.length && <p>{chats.length ? 'Нет совпадений.' : 'Здесь появятся беседы и ветки.'}</p>}
       </nav>
       <footer>
-        <label htmlFor="theme">Тема</label>
-        <select id="theme" value={theme} onChange={(e) => choose(e.target.value as Theme)}>
-          {Object.entries(themes).map(([key, name]) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <div id="swatches" role="group" aria-label="Быстрый выбор темы">
-          {Object.entries(themes).map(([key, name]) => (
-            <button
-              key={key}
-              className="swatch"
-              data-theme={key}
-              title={name}
-              aria-label={name}
-              aria-pressed={theme === key}
-              onClick={() => choose(key as Theme)}
-            />
-          ))}
-        </div>
-        <TextBrightness theme={theme} remember={rememberBrightness} />
         {lock ? (
           <button id="remoteLock" onClick={lock}>
             Заблокировать вкладку

@@ -30,7 +30,7 @@
 }
 .intro p,
 .connect details,
-#serverSettings p {
+#serverSettings .model-settings p {
   color: var(--dim);
   font-size: 16px;
   line-height: 1.55;
@@ -129,9 +129,9 @@ form.connect {
   margin: 6px 0 0;
 }
 #serverSettings {
-  max-width: min(95vw, 530px);
+  max-width: min(95vw, 670px);
 }
-#serverSettings > p {
+#serverSettings .model-settings > p {
   margin-top: 12px;
   font-size: 13px;
 }

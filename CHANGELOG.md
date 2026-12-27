@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.51.0 — 2026-12-27
+
+- Move theme controls from the conversation sidebar to **Настройки → Оформление** in Kepos and Kepos Web. Preview five presets including Matrix with green monospace text on black. Customize color, saturation, weight and dark-theme brightness, or reset just the current preset. Personal Kepos remembers reading preferences per theme in the browser, while the standalone site keeps changes until reload.
+
 ## 0.50.0 — 2026-12-27
 
 - Choose the reply style with a four-position slider and edit the token limit independently in the owner, guest and standalone web clients. Changing the style or clearing the field restores its default. Guest ceilings still apply and queued questions retain their original settings.

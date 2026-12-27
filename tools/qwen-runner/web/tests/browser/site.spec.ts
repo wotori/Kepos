@@ -20,8 +20,13 @@ test('static site connects only on request, isolates tabs and sends no messages 
     await expect(page.locator('#model option')).toHaveCount(2)
     await expect(page.locator('#invite,#settings,#memory')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Графики', exact: true })).toHaveCount(0)
+    await page.click('#connection')
     await page.getByRole('slider', { name: 'Яркость текста' }).press('Home')
     await expect(page.locator('#textLevel')).toHaveValue('70')
+    await page.getByRole('button', { name: 'Матрица' }).click()
+    await page.getByRole('slider', { name: 'Толщина шрифта' }).press('End')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#input')).toHaveCSS('font-weight', '700')
     await page.selectOption('#model', 'demo2')
     await page.fill('#input', 'Первая беседа')
     await page.press('#input', 'Enter')
@@ -60,6 +65,7 @@ test('static site connects only on request, isolates tabs and sends no messages 
     expect(app.calls).toHaveLength(3)
     await other.close()
     await page.click('#connection')
+    await page.getByRole('button', { name: 'Сервер', exact: true }).click()
     await page.locator('.connect select').selectOption('studio')
     await page.getByLabel('Порт').fill(String(app.model.port))
     await page.locator('[type=password]').fill('demo-key')
@@ -137,13 +143,11 @@ test('static viewer opens an imported branch offline and continues on the chosen
         { id: 'b', title: 'Сигнал', parent: 'root', at: 'one', quote: 'Modbus', side: 'answer', start: 0 },
       ],
     }
-    await page
-      .getByLabel('Файл дерева')
-      .setInputFiles({
-        name: 'tree.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(doc)),
-      })
+    await page.getByLabel('Файл дерева').setInputFiles({
+      name: 'tree.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(doc)),
+    })
     await page.getByText('Импортировать как новую беседу').click()
     await page.click('#showHistory')
     await page.click('#openGarden')
@@ -159,7 +163,7 @@ test('static viewer opens an imported branch offline and continues on the chosen
     await page.locator('.reading-tools').getByText('Дерево').click()
     await expect(page.locator('.tree-leaf')).toHaveCount(3)
     await page.keyboard.press('Escape')
-    await expect(page.locator('#focusMode')).toHaveAttribute('aria-pressed','true')
+    await expect(page.locator('#focusMode')).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     await page.click('#openMap')
     await page.getByRole('button', { name: 'Дерево 3D' }).click()

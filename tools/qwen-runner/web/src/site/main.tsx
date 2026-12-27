@@ -14,7 +14,8 @@ import { BranchBar } from '../owner/BranchBar'
 import { ReadingControls } from '../owner/ReadingControls'
 import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
-import { Modal } from '../components/Modal'
+import { SettingsDialog } from '../owner/Appearance'
+import { useTypography } from '../owner/useTypography'
 import { Visuals } from '../markdown/Markdown'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Editor, useActions, type Edit } from '../owner/Editor'
@@ -45,6 +46,7 @@ function Site() {
   const [models, setModels] = useState<Model[]>([])
   const [model, select] = useState('')
   const [theme, choose] = useState<Theme>('green')
+  const appearance = useTypography(theme, choose, false)
   const [visible, show] = useState(!narrow.matches)
   const [edit, editor] = useState<Edit>()
   const [notes, notebook] = useState(false)
@@ -111,7 +113,7 @@ function Site() {
       />
       <History
         threads={threads}
-        {...{ chats, theme, choose, open, busy: working, actions }}
+        {...{ chats, open, busy: working, actions }}
         hide={() => show(false)}
         fresh={threads.fresh}
         guest={false}
@@ -138,8 +140,8 @@ function Site() {
               ))}
             </select>
           )}
-          <button disabled={working} id="connection" onClick={() => setPanel('connect')}>
-            {provider ? 'Сервер' : 'Подключить модель'}
+          <button aria-haspopup="dialog" id="connection" onClick={() => setPanel('connect')}>
+            Настройки
           </button>
           <div className="spacer" />
           {chat.id && (
@@ -171,7 +173,7 @@ function Site() {
             notice ||
             (provider
               ? 'История исчезнет при перезагрузке вкладки.'
-              : 'Вы читаете копию во вкладке. Подключите модель, чтобы продолжить.')
+              : 'Для продолжения подключите модель в «Настройки → Сервер».')
           }
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
@@ -195,7 +197,13 @@ function Site() {
         )}
       </main>
       {panel === 'connect' && (
-        <Modal id="serverSettings" title="Локальный сервер" close={close}>
+        <SettingsDialog
+          appearance={appearance}
+          close={close}
+          working={working}
+          site
+          startWithModels={!provider}
+        >
           <p>
             При смене сервера следующий вопрос отправит ему до 12 предыдущих пар сообщений. Для отдельного
             диалога начните новую беседу.
@@ -216,7 +224,7 @@ function Site() {
             </button>
           )}
           <p>Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.</p>
-        </Modal>
+        </SettingsDialog>
       )}
       {(panel === 'map' || panel === 'tree') && (
         <Suspense fallback={null}>

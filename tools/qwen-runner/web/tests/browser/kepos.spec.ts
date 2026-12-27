@@ -46,13 +46,15 @@ async function saved(page: Page) {
   await expect(page.locator('.answer .content').last()).not.toHaveAttribute('data-at', 'pending')
 }
 
-test('four persistent palettes, models, chart controls and settings', async ({ page, app }) => {
+test('five persistent palettes, models, chart controls and settings', async ({ page, app }) => {
   await enter(page, app.url)
-  await expect(page.locator('#theme option')).toHaveCount(4)
-  for (const name of ['green', 'oled', 'light', 'graphite']) {
+  await expect(page.locator('#history #swatches, #history #textLevel, #history #theme')).toHaveCount(0)
+  await page.click('#settings')
+  await expect(page.locator('#swatches button')).toHaveCount(5)
+  for (const name of ['green', 'oled', 'light', 'matrix', 'graphite']) {
     await page.locator('#swatches [data-theme="' + name + '"]').click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', name)
-    await expect(page.locator('#theme')).toHaveValue(name)
+    await expect(page.locator('#swatches [aria-pressed="true"]')).toHaveAttribute('data-theme', name)
   }
   await expect
     .poll(async () =>
@@ -71,7 +73,7 @@ test('four persistent palettes, models, chart controls and settings', async ({ p
     )
     .toBe('graphite')
   await page.reload()
-  await expect(page.locator('#theme')).toHaveValue('graphite')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite')
   await page.route('**/settings', (route) =>
     route.fulfill({
       json: {
@@ -84,8 +86,11 @@ test('four persistent palettes, models, chart controls and settings', async ({ p
     }),
   )
   await page.click('#settings')
+  await page.getByRole('button', { name: 'Модели', exact: true }).click()
   await expect(page.locator('#roots')).toHaveValue('~/models')
   await page.click('#defaults')
+  await page.getByRole('button', { name: 'Оформление' }).click()
+  await page.getByRole('button', { name: 'Модели', exact: true }).click()
   await expect(page.locator('#roots')).toHaveValue('~/Documents/models')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Графики', exact: true })).toHaveCount(0)
@@ -1029,7 +1034,9 @@ test('five levels keep their real boundaries, sticky titles and source links acr
     'Тема 5',
   ])
   await expect(page.locator('.branch-source')).toHaveCount(5)
-  await page.selectOption('#theme', 'green')
+  await page.click('#settings')
+  await page.click('#swatches [data-theme="green"]')
+  await page.keyboard.press('Escape')
   const tones = await page
     .locator('.origin')
     .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).borderTopColor))
@@ -1266,6 +1273,7 @@ test('OLED brightness changes live, follows the reader and persists separately p
   app.seed(1)
   await enter(page, app.url)
   await page.click('.tree .title')
+  await page.click('#settings')
   const slider = page.getByRole('slider', { name: 'Яркость текста' })
   const color = (selector: string) =>
     page
@@ -1287,33 +1295,37 @@ test('OLED brightness changes live, follows the reader and persists separately p
   await slider.press('Home')
   const dim = await color(text)
   expect(dim).toEqual([146, 146, 146])
+  await page.keyboard.press('Escape')
   await page.click('#focusMode')
   expect(await color(text)).toEqual(dim)
   await page.locator('.reading-tools').getByText('Дерево').click()
   expect(await color('.tree-view')).toEqual(dim)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
+  await page.click('#settings')
   await page.click('#swatches [data-theme="green"]')
   await expect(slider).toHaveValue('100')
   await slider.press('ArrowLeft')
-  await page.selectOption('#theme', 'light')
+  await page.click('#swatches [data-theme="light"]')
   await expect(slider).toHaveCount(0)
-  await page.selectOption('#theme', 'graphite')
+  await page.click('#swatches [data-theme="graphite"]')
   await expect(slider).toHaveValue('100')
-  await page.selectOption('#theme', 'oled')
+  await page.click('#swatches [data-theme="oled"]')
   await expect(slider).toHaveValue('60')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('kepos.textBrightness.oled'))).toBe('60')
   await page.reload()
-  await page.selectOption('#theme', 'oled')
+  await page.click('#settings')
+  await page.click('#swatches [data-theme="oled"]')
   await expect(slider).toHaveValue('60')
   await page.getByRole('button', { name: 'Сбросить яркость текста' }).click()
   await expect(slider).toHaveValue('78')
-  await page.selectOption('#theme', 'green')
+  await page.click('#swatches [data-theme="green"]')
   await expect(slider).toHaveValue('99')
   await page.setViewportSize({ width: 375, height: 510 })
-  await page.click('#showHistory')
   await slider.scrollIntoViewIfNeeded()
   await expect(slider).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await page.click('#showHistory')
   await expect(page.locator('#sessions .tree')).toBeVisible()
   expect(app.calls).toHaveLength(0)
 })
@@ -1691,4 +1703,73 @@ test('reply slider selects instructions and permits a separate per-request token
     await expect(page.locator('#send')).toBeInViewport({ ratio: 1 })
     expect(await page.locator('#bar').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
+})
+
+test('custom Matrix colors and font weight persist per theme with an independent reset', async ({
+  page,
+  app,
+}) => {
+  app.seed(1)
+  await enter(page, app.url)
+  await page.click('.tree .title')
+  await expect(page.locator('article.answer .content')).toBeVisible()
+  await page.fill('#input', 'Черновик')
+  await expect(page.locator('#input')).toHaveValue('Черновик')
+  await page.click('#settings')
+  const pick = (name: string) => page.locator('#swatches [data-theme="' + name + '"]').click()
+  const color = page.getByLabel('Цвет текста', { exact: true })
+  const saturation = page.getByRole('slider', { name: 'Насыщенность цвета' })
+  const weight = page.getByRole('slider', { name: 'Толщина шрифта' })
+  await pick('matrix')
+  await expect(color).toHaveValue('#83ed9d')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await color.fill('#ff8800')
+  await saturation.press('Home')
+  await expect(color).toHaveValue('#808080')
+  await saturation.press('End')
+  await expect(color).toHaveValue('#ff8800')
+  await weight.press('End')
+  await expect(page.locator('.text-preview')).toHaveCSS('font-weight', '700')
+  await expect(page.locator('.answer .content')).toHaveCSS('font-weight', '700')
+  const ink = (selector: string) => page.locator(selector).evaluate((el) => getComputedStyle(el).color)
+  expect(await ink('.text-preview')).toBe(await ink('.answer .content'))
+  expect(await ink('#preferencesTitle')).not.toBe(await ink('.text-preview'))
+  await pick('light')
+  await expect(weight).toHaveValue('400')
+  await color.fill('#123456')
+  await pick('matrix')
+  await expect(weight).toHaveValue('700')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#input')).toHaveValue('Черновик')
+  await expect(page.locator('#input')).toHaveCSS('font-weight', '700')
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () =>
+          (
+            await (
+              await fetch('/theme', {
+                method: 'POST',
+                headers: { 'X-Session': sessionStorage.token },
+                body: '{}',
+              })
+            ).json()
+          ).theme,
+      ),
+    )
+    .toBe('matrix')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'matrix')
+  await expect(page.locator('#input')).toHaveCSS('font-weight', '700')
+  await page.click('#settings')
+  await expect(color).toHaveValue('#ff8800')
+  await page.getByRole('button', { name: 'Сбросить тему' }).click()
+  await expect(weight).toHaveValue('400')
+  await expect(color).toHaveValue('#83ed9d')
+  await pick('light')
+  await expect(color).toHaveValue('#123456')
+  await page.setViewportSize({ width: 320, height: 620 })
+  expect(await page.locator('#preferences').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(page.getByRole('button', { name: 'Матрица' })).toBeInViewport()
+  expect(app.calls).toHaveLength(0)
 })

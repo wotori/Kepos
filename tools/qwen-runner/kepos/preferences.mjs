@@ -4,7 +4,7 @@ import {join} from 'node:path'
 export function themePreference(dir){
   const themeFile=join(dir,'theme')
   return function theme(value){
-    const choices=['oled','green','graphite','light']
+    const choices=['oled','green','graphite','light','matrix']
     if(value!==undefined){
       if(!choices.includes(value))throw Error('theme')
       if(lstatSync(themeFile,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('theme')

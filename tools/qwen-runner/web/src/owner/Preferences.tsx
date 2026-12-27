@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { OwnerApi, Settings } from '../api/owner'
 import { describe } from '../api/transport'
-import { Modal } from '../components/Modal'
 import type { Models } from './useModels'
 
 type Props = { api: OwnerApi; hub: Models; close: () => void; memory: () => void }
@@ -46,7 +45,7 @@ export function Preferences({ api, hub, close, memory }: Props) {
     }
   }
   return (
-    <Modal id="preferences" title="Локальные модели" close={close}>
+    <>
       <strong>Ollama</strong>
       <p>
         Модели берутся из запущенной Ollama на порту 11434. Стандартный каталог весов —{' '}
@@ -112,6 +111,6 @@ export function Preferences({ api, hub, close, memory }: Props) {
         Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Выгрузить работающую модель можно в
         панели «Память». Для моделей с адаптером используйте их штатный запуск.
       </p>
-    </Modal>
+    </>
   )
 }

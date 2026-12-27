@@ -32,6 +32,8 @@ import { MemoryPanel, loaded } from './MemoryPanel'
 import { OwnerSession, lockRemote } from './Remote'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
+import { SettingsDialog } from './Appearance'
+import { useTypography } from './useTypography'
 import '../style.css'
 import './style.css'
 
@@ -100,6 +102,7 @@ function Kepos({ credential }: { credential: string }) {
   const working = activity.length > 0
   const navigation = useRef<Navigation>(null)
   const { theme, choose, visible, show } = useAppearance(threads)
+  const appearance = useTypography(theme, choose, true)
   const hub = useModels(api, threads.notice, panel === 'memory', badge, memory)
   const { model, select, models, allowMultiple } = hub
   const actions = useActions(threads, editor, notebook, model, allowMultiple)
@@ -168,10 +171,9 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
-        rememberBrightness
         bookmark={<OpenBookmark visit={links.visit} disabled={working} />}
         threads={threads}
-        {...{ chats, theme, choose, hide, fresh, guest, invite, busy: working, actions, open }}
+        {...{ chats, hide, fresh, guest, invite, busy: working, actions, open }}
         lock={remote ? lockRemote : undefined}
         id={chat.id}
         branch={chat.branch}
@@ -223,12 +225,7 @@ function Kepos({ credential }: { credential: string }) {
           <button id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
-          <button
-            id="settings"
-            disabled={working}
-            aria-label="Настройки моделей"
-            onClick={() => setPanel('preferences')}
-          >
+          <button id="settings" aria-haspopup="dialog" onClick={() => setPanel('preferences')}>
             Настройки
           </button>
           {chat.id && (
@@ -312,7 +309,11 @@ function Kepos({ credential }: { credential: string }) {
       )}
       {panel === 'sharing' && <Sharing {...{ api, hub, close, badge }} />}
       {panel === 'memory' && <MemoryPanel {...{ api, hub, close }} message={guard} edit={editor} />}
-      {panel === 'preferences' && <Preferences {...{ api, hub, close, memory }} />}
+      {panel === 'preferences' && (
+        <SettingsDialog appearance={appearance} close={close} working={working}>
+          <Preferences {...{ api, hub, close, memory }} />
+        </SettingsDialog>
+      )}
       {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}
       {edit && <Editor key={edit.title} edit={edit} close={() => editor(undefined)} />}
       {links.feedback && (

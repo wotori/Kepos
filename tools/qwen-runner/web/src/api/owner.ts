@@ -70,6 +70,7 @@ export const themes = {
   green: 'Зелёная · классика',
   graphite: 'Графит',
   light: 'Светлая',
+  matrix: 'Матрица',
 }
 export type Theme = keyof typeof themes
 type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
