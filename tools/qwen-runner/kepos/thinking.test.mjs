@@ -10,6 +10,7 @@ function adapter(t) {
   const run = async ({
     llama = false,
     support = true,
+    requested = true,
     exhausted = false,
     tokens = 2048,
     messages = [],
@@ -58,7 +59,7 @@ function adapter(t) {
           power: { mode: 'standard' },
           report() {},
           context: (point) => context.push(point),
-          thinking: (chunk) => thinking.push(chunk),
+          thinking: requested ? (chunk) => thinking.push(chunk) : undefined,
         },
         schema,
       )
@@ -81,6 +82,20 @@ test('Ollama and llama.cpp keep public reasoning deltas separate even in a mixed
   assert.equal(llama.body.reasoning_format, 'deepseek')
   assert.deepEqual(llama.thinking, ollama.thinking)
   await assert.rejects(run({ exhausted: true }), /thinking_only/)
+})
+
+test('instant replies keep the full answer budget without requesting reasoning', async (t) => {
+  const run = adapter(t)
+  for (const tokens of [2048, 4096]) {
+    const ollama = await run({ requested: false, tokens })
+    assert.equal(ollama.body.think, false)
+    assert.equal(ollama.body.options.num_predict, tokens)
+    assert.deepEqual(ollama.thinking, [])
+    const llama = await run({ llama: true, requested: false, tokens })
+    assert.equal(llama.body.chat_template_kwargs.enable_thinking, false)
+    assert.equal(llama.body.max_tokens, tokens)
+    assert.deepEqual(llama.thinking, [])
+  }
 })
 
 test('unsupported models, short answers and structured generation never opt into thinking', async (t) => {

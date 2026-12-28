@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  agentSettings,
-  checkDurations,
-  defaultAgent,
-  maxRepairs,
-  minThinkingTokens,
-} from '../../../kepos/strategy-settings.mjs'
+import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../kepos/strategy-settings.mjs'
 import type { AgentSettings } from '../api/owner'
 import './agent-settings.css'
 
@@ -132,7 +126,7 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
       </div>
       <div>
         <label className="agent-option">
-          Размышления модели
+          Краткий план агента
           <input
             type="checkbox"
             checked={thinking}
@@ -140,9 +134,8 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
           />
         </label>
         <div className="agent-hint">
-          Режим «Чат» или «Агент» выбирается рядом с полем ввода. В чате с совместимой моделью при лимите от{' '}
-          {minThinkingTokens} токенов размышления расходуют часть лимита и могут замедлить ответ. Для файлов
-          всегда видны этапы работы.
+          При создании или изменении файла агент может показать план. Этапы работы видны всегда. Для обычного
+          чата выберите «Сразу» или «Обдумать» в меню модели.
         </div>
       </div>
       <div className="appearance-actions">

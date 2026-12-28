@@ -183,3 +183,51 @@
     display: none;
   }
 }
+.options-toggle .thinking-on {
+  color: var(--accent);
+  font-size: 12px;
+}
+.reasoning-option {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 14px;
+}
+.reasoning-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.reasoning-row > div {
+  display: flex;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 3px;
+}
+.reasoning-row button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--dim);
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  padding: 7px 10px;
+}
+.reasoning-row button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--hover);
+}
+.reasoning-row button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.reasoning-option small {
+  display: block;
+  font: inherit;
+  letter-spacing: normal;
+  line-height: 1.4;
+  margin-top: 6px;
+  font-size: 12px;
+}

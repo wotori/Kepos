@@ -2,8 +2,9 @@ import type { TaskRequest } from '../api/tasks'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
 import { markdownParts } from '../markdown/parser'
-import type { PowerMode } from './energy'
-import type { ReplyLength } from '../../../kepos/prompt.mjs'
+import { ceiling, type PowerMode } from './energy'
+import { replyLengths, type ReplyLength } from '../../../kepos/prompt.mjs'
+import { minThinkingTokens } from '../../../kepos/strategy-settings.mjs'
 import type {
   AgentSettings,
   Anchor,
@@ -48,6 +49,7 @@ export type ThreadState = {
   chat: Conversation
   draft: string
   power: PowerMode
+  chatThinking: boolean
   replyLength: ReplyLength
   notice: string
   file?: WorkingFile
@@ -94,7 +96,7 @@ type Job = {
 // Capture permissions separately from model/power options. The client can predict
 // a file dependency for display. Only the server can authorize an operation.
 function snapshotRequest(
-  local: Local,
+  local: Local & Pick<ThreadState, 'chatThinking'>,
   question: string,
   preferences: AgentSettings | undefined,
   predecessors: Job[],
@@ -102,7 +104,9 @@ function snapshotRequest(
   const { file } = local
   if (file && !file.managed) return { request: { file: { name: file.name, version: file.version } } }
   if (!preferences) return { request: {} }
-  const { strategy, maxRepairs, checkSeconds, thinking } = preferences
+  const { strategy, maxRepairs, checkSeconds } = preferences
+  // The agent's optional plan and the chat model's reasoning are independent.
+  const thinking = local.mode === 'chat' ? local.chatThinking : preferences.thinking
   const base = { protocol: turnProtocol, requestId: crypto.randomUUID(), thinking } as const
   if (local.mode === 'chat') return { request: { ...base, selection: { mode: 'chat' as const } } }
 
@@ -151,6 +155,15 @@ function missingFile(job: Job, file?: WorkingFile) {
   return !file?.managed || file.name !== target.name || file.version !== target.version
 }
 
+export function thinkingLimit(replyLength: ReplyLength, power: PowerMode) {
+  const cap = ceiling(power, false)
+  if (cap != null && cap < minThinkingTokens) return 'Лимит профиля питания — ' + cap + ' ток.'
+  const tokens = typeof replyLength === 'string' ? replyLengths[replyLength].tokens : replyLength.tokens
+  return tokens != null && tokens < minThinkingTokens
+    ? 'Для размышлений нужно от ' + minThinkingTokens + ' ток.'
+    : ''
+}
+
 // A per-tab store. API calls own data, React owns presentation, and a stream
 // publishes token updates separately from the history and composer snapshots.
 export class Threads {
@@ -161,6 +174,7 @@ export class Threads {
     draft: '',
     mode: 'chat',
     power: 'standard',
+    chatThinking: false,
     replyLength: 'auto',
     notice: '',
     busy: false,
@@ -217,8 +231,19 @@ export class Threads {
     for (const listener of this.listeners) listener()
   }
   notice = (notice: string) => this.update({ notice })
-  setPower = (power: PowerMode) => this.update({ power })
-  setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
+  // A larger budget never opts the user back in after a constrained request.
+  private changeBudget(replyLength: ReplyLength, power: PowerMode) {
+    this.update({
+      replyLength,
+      power,
+      chatThinking: this.state.chatThinking && !thinkingLimit(replyLength, power),
+    })
+  }
+  setPower = (power: PowerMode) => this.changeBudget(this.state.replyLength, power)
+  setReplyLength = (length: ReplyLength) => this.changeBudget(length, this.state.power)
+  setChatThinking = (enabled: boolean) => {
+    this.update({ chatThinking: enabled && !thinkingLimit(this.state.replyLength, this.state.power) })
+  }
   setMode = (mode: Mode) => {
     const { file } = this.state
     if (!this.agent || (file && !file.managed)) return

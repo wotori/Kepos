@@ -5,7 +5,11 @@ import { PowerSelector, type PowerControl } from './Energy'
 import { ReplyControl, type ReplyProps } from './ReplyControl'
 import './composer-options.css'
 
-export type ModelControl = { name: string; picker: ReactNode }
+export type ModelControl = {
+  name: string
+  picker: ReactNode
+  thinking?: { enabled: boolean; reason: string; change: (enabled: boolean) => void }
+}
 
 export function ComposerOptions({
   model,
@@ -20,7 +24,10 @@ export function ComposerOptions({
   const limit =
     typeof length === 'string' ? '' : ' · ' + Math.min(length.tokens, reply.tokenCeiling ?? Infinity)
   const mode = power && power.mode !== 'standard' ? profiles[power.mode].name : ''
-  const summary = [model.name, label + limit, mode].filter(Boolean).join(' · ')
+  const { thinking } = model
+  const summary = [model.name, label + limit, thinking && (thinking.enabled ? 'Обдумать' : 'Сразу'), mode]
+    .filter(Boolean)
+    .join(' · ')
   useEffect(() => {
     if (!open) return
     const dismiss = (event: Event) => {
@@ -59,6 +66,7 @@ export function ComposerOptions({
           {label}
           {limit}
         </span>
+        {thinking?.enabled && <span className="thinking-on">Обдумать</span>}
         {mode && <span className="mode-title">{mode}</span>}
         <svg
           width="14"
@@ -76,6 +84,33 @@ export function ComposerOptions({
       <div hidden={!open} id="generationOptions" role="group" aria-label="Модель и ответ">
         <div className="model-row">{model.picker}</div>
         <ReplyControl {...reply} />
+        {thinking && (
+          <div className="reasoning-option" role="group" aria-label="Размышления модели">
+            <div className="reasoning-row">
+              <span>Как ответить</span>
+              <div>
+                <button type="button" aria-pressed={!thinking.enabled} onClick={() => thinking.change(false)}>
+                  Сразу
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={thinking.enabled}
+                  disabled={!!thinking.reason}
+                  aria-describedby="reasoning-hint"
+                  onClick={() => thinking.change(true)}
+                >
+                  Обдумать
+                </button>
+              </div>
+            </div>
+            <small id="reasoning-hint">
+              {thinking.reason ||
+                (thinking.enabled
+                  ? 'Общий лимит на размышления и ответ.'
+                  : 'По умолчанию без размышлений.')}
+            </small>
+          </div>
+        )}
         {power && (
           <div className="power-row">
             <span>Энергия</span>

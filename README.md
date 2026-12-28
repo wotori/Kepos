@@ -110,9 +110,9 @@ Open **Задачи** in the header of the primary `make kepos` window. It uses 
 
 With **До успешной проверки**, a file draft cut off by the response budget can span up to four calls per attempt. A fresh worker on the selected model receives the request, an outline, recent complete lines and any original edit input. Kepos checks the assembled file. A missing complete line, a stalled continuation or an oversized task can still stop generation. Single attempts and ordinary chat replies keep their existing limits.
 
-Click **Thinking…** just above the timer to read a compatible local model’s separate reasoning stream. It becomes **Размышления модели** once the answer starts. The control appears only when the model provides text. **Настройки → Агент → Размышления модели** is enabled by default for ordinary local chats with a budget of at least 1,024 tokens. Reasoning shares that budget and can delay the answer. Switch it off for faster replies. Collapsing the panel only hides the text.
+Local chat starts in **Сразу** even for long answers. Open the model menu and choose **Обдумать** to request reasoning on a compatible model. Expand **Thinking…** above the timer to see the model’s separate reasoning stream. Reasoning shares the output budget with the answer. A budget below 1,024 tokens or reloading the tab resets the choice to **Сразу**. Raising the budget does not switch reasoning back on. Each queued message keeps its own selection.
 
-For file tasks, expand **Ход работы** to see the current step and a live count of generated characters per draft, including JSON formatting. When reasoning is enabled and the budget allows, the model can provide a short plan for creation and edits. Open the file itself to inspect the code.
+For file tasks, expand **Ход работы** to see the current step and a live count of generated characters per draft, including JSON formatting. When **Настройки → Агент → Краткий план агента** is enabled and the budget allows, the model can provide a short plan for creation and edits. Open the file itself to inspect the code.
 
 The tab retains the latest 64 sets of details across navigation until reload. Chat history, tree exports, future prompts and **Copy answer** use the answer alone.
 

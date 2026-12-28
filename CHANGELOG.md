@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.91.2 — 2026-12-28
+
+- Local chat starts in **Сразу**. Choose **Обдумать** next to the length slider to ask a compatible model to reason. Choosing a longer answer alone no longer turns reasoning on. Queued questions retain the selection made when submitted.
+- Show why reasoning is unavailable below 1,024 tokens or under a constrained power profile. Lowering the budget below this threshold resets chat to **Сразу**. File planning stays under the separate **Краткий план агента** setting.
+
 ## 0.91.1 — 2026-12-28
 
 - Android 1.3 completes Google sign-in in Kepos. The browser hands a one-time authorization code back to the app. Hub exchanges it only with the initiating phone’s PKCE verifier. The app opens the computer picker with its own session.

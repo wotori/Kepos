@@ -18,7 +18,7 @@ import { createRoot } from 'react-dom/client'
 import { defaultChatTokens } from '../../../kepos/prompt.mjs'
 import { ownerApi, type Theme, type Target } from '../api/owner'
 import { RequestError } from '../api/transport'
-import { Threads } from '../state/threads'
+import { Threads, thinkingLimit } from '../state/threads'
 import { Visuals } from '../markdown/Markdown'
 import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
 import { Modal } from '../components/Modal'
@@ -131,6 +131,7 @@ function Kepos({ credential }: { credential: string }) {
     projects,
     power,
     replyLength,
+    chatThinking,
     activity,
     notice,
     busy,
@@ -415,6 +416,14 @@ function Kepos({ credential }: { credential: string }) {
         </BookmarkContext.Provider>
         <Composer
           model={{
+            thinking:
+              canAct && mode === 'chat' && !manual && model
+                ? {
+                    enabled: chatThinking,
+                    reason: thinkingLimit(replyLength, power),
+                    change: threads.setChatThinking,
+                  }
+                : undefined,
             name:
               models.find((m) => m.id === hub.selection)?.name.replace(/^(?:Ollama|llama\.cpp) · /, '') ||
               'Выберите модель',
