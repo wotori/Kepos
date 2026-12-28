@@ -69,18 +69,23 @@ function preferred() {
   }
 }
 
-export function useGardenWind() {
+export function useWindClock(enabled: boolean) {
   const [wind] = useState(clock)
+  useLayoutEffect(() => {
+    if (enabled) return wind.start()
+  }, [enabled, wind])
+  return wind
+}
+
+export function useGardenWind(paused = false) {
   const [enabled, setEnabled] = useState(preferred)
+  const wind = useWindClock(enabled && !paused)
   useLayoutEffect(() => {
     const media = matchMedia(reduce)
     const update = () => setEnabled(preferred())
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [])
-  useLayoutEffect(() => {
-    if (enabled) return wind.start()
-  }, [enabled, wind])
   function toggle() {
     setEnabled(!enabled)
     try {

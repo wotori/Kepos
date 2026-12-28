@@ -287,6 +287,7 @@ function Kepos({ credential }: { credential: string }) {
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
       <History
+        visitTurn={links.visit}
         bookmark={
           <>
             <OpenBookmark visit={links.visit} disabled={working} />
@@ -636,7 +637,7 @@ function Kepos({ credential }: { credential: string }) {
           group={taskGroup}
           {...{ threads, model, queue, allowMultiple, close }}
           visit={(job) => {
-            threads.prepareTaskVisit(
+            threads.prepareVisit(
               job,
               job.execution?.mode === 'agent' && ['create', 'edit'].includes(job.execution.operation ?? '')
                 ? job.turn

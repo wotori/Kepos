@@ -144,6 +144,7 @@ const Garden = lazy(() => import('./Garden'))
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
     bookmark?: React.ReactNode
+    visitTurn: (target: Target & { turn: string }) => void
     threads: Threads
     chats: Summary[]
     hide: () => void
@@ -157,6 +158,7 @@ export const History = memo(function History({
   chats,
   threads,
   bookmark,
+  visitTurn,
   id,
   branch,
   hide,
@@ -251,11 +253,13 @@ export const History = memo(function History({
             current={{ id, branch }}
             busy={tree.busy}
             close={() => setGarden(false)}
-            visit={(target) => {
+            visit={(target, turn?: string) => {
               setGarden(false)
               choose('')
               search('')
-              tree.open(target)
+              if (!turn) return tree.open(target)
+              threads.prepareVisit(target)
+              visitTurn({ ...target, turn })
             }}
           />
         </Suspense>

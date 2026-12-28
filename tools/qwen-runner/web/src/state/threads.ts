@@ -346,12 +346,12 @@ export class Threads {
     if (draft) this.prefill(draft)
     return true
   }
-  prepareTaskVisit(target: Target, turn?: string) {
+  prepareVisit(target: Target, managedTurn?: string) {
     const { chat, draft, mode } = this.state
     if (!chat.id && draft) this.newDrafts.set(chat.project ?? '', { draft, mode })
-    if (!this.agent || !target.id || !turn || this.local(target)?.file) return
+    if (!this.agent || !target.id || !managedTurn || this.local(target)?.file) return
     // The host verifies the reference before restoring a managed file.
-    fileTurn(target, turn)
+    fileTurn(target, managedTurn)
   }
   async open(target: Target) {
     if (this.jobs.length && target.id !== this.state.chat.id) return

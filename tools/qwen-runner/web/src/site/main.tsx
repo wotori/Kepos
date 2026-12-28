@@ -143,6 +143,17 @@ function Site() {
       />
       <History
         threads={threads}
+        visitTurn={async ({ id, branch, turn }) => {
+          // Standalone Web has no owner URLs. Reveal the local turn after the new feed mounts.
+          const data = await open({ id, branch })
+          if (!data) return
+          if (!data.turns.some((t) => t.id === turn))
+            return threads.notice('Этого сообщения нет в выбранной ветке.')
+          const opened = threads.snapshot().revision
+          requestAnimationFrame(() => {
+            if (threads.snapshot().revision === opened) navigation.current?.goTo(turn)
+          })
+        }}
         {...{ chats, projects, open, busy: working, actions }}
         hide={() => show(false)}
         guest={false}

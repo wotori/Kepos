@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.101.0 — 2026-12-29
+
+- Web Kepos adds **Сад → Прогулка**, a full-window night landscape of the filtered conversations with optional browser fullscreen. Travel with arrows, the wheel, a swipe or the timeline. The existing 2D and 3D views remain available.
+- Focus a tree and hover or tap its glowing leaves to reveal questions and excerpts. Gold highlights mark saved insights. Open a leaf at its original question and branch. Reading the garden uses existing data and never calls a model.
+- Motion can be paused to show the text immediately. The walk respects reduced motion and keyboard navigation. Dense crowns split overlapping tap targets between adjacent leaves.
+
 ## 0.100.0 — 2026-12-29
 
 - Kepos CLI previews a conversation as a miniature branching diagram in the library. It uses only summary data already on the client. Long paths compress to fit the terminal.

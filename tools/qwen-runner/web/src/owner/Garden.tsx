@@ -1,7 +1,7 @@
 import { LibraryFilter, type Library } from './LibraryFilter'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { OwnerApi, Project, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
@@ -16,6 +16,8 @@ import type { orbit } from './treeCamera'
 import './garden.css'
 import { DirectionOverview, DirectionEditor, directionTitle } from './GardenDirections'
 
+const GardenWalk = lazy(() => import('./walk/GardenWalk'))
+
 type Props = {
   refresh: () => Promise<void>
   prune: Actions['prune']
@@ -26,7 +28,7 @@ type Props = {
   current: Target
   busy: boolean
   close: () => void
-  visit: (target: Target) => void
+  visit: (target: Target, turn?: string) => void
 }
 
 const Crown = memo(function Crown({
@@ -135,7 +137,8 @@ export default function Garden({
   close,
   visit,
 }: Props) {
-  const { wind, enabled, toggle } = useGardenWind()
+  const [walking, walk] = useState(false)
+  const { wind, enabled, toggle } = useGardenWind(walking)
   const viewport = useRef<HTMLDivElement>(null)
   const [size, resize] = useState({ width: 0, height: 0, aspect: 1 })
   const [preview, showPreview] = useState('')
@@ -340,6 +343,27 @@ export default function Garden({
           </button>
           <button aria-pressed={space} onClick={() => setSpace(true)}>
             3D · по дням
+          </button>
+          <button
+            type="button"
+            className="garden-walk-start"
+            disabled={!active}
+            aria-label="Прогулка"
+            title="Прогулка по саду на весь экран"
+            onClick={() => walk(true)}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              stroke="currentColor"
+              fill="none"
+              strokeWidth="1.3"
+              aria-hidden="true"
+            >
+              <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
+            </svg>
+            Прогулка
           </button>
         </div>
         {space ? (
@@ -556,6 +580,21 @@ export default function Garden({
             {branch === 'root' ? 'Открыть беседу' : 'Открыть ветку'} ↗
           </button>
         </div>
+      )}
+      {walking && active && (
+        <Suspense fallback={null}>
+          <GardenWalk
+            api={api}
+            initial={{ id: active.id, branch }}
+            plants={results}
+            reflected={reflected}
+            busy={busy}
+            current={current}
+            visit={visit}
+            breeze={enabled}
+            close={() => walk(false)}
+          />
+        </Suspense>
       )}
       {editing && (
         <DirectionEditor
