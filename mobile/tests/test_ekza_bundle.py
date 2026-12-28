@@ -21,8 +21,9 @@ class EkzaBundleTests(unittest.TestCase):
         (self.web / "public").mkdir()
         (self.web / "public/kepos.svg").write_bytes(b"logo")
         self.cache.mkdir()
-        self.digest = hashlib.sha256(b"picker").hexdigest()
-        (self.cache / self.digest).write_bytes(b"picker")
+        self.source = b"library\n// picker.mjs\noriginal"
+        self.digest = hashlib.sha256(self.source).hexdigest()
+        (self.cache / self.digest).write_bytes(self.source)
         self.build("one")
 
     def build(self, revision):
@@ -50,7 +51,23 @@ class EkzaBundleTests(unittest.TestCase):
         self.assertFalse((self.out / "assets/index-one.js").exists())
         self.assertEqual((self.out / "assets/voice-worklet.js").read_text(), "mic")
         self.assertEqual((self.out / "assets/TreeCanvas.js").read_text(), "tree")
-        self.assertEqual((self.out / "picker.js").read_text(), "picker")
+        self.assertEqual((self.out / "picker.js").read_bytes(), self.source)
+        picker, = (self.out / "assets").glob("picker-*.js")
+        relay, = (self.out / "assets").glob("relay-*.js")
+        session, = (self.out / "assets").glob("session-*.js")
+        self.assertIn(f'src="/assets/{picker.name}"', html)
+        self.assertIn(relay.name, picker.read_text())
+        self.assertIn(session.name, picker.read_text())
+        self.assertNotIn("original", relay.read_text())
+        self.assertIn("export { manager, guestChat, account, session }", relay.read_text())
+        self.assertIn("mobileConnection", session.read_text())
+
+    def test_pinned_input_must_have_one_known_entry_point(self):
+        for changed in (b"other", self.source * 2):
+            self.digest = hashlib.sha256(changed).hexdigest()
+            (self.cache / self.digest).write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, "picker entry"):
+                self.package()
 
     def test_fails_closed_for_missing_entry_unknown_file_or_changed_picker(self):
         (self.assets / "index-one.js").unlink()

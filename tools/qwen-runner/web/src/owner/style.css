@@ -1551,3 +1551,48 @@ button.prune:hover:not(:disabled) {
     gap: 10px;
   }
 }
+
+#selection .selection-handle {
+  display: none;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  #selection {
+    --dock-top: env(safe-area-inset-top, 0px);
+    --dock-bottom: env(safe-area-inset-bottom, 0px);
+    --dock-left: env(safe-area-inset-left, 0px);
+    --dock-right: env(safe-area-inset-right, 0px);
+    max-width: calc(100vw - 12px - var(--dock-left) - var(--dock-right));
+    border-radius: 16px;
+    align-items: center;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  #selection .selection-handle {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    min-height: 40px;
+    padding: 0;
+    color: var(--dim);
+    cursor: move;
+    flex-shrink: 0;
+    touch-action: none;
+  }
+  #selection button {
+    min-height: 40px;
+    font-size: clamp(13px, 3.8vw, 15px);
+  }
+  #selection .marker-palette {
+    min-width: 0;
+  }
+}
+@media (max-width: 359px) {
+  #selection .marker-swatches {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #selection .marker-actions button {
+    white-space: normal;
+    padding-inline: 3px;
+  }
+}

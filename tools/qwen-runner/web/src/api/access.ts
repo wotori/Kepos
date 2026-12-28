@@ -12,6 +12,7 @@ export function ownerCredentials(): RequestCredentials {
 declare global {
   interface Window {
     ekzaKepos?: {
+      resumeKey?: string
       request(path: string, data: object, signal?: AbortSignal): Promise<Response>
       leave(): void
     }

@@ -4,6 +4,7 @@ kepos-mobile: kepos-android kepos-ios
 
 kepos-mobile-test:
 	@python3 -m unittest discover -s mobile/tests
+	@node --test mobile/tests/ekza-session.test.mjs
 
 .PHONY: kepos-android-quick kepos-android-quick-install
 .PHONY: kepos-android-ekza kepos-android-ekza-install

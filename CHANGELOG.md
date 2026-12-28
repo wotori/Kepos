@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.96.0 — 2026-12-28
+
+- Android Ekza 1.6 and the mobile Ekza site reconnect to the same personal computer after a background disconnect. A fresh launch checks Hub access before returning to the last branch, reading mode and message offset. Explicit links and the computer picker remain available. Interrupted sends are never replayed automatically.
+- On phones, reading mode hides the composer while retaining the current draft in the running page. Move the selection toolbar with its four-arrow grip. The position follows the available screen space and can be reset with a double tap.
+
 ## 0.95.0 — 2026-12-28
 
 - Attach one image, PDF or UTF-8 document to a regular owner chat with Ollama. Preview or remove it before sending, paste a screenshot, or choose up to three consecutive PDF pages. Vision models receive page images, including scans. PDF rendering requires Poppler on the computer running Kepos.

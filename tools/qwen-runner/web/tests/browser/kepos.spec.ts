@@ -4563,3 +4563,143 @@ test('compare answers from the same head, return with a draft and switch to thin
   expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   expect(app.calls).toHaveLength(3)
 })
+
+test('mobile reading keeps a draft and touch selection docks away from the quote, moves and resets', async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 390, height: 812 })
+  const id = app.seed(4)
+  const target = new URL(app.url)
+  target.searchParams.set('chat', id)
+  await enter(page, target.href)
+  const text = 'Останется в чате'
+  await page.locator('#input').fill(text)
+  const answer = 'article.answer[data-index="2"]'
+  await page.locator(answer).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  const initial = await page.locator('#feed').evaluate((el) => el.clientHeight)
+  await page.click('#focusMode')
+  await expect(page.locator('#input')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'К чату', exact: true })).toBeVisible()
+  expect(await page.locator('#feed').evaluate((el) => el.clientHeight)).toBeGreaterThan(initial + 60)
+  await expect(page.locator(answer)).toBeInViewport()
+  const quote = answer + ' strong:first-of-type'
+  await page
+    .locator(quote)
+    .last()
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await select(page, quote)
+  const toolbar = page.locator('#selection')
+  const grip = page.locator('.selection-handle')
+  const bounds = async () => (await toolbar.boundingBox())!
+  const start = await bounds()
+  expect(start.y).toBeGreaterThan(700)
+  const h = (await grip.boundingBox())!
+  await page.mouse.move(h.x + 15, h.y + 16)
+  await page.mouse.down()
+  // Native selection handles can publish new bounds between two drag events.
+  await page.evaluate(() => document.dispatchEvent(new Event('selectionchange')))
+  await page.mouse.move(h.x + 22, h.y - 304, { steps: 8 })
+  await page.mouse.up()
+  const moved = await bounds()
+  expect(moved.y).toBeCloseTo(start.y - 320, 0)
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('пример')
+  await page.click('.pick-marker')
+  await expect(page.locator('.marker-palette')).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 610 })
+  await expect.poll(async () => (await bounds()).y).toBeLessThan(400)
+  const within = await bounds()
+  expect(within.x).toBeGreaterThanOrEqual(0)
+  expect(within.x + within.width).toBeLessThanOrEqual(320)
+  expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 390, height: 812 })
+  await page.evaluate(() => getSelection()?.removeAllRanges())
+  await page.click('#focusMode')
+  await expect(page.locator('#input')).toHaveValue(text)
+  await page.reload()
+  await page
+    .locator(quote)
+    .last()
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await select(page, quote)
+  await expect.poll(async () => (await bounds()).y).toBeCloseTo(moved.y, 0)
+  await grip.dblclick()
+  await expect.poll(async () => (await bounds()).y).toBeCloseTo(start.y, 0)
+  await page.click('#remember')
+  await expect(toolbar).toBeHidden()
+  await expect(page.locator('#count')).toHaveText('2')
+})
+
+test('mobile owner resumes a paged branch at the same line and explicit links take priority', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(45)
+  const chat = app.read(id)
+  const branch = randomUUID()
+  chat.branches.push({
+    id: branch,
+    parent: 'root',
+    at: 't40',
+    title: 'Тема',
+    quote: 'Разберём',
+    side: 'answer',
+    start: 0,
+  })
+  chat.turns.push({
+    id: 'extra',
+    branch,
+    question: 'Сохранённый вопрос',
+    answer: 'Ответ в ветке',
+    model: 'llama',
+  })
+  app.save(chat)
+  await page.setViewportSize({ width: 390, height: 812 })
+  const url = new URL(app.url)
+  // Adapt the isolated local fixture to the authenticated owner transport.
+  await page.route(url.origin + '/**', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue()
+    const response = await route.fetch()
+    const html = (await response.text()).replace('<html ', '<html data-ekza="true" data-remote="true" ')
+    await route.fulfill({ response, body: html })
+  })
+  await page.addInitScript((session) => {
+    window.ekzaKepos = {
+      resumeKey: 'isolated-host',
+      leave() {},
+      request(path, data, signal) {
+        return fetch(path, {
+          method: 'POST',
+          headers: { 'X-Session': session, 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+          signal,
+        })
+      },
+    }
+  }, url.hash.slice(1))
+  const path = '/?chat=' + id + '&branch=' + branch
+  await page.goto(url.origin + path)
+  await page.click('#earlier')
+  await page.click('#focusMode')
+  const answer = page.locator('article.answer[data-index="3"]')
+  await answer.evaluate((el) => {
+    el.scrollIntoView({ block: 'start' })
+    document.querySelector('#feed')!.scrollTop += 230
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const before = await answer.evaluate((el) => el.getBoundingClientRect().top)
+  const cursor = await page.evaluate(() => localStorage.getItem('kepos.ekza.cursor.v1.isolated-host'))
+  expect(cursor).toContain(branch)
+  expect(cursor).not.toContain('Сохранённый вопрос')
+  expect(cursor).not.toContain(url.hash.slice(1))
+  await page.goto(url.origin)
+  await expect(page).toHaveURL(url.origin + path)
+  await expect(page.locator('#focusMode')).toHaveAttribute('aria-pressed', 'true')
+  await expect(answer).toBeInViewport()
+  await expect
+    .poll(async () => await answer.evaluate((el) => el.getBoundingClientRect().top))
+    .toBeCloseTo(before, 0)
+  await page.goto(url.origin + '/?chat=' + id + '&branch=root&turn=t2&side=answer')
+  await expect(page.locator('article.answer[data-index="2"]')).toBeInViewport()
+  await expect(page.locator('#input')).toBeVisible()
+})

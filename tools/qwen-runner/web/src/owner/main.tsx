@@ -24,6 +24,7 @@ import { Visuals } from '../markdown/Markdown'
 import { BookmarkContext, CopyLink, OpenBookmark, useBookmarks } from './Bookmarks'
 import { Modal } from '../components/Modal'
 import { BranchBar } from '../owner/BranchBar'
+import { restoreCursor, useMobileResume } from './mobileResume'
 import { ReadingControls } from '../owner/ReadingControls'
 import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
@@ -56,7 +57,13 @@ const privateGpu = document.documentElement.dataset.privateGpu === 'true'
 const remote = document.documentElement.dataset.remote === 'true'
 const launch = !remote && /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
 if (launch) sessionStorage.setItem('token', launch)
-history.replaceState(null, '', location.search.startsWith('?chat=') ? '/' + location.search : '/')
+const resumeKey = ekzaTransport()?.resumeKey
+const cursor = restoreCursor(resumeKey)
+history.replaceState(
+  null,
+  '',
+  location.search.startsWith('?chat=') ? '/' + location.search : (cursor?.path ?? '/'),
+)
 const mobile = matchMedia('(max-width:920px)')
 
 function useAppearance(threads: Threads) {
@@ -251,6 +258,7 @@ function Kepos({ credential }: { credential: string }) {
     restore(preference.model)
   }, [preference, revision, models, restore])
   const links = useBookmarks(threads, chat, open, navigation)
+  const resumeReading = useMobileResume(resumeKey, cursor, chat, revision, navigation)
   const close = () => setPanel(undefined)
   const hide = useCallback(() => show(false), [show])
   const invite = useCallback(() => setPanel('sharing'), [])
@@ -383,7 +391,11 @@ function Kepos({ credential }: { credential: string }) {
           <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
             Заметки <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
-          <ReadingControls openTree={chat.id && !busy ? () => setPanel('tree') : undefined} />
+          <ReadingControls
+            resume={resumeReading}
+            stop={busy ? threads.stop : undefined}
+            openTree={chat.id && !busy ? () => setPanel('tree') : undefined}
+          />
           <button
             id="openTemporary"
             className="icon"

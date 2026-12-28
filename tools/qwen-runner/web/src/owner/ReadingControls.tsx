@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { shortcut, useShortcut } from './shortcuts'
 import './reading.css'
 
@@ -23,9 +23,31 @@ function changeLayout(focused: boolean) {
     feed.scrollTop += anchor.getBoundingClientRect().top - feed.getBoundingClientRect().top - offset
 }
 
-export function ReadingControls({ openTree }: { openTree?: () => void }) {
+const mobile = matchMedia('(max-width: 640px), (pointer: coarse)')
+function subscribe(update: () => void) {
+  mobile.addEventListener('change', update)
+  return () => mobile.removeEventListener('change', update)
+}
+
+export function ReadingControls({
+  openTree,
+  resume,
+  stop,
+}: {
+  openTree?: () => void
+  resume?: boolean
+  stop?: () => void
+}) {
+  const phone = useSyncExternalStore(subscribe, () => mobile.matches)
   const [focused, setFocused] = useState(false)
+  useLayoutEffect(() => {
+    if (resume) {
+      changeLayout(true)
+      setFocused(true)
+    }
+  }, [resume])
   function toggle() {
+    if (!focused && phone) document.getElementById('input')?.blur()
     changeLayout(!focused)
     setFocused(!focused)
   }
@@ -38,9 +60,10 @@ export function ReadingControls({ openTree }: { openTree?: () => void }) {
   useShortcut('F', toggle)
   useShortcut('Escape', focused ? toggle : undefined)
   useShortcut('T', openTree)
-  const label = focused ? 'Выйти из фокуса' : 'Фокус'
+  const label = phone ? (focused ? 'К чату' : 'Режим чтения') : focused ? 'Выйти из фокуса' : 'Фокус'
   return (
     <div className="reading-tools">
+      {phone && focused && stop && <button onClick={stop}>Стоп</button>}
       {focused && openTree && (
         <button
           onClick={openTree}

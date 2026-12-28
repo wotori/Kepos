@@ -51,10 +51,27 @@ def package(web, cache, output, site=False):
         if len(paths) != 1 or paths[0] not in files:
             raise ValueError(f"Missing or ambiguous Kepos entry: {ext}")
         template = template.replace(token, "/" + paths[0])
-    files["index.html"] = template.encode("utf-8")
     cache.mkdir(parents=True, exist_ok=True)
     for name, digest in PINS.items():
         files[name] = pinned_file(name, digest, cache)
+
+    # Expose only the pinned relay library. The final picker entry is owned
+    # here, so both WebView and the website get the same resume behavior.
+    def module(name, source):
+        digest = hashlib.sha256(source).hexdigest()[:16]
+        path = f"assets/{name}-{digest}.js"
+        files[path] = source
+        return "/" + path
+
+    parts = files["picker.js"].split(b"// picker.mjs\n")
+    if len(parts) != 2:
+        raise ValueError("Unexpected Ekza picker entry")
+    runtime = module("relay", parts[0] + b"\nexport { manager, guestChat, account, session };\n")
+    session = module("session", (MOBILE / "ekza-session.mjs").read_bytes())
+    picker = (MOBILE / "ekza-picker.js").read_text(encoding="utf-8")
+    picker = picker.replace("@RUNTIME@", runtime).replace("@SESSION@", session)
+    entry = module("picker", picker.encode("utf-8"))
+    files["index.html"] = template.replace("@PICKER@", entry).encode("utf-8")
 
     if site:
         # Keep the existing public host download on the website, outside Android.

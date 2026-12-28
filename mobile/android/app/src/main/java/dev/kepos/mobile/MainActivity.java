@@ -49,6 +49,8 @@ public final class MainActivity extends Activity {
     private EditText link;
     private boolean quick;
     private boolean ekza;
+    private boolean background;
+    private boolean resumeRenderer;
     private GoogleSignIn google;
     private VoicePermission microphone;
     private DeviceDictation dictation;
@@ -328,7 +330,12 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                if (view == page) failed();
+                if (view == page) {
+                    // Android may reclaim a background renderer. Recover only
+                    // an OS eviction, never loop on an actual renderer crash.
+                    resumeRenderer = ekza && background && !detail.didCrash();
+                    failed();
+                }
                 return true;
             }
         });
@@ -378,10 +385,20 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        background = false;
+        if (resumeRenderer) {
+            resumeRenderer = false;
+            if (page == null) connect();
+        }
         if (microphone != null) microphone.visible(true);
     }
 
     @Override protected void onStop() {
+        background = true;
+        if (ekza) {
+            CookieManager cookies = CookieManager.getInstance();
+            resolver.execute(cookies::flush);
+        }
         if (microphone != null) microphone.visible(false);
         if (dictation != null) dictation.cancel();
         super.onStop();

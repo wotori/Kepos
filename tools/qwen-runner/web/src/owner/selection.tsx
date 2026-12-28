@@ -3,6 +3,7 @@ import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mj
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Anchor, Note } from '../api/owner'
 import type { Actions } from './Editor'
+import { SelectionHandle } from './SelectionHandle'
 import './insight-controls.css'
 
 export function InsightToggle({
@@ -129,15 +130,6 @@ export function SelectionMenu({
   const [selection, set] = useState<ReturnType<typeof readSelection>>()
   const menu = useRef<HTMLDivElement>(null)
   const thought = selection && thoughtAt(notes, selection.anchor)
-  useLayoutEffect(() => {
-    if (!selection || !menu.current) return
-    const { rect } = selection
-    const { width, height } = menu.current.getBoundingClientRect()
-    const left = rect.left + (rect.width - width) / 2
-    const top = rect.top > height + 11 ? rect.top - height - 6 : rect.bottom + 6
-    menu.current.style.left = Math.max(5, Math.min(innerWidth - width - 5, left)) + 'px'
-    menu.current.style.top = Math.max(5, Math.min(innerHeight - height - 5, top)) + 'px'
-  }, [selection, thought])
   useEffect(() => {
     const feedHost = feed.current!
     function click(event: MouseEvent) {
@@ -241,6 +233,7 @@ export function SelectionMenu({
   }
   return (
     <div id="selection" ref={menu} onMouseDown={(event) => event.preventDefault()}>
+      <SelectionHandle rect={selection.rect} />
       {selection.palette ? (
         <div className="marker-palette">
           <div className="marker-swatches">
