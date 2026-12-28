@@ -299,6 +299,9 @@ public final class MainActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                if (ekza && VoicePermission.chat(uri)) {
+                    return KeposAssets.open(getAssets(), request.getMethod(), uri.getEncodedPath());
+                }
                 if (trusted(uri)) return null;
                 if (ekza && !request.isForMainFrame() && "https".equals(uri.getScheme())
                         && "hub.ekza.io".equals(uri.getEncodedAuthority())

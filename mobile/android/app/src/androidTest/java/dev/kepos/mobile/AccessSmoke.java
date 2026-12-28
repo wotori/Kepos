@@ -94,6 +94,15 @@ public final class AccessSmoke extends Instrumentation {
                     && !VoicePermission.allowed(origin, other, audio);
         }
         result.putBoolean("restrictedMicrophone", safe);
+        android.content.res.AssetManager assets = getTargetContext().getAssets();
+        boolean bundled = KeposAssets.open(assets, "GET", "/").getStatusCode() == 200
+                && KeposAssets.open(assets, "GET", "/picker.js").getStatusCode() == 200
+                && KeposAssets.open(assets, "POST", "/").getStatusCode() == 404;
+        for (String invalid : new String[]{"/assets/missing.js", "/assets/../picker.js",
+                "/assets/%2e%2e%2fpicker.js", "/api", "/other.html"}) {
+            bundled &= KeposAssets.open(assets, "GET", invalid).getStatusCode() == 404;
+        }
+        result.putBoolean("bundledInterface", bundled);
         AtomicBoolean ready = new AtomicBoolean();
         for (int i = 0; i < 100 && !ready.get(); i++) {
             SystemClock.sleep(250);
@@ -108,7 +117,7 @@ public final class AccessSmoke extends Instrumentation {
             });
         }
         result.putBoolean("reachedEkzaWithAudio", ready.get());
-        finish(ready.get() && safe && google ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        finish(ready.get() && safe && google && bundled ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
 
     // Test the same intent syntax Chrome uses, including process recreation,

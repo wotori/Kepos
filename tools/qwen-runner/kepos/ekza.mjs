@@ -20,7 +20,7 @@ export function ekzaServer(dir,gpu,access){
   }}
   const generate=(model,messages,signal,onText,maxTokens,meter)=>{
     if(model!==id)throw Error('not_installed')
-    const run=()=>gpu.generate(messages,{signal,onText,maxTokens,threads:meter?.power.threads})
+    const run=()=>gpu.generate(messages,{signal,onText,maxTokens,threads:meter?.power.threads,think:!!meter?.thinking})
     if(!meter)return run()
     return measured(meter.power,meter.report,async()=>(await run())?.tokens)
   }

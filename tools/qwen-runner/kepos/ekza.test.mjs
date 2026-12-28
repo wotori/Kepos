@@ -12,11 +12,14 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   const resume=Promise.withResolvers()
   const gpu={
     model:'local',check:async()=>{},loaded:async()=>null,
-    async generate(messages,{onText,signal,maxTokens,threads}){
+    async generate(messages,{onText,signal,maxTokens,threads,think}){
       calls++
+      assert.equal(think,calls===3)
       assert.equal(messages.at(-1).content,'hello')
-      assert.equal(maxTokens,64)
-      assert.ok(threads>0&&threads<=2)
+      if(!think){
+        assert.equal(maxTokens,64)
+        assert.ok(threads>0&&threads<=2)
+      }
       signal.throwIfAborted()
       onText('первый ')
       await resume.promise
@@ -75,4 +78,7 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   assert.match(output,/"tokens":3/)
   assert.equal((await (await post('/sessions')).json()).chats.length,1)
   assert.equal(calls,2)
+  const thinking=await post('/send',{...request,power:'standard',replyThinking:true})
+  assert.match(await thinking.text(),/world/)
+  assert.equal(calls,3)
 })

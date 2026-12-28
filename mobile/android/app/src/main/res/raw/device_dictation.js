@@ -37,7 +37,8 @@
       return
     }
     if (button.disabled !== input.disabled) button.disabled = input.disabled
-    if (button.parentNode !== box) box.append(button)
+    const bar = box.querySelector('#bar') || box
+    if (button.parentNode !== bar) bar.insertBefore(button, bar.querySelector(':scope > #send'))
   }
   new MutationObserver(update).observe(document.body, {
     subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'],

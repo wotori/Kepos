@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.94.0 — 2026-12-28
+
+- Android Ekza 1.4 now packages the current checkout’s React chat, composer, trees and voice worklet. The native shell renders these files with WebView under the existing HTTPS origin. A new APK updates the interface. Sign-in, history and inference still require the network and an online personal computer.
+- Keep Android’s on-device dictation button inside the compact composer and hide it when the host supplies Whisper. The personal relay adapter accepts bounded audio from the owner, supports cancellation and detects Homebrew Whisper under macOS launch agents. Compatible Ekza hosts now receive the selected reasoning mode.
+
 ## 0.93.0 — 2026-12-28
 
 - Compare two answers from the same chat history. On the last saved answer, open **Ветка** and tick **Сравнить ответы**. Kepos sends one question in a new branch without injecting a quote and keeps the question as an unsent draft in the original branch for this tab. Choose a different model or reasoning mode before sending the second request. The comparison opens both replies side by side or stacked on narrow screens.

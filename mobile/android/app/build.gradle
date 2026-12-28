@@ -9,8 +9,8 @@ android {
         applicationId 'dev.kepos.mobile'
         minSdk 30
         targetSdk 36
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
         testInstrumentationRunner 'dev.kepos.mobile.AccessSmoke'
     }
     // Keep the local installation identity for upgrades. Personal builds
@@ -22,4 +22,21 @@ android {
             debuggable false
         }
     }
+}
+
+// configure.py selects the connection mode before Gradle starts. Do not
+// package an old Ekza build when switching back to Tailscale or Quick.
+def server = file('src/main/res/values/server.xml')
+if (server.exists() && server.text.contains('name="kepos_ekza">true<')) {
+    def bundle = tasks.register('bundleKepos', Exec) {
+        workingDir rootProject.file('../..')
+        commandLine 'python3', 'mobile/ekza_bundle.py'
+    }
+    def packaged = tasks.register('packageKepos', Sync) {
+        dependsOn bundle
+        from rootProject.file('../../build/ekza/public')
+        into layout.buildDirectory.dir('generated/keposAssets/kepos')
+    }
+    android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/keposAssets'))
+    tasks.named('preBuild').configure { dependsOn packaged }
 }

@@ -36,6 +36,8 @@ export function localVoice() {
   const model = process.env.KEPOS_WHISPER_MODEL || join(homedir(), '.cache', 'whisper', 'ggml-base.bin')
   const cli = (process.env.PATH || '')
     .split(delimiter)
+    // User launch agents on macOS typically start without Homebrew on PATH.
+    .concat(process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [])
     .filter((dir) => dir.startsWith('/'))
     .map((dir) => join(dir, 'whisper-cli'))
     .find(executable)
@@ -67,5 +69,23 @@ export function localVoice() {
         busy = false
       }
     },
+  }
+}
+
+// Called by the authenticated personal host only. The relay transports JSON
+// strings and expects a flat result. The ordinary remote HTTP server stays closed.
+export function relayVoice(voice = localVoice()) {
+  if (!voice.available) return
+  return async (payload, signal) => {
+    if (typeof payload !== 'string') return { status: 400 }
+    if (payload.length > voiceLimit) return { status: 413 }
+    let input
+    try {
+      input = JSON.parse(payload)
+    } catch {
+      return { status: 400 }
+    }
+    const { status, body } = await voice.recognize(input?.pcm, signal)
+    return status === 200 ? { status, text: body.text } : { status }
   }
 }

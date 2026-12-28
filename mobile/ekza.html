@@ -1,0 +1,37 @@
+<!doctype html>
+<html
+  lang="ru"
+  data-theme="oled"
+  data-remote="true"
+  data-private-gpu="true"
+  data-ekza="true"
+  data-entry="@ENTRY@"
+>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Kepos · Ekza</title>
+    <link rel="icon" href="/kepos.svg" />
+    <link rel="stylesheet" href="/picker.css?v=2" />
+    <link rel="stylesheet" href="@STYLE@" />
+    <script src="/katex.js" defer></script>
+    <script type="module" src="/picker.js?v=2"></script>
+  </head>
+  <body>
+    <div id="picker">
+      <nav>
+        <a href="https://www.ekza.io">EKZA</a><a href="https://www.ekza.io/login" id="identity">Аккаунт ↗</a>
+      </nav>
+      <section>
+        <img src="/kepos.svg" width="56" alt="" />
+        <h1>Kepos</h1>
+        <p>
+          Личная библиотека остаётся на вашем компьютере. Друзьям и сообществу доступен только временный чат.
+        </p>
+        <h2 role="status" id="status">Проверяем вход…</h2>
+        <div id="devices"></div>
+      </section>
+    </div>
+    <div hidden id="root"></div>
+  </body>
+</html>

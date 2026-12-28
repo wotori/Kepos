@@ -7,7 +7,7 @@ const script = readFileSync(
 )
 
 test('phone dictation fills one unchanged Ekza draft and gives way to host Whisper', async ({ page }) => {
-  const fixture = '<form><div id="box"><textarea id="input"></textarea></div></form>'
+  const fixture = '<form><div id="box"><textarea id="input"></textarea><div id="bar"><button id="send"></button></div></div></form>'
   await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: fixture }))
   const button = page.locator('.phone-mic')
   const field = page.locator('#input')
@@ -19,6 +19,7 @@ test('phone dictation fills one unchanged Ekza draft and gives way to host Whisp
   await page.addScriptTag({ content: script })
   await page.addScriptTag({ content: script })
   await expect(button).toHaveCount(1)
+  await expect(page.locator('#bar .phone-mic + #send')).toHaveCount(1)
   await field.fill('Привет.')
   await button.evaluate((element) => (element as HTMLButtonElement).click())
   expect(await result()).toBe(false)
