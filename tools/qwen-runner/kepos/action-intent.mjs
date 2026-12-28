@@ -1,4 +1,5 @@
 import { programFile, supported } from './file-request.mjs'
+import { pythonTraceback } from './python-traceback.mjs'
 
 // Only the current user's request can grant an operation and a destination.
 // A model may decline or narrow these permissions, never expand them.
@@ -67,12 +68,8 @@ function target(text) {
   return name
 }
 
-/**
- * An empty name means only the already-authorized file may be used.
- * @param {string} question
- */
-export function actionIntent(question) {
-  if (typeof question !== 'string' || question.length > 8000 || /\x00|\x60{3}|&&|\|/.test(question)) return
+function directRequest(question) {
+  if (/\x60{3}|&&|\|/.test(question)) return
   const input = question.trim().replace(/\s+/g, ' ')
   const prefix = input.match(courtesy)?.[0] ?? ''
   let request = input
@@ -121,4 +118,27 @@ export function actionIntent(question) {
       return
   }
   return { name, explicit: !!supplied, operation, run }
+}
+
+/**
+ * An empty name means only the already-authorized file may be used.
+ * A diagnostic can narrow an edit to one script. It cannot grant a create,
+ * recover an earlier failed creation, or authorize a standalone launch.
+ * @param {string} question
+ */
+export function actionIntent(question) {
+  if (typeof question !== 'string' || question.length > 8000 || question.includes('\0')) return
+  if (!question.includes('Traceback (most recent call last):')) return directRequest(question)
+  const trace = pythonTraceback(question)
+  if (!trace || target(trace.name) !== trace.name) return
+  // In a follow-up with an actual failure, colloquial feature requests such
+  // as «и я бы добавил» (also a mistyped initial) are requests for a change.
+  const instruction = trace.instruction
+    .replace(/^(?:и|а)\s+(?:(?:ещ[её]|также)\s+)?/iu, '')
+    .replace(/^я бы [дж]обавила?(?=[\s,])/iu, 'Добавь')
+    .replace(/^я (?:бы хотела?|хотела? бы),? чтобы /iu, 'Сделай так, чтобы ')
+    .replace(/^(исправь|поправь|почини|fix)[.!?]*$/iu, '$1 ошибку')
+  const intent = directRequest(instruction)
+  if (intent?.operation !== 'edit' || (intent.name && intent.name !== trace.name)) return
+  return { ...intent, name: trace.name, explicit: true, traceback: trace.diagnostic, instruction }
 }

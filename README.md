@@ -78,9 +78,11 @@ In **Agent**, ask “Write a Python countdown program” or “Create a timer in
 
 - With no path, look in `conversations/files/<chat>/<branch>/`. Click the name above the composer and choose **Показать папку**. A new program gets a free name such as `main.py` or `main-2.py`.
 - A path in your message can create a new file under your home directory. Specify an existing, non-hidden folder without symlinks. Library and AppData are excluded. Existing names are never replaced on creation.
-- Try “Add a pause button”, “Run it” or “Покажи файлы этой ветки”. Automatic edits and launch checks apply only to unchanged files made by the agent in this branch during this server session. **×** disconnects the current file. One UTF-8 file up to 16,384 characters per operation. Files survive chat deletion and stay out of tree exports.
+- Try “Add a pause button”, “Run it” or “Покажи файлы этой ветки”. Automatic edits and launch checks apply only to unchanged files made by the agent or explicitly connected for repair in this branch during this server session. **×** disconnects the current file. One UTF-8 file up to 16,384 characters per operation. Files survive chat deletion and stay out of tree exports.
 
 For example, ask “Write a Python terminal Snake game in ~/snake-hi.py” and then “Add a pause key on P”. Click **Копировать** next to **Запуск в терминале** to copy `python3 ~/snake-hi.py`. Review the file before running it in your own terminal. A manual launch uses your account's permissions. Python and JavaScript commands use the actual saved location, including any new suffix.
+
+To report a crash in Agent mode, paste a single Python traceback and add a separate line such as “Fix this and add a pause key”. The agent receives the exception, relevant frames and request together. A log alone grants no edit. For a home script after a restart, select **Подключить файл** on the latest unresolved reply and choose the exact file on the host. Review the restored draft and send it. This grants read, edit and isolated check access to the selected file for this branch and server session. Linux needs Zenity for this dialog.
 
 If a new file fails validation, immediately ask “Try again” or describe the change in the same branch. A retry still requires a free filename. After a server restart, click **Вернуть запрос в поле ввода** under the failure to review and resend the original request. The button never submits automatically.
 

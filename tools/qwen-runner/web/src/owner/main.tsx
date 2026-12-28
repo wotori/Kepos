@@ -134,6 +134,7 @@ function Kepos({ credential }: { credential: string }) {
     activity,
     notice,
     busy,
+    uncertain,
     draft,
     file,
     mode,
@@ -181,7 +182,16 @@ function Kepos({ credential }: { credential: string }) {
     },
     [threads],
   )
-  const actions = useActions(threads, editor, notebook, model, allowMultiple, canAct ? transfer : undefined)
+  const last = chat.turns.at(-1)
+  const actions = useActions(
+    threads,
+    editor,
+    notebook,
+    model,
+    allowMultiple,
+    canAct ? transfer : undefined,
+    !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
+  )
   function sendMessage() {
     void threads.send({ model, allowMultiple })
   }

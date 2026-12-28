@@ -1,5 +1,5 @@
 // The manual editor and the local action harness share these versioned files.
-// An action can create a new file or update a file it created in this branch.
+// An action can update a file it created or the owner picked for this branch.
 // Paths come from the current user request, never from generated output.
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -24,6 +24,8 @@ import { spawn } from 'node:child_process'
 import { Script } from 'node:vm'
 import { homedir } from 'node:os'
 import { supported } from './file-request.mjs'
+import { actionIntent } from './action-intent.mjs'
+import { chooseProgram } from './choose-program.mjs'
 
 export const maxFileChars = 16384
 const missing = 'Файл больше не найден. Выберите его заново.'
@@ -134,8 +136,8 @@ function save(folder, { name, source, version, confirm }, identity) {
   }
 }
 
-export function workspace(dir, chats, home = homedir()) {
-  // A home file is available only to the branch that created it, for this
+export function workspace(dir, chats, home = homedir(), choose = chooseProgram) {
+  // A home file is available only to the branch granted access, for this
   // server lifetime. Never list the home directory or follow linked folders.
   const created = new Map()
   const managed = new Map()
@@ -183,6 +185,9 @@ export function workspace(dir, chats, home = homedir()) {
     }
   }
   const homeName = (name) => typeof name === 'string' && (name.startsWith('~/') || name.startsWith('/'))
+  // Only fold the current account's exact home prefix. A common basename
+  // or another user's absolute path does not identify a selected file.
+  const homeAlias = (name) => (name.startsWith(home + '/') ? '~' + name.slice(home.length) : name)
   function homeTarget(target, name, fresh) {
     const local = name.startsWith('~/')
       ? name.slice(2)
@@ -226,6 +231,92 @@ export function workspace(dir, chats, home = homedir()) {
       if (stat && (!stat.isDirectory() || realpathSync(current) !== current)) throw new FileError(unsafe)
     }
     return current
+  }
+  // The host derives a single candidate from a local failed agent turn. Neither
+  // a pasted traceback nor a client-supplied filename grants access by itself.
+  function programTarget({ id, branch, turn }) {
+    folder({ id, branch }, false, true)
+    const view = chats.edit('/read', { id, branch })
+    prune(id, view)
+    const pair = view.turns.find((row) => row.id === turn && row.branch === branch)
+    if (pair?.execution?.mode !== 'agent' || pair.execution.outcome !== 'needs_input')
+      throw new FileError('Откройте исходный запрос на исправление в этой ветке.')
+    const intent = actionIntent(pair.question)
+    if (
+      !intent?.traceback ||
+      intent.operation !== 'edit' ||
+      !homeName(intent.name) ||
+      !/\.py$/i.test(intent.name)
+    )
+      throw new FileError('В запросе не найден однозначный путь к программе Python.')
+    const { name } = intent
+    const place = homeTarget({ id, branch }, name, true)
+    return {
+      ...place,
+      name,
+      path: join(place.parent, place.leaf),
+      question: pair.question,
+      turns: view.turns.map((row) => row.id),
+    }
+  }
+  let choosing = false
+  async function attachProgram(data) {
+    if (choosing) return { error: 'Сначала закройте окно выбора файла.' }
+    if (Object.keys(data).some((key) => !['action', 'id', 'branch', 'turn'].includes(key)))
+      return { error: 'Выберите файл на этом компьютере.' }
+    choosing = true
+    try {
+      const { id, branch, turn } = data
+      const target = { id, branch, turn }
+      const before = programTarget(target)
+      const { path, name, key } = before
+      const refKey = key + '/' + name
+      const previous = managed.get(refKey)
+      const stat = info(path)
+      let selected
+      try {
+        selected = await choose(path)
+      } catch {
+        throw new FileError('Не удалось открыть окно выбора файла на этом компьютере.')
+      }
+      if (!selected) throw new FileError('Выбор файла отменён.')
+      if (selected !== path) throw new FileError('Выберите именно файл из запроса — ' + name)
+
+      // Recheck the branch, permissions and disk identity after the native
+      // dialog. Never read bytes until the owner actually picks this path.
+      const after = programTarget(target)
+      if (
+        after.path !== path ||
+        after.name !== name ||
+        after.question !== before.question ||
+        after.turns.length !== before.turns.length ||
+        after.turns.some((value, i) => value !== before.turns[i]) ||
+        after.identity !== before.identity ||
+        managed.get(refKey) !== previous
+      )
+        throw new FileError('Ветка изменилась во время выбора файла. Откройте её заново.')
+      if (!stat || !stat.isFile() || stat.nlink !== 1) throw new FileError(unsafe)
+      const identity = { dev: stat.dev, ino: stat.ino }
+      const { source, version } = read(after.parent, after.leaf, identity)
+      const current = info(path)
+      if (
+        !current ||
+        current.ctimeMs !== stat.ctimeMs ||
+        current.dev !== stat.dev ||
+        current.ino !== stat.ino
+      )
+        throw new FileError(stale)
+      if (!source?.trim()) throw new FileError('Выберите непустой файл Python.')
+      if (!created.has(key)) created.set(key, new Map())
+      created.get(key).set(name, identity)
+      const interactive = /^(?:from\s+curses\s+import|import\s+curses\b)/m.test(source)
+      managed.set(refKey, { id, branch, name, identity, version, interactive, origin: turn, turn })
+      return { file: { name, version, source: null, managed: true } }
+    } catch (error) {
+      return { error: error instanceof FileError ? error.message : 'Откройте ветку и выберите файл заново.' }
+    } finally {
+      choosing = false
+    }
   }
   // Only for the host's own publication journal. A crash may precede the
   // first conversation commit. Reading a digest never grants file access.
@@ -292,9 +383,15 @@ export function workspace(dir, chats, home = homedir()) {
         }
       }
     } else {
+      if ((!ref || !path) && external && intent.traceback)
+        throw new FileError(
+          'Для исправления ' +
+            name +
+            ' нужен доступ. Нажмите «Подключить файл» под ответом, выберите эту программу и отправьте подготовленный запрос.',
+        )
       if (!ref || !path)
         throw new FileError(
-          'Можно работать только с файлами, созданными агентом в этой ветке за текущий запуск Kepos.',
+          'Можно работать только с файлами, созданными агентом в этой ветке за текущий запуск Kepos, или с программой, которую вы подключили для исправления.',
         )
       if (data.activeFile?.name === name && data.activeFile.version !== ref.version)
         throw new FileError(stale)
@@ -318,6 +415,7 @@ export function workspace(dir, chats, home = homedir()) {
       commit(target, value, interactive = false) {
         if (intent.operation === 'run' || (id && target.id !== id) || target.branch !== branch)
           throw new FileError(stale)
+        if (!fresh && managed.get(id + '/' + branch + '/' + name) !== ref) throw new FileError(stale)
         const saved = store(
           target,
           { name, source: value, version, confirm: true },
@@ -441,6 +539,7 @@ export function workspace(dir, chats, home = homedir()) {
   }
   return {
     action,
+    sameHomeFile: (a, b) => homeName(a) && homeName(b) && homeAlias(a) === homeAlias(b),
     fileSet,
     recoveryVersion,
     bind,
@@ -449,6 +548,8 @@ export function workspace(dir, chats, home = homedir()) {
     request(data) {
       try {
         switch (data.action) {
+          case 'chooseProgram':
+            return attachProgram(data)
           case 'list': {
             const path = folder(data)
             const names = info(path)

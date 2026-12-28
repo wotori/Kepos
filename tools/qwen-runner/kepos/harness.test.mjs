@@ -113,6 +113,100 @@ test('terminal game edits and launch checks keep the same file and interactive r
   assert.doesNotMatch(JSON.stringify([saved, events]), /initial_game|updated_game|python3 ~\//)
 })
 
+test('a pasted terminal failure and an informal feature request edit the same managed script', async (t) => {
+  const { send, dir, queries, files, interactiveChecks } = fixture(t)
+  const initial = `import curses
+class Page:
+    def clear_lines():
+        pass
+def main(screen):
+    page = Page()
+    page.clear_lines()
+curses.wrapper(main)`
+  const first = await send({
+    question: 'Создай программу для просмотра текста в ~/demo.py без запуска',
+    answers: [{ source: initial }],
+  })
+  const question = `Last login: Mon Dec 28 09:15:11 on ttys000
+➜  ~ python3 ~/demo.py
+Traceback (most recent call last):
+  File "/Users/demo/demo.py", line 8, in <module>
+    curses.wrapper(main)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/curses/__init__.py", line 94, in wrapper
+    return func(stdscr, *args, **kwds)
+  File "/Users/demo/demo.py", line 7, in main
+    page.clear_lines()
+TypeError: clear_lines() takes 0 positional arguments but 1 was given
+➜  ~
+
+и я бы жобавил чтобы он прокручивал страницу мгновенно по клику вниз когда я нажимаю`
+  const target = { id: first.id, activeFile: first.activeFile }
+  assert.equal(candidate({ ...target, question })?.operation, 'edit')
+  const retry = { operation: 'create', name: '~/demo.py', explicit: true, run: true }
+  assert.equal(candidate({ question }, undefined, retry).operation, 'edit')
+  const fixed = initial.replace('def clear_lines()', 'def clear_lines(self)').replace(
+    '    page.clear_lines()',
+    `    page.clear_lines()
+    if screen.getch() == curses.KEY_DOWN:
+        screen.scrollok(True)
+        screen.scroll()`,
+  )
+  const edited = await send({ target, question, answers: [{ source: fixed }] })
+  assert.equal(edited.execution.outcome, 'completed')
+  assert.equal(edited.execution.operation, 'edit')
+  const draft = queries.at(-1)
+  assert.doesNotMatch(queries.at(-2), /Last login|python3|TypeError|Applications/)
+  assert.doesNotMatch(JSON.stringify(draft), /Last login|python3|Applications/)
+  assert.deepEqual(interactiveChecks, [true])
+  assert.equal(draft.file, '~/demo.py')
+  assert.equal(draft.source, initial)
+  assert.match(JSON.stringify(draft), /TypeError: clear_lines\(\) takes 0 positional arguments/)
+  assert.match(draft.request, /по клику вниз/)
+  assert.equal(edited.activeFile.command, 'python3 ~/demo.py')
+  assert.notEqual(edited.activeFile.version, first.activeFile.version)
+  assert.equal(readFileSync(join(dir, 'demo.py'), 'utf8'), fixed)
+
+  // Neither the shell command nor the traceback may replace the active file.
+  const unrelated = {
+    id: edited.id,
+    activeFile: edited.activeFile,
+    question: question.replaceAll('demo.py', 'other.py'),
+  }
+  const generate = t.mock.fn()
+  const denied = await harness({
+    data: unrelated,
+    intent: candidate(unrelated),
+    files,
+    power: {},
+    emit() {},
+    generate,
+  })
+  assert.equal(denied.finish().execution.outcome, 'needs_input')
+  assert.equal(generate.mock.callCount(), 0)
+  assert.equal(readFileSync(join(dir, 'demo.py'), 'utf8'), fixed)
+  assert.equal(existsSync(join(dir, 'other.py')), false)
+})
+
+test('a traceback without file access asks to reconnect and never generates a replacement', async (t) => {
+  const { send, queries, dir } = fixture(t)
+  const question = [
+    '➜  ~ python3 ~/demo.py',
+    'Traceback (most recent call last):',
+    '  File "/Users/demo/demo.py", line 7, in main',
+    '    screen.refresh()',
+    'TypeError: refresh() takes 0 positional arguments but 1 was given',
+    '➜  ~',
+    'Исправь и добавь паузу',
+  ].join('\n')
+  writeFileSync(join(dir, 'demo.py'), 'untouched')
+  const result = await send({ question })
+  assert.equal(result.execution.outcome, 'needs_input')
+  assert.equal(result.execution.operation, 'edit')
+  assert.match(result.text, /Подключить файл/)
+  assert.equal(queries.length, 1)
+  assert.equal(readFileSync(join(dir, 'demo.py'), 'utf8'), 'untouched')
+})
+
 test('only this host can resume a failed creation, with current user intent and no overwrite', async (t) => {
   const { files, dir, chats, controller } = fixture(t)
   const calls = []

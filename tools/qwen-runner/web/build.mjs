@@ -45,6 +45,7 @@ const sources = digest([
   '../kepos/strategy-settings.mjs',
   '../kepos/turn-protocol.mjs',
   '../kepos/action-intent.mjs',
+  '../kepos/python-traceback.mjs',
   '../../power/profiles.json',
   '../kepos/reflection.mjs',
   '../titles.mjs',

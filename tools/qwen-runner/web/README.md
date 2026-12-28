@@ -32,6 +32,12 @@ For saved Python and JavaScript files the host adds a display-only `activeFile.c
 
 The owner keeps [strategy preferences](../kepos/strategy-settings.mjs) under `kepos.agent.v2`, migrating validated limits from `kepos.agent.v1`. Every new branch and reload begins in Chat. Agent strategy `once` stops on the first error. The `repair` strategy allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
 
+### Python repair requests
+
+The [traceback parser](../kepos/python-traceback.mjs) accepts a single terminal failure with an edit request outside the log. The router sees the user's instruction. The generator gets the exception, up to eight frames for the entry script, the current source and the requested change. No terminal command is replayed. A matching active file remains pinned to its version.
+
+After a restart the local owner can reconnect a home script from a saved Agent turn with outcome `needs_input`. The client sends `{action:"chooseProgram",id,branch,turn}` to `/files`. The host derives the requested program from the turn, opens a native picker on the host and requires an exact match. Recheck the branch, file identity and version before using the grant. Only a managed reference is returned. The UI restores the draft without submitting. Imported text alone, the journal and remote sessions cannot grant access.
+
 ## Local host tasks
 
 Only the primary local owner listener advertises `ownerTasks: 1`. Its authenticated [task client](src/api/tasks.ts) uses the same session and origin checks as the local conversation. Remote, guest and static adapters have no access. Never replay a rejected task through a different route.

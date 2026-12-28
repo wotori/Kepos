@@ -37,10 +37,28 @@ for kind, limit in [(resource.RLIMIT_CPU, cpu_limit), (resource.RLIMIT_FSIZE, 0)
                     (resource.RLIMIT_CORE, 0)]:
     resource.setrlimit(kind, (limit, limit))
 os.write(2, b"KEPOS_READY\\n")
+method = sys.argv.pop()
+if method:
+    # A short launch cannot exercise all event handlers. For a reported
+    # bound-method arity error, reject the same defect before starting.
+    import ast
+    with open("main.py", "rb") as f:
+        tree = ast.parse(f.read(), filename="main.py")
+    for cls in (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)):
+        functions = [node for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for fn in functions:
+            if fn.name != method or fn.decorator_list or fn.args.args or fn.args.posonlyargs or fn.args.vararg:
+                continue
+            for other in functions:
+                for call in ast.walk(other):
+                    if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                            and call.func.attr == method and isinstance(call.func.value, ast.Name)
+                            and call.func.value.id == "self"):
+                        raise TypeError(f"line {fn.lineno}: self.{method}() requires def {method}(self)")
 runpy.run_path("main.py", run_name="__main__")
 `
 
-function runtime(ext, dir, checkSeconds) {
+function runtime(ext, dir, checkSeconds, method) {
   if (ext === '.py') {
     // Use the framework binary directly. The xcrun shim would require spawning another process.
     for (const root of [
@@ -54,7 +72,7 @@ function runtime(ext, dir, checkSeconds) {
           bin: realpathSync(bin),
           lib: realpathSync(lib),
           tty: true,
-          args: ['-ISBu', '-c', python, String(checkSeconds)],
+          args: ['-ISBu', '-c', python, method, String(checkSeconds)],
         }
     }
   } else if (ext === '.js' || ext === '.mjs') {
@@ -194,7 +212,7 @@ function hasFrame(screen) {
   return /[^\s\x00-\x1f\x7f-\x9f]/.test(text)
 }
 
-export async function smoke({ name, source, signal, checkSeconds = 2, interactive = false }) {
+export async function smoke({ name, source, signal, checkSeconds = 2, interactive = false, traceback }) {
   signal?.throwIfAborted()
   if (typeof interactive !== 'boolean') throw new TypeError('Некорректный режим проверки запуска.')
   if (!checkDurations.includes(checkSeconds))
@@ -209,7 +227,10 @@ export async function smoke({ name, source, signal, checkSeconds = 2, interactiv
   let dir, file
   try {
     dir = mkdtempSync('/private/tmp/kepos-smoke-')
-    const tool = runtime(ext, dir, checkSeconds)
+    const method = traceback?.error?.match(
+      /^TypeError: (?:\w+\.)*(\w+)\(\) takes 0 positional arguments but 1 was given$/,
+    )?.[1]
+    const tool = runtime(ext, dir, checkSeconds, method ?? '')
     if (!tool) return unavailable
     file = join(dir, 'main' + ext)
     writeFileSync(file, source, { mode: 0o400, flag: 'wx' })

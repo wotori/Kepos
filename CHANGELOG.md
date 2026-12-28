@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.90.1 — 2026-12-28
+
+- Recognize a Python traceback and an informal change request as one Agent edit. Keep the exception and relevant frames with the request through repairs and continuations. Pasted commands, library paths and logs alone cannot authorize an action.
+- Offer **Подключить файл** on the latest unresolved local request for a home-directory Python script. The owner selects the exact file in a native dialog and reviews the restored draft before sending. Access lasts for this branch and server session.
+- Check a reported zero-argument Python method error inside the macOS launch sandbox even when the failing key handler is not reached during startup.
+
 ## 0.90.0 — 2026-12-28
 
 - Bound each local agent task to 12 model calls, 32,768 generated tokens and five minutes across planning, files, handoffs and repairs. Show totals next to per-call context details. Adapters return stop reasons separately from model text.

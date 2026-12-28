@@ -1,5 +1,5 @@
 import { Usage, LiveUsage } from '../components/Energy'
-import { memo, useRef } from 'react'
+import { memo, useRef, useState } from 'react'
 import type { Anchor } from '../api/owner'
 import type { Pending } from '../state/threads'
 import { CopyAnswer } from '../components/CopyAnswer'
@@ -11,6 +11,28 @@ import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { ExecutionBadge } from './ExecutionBadge'
 
 type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions; trace?: Pending['trace'] }
+
+function ProgramPicker({ program }: { program: NonNullable<Actions['program']> }) {
+  const [waiting, setWaiting] = useState(false)
+  return (
+    <div className="program-picker">
+      <span>
+        Выберите <code>{program.name}</code> на компьютере. Агент сможет читать и менять этот файл в этой
+        ветке до перезапуска Kepos.
+      </span>
+      <button
+        type="button"
+        disabled={waiting}
+        onClick={() => {
+          setWaiting(true)
+          void program.open().finally(() => setWaiting(false))
+        }}
+      >
+        {waiting ? 'Выберите файл…' : 'Подключить файл'}
+      </button>
+    </div>
+  )
+}
 
 function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
   const { execution, question } = turn
@@ -25,6 +47,7 @@ function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
   if (execution.outcome === 'needs_input')
     return (
       <div className="execution-actions">
+        {actions.program?.turn === turn.id && <ProgramPicker program={actions.program} />}
         <button type="button" className="minor" onClick={() => onTransfer(question, 'agent')}>
           Уточнить
         </button>

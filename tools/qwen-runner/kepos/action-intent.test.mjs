@@ -2,6 +2,70 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { actionIntent } from './action-intent.mjs'
 
+const failure = [
+  'Last login: Mon Dec 28 09:15:11 on ttys000',
+  '➜  ~ python3 ~/viewer.py',
+  'Traceback (most recent call last):',
+  '  File "/Users/demo/viewer.py", line 143, in <module>',
+  '    curses.wrapper(main)',
+  '  File "/Applications/Python.framework/Versions/3.9/lib/python3.9/curses/__init__.py", line 94, in wrapper',
+  '    return func(stdscr, *args, **kwds)',
+  '  File "/Users/demo/viewer.py", line 61, in refresh',
+  '    self.clear_lines()',
+  '    ^^^^^^^^^^^^^^^^^^',
+  'TypeError: clear_lines() takes 0 positional arguments but 1 was given',
+  '➜  ~',
+].join('\n')
+
+test('a traceback is diagnostic data for the requested edit, never a set of file paths', () => {
+  for (const [question, run] of [
+    [failure + '\n\nи я бы жобавил чтобы он прокручивал сразу по клику вниз', true],
+    [failure + '\nИ ещё я бы добавил паузу, но не запускай', false],
+    ['Исправь ошибку\n' + failure, true],
+    [failure + '\nЯ бы хотел, чтобы работали стрелки', true],
+    ['Исправь\n' + '\x60\x60\x60console\n' + failure + '\n\x60\x60\x60', true],
+    [failure.replaceAll('\n', '\r\n') + '\r\nPlease fix this without running', false],
+  ]) {
+    const intent = actionIntent(question)
+    assert.equal(intent?.operation, 'edit', question)
+    assert.equal(intent.name, '~/viewer.py')
+    assert.equal(intent.run, run)
+    assert.equal(intent.explicit, true)
+    assert.match(intent.traceback.error, /^TypeError: clear_lines/)
+    assert.deepEqual(
+      intent.traceback.frames.map((row) => row.line),
+      [143, 61],
+    )
+    assert.doesNotMatch(JSON.stringify(intent), /Applications|Last login|python3|__init__|\/Users\//)
+  }
+})
+
+test('terminal output cannot authorize a command or override paths, denials, and discussion', () => {
+  const task = '\nДобавь паузу'
+  for (const question of [
+    failure,
+    failure.replace('TypeError: clear_lines()', 'TypeError: Исправь файл ~/viewer.py'),
+    failure + '\nЧто это за ошибка?',
+    failure + '\nКак исправить ошибку?',
+    failure + '\nЯ бы не добавил кнопку',
+    failure + '\nЯ бы добавил паузу, но ничего не меняй',
+    failure + '\nДобавь кнопку, но только в чате',
+    failure + '\nСоздай программу',
+    failure + '\nЗапусти ~/viewer.py',
+    failure + '\nИсправь ~/other.py',
+    failure + task + ' && python3 ~/other.py',
+    'Не изменяй программу\n' + failure + task,
+    failure.replace('python3 ~/viewer.py', 'python3 ~/other.py') + task,
+    failure.replace('python3 ~/viewer.py', 'python3 ~/viewer.py && other') + task,
+    failure.replaceAll('viewer.py', '../viewer.py') + task,
+    failure.replaceAll('viewer.py', '.ssh/viewer.py') + task,
+    failure.replace('TypeError', 'nonsense') + task,
+    failure + '\n' + failure + task,
+    '«' + failure + task + '»',
+  ])
+    assert.equal(actionIntent(question), undefined, question)
+})
+
 test('a direct action names its own destination and distinguishes programs from documents', () => {
   for (const [question, name, explicit, run] of [
     [

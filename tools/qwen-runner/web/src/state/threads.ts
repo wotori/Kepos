@@ -120,7 +120,14 @@ function snapshotRequest(
     .slice()
     .reverse()
     .find((j) => j.createsOrEdits && (!action.name || action.name === j.createsOrEdits.name))
-  if (!previous && file?.managed && file.version && (!action.name || file.name === action.name))
+  // An unrelated traceback cannot silently detach the selected script and
+  // redirect an edit to another one. The host rejects a mismatched target.
+  if (
+    !previous &&
+    file?.managed &&
+    file.version &&
+    ('traceback' in action || !action.name || file.name === action.name)
+  )
     selection.target = { name: file.name, version: file.version }
   return {
     request,

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
 import { markerOf } from '../../../kepos/markers.mjs'
-import type { Anchor, Marker, Note, Project, Target } from '../api/owner'
+import type { Anchor, Marker, Note, Project, Target, Turn } from '../api/owner'
 import type { Threads } from '../state/threads'
+import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { describe } from '../api/transport'
 import { subtreeIds } from '../../../kepos/subtree.mjs'
 import { ChatReflection, type ReflectionTarget } from './ChatReflection'
@@ -176,6 +177,61 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   )
 }
 
+type Transfer = (text: string, mode: 'chat' | 'agent') => void
+
+function programPicker(threads: Threads, last: Turn, transfer: Transfer) {
+  if (!last.model || last.execution?.mode !== 'agent' || last.execution.outcome !== 'needs_input') return
+  const intent = actionIntent(last.question)
+  if (!intent || !('traceback' in intent) || !/^(?:~\/|\/).+\.py$/i.test(intent.name)) return
+  const { id: turn, question } = last
+  const { name } = intent
+  return {
+    turn,
+    name,
+    async open() {
+      const before = threads.snapshot()
+      const { id, branch } = before.chat
+      if (
+        before.chat.turns.at(-1)?.id !== turn ||
+        last.branch !== branch ||
+        before.busy ||
+        before.uncertain ||
+        before.file
+      )
+        return
+      if (before.draft.trim() && before.draft !== question) {
+        threads.notice('Сохраните или очистите черновик перед подключением файла.')
+        return
+      }
+      // The native picker may stay open while the owner navigates or edits the draft.
+      const current = () => {
+        const now = threads.snapshot()
+        return (
+          now.revision === before.revision &&
+          now.chat.id === id &&
+          now.chat.branch === branch &&
+          now.chat.turns.at(-1)?.id === turn &&
+          now.draft === before.draft &&
+          now.mode === before.mode &&
+          !now.file &&
+          !now.busy &&
+          !now.uncertain
+        )
+      }
+      try {
+        const { file } = await threads.api.call('/files', { action: 'chooseProgram', id, branch, turn })
+        if (!current()) return
+        if (!file?.managed || file.name !== name || !file.version || file.source !== null)
+          throw Error('Не удалось подключить выбранный файл.')
+        threads.attach(file)
+        transfer(question, 'agent')
+      } catch (error) {
+        if (current()) threads.notice(describe(error))
+      }
+    },
+  }
+}
+
 export type Actions = ReturnType<typeof useActions>
 export function useActions(
   threads: Threads,
@@ -183,7 +239,8 @@ export function useActions(
   notes: (open: boolean) => void,
   model: string,
   allowMultiple: boolean,
-  onTransfer?: (text: string, mode: 'chat' | 'agent') => void,
+  onTransfer?: Transfer,
+  last?: Turn,
 ) {
   return useMemo(() => {
     function prune(target: Target, after?: (parent: Target) => void) {
@@ -427,6 +484,7 @@ export function useActions(
     }
     return {
       onTransfer,
+      program: onTransfer && last ? programPicker(threads, last, onTransfer) : undefined,
       manage,
       project,
       prune,
@@ -439,5 +497,5 @@ export function useActions(
       removeThought,
       removeNote,
     }
-  }, [threads, show, notes, model, allowMultiple, onTransfer])
+  }, [threads, show, notes, model, allowMultiple, onTransfer, last])
 }

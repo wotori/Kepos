@@ -165,6 +165,7 @@ export type Routes = {
     Target &
       (
         | { action: 'list' | 'show'; name?: string }
+        | { action: 'chooseProgram'; turn: string }
         | { action: 'read'; name: string }
         | { action: 'open'; name: string; version: null }
         | {
@@ -176,7 +177,7 @@ export type Routes = {
             confirmHome?: string
           }
       ),
-    { file?: DiskFile; names?: string[]; path?: string },
+    { file?: WorkingFile; names?: string[]; path?: string },
   ]
   '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]

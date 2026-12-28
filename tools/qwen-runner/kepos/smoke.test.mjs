@@ -32,6 +32,31 @@ test('smoke requires an explicit boolean for the interactive policy', async () =
     await assert.rejects(smoke({ name: 'game.py', source: 'print(1)', interactive }), TypeError)
 })
 
+test(
+  'a pasted Python binding error is checked even when the failing handler never fires',
+  { skip: !python },
+  async () => {
+    const traceback = { error: 'TypeError: Viewer.refresh() takes 0 positional arguments but 1 was given' }
+    const source = [
+      'class Viewer:',
+      '    def on_key(self):',
+      '        self.refresh()',
+      '    def refresh():',
+      '        pass',
+      'print("frame")',
+    ].join('\n')
+    const run = (source) => smoke({ name: 'viewer.py', source, traceback })
+    const bad = await run(source)
+    assert.equal(bad.status, 'failed')
+    assert.match(bad.detail, /TypeError: .*refresh\(self\)/)
+    assert.equal((await run(source.replace('def refresh()', 'def refresh(self)'))).status, 'ok')
+    assert.equal(
+      (await run(source.replace('def refresh()', '@staticmethod\n    def refresh()'))).status,
+      'ok',
+    )
+  },
+)
+
 test('smoke honors the selected time window and reports its duration', { skip: !python }, async () => {
   const run = (checkSeconds, source) => smoke({ name: 'demo.py', source, checkSeconds })
   const [silent, finished, running] = await Promise.all([

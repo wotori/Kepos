@@ -4305,6 +4305,67 @@ test('a local host without the turn protocol cannot silently fall back to implic
   expect(app.calls).toHaveLength(0)
 })
 
+test('a failed traceback can reconnect the exact program without losing a draft or resending', async ({
+  page,
+  app,
+}) => {
+  const id = app.seed(2)
+  const chat = app.read(id)
+  const question = `Last login: Mon Dec 28 09:15:11 on ttys000
+➜  ~ python3 ~/demo.py
+Traceback (most recent call last):
+  File "/Users/demo/demo.py", line 7, in main
+    page.clear_lines()
+TypeError: clear_lines() takes 0 positional arguments but 1 was given
+➜  ~
+
+и я бы добавил чтобы он прокручивал страницу мгновенно по клику вниз`
+  for (const turn of chat.turns) {
+    turn.question = question
+    turn.execution = { mode: 'agent', outcome: 'needs_input' }
+  }
+  app.save(chat)
+  const calls: unknown[] = []
+  let release!: () => void
+  const dialog = new Promise<void>((ready) => {
+    release = ready
+  })
+  await page.route('**/files', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'chooseProgram') return route.continue()
+    calls.push(body)
+    await dialog
+    await route.fulfill({
+      json: { file: { managed: true, name: '~/demo.py', version: 'a'.repeat(64), source: null } },
+    })
+  })
+  await enter(page, app.url)
+  await page.goto(new URL(app.url).origin + '/?chat=' + id + '&branch=root')
+  const open = page.getByRole('button', { name: 'Подключить файл', exact: true })
+  const field = page.locator('#input')
+  await expect(open).toHaveCount(1)
+  await field.fill('Оставить черновик')
+  await open.click()
+  await expect(field).toHaveValue('Оставить черновик')
+  expect(calls).toHaveLength(0)
+  await field.fill('')
+  await open.click()
+  await expect.poll(() => calls).toEqual([{ action: 'chooseProgram', id, branch: 'root', turn: 't1' }])
+  await field.fill('Другой вопрос')
+  release()
+  await expect(open).toBeEnabled()
+  await expect(field).toHaveValue('Другой вопрос')
+  await expect(page.locator('.file-chip')).toHaveCount(0)
+  await field.fill('')
+  await open.click()
+  await expect(page.locator('.file-chip')).toContainText('~/demo.py')
+  await expect(page.locator('.turn-picker')).toHaveAttribute('data-mode', 'agent')
+  await expect(field).toHaveValue(question)
+  await expect(open).toHaveCount(0)
+  expect(app.calls).toHaveLength(0)
+  expect(app.read(id).turns).toHaveLength(2)
+})
+
 test('agent asks for clarification and can transfer a discussion without submitting or writing', async ({
   page,
   app,

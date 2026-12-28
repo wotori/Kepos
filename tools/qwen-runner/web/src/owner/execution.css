@@ -25,6 +25,24 @@
   gap: 5px;
   margin-top: 6px;
 }
+#feed .program-picker {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+#feed .program-picker span {
+  flex: 1 1 280px;
+  overflow-wrap: anywhere;
+}
+#feed .program-picker code {
+  color: var(--ink);
+}
 @media (max-width: 640px) {
   #feed .execution-result {
     display: none;
