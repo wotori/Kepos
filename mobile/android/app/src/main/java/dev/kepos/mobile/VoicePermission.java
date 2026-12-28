@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
 // Android's runtime permission belongs to the APK. Each new WebView request
@@ -14,13 +15,19 @@ final class VoicePermission extends WebChromeClient {
     static final int REQUEST_CODE = 81;
     private final Activity activity;
     private final WebView view;
+    private final AttachmentPicker documents;
     private PermissionRequest pending;
     private boolean visible = true;
     private boolean waiting;
 
-    VoicePermission(Activity activity, WebView view) {
+    VoicePermission(Activity activity, WebView view, AttachmentPicker documents) {
+        this.documents = documents;
         this.activity = activity;
         this.view = view;
+    }
+
+    @Override public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback, FileChooserParams params) {
+        return visible && web == view && documents.open(activity, web, callback, params);
     }
 
     static boolean chat(Uri url) {

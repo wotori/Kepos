@@ -15,6 +15,8 @@ type Props = ReplyProps & {
   stop: () => void
   notice: string
   children?: ReactNode
+  preview?: ReactNode
+  addFile?: (file: File) => void
   fileTool?: ReactNode
   modeControl?: ReactNode
   agentMode?: boolean
@@ -45,6 +47,8 @@ export function Composer({
   sendDisabled,
   focus,
   children,
+  preview,
+  addFile,
   fileTool,
   modeControl,
   agentMode,
@@ -82,7 +86,25 @@ export function Composer({
           {notice}
         </div>
         <div id="box" className={model ? 'compact' : undefined}>
+          {preview}
           <textarea
+            onPaste={(event) => {
+              const file = event.clipboardData.files[0]
+              if (file && addFile) {
+                event.preventDefault()
+                addFile(file)
+              }
+            }}
+            onDragOver={(event) => {
+              if (addFile && event.dataTransfer.types.includes('Files')) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              const file = event.dataTransfer.files[0]
+              if (file && addFile) {
+                event.preventDefault()
+                addFile(file)
+              }
+            }}
             ref={input}
             id="input"
             aria-label="Сообщение"

@@ -1,3 +1,4 @@
+import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
 import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
 import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
@@ -138,6 +139,7 @@ export const themes = {
 }
 export type Theme = keyof typeof themes
 type Catalog = {
+  attachments?: { version: number; pdf: boolean }
   models: Model[]
   canLaunch: boolean
   guest: boolean
@@ -157,6 +159,7 @@ export type SendRequest = Target &
     | { protocol: 1; requestId: string; thinking: boolean; selection: Selection; file?: never }
     | {
         protocol?: never
+        attachment?: Attachment
         file?: Pick<DiskFile, 'name' | 'version'>
         selection?: never
         requestId?: never
@@ -220,6 +223,7 @@ export type Routes = {
 export function ownerApi(token: string, remote = false) {
   let turnProtocol = false
   let supportsThinking = false
+  let acceptsMedia = false
   let agentAvailable = false
   let tasks = false
   let listing = 0
@@ -259,6 +263,7 @@ export function ownerApi(token: string, remote = false) {
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
       if (version === listing) {
+        acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
         turnProtocol = result.turnProtocol === 1 && !remote && !ekzaTransport()
         agentAvailable = turnProtocol && result.agentAvailable === true
@@ -302,6 +307,7 @@ export function ownerApi(token: string, remote = false) {
           throw Error('Агент недоступен. Выберите «Чат».')
         return request('/turn', token, data, signal)
       }
+      if (data.attachment && !acceptsMedia) throw Error('Обновите сервер Kepos для отправки вложений.')
       return request('/send', token, data, signal)
     },
   }

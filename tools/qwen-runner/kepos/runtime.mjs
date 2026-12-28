@@ -1,5 +1,6 @@
 // Coordinate use of a local model for this server. The guest receives only a
 // model, its memory probe, generation and a read-only owner occupancy check.
+import {applyAttachment} from './attachments.mjs'
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
@@ -50,7 +51,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate,invite,discover,launcher,desktop}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   // Only a failed create on the immediately preceding turn of this branch
@@ -222,6 +223,10 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const deadline=Date.now()+300000
     const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
     const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):chats.begin({...data,replyThinking})
+    if(data.attachment!==undefined){
+      try{await applyAttachment(data.attachment,messages,signal)}
+      catch(error){return {status:400,error:error.message}}
+    }
     let file
     if(data.file!==undefined){
       if(temporary||!files)return {status:403}
@@ -278,6 +283,12 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
   }
 
   async function foreground(route,data,disconnected,openStream,guard){
+    if(data.attachment!==undefined){
+      if(!attachments||route!=='/send'||data.file!==undefined||data.agent!==undefined||data.activeFile!==undefined)
+        return {status:403}
+      if(typeof data.model!=='string'||!data.model.startsWith('ollama:'))
+        return {status:400,error:'Выберите модель Ollama с поддержкой изображений.'}
+    }
     let inference=data
     if(route==='/file-set'){
       if(!review)return {status:403}

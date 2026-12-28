@@ -3,6 +3,8 @@ package dev.kepos.mobile;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.view.MotionEvent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -94,6 +96,13 @@ public final class AccessSmoke extends Instrumentation {
                     && !VoicePermission.allowed(origin, other, audio);
         }
         result.putBoolean("restrictedMicrophone", safe);
+        Uri document = Uri.parse("content://com.android.providers.media.documents/document/image%3A1");
+        boolean picker = AttachmentPicker.accepts(chat, chat, document)
+                && !AttachmentPicker.accepts(chat, chat + "?chat=other", document)
+                && !AttachmentPicker.accepts(chat, chat, Uri.parse("file:///private.txt"))
+                && !AttachmentPicker.accepts(chat, chat, null)
+                && !AttachmentPicker.accepts("https://www.ekza.io/", "https://www.ekza.io/", document);
+        result.putBoolean("restrictedPicker", picker);
         android.content.res.AssetManager assets = getTargetContext().getAssets();
         boolean bundled = KeposAssets.open(assets, "GET", "/").getStatusCode() == 200
                 && KeposAssets.open(assets, "GET", "/picker.js").getStatusCode() == 200
@@ -117,7 +126,48 @@ public final class AccessSmoke extends Instrumentation {
             });
         }
         result.putBoolean("reachedEkzaWithAudio", ready.get());
-        finish(ready.get() && safe && google && bundled ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        boolean opens = ready.get() && opensDocuments(root);
+        result.putBoolean("opensDocuments", opens);
+        finish(ready.get() && safe && google && bundled && picker && opens
+                ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    // Exercise a genuine WebView file input on the test device. Intercept
+    // ACTION_OPEN_DOCUMENT and cancel it before any personal file is visible.
+    private boolean opensDocuments(View root) {
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            filter.addDataType("*/*");
+        } catch (IntentFilter.MalformedMimeTypeException e) {
+            return false;
+        }
+        ActivityMonitor picker = addMonitor(filter, new ActivityResult(Activity.RESULT_CANCELED, null), true);
+        try {
+            CountDownLatch inserted = new CountDownLatch(1);
+            runOnMainSync(() -> find(root, WebView.class).evaluateJavascript(
+                    "const probe = document.createElement('input'); probe.type = 'file';"
+                    + "probe.accept = 'image/jpeg,image/png,application/pdf';"
+                    + "probe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:9999';"
+                    + "document.body.append(probe);", ignored -> inserted.countDown()));
+            if (!inserted.await(5, TimeUnit.SECONDS)) return false;
+            SystemClock.sleep(350);
+            runOnMainSync(() -> {
+                WebView web = find(root, WebView.class);
+                long down = SystemClock.uptimeMillis();
+                for (int kind : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                    MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), kind, 50, 50, 0);
+                    web.dispatchTouchEvent(event);
+                    event.recycle();
+                }
+            });
+            for (int i = 0; i < 50 && picker.getHits() == 0; i++) SystemClock.sleep(100);
+            return picker.getHits() == 1;
+        } catch (InterruptedException e) {
+            return false;
+        } finally {
+            removeMonitor(picker);
+        }
     }
 
     // Test the same intent syntax Chrome uses, including process recreation,

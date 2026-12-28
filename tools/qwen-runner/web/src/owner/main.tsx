@@ -1,3 +1,4 @@
+import { Attach, AttachmentPreview } from './Attachment'
 import { useHostQueue } from './HostQueue'
 import { TaskCenter } from './TaskCenter'
 import { FileTool, FileDialog } from './Workspace'
@@ -137,6 +138,7 @@ function Kepos({ credential }: { credential: string }) {
     busy,
     uncertain,
     draft,
+    attachment,
     file,
     mode,
     pending,
@@ -160,6 +162,11 @@ function Kepos({ credential }: { credential: string }) {
   )
   const { model, select, restore, models, allowMultiple } = hub
   const manual = !!file && !file.managed
+  const support = hub.capabilities?.attachments
+  const pick =
+    support && !manual && mode === 'chat' && model.startsWith('ollama:')
+      ? (file: File) => void threads.pickAttachment(file, support.pdf)
+      : undefined
   const canAct = !!agent && !!hub.capabilities?.agent
   const hasTasks = canAct && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
@@ -462,13 +469,23 @@ function Kepos({ credential }: { credential: string }) {
               </>
             ),
           }}
+          addFile={busy ? undefined : pick}
+          preview={attachment && <AttachmentPreview file={attachment} change={threads.setAttachment} />}
           fileTool={
-            localFiles && !file ? (
-              <FileTool open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
-            ) : null
+            <>
+              {pick && <Attach pick={pick} pdf={!!support?.pdf} busy={busy} />}
+              {localFiles && !file && !attachment && (
+                <FileTool
+                  editIcon={!!pick}
+                  open={() => openFile({})}
+                  detach={() => threads.attach()}
+                  busy={busy}
+                />
+              )}
+            </>
           }
           modeControl={
-            unavailable && !incompatible ? (
+            attachment ? null : unavailable && !incompatible ? (
               <button type="button" className="minor" onClick={() => threads.setMode('chat')}>
                 Выбрать «Чат»
               </button>
@@ -513,7 +530,7 @@ function Kepos({ credential }: { credential: string }) {
           addToQueue={() => void threads.send({ model, allowMultiple }, 'queue')}
           stop={threads.stop}
           notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
-          sendDisabled={!model || !!incompatible || unavailable}
+          sendDisabled={!model || !!incompatible || unavailable || (!!attachment && !attachment.content)}
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
           enqueue={!busy && working}

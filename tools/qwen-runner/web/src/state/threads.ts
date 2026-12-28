@@ -1,3 +1,4 @@
+import { prepareAttachment, withAttachment, type DraftAttachment, type Attachment } from './attachment'
 import type { TaskRequest } from '../api/tasks'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
@@ -53,6 +54,7 @@ export type ThreadState = {
   replyLength: ReplyLength
   notice: string
   file?: WorkingFile
+  attachment?: DraftAttachment
   mode: Mode
   uncertain?: boolean
   pending?: Pending
@@ -71,13 +73,14 @@ type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
 
 type Local = Pick<
   ThreadState,
-  'mode' | 'draft' | 'pending' | 'file' | 'temporary' | 'notice' | 'paused' | 'uncertain'
+  'mode' | 'draft' | 'attachment' | 'pending' | 'file' | 'temporary' | 'notice' | 'paused' | 'uncertain'
 >
 type FileRef = { name: string; version: string }
 type RequestKind =
   | { protocol: 1; requestId: string; thinking: boolean; selection: Selection }
   | {
       protocol?: never
+      attachment?: Attachment
       replyThinking?: boolean
       file?: Pick<WorkingFile, 'name' | 'version'>
       selection?: never
@@ -90,6 +93,7 @@ type Job = {
   first: boolean
   project?: string
   request: RequestKind
+  attachment?: DraftAttachment
   createsOrEdits?: { name?: string }
   dependsOn?: number
   options: SendOptions
@@ -109,6 +113,9 @@ function snapshotRequest(
   supportsThinking = false,
 ): Pick<Job, 'request' | 'createsOrEdits' | 'dependsOn'> {
   const { file } = local
+  // Only hosts advertising attachments accept them on the owner chat endpoint.
+  if (local.attachment?.content)
+    return { request: { attachment: local.attachment.content, replyThinking: local.chatThinking } }
   if (file && !file.managed) return { request: { file: { name: file.name, version: file.version } } }
   if (!preferences) return { request: supportsThinking ? { replyThinking: local.chatThinking } : {} }
   const { strategy, maxRepairs, checkSeconds } = preferences
@@ -253,11 +260,26 @@ export class Threads {
   }
   setMode = (mode: Mode) => {
     const { file } = this.state
+    if (this.state.attachment && mode !== 'chat') return this.notice('Сначала уберите вложение.')
     if (!this.agent || (file && !file.managed)) return
     this.update({ mode, focus: this.state.focus + 1 })
   }
   acknowledgeResult = () => this.update({ uncertain: false, notice: '' })
+  setAttachment = (attachment?: DraftAttachment) => this.update({ attachment, notice: '' })
+  async pickAttachment(file: File, pdf: boolean) {
+    if (this.state.busy || this.state.mode !== 'chat' || (this.state.file && !this.state.file.managed)) return
+    const name = file.name.replace(/[^\p{L}\p{N}_. ()-]/gu, '_').slice(-100) || 'Файл'
+    const loading = { name }
+    this.setAttachment(loading)
+    try {
+      const prepared = await prepareAttachment(file, pdf)
+      if (this.state.attachment === loading) this.setAttachment({ name, ...prepared })
+    } catch (error) {
+      if (this.state.attachment === loading) this.update({ attachment: undefined, notice: describe(error) })
+    }
+  }
   attach = (file?: WorkingFile) => {
+    if (file && this.state.attachment) return this.notice('Сначала уберите вложение.')
     fileTurn(this.target(), null)
     this.update({
       file,
@@ -293,6 +315,7 @@ export class Threads {
     this.inactive.delete(key(chat))
     this.update({
       chat,
+      attachment: undefined,
       mode: restored?.mode ?? 'chat',
       uncertain: restored?.uncertain,
       notice: restored?.notice ?? '',
@@ -528,6 +551,7 @@ export class Threads {
         !paused?.length &&
         mode === 'chat' &&
         !file &&
+        !this.state.attachment &&
         key(target) === key(chat) &&
         side === 'answer' &&
         chat.turns.at(-1)?.id === at &&
@@ -740,7 +764,7 @@ export class Threads {
     return {
       id: 'unsaved',
       branch: job.target.branch,
-      question: job.question,
+      question: withAttachment(job.question, job.attachment),
       mode: job.request.selection?.mode,
       model: job.options.model,
       answer: 'В очереди…',
@@ -757,6 +781,7 @@ export class Threads {
     this.update({
       pending: draft && pending ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' } : undefined,
       draft: draft || job.question,
+      ...(!draft && !this.state.attachment && job.attachment ? { attachment: job.attachment } : {}),
       notice: 'Вопрос снят с очереди.',
     })
     job.resolve()
@@ -766,6 +791,7 @@ export class Threads {
   taskRequest(model: string, allowMultiple: boolean, files = false): TaskRequest {
     const { chat, draft, mode, file, power, replyLength, uncertain } = this.state
     const question = draft.trim()
+    if (this.state.attachment) throw Error('Вложения можно отправить только в чате.')
     if (!model || !question) throw Error('Выберите модель и напишите задачу.')
     if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
       throw Error('Перед продолжением проверьте состояние файла в беседе.')
@@ -786,7 +812,15 @@ export class Threads {
   }
   send(options: SendOptions, delivery: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return
-    const question = this.state.draft.trim()
+    const { attachment } = this.state
+    if (attachment && !attachment.content) return this.notice('Дождитесь подготовки файла.')
+    if (attachment && (!options.model.startsWith('ollama:') || this.state.mode !== 'chat'))
+      return this.notice('Выберите модель Ollama и режим «Чат».')
+    if (attachment?.content?.kind === 'pdf' && !attachment.content.first)
+      return this.notice('Укажите начальную страницу.')
+    const question = this.state.draft.trim() || (attachment ? 'Прочитай вложение и извлеки текст.' : '')
+    if (withAttachment(question, attachment).length > 8000)
+      return this.notice('Сократите вопрос, чтобы поместилось название файла.')
     const active = this.activeJob()
     if (!question || (active && delivery !== 'queue')) return
     if (this.state.mode === 'agent' && this.state.uncertain) {
@@ -812,6 +846,7 @@ export class Threads {
         : this.jobs.filter((j) => key(j.target) === key(target))
     const job: Job = {
       id: ++this.jobSequence,
+      attachment,
       target,
       ...snapshotRequest(this.state, question, this.agent?.(), prior, this.api.supportsThinking),
       options: { ...options, power: this.state.power },
@@ -825,17 +860,18 @@ export class Threads {
       resolve,
     }
     if (delivery === 'queue' && this.state.paused) {
-      this.update({ draft: '', paused: [...this.state.paused, job] })
+      this.update({ draft: '', attachment: undefined, paused: [...this.state.paused, job] })
       return done
     }
     this.analysis?.abort()
     this.jobs.push(job)
     if (active || this.jobs.length === 1) {
-      this.update({ draft: '' })
+      this.update({ draft: '', attachment: undefined })
       if (!active) void this.run(job)
     } else
       this.update({
         draft: '',
+        attachment: undefined,
         notice: 'Вопрос в очереди. Модель ответит после предыдущего запроса.',
         pending: this.placeholder(job),
       })
@@ -844,10 +880,10 @@ export class Threads {
   private async run(job: Job, queued = false) {
     const {
       target,
-      question,
       options,
       controller: { signal },
     } = job
+    const question = withAttachment(job.question, job.attachment)
     const stream = new Answer()
     // Preserve an open disclosure from streaming to completion, but never
     // transfer it to a different reply when an earlier row is removed.
@@ -970,7 +1006,10 @@ export class Threads {
           : signal.aborted
             ? 'Генерация остановлена.'
             : describe(error),
-        draft: local?.draft || question,
+        draft: local?.draft || job.question,
+        ...(!local?.draft && !local?.attachment && local?.mode === 'chat' && job.attachment
+          ? { attachment: job.attachment }
+          : {}),
         pending: pending
           ? {
               ...pending,

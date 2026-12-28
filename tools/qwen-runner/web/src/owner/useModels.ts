@@ -22,7 +22,12 @@ export function useModels(
   onGuard: (message: string) => void,
 ) {
   const [models, setModels] = useState<Model[]>([])
-  const [capabilities, setCapabilities] = useState<{ protocol: boolean; agent: boolean; tasks: boolean }>()
+  const [capabilities, setCapabilities] = useState<{
+    protocol: boolean
+    agent: boolean
+    tasks: boolean
+    attachments?: { pdf: boolean }
+  }>()
   const [initial] = useState(() => sessionStorage.getItem(tabChoice))
   const [selection, setSelection] = useState(initial ?? '')
   const [loading, setLoading] = useState('')
@@ -71,6 +76,7 @@ export function useModels(
       const catalog = await api.call('/catalog')
       if (version !== listing.current) return
       setCapabilities({
+        attachments: catalog.attachments?.version === 1 ? catalog.attachments : undefined,
         protocol: catalog.turnProtocol === 1,
         tasks: catalog.ownerTasks === 1,
         agent: catalog.turnProtocol === 1 && catalog.agentAvailable === true,

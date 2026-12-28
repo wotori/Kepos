@@ -1,5 +1,6 @@
 // Only the local owner can use file tools and isolated checks. Remote and
 // temporary conversations never gain access to this workspace.
+import {attachmentBodyLimit,attachmentSupport} from './kepos/attachments.mjs'
 import {localVoice,voiceLimit} from './kepos/voice.mjs'
 import {workspace} from './kepos/workspace.mjs'
 import {createServer} from 'node:http'
@@ -43,7 +44,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   let last=Date.now()
   const voice=remote?null:localVoice()
   const files=remote?null:workspace(dir,chats,home)
-  const runtime=modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
+  const attachments=generate===streamChat||remote?.attachments===true
+  const runtime=modelRuntime({chats,files,models,attachments,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -94,7 +96,10 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if((req.url==='/files'||req.url==='/turn')&&!files)return send(403,{})
       if((req.url==='/jobs'||req.url==='/file-set')&&!jobs)return send(403,{})
       // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
-      const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
+      const uploading=attachments&&req.url==='/send'
+      const data=await readBody(req,uploading?attachmentBodyLimit:req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
+      if(data.attachment!==undefined&&!uploading)return send(403,{})
+      if(uploading&&JSON.stringify({...data,attachment:undefined}).length>32000)return send(413,{})
       if(req.url==='/jobs'){
         if(!['list','events'].includes(data.action))last=Date.now()
         if(data.action==='inspect')return send(200,{items:chats.tasks.inspect(files)})
@@ -168,6 +173,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
+        if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
         return send(200,req.url==='/list'?{...catalog,chats:chats.list(),theme:theme()}:catalog)
       }

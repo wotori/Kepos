@@ -2,7 +2,7 @@
 // UTF-8 bytes / 3 is a heuristic for mixed code and prose, not a tokenizer.
 export const estimateTokens = (text) => Math.ceil(Buffer.byteLength(text) / 3)
 export const estimatePrompt = (messages) =>
-  80 + messages.reduce((total, message) => total + estimateTokens(message.content) + 16, 0)
+  80 + messages.reduce((total, message) => total + estimateTokens(message.content) + (message.images?.length ?? 0) * 1024 + 16, 0)
 
 const valid = (n) => Number.isSafeInteger(n) && n >= 0
 

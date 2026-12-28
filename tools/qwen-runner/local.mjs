@@ -46,7 +46,7 @@ export async function available() {
   ]
 }
 
-export async function localModel(name,signal,bindModel) {
+export async function localModel(name,signal,bindModel,vision=false) {
   const tags=await localRequest('/api/tags',null,2500,signal).catch(()=>null)
   signal?.throwIfAborted()
   const row=tags?.models?.find(m=>m.name===name)
@@ -54,6 +54,7 @@ export async function localModel(name,signal,bindModel) {
   bindModel?.('ollama:'+name+':'+(row.digest??''))
   const info=await localRequest('/api/show',{model:name},15000,signal)
   if(info.remote_model||info.remote_host||info.details?.remote_host) throw Error('not_installed')
+  if(vision&&!info.capabilities?.includes('vision'))throw Error('vision')
   return info.capabilities?.includes('thinking')?{think:false}:{}
 }
 
@@ -74,7 +75,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     url=ollama+'/api/chat'
     capacity=8192
     window=await reserveContext(messages,capacity,maxTokens)
-    body={model,messages:window.messages,stream:true,...await localModel(model,signal,meter?.bindModel),options:{num_ctx:capacity,num_predict:window.limit}}
+    body={model,messages:window.messages,stream:true,...await localModel(model,signal,meter?.bindModel,!!messages.at(-1)?.images),options:{num_ctx:capacity,num_predict:window.limit}}
     if(thinking&&window.limit>=minThinkingTokens&&'think' in body)body.think=true
     if(schema){body.format=schema;body.options.temperature=0}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads

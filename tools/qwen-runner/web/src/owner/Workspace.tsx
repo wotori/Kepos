@@ -28,12 +28,14 @@ const filenames = new Map(
   }),
 )
 export function FileTool({
+  editIcon,
   file,
   open,
   detach,
   busy,
   chatOnly,
 }: {
+  editIcon?: boolean
   file?: WorkingFile
   chatOnly?: boolean
   open: () => void
@@ -61,7 +63,7 @@ export function FileTool({
           strokeLinejoin="round"
           aria-hidden
         >
-          <path d="M4 12h16M12 4v16" />
+          <path d={editIcon ? "M4 16l12-12 4 4L8 20H4zM13 7l4 4" : "M4 12h16M12 4v16"} />
         </svg>
       </button>
     )

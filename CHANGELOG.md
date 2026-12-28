@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.95.0 — 2026-12-28
+
+- Attach one image, PDF or UTF-8 document to a regular owner chat with Ollama. Preview or remove it before sending, paste a screenshot, or choose up to three consecutive PDF pages. Vision models receive page images, including scans. PDF rendering requires Poppler on the computer running Kepos.
+- Android Ekza 1.5 opens the system document picker. The plus button appears on compatible personal hosts. Only the current request carries the file. The question, filename and model response remain in the chat. File bytes do not enter history, tree exports, agent tasks or subsequent prompts.
+
 ## 0.94.0 — 2026-12-28
 
 - Android Ekza 1.4 now packages the current checkout’s React chat, composer, trees and voice worklet. The native shell renders these files with WebView under the existing HTTPS origin. A new APK updates the interface. Sign-in, history and inference still require the network and an online personal computer.

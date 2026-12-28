@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private GoogleSignIn google;
     private VoicePermission microphone;
     private DeviceDictation dictation;
+    private final AttachmentPicker documents = new AttachmentPicker();
     private TextView status;
     private Button retry;
     private WebView page;
@@ -260,7 +261,7 @@ public final class MainActivity extends Activity {
         WebView web = new WebView(this);
         page = web;
         if (ekza) {
-            microphone = new VoicePermission(this, web);
+            microphone = new VoicePermission(this, web, documents);
             web.setWebChromeClient(microphone);
             dictation = new DeviceDictation(this, web);
         }
@@ -278,6 +279,7 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view == page) documents.cancel();
                 if (view == page && microphone != null) microphone.cancel();
                 if (view == page && dictation != null) dictation.cancel();
             }
@@ -350,6 +352,7 @@ public final class MainActivity extends Activity {
 
     private void discard() {
         if (page == null) return;
+        documents.cancel();
         if (microphone != null) microphone.visible(false);
         if (dictation != null) dictation.cancel();
         dictation = null;
@@ -358,6 +361,11 @@ public final class MainActivity extends Activity {
         page = null;
         root.removeView(old);
         old.destroy();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == AttachmentPicker.REQUEST) documents.result(page, resultCode, data);
+        else super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
