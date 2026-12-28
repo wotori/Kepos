@@ -1,10 +1,12 @@
+import { Compare } from './CompareAnswers'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
 import { useLayoutEffect, useMemo, useRef, Fragment, type ReactNode } from 'react'
-import type { Branch, Conversation, Target } from '../api/owner'
+import type { Branch, Conversation, Target, OwnerApi } from '../api/owner'
 import { byParent } from '../state/tree'
 
 type Props = {
+  api: OwnerApi
   prune: Actions['prune']
   chat: Conversation
   activity: string[]
@@ -18,7 +20,7 @@ export function navigationTree(branches: Branch[]) {
   return { children: byParent(rows), byId: new Map(rows.map((b) => [b.id, b])) }
 }
 
-export function BranchBar({ chat, activity, open, prune }: Props) {
+export function BranchBar({ api, chat, activity, open, prune }: Props) {
   const list = useRef<HTMLDivElement>(null)
   const { children, byId } = useMemo(() => navigationTree(chat.branches), [chat.branches])
   useLayoutEffect(() => {
@@ -81,8 +83,17 @@ export function BranchBar({ chat, activity, open, prune }: Props) {
     <nav className="branch-bar" aria-label="Ветки беседы">
       {item('root', 'Основная беседа')}
       <div ref={list}>
-        {path.reverse().map((b) => item(b.id, b.title, '/'))}
-        {children.get(chat.branch)?.map((b) => item(b.id, b.title, '↳'))}
+        {[...path.reverse(), ...(children.get(chat.branch) ?? [])].map((b) => {
+          const fork = b.variant && chat.branches.find((f) => f.id === b.id)
+          return (
+            <Fragment key={b.id}>
+              {item(b.id, b.title, b.parent === chat.branch ? '↳' : '/')}
+              {fork && (fork.id === chat.branch || fork.parent === chat.branch) && (
+                <Compare chat={chat} api={api} fork={fork} />
+              )}
+            </Fragment>
+          )
+        })}
       </div>
       {chat.branches.length > 1 && (
         <select aria-label="Все ветки" value="" onChange={(event) => go(event.target.value)}>

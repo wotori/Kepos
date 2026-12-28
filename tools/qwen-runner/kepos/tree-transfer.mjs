@@ -32,9 +32,10 @@ function copy(chat, next, shared) {
           }
         : {}),
     })),
-    branches: chat.branches.map(({ id, parent, folder, title, at, side, start, quote }) => ({
+    branches: chat.branches.map(({ id, parent, folder, variant, title, at, side, start, quote }) => ({
       id: branches.get(id),
       parent: branches.get(parent),
+      ...(variant ? { variant: true } : {}),
       ...(folder ? { folder: branches.get(folder) } : {}),
       title,
       at: questions.get(at),

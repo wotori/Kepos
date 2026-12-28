@@ -26,6 +26,7 @@ export type Thought = Idea & {
   insight?: boolean
 }
 export type Turn = Target & {
+  replyThinking?: boolean
   execution?: Execution
   energy?: Energy
   question: string
@@ -45,6 +46,7 @@ export type Note = Anchor & {
   text: string
 }
 export type Branch = {
+  variant?: true
   insights?: number
   id: string
   parent: string
@@ -140,6 +142,7 @@ type Catalog = {
   canLaunch: boolean
   guest: boolean
   turnProtocol?: number
+  replyThinking?: boolean
   agentAvailable?: boolean
   ownerTasks?: number
 }
@@ -158,6 +161,7 @@ export type SendRequest = Target &
         selection?: never
         requestId?: never
         thinking?: never
+        replyThinking?: boolean
       }
   )
 export type Routes = {
@@ -188,7 +192,7 @@ export type Routes = {
   '/tree/export': [{ id: string; view?: TreeView }, TreeDocument]
   '/graph': [{ id: string; withThoughts?: boolean }, GraphData]
   '/read': [Target & { fileTurn?: string }, Conversation & { activeFile?: Receipt['activeFile'] }]
-  '/branch': [Target & Anchor & { question: string }, Conversation]
+  '/branch': [Target & Anchor & { question: string; variant?: true }, Conversation]
   '/rename': [Target & { title: string }, Conversation]
   '/note': [
     Target &
@@ -215,6 +219,7 @@ export type Routes = {
 }
 export function ownerApi(token: string, remote = false) {
   let turnProtocol = false
+  let supportsThinking = false
   let agentAvailable = false
   let tasks = false
   let listing = 0
@@ -237,6 +242,9 @@ export function ownerApi(token: string, remote = false) {
     reopen,
   )
   return {
+    get supportsThinking() {
+      return supportsThinking
+    },
     tasks: taskClient(async (path, body, signal) => {
       if (!tasks) throw Error('Задачи доступны только на локальном сервере владельца.')
       return request(path, token, body, signal)
@@ -251,6 +259,7 @@ export function ownerApi(token: string, remote = false) {
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
       if (version === listing) {
+        supportsThinking = result.replyThinking === true
         turnProtocol = result.turnProtocol === 1 && !remote && !ekzaTransport()
         agentAvailable = turnProtocol && result.agentAvailable === true
         tasks = agentAvailable && result.ownerTasks === 1
@@ -298,4 +307,7 @@ export function ownerApi(token: string, remote = false) {
   }
 }
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
-export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary' | 'voice' | 'tasks'>
+export type OwnerApi = Omit<
+  ReturnType<typeof ownerApi>,
+  'temporary' | 'voice' | 'tasks' | 'supportsThinking'
+> & { readonly supportsThinking?: boolean }

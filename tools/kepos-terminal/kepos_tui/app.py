@@ -16,7 +16,8 @@ ACTIONS = [
     ("t", "Фильтр по проектам, областям и тегам"), ("e", "Изменить области беседы"),
     ("p", "Назначить или создать проект"), ("r", "Переименовать беседу или ветку"),
     ("b", "Дерево вопросов"), ("f", "Ответвить от выбранного вопроса"),
-    ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
+    ("c", "Вариант от последнего ответа"), ("g", "Вернуться в исходную ветку"),
+    ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
     ("u", "Обновить историю и модели"), ("q", "Выйти"),
 ]
@@ -53,6 +54,7 @@ class App:
         self.chats, self.projects, self.rows = [], [], []
         self.filter = ("Все", "")
         self.models, self.model, self.length = [], "", "auto"
+        self.can_think = self.thinking = False
         self.index = self.cursor = self.top = self.width = 0
         self.page, self.target, self.follow = 10, None, True
         self.pinned = None
@@ -118,6 +120,9 @@ class App:
             sessions, catalog, snapshot = result
             self.update_list(sessions)
             self.models = model_choices(catalog, snapshot)
+            self.can_think = catalog.get("replyThinking") is True
+            if not self.can_think:
+                self.thinking = False
             if self.model not in [key for key, _, _ in self.models]:
                 self.model = self.models[0][0] if self.models else ""
             if self.view.get("id") and self.row():
@@ -210,7 +215,16 @@ class App:
         return "  ·  ".join(items)
 
     def model_label(self):
-        return next((name for key, name, _ in self.models if key == self.model), "Нет модели · u Обновить")
+        name = next((name for key, name, _ in self.models if key == self.model), "Нет модели · u Обновить")
+        if not self.can_think or not self.model:
+            return name
+        return name + ("  ·  Обдумать" if self.thinking else "  ·  Сразу")
+
+    def change_length(self, mode):
+        self.length = mode
+        if mode == "short" and self.thinking:
+            self.thinking = False
+            self.message = "Краткий ответ · включён режим «Сразу»"
 
     def status(self):
         if self.busy:
@@ -224,7 +238,9 @@ class App:
             return "Enter Применить    Esc Отмена"
         if self.focus == "list":
             return "↑↓ Беседы    Enter Открыть    n Новая    / Поиск"
-        return "Enter Написать    j/k Вопросы    b Дерево    f Ветка    * Инсайт"
+        if any(b.get("variant") and b["id"] == self.view["branch"] for b in self.view["branches"]):
+            return "g К исходной ветке    h Режим    b Дерево    Enter Написать"
+        return "Enter Написать   j/k Вопросы   b Дерево   f Ветка   c Вариант   h Режим"
 
     def hint(self):
         if self.edit:
@@ -251,6 +267,8 @@ class App:
             self.message = "На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u."
             return
         data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
+        if self.can_think:
+            data["replyThinking"] = self.thinking
         self.pending = dict(data, branch=self.view["branch"], answer="")
         self.follow = True
 
@@ -258,6 +276,8 @@ class App:
             self.drafts.pop(self.draft_key(), None)
             turn = {key: self.pending[key] for key in ("question", "answer", "branch", "model")}
             turn["id"] = receipt["turn"]
+            if "replyThinking" in self.pending:
+                turn["replyThinking"] = self.pending["replyThinking"]
             if receipt.get("energy"):
                 turn["energy"] = receipt["energy"]
             self.pending = None
@@ -306,6 +326,29 @@ class App:
             return
         self.request("/branch", dict(self.ref(), **anchor(source), question=question), created, "Создаю ветку")
 
+    def variant(self, question):
+        source = self.view["turns"][-1]
+        if self.draft().strip() and self.draft().strip() != question:
+            self.message = "В исходной ветке есть другой черновик. Сначала сохраните его."
+            return
+
+        def created(view):
+            if not any(b.get("variant") and b["id"] == view["branch"] for b in view["branches"]):
+                self.message = "Обновите сервер Kepos. Вопрос не отправлен."
+                return
+            self.drafts[self.draft_key()] = question
+            self.set_view(view)
+            self.send(question)
+
+        self.request("/branch", dict(self.ref(), at=source["id"], side="answer", start=0,
+                                     quote=source["answer"][:500], question=question, variant=True),
+                     created, "Создаю вариант")
+
+    def parent(self):
+        branch = next((b for b in self.view["branches"] if b["id"] == self.view["branch"]), None)
+        if branch:
+            self.open(self.view["id"], branch["parent"])
+
     def show_tree(self, data):
         rows = tree_rows(data, self.view["branch"])
         current = (self.view["branch"], self.selected_id())
@@ -332,7 +375,15 @@ class App:
                         next((i for i, (_, key) in enumerate(rows) if key == self.model), 0))
         elif key == "l":
             self.choose("Длина ответа", [(label, key) for key, label in LENGTHS.items()],
-                        lambda mode: setattr(self, "length", mode), list(LENGTHS).index(self.length))
+                        self.change_length, list(LENGTHS).index(self.length))
+        elif key == "h":
+            if not self.can_think:
+                self.message = "Для переключения режима обновите сервер Kepos."
+            elif self.length == "short":
+                self.message = "Обдумать · выберите длину от 1 024 токенов через l."
+            else:
+                self.thinking = not self.thinking
+                self.message = "Обдумать · для совместимых моделей" if self.thinking else "Сразу"
         elif key == "v":
             self.show_battery()
         elif self.focus == "list" or not self.view.get("id"):
@@ -351,6 +402,16 @@ class App:
         elif key == "z":
             self.choose("Заметки", [(("★ " if n.get("insight") else "✎ ") + n["text"], n["at"])
                                    for n in self.view["notes"]], self.jump)
+        elif key == "g":
+            self.parent()
+        elif key == "c":
+            last = self.view["turns"][-1] if self.view["turns"] else None
+            if not self.can_think or not self.model:
+                self.message = "Для сравнения нужны обновлённый сервер и выбранная модель."
+            elif not last or last["branch"] != self.view["branch"] or not last["answer"].strip():
+                self.message = "В этой ветке пока нет своего ответа."
+            else:
+                self.prompt("Вариант от последнего ответа · копия в черновик", self.variant, self.draft())
         elif key == "f":
             self.prompt(f"Новая ветка от №{self.selected()+1}  /  первый вопрос", self.fork)
         elif key in ("a", "*"):
@@ -384,7 +445,7 @@ class App:
             if done == self.send:
                 self.drafts[self.draft_key()] = self.text
             self.edit = None
-        elif key == "\n" and done in (self.send, self.fork):
+        elif key == "\n" and done in (self.send, self.fork, self.variant):
             self.insert("\n")
         elif key in ENTER:
             if self.text.strip() or self.allow_empty:

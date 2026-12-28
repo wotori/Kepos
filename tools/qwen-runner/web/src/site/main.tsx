@@ -217,7 +217,7 @@ function Site() {
           focus={focus}
         >
           <ProjectBadge projects={projects} project={chat.project} />
-          <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
+          <BranchBar api={threads.api} prune={actions.prune} chat={chat} activity={activity} open={open} />
           <QuestionQueue threads={threads} />
         </Composer>
         {notes && (

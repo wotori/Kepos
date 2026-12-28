@@ -52,7 +52,8 @@ export function BranchDivider({ section, current, showSource, parent, question, 
         <div className="branch-source wrap" id={empty ? 'fork' : undefined}>
           <button onClick={() => jump(fork)} title={fork.quote}>
             <span>
-              {fork.side === 'answer' ? 'Из ответа' : 'Из вопроса'} · {parent} ↗
+              {fork.variant ? 'Для сравнения' : fork.side === 'answer' ? 'Из ответа' : 'Из вопроса'} ·{' '}
+              {parent} ↗
             </span>
             <span>{fork.quote}</span>
           </button>

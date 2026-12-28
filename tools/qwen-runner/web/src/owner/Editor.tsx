@@ -24,6 +24,8 @@ export type Edit = {
   max?: number
   remove?: () => void
   question?: boolean
+  comparisonDraft?: string
+  compare?: (question: string, signal: AbortSignal) => Promise<void>
   waiting?: boolean
   insight?: boolean
   submit: (value: string, signal: AbortSignal, insight?: boolean) => Promise<void>
@@ -31,6 +33,7 @@ export type Edit = {
 
 export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   const [value, set] = useState(edit.initial ?? '')
+  const [variant, setVariant] = useState(false)
   const [insight, markInsight] = useState(edit.insight)
   const singleLine = !!edit.max && edit.max <= 100
   const [error, show] = useState('')
@@ -44,7 +47,8 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
     setBusy(true)
     show('')
     try {
-      await edit.submit(value.trim(), controller.signal, insight === edit.insight ? undefined : insight)
+      if (variant && edit.compare) await edit.compare(value.trim(), controller.signal)
+      else await edit.submit(value.trim(), controller.signal, insight === edit.insight ? undefined : insight)
       if (!controller.signal.aborted) close()
     } catch (error) {
       show(describe(error))
@@ -54,7 +58,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
   }
   return (
     <Modal id="action" title={edit.title} close={close}>
-      {edit.quote && (
+      {edit.quote && !variant && (
         <blockquote id="snippet">
           {edit.question ? <QuotedMarkdown text={edit.quote} /> : edit.quote}
         </blockquote>
@@ -114,8 +118,27 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           }}
         />
       )}
+      {edit.compare && (
+        <label className="variant-option">
+          <input
+            type="checkbox"
+            checked={variant}
+            disabled={busy}
+            onChange={(e) => {
+              const enabled = e.target.checked
+              if (enabled && !value.trim() && edit.comparisonDraft) set(edit.comparisonDraft)
+              setVariant(enabled)
+            }}
+          />
+          Сравнить ответы
+        </label>
+      )}
       {edit.question && (
-        <p id="questionHint">Название появится автоматически. Shift+Enter переносит строку.</p>
+        <p id="questionHint">
+          {variant
+            ? 'В новую ветку уйдёт вопрос без дополнительной цитаты. В исходной он останется черновиком. Выберите там другой режим или модель и отправьте его.'
+            : 'Название появится автоматически. Shift+Enter переносит строку.'}
+        </p>
       )}
       {edit.reflection && (
         <ChatReflection
@@ -170,7 +193,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           Отмена
         </button>
         <button id="apply" disabled={busy || (!!edit.max && !value.trim())} onClick={submit}>
-          {edit.label}
+          {variant ? 'Отправить вариант ↑' : edit.label}
         </button>
       </div>
     </Modal>
@@ -424,6 +447,10 @@ export function useActions(
         quote: anchor.quote,
         waiting: threads.snapshot().busy,
         label: 'Создать и отправить ↑',
+        comparisonDraft: source.canCompare ? threads.snapshot().draft : undefined,
+        compare: source.canCompare
+          ? (question, signal) => source.fork(question, { model, allowMultiple }, signal, true)
+          : undefined,
         submit: (question, signal) => source.fork(question, { model, allowMultiple }, signal),
       })
     }

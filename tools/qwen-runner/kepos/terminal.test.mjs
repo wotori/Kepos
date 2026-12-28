@@ -74,3 +74,49 @@ test('a failed stream never creates a chat or success receipt',async t=>{
   assert.deepEqual(events,[{text:'Начало'}])
   assert.equal((await request('/sessions')).chats.length,0)
 })
+
+test('head comparison uses the exact same prompt and isolates both continuations',async t=>{
+  const inputs=[]
+  const {request,events,dir}=setup(t,async(id,messages,signal,emit,limit,options)=>{
+    inputs.push({messages,thinking:!!options.thinking})
+    options.thinking?.('transient')
+    emit('Answer '+inputs.length)
+  })
+  await request('/send',{question,model})
+  const {id,turn:at}=events.at(-1)
+  const prompt='Как устроен Modbus?'
+  const source={id,at,side:'answer',start:0,quote:'Answer 1',question:prompt,variant:true}
+  const {branch}=await request('/branch',source)
+  assert.equal((await request('/catalog')).replyThinking,true)
+  await request('/send',{id,branch,question:prompt,model,replyThinking:false})
+  await request('/send',{id,question:prompt,model,replyThinking:true})
+  assert.deepEqual(inputs[1].messages,inputs[2].messages)
+  assert.equal(inputs[1].thinking,false)
+  assert.equal(inputs[2].thinking,true)
+  assert.ok(!JSON.stringify(events).includes('transient'))
+  assert.equal((await request('/read',{id})).turns.at(-1).replyThinking,true)
+  assert.equal((await request('/read',{id,branch})).turns.at(-1).replyThinking,false)
+  await assert.rejects(request('/branch',source),/stale/)
+  const other=await request('/branch',{...source,variant:undefined})
+  await request('/send',{id,branch:other.branch,question:prompt,model})
+  assert.match(inputs[3].messages.at(-1).content,/Цитата из беседы/)
+  const db=history(dir)
+  try{
+    for(const view of [undefined,{layout:'lines',structure:'original'}]){
+      const tree=db.exportTree(id,view)
+      assert.equal(tree.branches[0].variant,true)
+      const imported=db.importTree(tree)
+      const fork=db.edit('/read',imported).branches[0]
+      const history=db.begin({...imported,branch:fork.id,model,question:'Дальше'}).messages
+      assert.equal(history.at(-3).content,prompt)
+      assert.equal(history.at(-2).content,'Answer 2')
+    }
+  }finally{db.close()}
+})
+
+test('terminal thinking only applies to text requests with an adequate budget',async t=>{
+  const {request}=setup(t,()=>assert.fail('preflight should reject the request'))
+  for(const patch of [{replyThinking:1},{replyThinking:true,replyLength:'short'},{replyThinking:true,power:'eco'}]){
+    assert.equal((await request('/send',{model,question,...patch})).status,400)
+  }
+})

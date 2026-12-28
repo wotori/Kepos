@@ -1,0 +1,59 @@
+.variant-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.variant-option input {
+  flex: none;
+  min-width: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.branch-bar .compare-open {
+  color: var(--accent);
+  border-color: var(--line);
+}
+#compareAnswers {
+  width: min(1120px, 94vw);
+  max-width: 94vw;
+  overflow-wrap: anywhere;
+}
+.comparison-question {
+  white-space: pre-wrap;
+  max-height: 18dvh;
+  overflow: auto;
+  font-weight: 600;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.comparison-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.comparison-columns section {
+  max-height: 62dvh;
+  overflow: auto;
+  padding-right: 8px;
+}
+.comparison-columns h3 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+.comparison-columns small {
+  display: block;
+  color: var(--dim);
+  margin-bottom: 16px;
+}
+@media (max-width: 720px) {
+  .comparison-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .comparison-columns section {
+    max-height: none;
+  }
+}

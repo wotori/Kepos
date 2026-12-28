@@ -417,7 +417,7 @@ function Kepos({ credential }: { credential: string }) {
         <Composer
           model={{
             thinking:
-              canAct && mode === 'chat' && !manual && model
+              (canAct || api.supportsThinking) && mode === 'chat' && !manual && model
                 ? {
                     enabled: chatThinking,
                     reason: thinkingLimit(replyLength, power),
@@ -529,7 +529,7 @@ function Kepos({ credential }: { credential: string }) {
             />
           )}
           <ProjectBadge projects={projects} project={chat.project} />
-          <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
+          <BranchBar api={threads.api} prune={actions.prune} chat={chat} activity={activity} open={open} />
           <QuestionQueue threads={threads} />
         </Composer>
         {notes && (

@@ -31,8 +31,8 @@ function thoughtStream(emit,signal){
 
 // The text executor has no workspace, tool router, agent strategy or history
 // writer in scope. Manual review supplies ordinary messages prepared upstream.
-async function generateText({generate,model,messages,signal,emit,power,preview,reportContext}){
-  const thinking=preview?thoughtStream(emit,signal):undefined
+async function generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reportContext}){
+  const thinking=preview?thoughtStream(emit,signal):quietThinking?()=>{}:undefined
   let text=''
   const result=await generate(model,messages,signal,chunk=>{
     signal.throwIfAborted()
@@ -171,6 +171,8 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
        data.selection!==undefined))return {status:403}
     if(['selection','protocol','mode','strategy','target','requestId','thinking'].some(key=>key in data))
       return {status:400}
+    if(data.replyThinking!==undefined&&(typeof data.replyThinking!=='boolean'||temporary||
+        data.file!==undefined||data.agent!==undefined))return {status:400}
     if(data.file!==undefined&&data.agent!==undefined)return {status:400}
     if(data.activeFile!==undefined||(data.agent!==undefined&&agentSettings(data.agent).strategy!=='chat'))
       return {status:400,error:'Обновите вкладку Kepos и выберите «Агент», чтобы поручить действие.'}
@@ -218,7 +220,8 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const deadline=Date.now()+300000
-    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):chats.begin(data)
+    const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
+    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):chats.begin({...data,replyThinking})
     let file
     if(data.file!==undefined){
       if(temporary||!files)return {status:403}
@@ -227,10 +230,13 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     }
     const power=budget(data.power,maxTokens)
     const preview=(selection?data.thinking:data.agent?.thinking)===true && (power.limit??Infinity)>=minThinkingTokens
+    // Text terminals request reasoning without receiving the intermediate stream.
+    const quietThinking=!selection&&data.replyThinking===true
+    if(quietThinking&&(power.limit??Infinity)<minThinkingTokens)return {status:400}
     const emit=openStream()
     if(selection?.mode==='agent')
       return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
-    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,reportContext:!temporary&&!!files})
+    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reportContext:!temporary&&!!files})
     if(temporary){
       emit({id:'temporary',energy})
       return {streamed:true}
@@ -332,7 +338,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()
-      return {...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
+      return {replyThinking:true,...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
   }

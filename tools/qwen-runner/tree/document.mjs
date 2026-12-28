@@ -8,7 +8,7 @@ export const maxBytes = 4 * 1024 * 1024
  * @typedef {{title:string, turns:string[]}} TreeTopic
  * @typedef {{layout:'lines'|'crown', structure:'original'|'topics'}} TreeView
  * @typedef {{id:string, branch:string, question:string, answer:string, ideas?:TreeIdea[]}} Exchange
- * @typedef {{id:string, parent:string, folder?:string, title:string, at:string, side:'question'|'answer', start:number, quote:string}} Fork
+ * @typedef {{id:string, parent:string, folder?:string, variant?:true, title:string, at:string, side:'question'|'answer', start:number, quote:string}} Fork
  * @typedef {{title:string, turns:Exchange[], branches:Fork[]}} TreeBase
  * @typedef {TreeBase & ({format:typeof format, view?:never, topics?:never} | {format:typeof sharedFormat, view:TreeView, topics?:TreeTopic[]})} TreeDocument
  */
@@ -89,8 +89,9 @@ export function readTree(input) {
   const known = new Set(['root'])
   const forks = new Map()
   for (const b of doc.branches) {
-    record(b, ['id', 'parent', 'folder', 'title', 'at', 'side', 'start', 'quote'])
+    record(b, ['id', 'parent', 'folder', 'variant', 'title', 'at', 'side', 'start', 'quote'])
     identifier(b.id, known)
+    if (b.variant !== undefined) check(b.variant === true && b.side === 'answer' && !b.folder)
     text(b.title, 100)
     text(b.quote, 2000)
     check(
@@ -176,7 +177,8 @@ export function context(chat, branch, question) {
     const b = first && chat.branches.find((b) => b.id === branch)
     return {
       role: 'user',
-      content: b ? 'Цитата из беседы для уточнения: «' + b.quote + '»\n\n' + content : content,
+      // A comparison keeps the visual anchor but must not prime either answer.
+      content: b && !b.variant ? 'Цитата из беседы для уточнения: «' + b.quote + '»\n\n' + content : content,
     }
   }
   for (const t of turns.slice(-12))

@@ -103,6 +103,8 @@ def transcript(view, width):
         energy = turn.get("energy")
         duration = energy.get("seconds") if isinstance(energy, dict) else None
         model = (turn.get("model") or "Ответ").split(":", 1)[-1]
+        if "replyThinking" in turn:
+            model += "  ·  Обдумать" if turn["replyThinking"] else "  ·  Сразу"
         timing = f"  ·  {duration:.1f} с" if isinstance(duration, (float, int)) else ""
         lines.append((MUTE, f"↳ {model}{timing}"))
         lines.extend((BASE, s) for s in wrap(turn["answer"], width))

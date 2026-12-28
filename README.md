@@ -17,6 +17,20 @@ The default session is **DEMO**. Real commands, data connections, recordings and
 managed agent missions start through explicit actions or launch arguments.
 The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
 
+## Compare answers from the same history
+
+On the last saved reply in Chat, open **⑂ Ветка** and check **Сравнить ответы**.
+The new branch receives the next question without an extra quotation. Return
+to the original branch in the same tab, select another model or switch from
+**Сразу** to **Обдумать**, then send the draft. Keep other settings constant
+to isolate the effect of one setting. Choose **⇄ Сравнить** to read the two
+direct replies to that question. Ordinary forks still include their quotation.
+
+The terminal equivalents are `c` to fork from the latest answer, `g` to return
+to the parent, `h` to toggle reasoning and `b` to browse both paths. Reasoning
+requires a compatible model and a budget of at least 1,024 tokens. Drafts last
+for the current tab or terminal session.
+
 ## Kepos in the terminal
 
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI

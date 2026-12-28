@@ -190,3 +190,47 @@ class ChatTests(unittest.TestCase):
         self.ui.pending = {"question": "Новая", "answer": "long " * 200}
         self.ui.layout(50)
         self.assertEqual(self.ui.top, 0)
+
+    def test_variant_leaves_unsent_parent_draft_and_captures_two_modes(self):
+        turn = {"id": "t1", "question": "Старт", "answer": "Ответ", "model": "llama", "branch": "root"}
+        root = dict(app.EMPTY, id="chat", turns=[turn])
+        branch = {"id": "v", "parent": "root", "variant": True, "at": "t1", "title": "Вариант"}
+        child = dict(root, branch="v", branches=[branch])
+
+        def request(route, data, emit, stop):
+            if route == "/branch":
+                self.assertEqual(data["side"], "answer")
+                self.assertTrue(data["variant"])
+                self.assertEqual(data["at"], "t1")
+                return child
+            if route == "/read":
+                self.assertEqual(data["branch"], "root")
+                return root
+            return self.request(route, data, emit, stop)
+
+        ui = self.ui
+        ui.can_think = True
+        ui.set_view(root)
+        with patch.object(ui, "client") as api:
+            api.request.side_effect = request
+            ui.handle("c")
+            ui.insert("Почему?")
+            ui.handle("\r")
+            self.drain()
+            self.assertEqual(ui.view["branch"], "v")
+            ui.handle("g")
+            self.drain()
+            self.assertEqual(ui.draft(), "Почему?")
+            self.assertEqual(self.calls[0][1]["branch"], "v")
+            self.assertFalse(self.calls[0][1]["replyThinking"])
+            self.assertEqual(len([s for s in self.calls if s[0] == "/send"]), 1)
+            ui.handle("h")
+            ui.handle("\r")
+            ui.handle("\r")
+            self.drain()
+            self.assertEqual(self.calls[2][1]["branch"], "root")
+            self.assertTrue(self.calls[2][1]["replyThinking"])
+            self.assertEqual(self.calls[0][1]["question"], self.calls[2][1]["question"])
+            ui.change_length("short")
+            ui.handle("h")
+            self.assertFalse(ui.thinking)

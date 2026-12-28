@@ -76,7 +76,13 @@ type Local = Pick<
 type FileRef = { name: string; version: string }
 type RequestKind =
   | { protocol: 1; requestId: string; thinking: boolean; selection: Selection }
-  | { protocol?: never; file?: Pick<WorkingFile, 'name' | 'version'>; selection?: never; requestId?: never }
+  | {
+      protocol?: never
+      replyThinking?: boolean
+      file?: Pick<WorkingFile, 'name' | 'version'>
+      selection?: never
+      requestId?: never
+    }
 type Job = {
   id: number
   target: Target
@@ -100,10 +106,11 @@ function snapshotRequest(
   question: string,
   preferences: AgentSettings | undefined,
   predecessors: Job[],
+  supportsThinking = false,
 ): Pick<Job, 'request' | 'createsOrEdits' | 'dependsOn'> {
   const { file } = local
   if (file && !file.managed) return { request: { file: { name: file.name, version: file.version } } }
-  if (!preferences) return { request: {} }
+  if (!preferences) return { request: supportsThinking ? { replyThinking: local.chatThinking } : {} }
   const { strategy, maxRepairs, checkSeconds } = preferences
   // The agent's optional plan and the chat model's reasoning are independent.
   const thinking = local.mode === 'chat' ? local.chatThinking : preferences.thinking
@@ -512,14 +519,54 @@ export class Threads {
       }
       return anchor
     }
+    const atHead = () => {
+      const { chat, busy, pending, file, mode, paused } = this.state
+      return (
+        !forkTarget &&
+        !busy &&
+        !pending &&
+        !paused?.length &&
+        mode === 'chat' &&
+        !file &&
+        key(target) === key(chat) &&
+        side === 'answer' &&
+        chat.turns.at(-1)?.id === at &&
+        chat.turns.at(-1)?.branch === chat.branch
+      )
+    }
     return {
-      fork: async (question: string, options: SendOptions, signal: AbortSignal) => {
+      canCompare: atHead(),
+      fork: async (question: string, options: SendOptions, signal: AbortSignal, variant = false) => {
         const source = await resolve()
         if (signal.aborted) return
-        const data = await this.api.call('/branch', { ...(forkTarget ?? target), ...source, question })
+        if (variant) {
+          if (!atHead()) throw Error('Ветка изменилась. Выберите последний ответ ещё раз.')
+          if (!options.model) throw Error('Сначала выберите модель.')
+          if (this.state.draft.trim() && this.state.draft.trim() !== question)
+            throw Error('В исходной ветке есть другой черновик. Сохраните его перед сравнением.')
+        }
+        const data = await this.api.call('/branch', {
+          ...(forkTarget ?? target),
+          ...source,
+          question,
+          ...(variant ? { variant: true } : {}),
+        })
         if (signal.aborted) {
           await this.refresh()
           return
+        }
+        if (variant) {
+          if (!data.branches.some((b) => b.id === data.branch && b.variant))
+            throw Error('Сервер не поддерживает сравнение. Обновите Kepos.')
+          if (!atHead() || (this.state.draft.trim() && this.state.draft.trim() !== question)) {
+            await this.refresh()
+            throw Error('Создана пустая ветка. Черновик изменился, вопрос не отправлен.')
+          }
+          // show() parks this draft in the parent only. Never submit the second request implicitly.
+          this.update({
+            draft: question,
+            notice: 'Для сравнения выберите другой режим или модель и отправьте вопрос.',
+          })
         }
         this.show(data)
         this.prefill(question)
@@ -766,7 +813,7 @@ export class Threads {
     const job: Job = {
       id: ++this.jobSequence,
       target,
-      ...snapshotRequest(this.state, question, this.agent?.(), prior),
+      ...snapshotRequest(this.state, question, this.agent?.(), prior, this.api.supportsThinking),
       options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength:
@@ -872,6 +919,10 @@ export class Threads {
         branch: target.branch,
         id: saved.turn,
         answer: result.answer,
+        ...(mode === 'chat' && job.request.protocol ? { replyThinking: job.request.thinking } : {}),
+        ...(!job.request.protocol && job.request.replyThinking !== undefined
+          ? { replyThinking: job.request.replyThinking }
+          : {}),
         ...(result.saved.execution ? { execution: result.saved.execution } : {}),
         ...(result.saved.energy ? { energy: result.saved.energy } : {}),
       }

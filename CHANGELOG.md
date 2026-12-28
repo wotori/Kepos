@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.93.0 — 2026-12-28
+
+- Compare two answers from the same chat history. On the last saved answer, open **Ветка** and tick **Сравнить ответы**. Kepos sends one question in a new branch without injecting a quote and keeps the question as an unsent draft in the original branch for this tab. Choose a different model or reasoning mode before sending the second request. The comparison opens both replies side by side or stacked on narrow screens.
+- The terminal supports the same fork with `c`, parent navigation with `g` and an explicit reasoning toggle with `h`. Compatible personal servers also expose the reasoning choice to remote chat clients. Stored mode labels indicate the request and do not guarantee model support.
+- Tree library 0.3.0 preserves the optional `variant` flag on export and import. Update strict readers before sharing trees with comparison branches. Ordinary quoted forks keep their existing behavior.
+
 ## 0.92.0 — 2026-12-28
 
 - Open the shared Kepos library in a Python terminal with `make kepos-cli`. Browse and search conversations, stream replies, change model and response length, edit areas, assign projects, mark insights and jump through a text tree of questions and forks.

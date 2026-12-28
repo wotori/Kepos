@@ -216,6 +216,11 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       // The selected turn owns the context. A fork of an inherited turn
       // belongs under the open branch in the sidebar, even in this case.
       const fork={...a,id:target,parent:origin.branch,title,titleMode:data.title?'manual':'auto'}
+      if(data.variant!==undefined){
+        if(data.variant!==true||a.side!=='answer'||origin.branch!==branch||
+           turns.at(-1)!==origin||!data.question)throw Error('stale')
+        fork.variant=true
+      }
       if(origin.branch!==branch)fork.folder=branch
       chat.branches.push(fork)
     }else if(route==='/note'&&data.insight!==undefined&&data.text===undefined){
@@ -281,8 +286,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     save(chat)
     return view(chat,target)
   }
-  /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function begin({id,branch='root',project,model,question,replyLength}){
+  /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
+  function begin({id,branch='root',project,model,question,replyLength,replyThinking}){
     const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     if(!id&&project!==undefined){
       projects.requireProject(project)
@@ -306,6 +311,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       if(typeof execution==='function')execution=execution()
       if(execution!==undefined&&!isExecution(execution))throw Error('execution')
       const turn={id:randomUUID(),branch,model,question,answer}
+      if(typeof replyThinking==='boolean')turn.replyThinking=replyThinking
       if(energy)turn.energy=energy
       if(execution)turn.execution={...execution}
       latest.turns.push(turn)
