@@ -225,7 +225,7 @@ export class Threads {
   constructor(
     readonly api: OwnerApi,
     private onFailure: (error: unknown) => void = () => {},
-    private readonly agent?: () => AgentSettings,
+    private readonly agent?: (mode: Mode) => AgentSettings | undefined,
   ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -796,7 +796,7 @@ export class Threads {
     if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
       throw Error('Перед продолжением проверьте состояние файла в беседе.')
     if (files && mode !== 'agent') throw Error('Выберите режим «Агент».')
-    const { request } = snapshotRequest(this.state, question, this.agent(), [])
+    const { request } = snapshotRequest(this.state, question, this.agent(mode), [])
     if (!request.protocol) throw Error('Локальные задачи недоступны.')
     if (files && request.selection.mode === 'agent') delete request.selection.target
     return {
@@ -848,7 +848,13 @@ export class Threads {
       id: ++this.jobSequence,
       attachment,
       target,
-      ...snapshotRequest(this.state, question, this.agent?.(), prior, this.api.supportsThinking),
+      ...snapshotRequest(
+        this.state,
+        question,
+        this.agent?.(this.state.mode),
+        prior,
+        this.api.supportsThinking,
+      ),
       options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength:

@@ -122,7 +122,8 @@ function Kepos({ credential }: { credential: string }) {
     warn(message)
     setPanel('memory')
   }, [])
-  const [agent] = useState(() => (localFiles ? agentPreferences() : undefined))
+  const ekza = ekzaTransport()
+  const [agent] = useState(() => (localFiles || ekza ? agentPreferences() : undefined))
   const [threads] = useState(
     () =>
       new Threads(
@@ -130,7 +131,8 @@ function Kepos({ credential }: { credential: string }) {
         (error) => {
           if (error instanceof RequestError && error.status === 412) memory(error.message)
         },
-        agent?.read,
+        // Keep ordinary Ekza chat on /send, including older personal hosts.
+        agent && ((mode) => (localFiles || mode === 'agent' ? agent.read() : undefined)),
       ),
   )
   const {
@@ -175,7 +177,7 @@ function Kepos({ credential }: { credential: string }) {
       ? (file: File) => void threads.pickAttachment(file, support.pdf)
       : undefined
   const canAct = !!agent && !!hub.capabilities?.agent
-  const hasTasks = canAct && !!hub.capabilities?.tasks
+  const hasTasks = localFiles && canAct && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
     [hasTasks, revision, chat.id],
@@ -205,7 +207,7 @@ function Kepos({ credential }: { credential: string }) {
     model,
     allowMultiple,
     canAct ? transfer : undefined,
-    !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
+    localFiles && !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
   )
   function sendMessage() {
     void threads.send({ model, allowMultiple })
@@ -502,7 +504,14 @@ function Kepos({ credential }: { credential: string }) {
                 Выбрать «Чат»
               </button>
             ) : canAct && !manual ? (
-              <ModePicker mode={mode} change={threads.setMode} draft={draft} file={file?.name} />
+              <ModePicker
+                mode={mode}
+                change={threads.setMode}
+                draft={draft}
+                file={file?.name}
+                computer={ekza ? ekza.computer || 'Личный компьютер' : undefined}
+                detach={ekza && file && !busy ? () => threads.attach() : undefined}
+              />
             ) : null
           }
           agentMode={canAct && mode === 'agent' && !manual}
@@ -649,6 +658,9 @@ function Kepos({ credential }: { credential: string }) {
             <p>
               Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения
               откройте «Чат без истории».
+              {ekza &&
+                canAct &&
+                ' В режиме «Агент» файлы создаются в папке ветки на выбранном компьютере. Изменять можно только созданные агентом файлы текущего запуска сервиса. Доступа к терминалу и другим папкам нет.'}
             </p>
           ) : (
             <Preferences {...{ api, hub, close, memory }} />

@@ -624,3 +624,33 @@ export function workspace(dir, chats, home = homedir(), choose = chooseProgram) 
     },
   }
 }
+
+// A separate, deliberately narrow interface for an opted-in personal host.
+// Its receipt map belongs to this process. Sharing the desktop database never
+// grants a remote session a desktop file selection, home path or editor API.
+export function branchWorkspace(dir, chats) {
+  const local = workspace(dir, chats)
+  function authorize(data, intent) {
+    for (const name of [intent.name, data.activeFile?.name]) {
+      if (name === undefined || name === '') continue
+      if (typeof name !== 'string' || name.includes('/') || name.includes('\\'))
+        throw new FileError('Удалённый агент работает только в папке ветки. Укажите имя без пути, например demo.py.')
+      checkName(name)
+    }
+  }
+  return Object.freeze({
+    authorize,
+    action(data, intent) {
+      authorize(data, intent)
+      return local.action(data, intent)
+    },
+    request({ action, id, branch }) {
+      if (action !== 'list') throw new FileError(unsafe)
+      const { names, error } = local.request({ action, id, branch })
+      return { names, error }
+    },
+    bind: local.bind,
+    currentReceipt: local.currentReceipt,
+    prune: local.prune,
+  })
+}

@@ -50,7 +50,7 @@ async function choose(device, username) {
       addEventListener('online', transport.resume)
       addEventListener('pageshow', transport.resume)
     } else {
-      window.ekzaKepos = await session(device, () => location.reload())
+      window.ekzaKepos = { ...await session(device, () => location.reload()), computer: device.label }
       const response = await window.ekzaKepos.request('/catalog', {}, AbortSignal.timeout(15000))
       if (!response.ok || !(await response.json()).models.length) throw Error()
     }

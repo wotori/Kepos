@@ -139,7 +139,7 @@ On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .
 
 **Settings → Agent (Настройки → Агент).** Choose a single attempt or retries until a check passes. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
 
-No arbitrary shell commands or package installations are available. Temporary, guest, remote and static web sessions have no local file tools. See the [action workflow](tools/qwen-runner/web/README.md#local-file-actions).
+No arbitrary shell commands or package installations are available. Temporary, guest and static web sessions have no file tools. Remote access is limited to the opt-in personal Ekza branch agent. See the [action workflow](tools/qwen-runner/web/README.md#owner-file-actions).
 
 ### Run local tasks
 
@@ -173,7 +173,9 @@ New local histories use `~/.local/share/kepos/conversations/kepos.sqlite`. If `~
 
 ## Ekza GPU
 
-Use `make kepos-android-ekza` for the [Android app](mobile/README.md#android-через-ekza) or `make kepos-android-ekza-install` for a phone connected over USB. Android Ekza 1.6 bundles the React interface from this checkout in the APK. Rebuild and install to update it. Sign-in, chat history and inference still require a network connection. Open **Войти через Ekza**, sign in and choose your online personal host. Keep it awake with Ollama and its Ekza service running. The app uses the host's voice input when available. On Android 12+ with a supported offline recognizer and Russian language pack, a fallback microphone fills the regular chat draft on the phone.
+Use `make kepos-android-ekza` for the [Android app](mobile/README.md#android-через-ekza) or `make kepos-android-ekza-install` for a phone connected over USB. Android Ekza 1.7 bundles the React interface from this checkout in the APK. Rebuild and install to update it. Sign-in, chat history and inference still require a network connection. Open **Войти через Ekza**, sign in and choose your online personal host. Keep it awake with Ollama and its Ekza service running. The app uses the host's voice input when available. On Android 12+ with a supported offline recognizer and Russian language pack, a fallback microphone fills the regular chat draft on the phone.
+
+For [Agent mode on a phone](mobile/README.md#агент-с-телефона), enable `--branch-agent` on a compatible personal Ekza host. Select **Агент** in a saved conversation to create, edit, list or check files in that branch on the named computer. The flag is off by default and grants this access to the paired owner account across devices. The remote interface has no shell, arbitrary file picker or background task queue.
 
 On mobile, Kepos checks your Ekza session and returns to your last online personal computer and place in the conversation. Choose **К моим компьютерам** to switch. Use the expand icon for reading without the composer, then **К чату** to write. Drag the selection toolbar by its four-arrow handle. Double-tap the handle to reset its position.
 

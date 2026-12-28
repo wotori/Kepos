@@ -5,9 +5,11 @@ The existing Node HTTP listeners own the local model and filesystem APIs.
 They serve the built pages directly. There is no additional web service,
 server-side rendering, client-side router or CDN.
 
-## Local file actions
+## Owner file actions
 
-Only a permanent local owner conversation has a [workspace](../kepos/workspace.mjs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.
+A permanent local owner conversation has a full [workspace](../kepos/workspace.mjs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.
+
+A personal Ekza launcher can opt in to a narrower workspace with `ekzaServer(dir, gpu, access, { branchAgent: true })` and an owner-only relay that forwards `/turn`. The adapter must support host-defined structured output and a bounded context. The Ekza client requires all three catalog fields `agentScope: "branch"`, `agentAvailable: true` and `turnProtocol: 1`. Only Agent uses `/turn` with the host's fixed model. Chat uses `/send`, including on older hosts. An agent error never triggers a retry as chat. This scope grants list, create, edit and isolated checks in the current branch. It excludes home paths, the manual editor, file sets, background jobs and shell access. File receipts are process-local.
 
 The local client posts to [`/turn`](../kepos/turn-protocol.mjs) with a fresh UUID in `requestId`, `protocol: 1`, conversation ID (empty for a new conversation), branch, model, question, thinking flag and one of these selections.
 

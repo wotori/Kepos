@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.97.0 — 2026-12-28
+
+- Android Ekza 1.7 and the personal Ekza client offer Agent mode when the owner’s host explicitly enables `--branch-agent`. The composer identifies the selected computer and file. New sessions start in Chat.
+- The host limits remote actions to listing, creating, editing and checking files in the conversation branch. Manual file selection, home paths, arbitrary commands and background jobs remain unavailable remotely. Older personal hosts retain regular chat.
+
 ## 0.96.0 — 2026-12-28
 
 - Android Ekza 1.6 and the mobile Ekza site reconnect to the same personal computer after a background disconnect. A fresh launch checks Hub access before returning to the last branch, reading mode and message offset. Explicit links and the computer picker remain available. Interrupted sends are never replayed automatically.

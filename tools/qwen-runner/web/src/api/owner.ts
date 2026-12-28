@@ -146,6 +146,7 @@ type Catalog = {
   turnProtocol?: number
   replyThinking?: boolean
   agentAvailable?: boolean
+  agentScope?: 'branch'
   ownerTasks?: number
 }
 type Policy = { allowMultiple: boolean; power?: PowerMode }
@@ -227,7 +228,8 @@ export function ownerApi(token: string, remote = false) {
   let agentAvailable = false
   let tasks = false
   let listing = 0
-  const reopen = ekzaTransport()
+  const ekza = !!ekzaTransport()
+  const reopen = ekza
     ? 'Проверьте доступность компьютера и откройте Kepos заново.'
     : remote
       ? viaCloudflare()
@@ -265,9 +267,16 @@ export function ownerApi(token: string, remote = false) {
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
-        turnProtocol = result.turnProtocol === 1 && !remote && !ekzaTransport()
+        const local = !remote && !ekza
+        const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
+        turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
-        tasks = agentAvailable && result.ownerTasks === 1
+        tasks = local && agentAvailable && result.ownerTasks === 1
+        if (!local) {
+          result.agentAvailable = agentAvailable
+          delete result.ownerTasks
+          if (!turnProtocol) delete result.turnProtocol
+        }
       }
       return result
     },
@@ -301,6 +310,8 @@ export function ownerApi(token: string, remote = false) {
     async send(data: SendRequest, signal: AbortSignal) {
       if (data.protocol === 1) {
         // Never retry on the legacy route. Older hosts default to automatic tools.
+        if (ekza && (!agentAvailable || data.selection.mode !== 'agent' || !ekzaTransport()))
+          throw Error('На этом компьютере удалённый агент недоступен. Проверьте подключение к Ekza.')
         if (!turnProtocol)
           throw Error('Обновите локальный сервер Kepos и откройте новую вкладку. Запрос не отправлен.')
         if (data.selection.mode === 'agent' && !agentAvailable)

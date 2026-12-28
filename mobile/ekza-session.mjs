@@ -100,6 +100,7 @@ export function mobileConnection({ device, key, account, session, onStatus, onEx
 
   return {
     resumeKey: key,
+    computer: device.label,
     start: ensure,
     resume,
     leave,

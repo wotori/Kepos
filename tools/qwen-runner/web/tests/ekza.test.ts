@@ -56,3 +56,56 @@ test('reflection accepts old JSON hosts and requires a final receipt on a stream
   assert.deepEqual(await run(), saved)
   assert.deepEqual(events, [progress, progress, progress])
 })
+
+test('Ekza requires a branch-scoped agent and never falls back to chat or a local editor', async (t) => {
+  const calls: string[] = []
+  let enabled = false
+  const host = {
+    async request(path: string) {
+      calls.push(path)
+      return Response.json(
+        path === '/catalog'
+          ? {
+              turnProtocol: 1,
+              agentAvailable: true,
+              ownerTasks: 1,
+              ...(enabled ? { agentScope: 'branch' } : {}),
+            }
+          : {},
+      )
+    },
+  }
+  Object.assign(globalThis, {
+    document: { documentElement: { dataset: { ekza: 'true' } } },
+    window: { ekzaKepos: host },
+  })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'document')
+    Reflect.deleteProperty(globalThis, 'window')
+  })
+  const api = ownerApi('', true)
+  const signal = new AbortController().signal
+  const request = {
+    protocol: 1,
+    id: '',
+    branch: 'root',
+    requestId: crypto.randomUUID(),
+    thinking: false,
+    allowMultiple: false,
+    model: 'ollama:fixture',
+    question: 'Создай demo.py',
+    selection: { mode: 'agent', strategy: 'once', maxRepairs: 1, checkSeconds: 1 },
+  } as const
+  assert.equal((await api.call('/catalog')).agentAvailable, false)
+  await assert.rejects(api.send(request, signal), /недоступен/)
+  enabled = true
+  const catalog = await api.call('/catalog')
+  assert.equal(catalog.agentAvailable, true)
+  assert.equal(catalog.ownerTasks, undefined)
+  await api.send(request, signal)
+  await assert.rejects(api.send({ ...request, selection: { mode: 'chat' as const } }, signal), /недоступен/)
+  enabled = false
+  await api.call('/catalog')
+  await assert.rejects(api.send(request, signal), /недоступен/)
+  assert.deepEqual(calls, ['/catalog', '/catalog', '/turn', '/catalog'])
+})

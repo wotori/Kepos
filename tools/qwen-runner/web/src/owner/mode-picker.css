@@ -49,8 +49,20 @@
   max-width: 88px;
 }
 .turn-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font: 11px/1.35 var(--mono);
   max-width: min(21cqi, 25ch);
+}
+.turn-scope button {
+  border: none;
+  background: transparent;
+  padding: 0 7px;
+  line-height: 21px;
+  color: var(--dim);
+}
+.turn-scope > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

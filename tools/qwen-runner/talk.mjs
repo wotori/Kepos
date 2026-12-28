@@ -1,8 +1,8 @@
-// Only the local owner can use file tools and isolated checks. Remote and
-// temporary conversations never gain access to this workspace.
+// The manual editor and background queue are local-only. A personal Ekza
+// launcher can explicitly grant the narrower foreground branch agent.
 import {attachmentBodyLimit,attachmentSupport} from './kepos/attachments.mjs'
 import {localVoice,voiceLimit} from './kepos/voice.mjs'
-import {workspace} from './kepos/workspace.mjs'
+import {workspace,branchWorkspace} from './kepos/workspace.mjs'
 import {createServer} from 'node:http'
 import {createInterface} from 'node:readline'
 import {randomBytes} from 'node:crypto'
@@ -44,8 +44,10 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   let last=Date.now()
   const voice=remote?null:localVoice()
   const files=remote?null:workspace(dir,chats,home)
+  const branchAgent=remote?.restricted===true&&remote.branchAgent===true
+  const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
-  const runtime=modelRuntime({chats,files,models,attachments,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
+  const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -93,11 +95,16 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         if(!res.destroyed)send(status,body)
         return
       }
-      if((req.url==='/files'||req.url==='/turn')&&!files)return send(403,{})
+      if(req.url==='/files'&&!files)return send(403,{})
+      if(req.url==='/turn'&&!actions)return send(403,{})
       if((req.url==='/jobs'||req.url==='/file-set')&&!jobs)return send(403,{})
       // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
       const uploading=attachments&&req.url==='/send'
       const data=await readBody(req,uploading?attachmentBodyLimit:req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
+      if(branchAgent&&req.url==='/turn'&&(data.selection?.mode!=='agent'||data.model!==remote.agentModel))
+        return send(403,{})
+      if(branchAgent&&req.url==='/send'&&(data.agent!==undefined||data.selection!==undefined))
+        return send(403,{})
       if(data.attachment!==undefined&&!uploading)return send(403,{})
       if(uploading&&JSON.stringify({...data,attachment:undefined}).length>32000)return send(413,{})
       if(req.url==='/jobs'){
@@ -143,7 +150,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/read'){
         const view=chats.edit(req.url,data)
-        if(files&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
+        if(actions&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
         return send(200,view)
       }
       if(['/branch','/note','/rename','/delete','/directions'].includes(req.url)){
@@ -175,6 +182,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         const catalog=await runtime.catalog()
         if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
+        if(branchAgent)catalog.agentScope='branch'
         return send(200,req.url==='/list'?{...catalog,chats:chats.list(),theme:theme()}:catalog)
       }
       if(res.destroyed)return

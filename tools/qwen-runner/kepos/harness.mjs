@@ -1,4 +1,4 @@
-// Local owner only. A prompt may select a permitted tool or decline it.
+// Owner sessions only. A prompt may select a permitted tool or decline it.
 // The model never supplies a command, path, capability or count of retries.
 import { actionIntent } from './action-intent.mjs'
 import { FileError, maxFileChars } from './workspace.mjs'
@@ -413,12 +413,15 @@ export async function harness({
   try {
     if (!intent)
       throw new NeedsInput(
-        'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
+        files.authorize
+          ? 'Укажите действие и имя файла без пути. Например, «Создай demo.py», «Исправь demo.py» или «Покажи файлы в этой ветке».'
+          : 'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
       )
     if (intent.operation === 'missing')
       throw new NeedsInput(
         'Нет активного файла. Для правки укажите имя файла из этой ветки. Если файл ещё не создан, повторите исходный запрос с уточнениями.',
       )
+    files.authorize?.(data, intent)
     if (intent.traceback && data.activeFile && files.sameHomeFile?.(intent.name, data.activeFile.name)) {
       intent = { ...intent, name: data.activeFile.name }
       ctx.intent = intent
