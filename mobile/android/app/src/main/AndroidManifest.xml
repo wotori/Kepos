@@ -8,7 +8,7 @@
     <application android:label="Kepos" android:icon="@mipmap/ic_launcher"
         android:theme="@style/Kepos" android:allowBackup="false" android:enableOnBackInvokedCallback="true"
         android:networkSecurityConfig="@xml/transport">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -16,5 +16,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity-alias android:name=".GoogleReturn" android:targetActivity=".MainActivity"
+            android:exported="true" android:enabled="@bool/kepos_ekza">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.kepos.mobile" android:host="signin" android:path="/google" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

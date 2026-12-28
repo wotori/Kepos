@@ -12,6 +12,9 @@ import android.webkit.WebView;
 import android.webkit.PermissionRequest;
 import android.widget.Button;
 import android.widget.EditText;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 // Explicit opt-in smoke tests on a disposable emulator. No login, microphone
@@ -74,6 +77,8 @@ public final class AccessSmoke extends Instrumentation {
     }
 
     private void ekza(View root, Bundle result) {
+        boolean google = googleReturn();
+        result.putBoolean("googleReturn", google);
         String chat = "https://kepos.ekza.io/";
         Uri origin = Uri.parse(chat);
         String[] audio = {PermissionRequest.RESOURCE_AUDIO_CAPTURE};
@@ -103,6 +108,54 @@ public final class AccessSmoke extends Instrumentation {
             });
         }
         result.putBoolean("reachedEkzaWithAudio", ready.get());
-        finish(ready.get() && safe ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        finish(ready.get() && safe && google ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    // Test the same intent syntax Chrome uses, including process recreation,
+    // without visiting Google or submitting any account credentials.
+    private boolean googleReturn() {
+        GoogleSignIn flow = new GoogleSignIn(getTargetContext());
+        Uri start = flow.start().getData();
+        String state = start.getQueryParameter("state");
+        if (state == null || start.getQueryParameter("android").length() != 43) return false;
+        try {
+            String link = "intent://signin/google?state=" + state + "&code=" + "a".repeat(36)
+                    + "#Intent;scheme=dev.kepos.mobile;package=dev.kepos.mobile;end";
+            Intent callback = Intent.parseUri(link, Intent.URI_INTENT_SCHEME);
+            callback.addCategory(Intent.CATEGORY_BROWSABLE);
+            if (callback.resolveActivity(getTargetContext().getPackageManager()) == null
+                    || flow.take(Intent.parseUri(link.replace(state, "b".repeat(43)), Intent.URI_INTENT_SCHEME)) != null
+                    || flow.take(Intent.parseUri(link.replace("signin/", "wrong/"), Intent.URI_INTENT_SCHEME)) != null)
+                return false;
+            GoogleSignIn.Grant grant = new GoogleSignIn(getTargetContext()).take(callback);
+            if (grant == null || grant.cancelled() || flow.take(callback) != null) return false;
+            String current = flow.start().getData().getQueryParameter("state");
+            GoogleSignIn.Grant cancel = flow.take(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("dev.kepos.mobile://signin/google?state=" + current + "&error=cancelled")));
+            if (cancel == null || !cancel.cancelled()) return false;
+            ArrayList<String> cookies = new ArrayList<>();
+            String suffix = "; Path=/api/studio; HttpOnly; SameSite=Lax; Max-Age=";
+            for (String name : new String[]{"ekza_studio_session", "ekza_studio_refresh"}) {
+                cookies.add(name + "=" + suffix + "0; Secure");
+                cookies.add(name + ".0=example" + suffix + "90; Secure");
+                cookies.add(name + ".1=" + suffix + "0; Secure");
+                cookies.add(name + ".2=" + suffix + "0; Secure");
+            }
+            cookies.add("ekza_studio_expiry=12345678" + suffix + "90; Secure");
+            if (!GoogleSignIn.validCookies(cookies)) return false;
+            cookies.add("not_a_session=example" + suffix + "90; Secure");
+            if (GoogleSignIn.validCookies(cookies)) return false;
+            // Exercise the WebView cookie API with isolated, non-routable test data.
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicBoolean saved = new AtomicBoolean();
+            cookies.remove(cookies.size() - 1);
+            runOnMainSync(() -> GoogleSignIn.installAt("https://example.invalid", cookies, ok -> {
+                saved.set(ok);
+                done.countDown();
+            }));
+            return done.await(5, TimeUnit.SECONDS) && saved.get();
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

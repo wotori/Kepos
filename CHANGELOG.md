@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.91.1 — 2026-12-28
+
+- Android 1.3 completes Google sign-in in Kepos. The browser hands a one-time authorization code back to the app. Hub exchanges it only with the initiating phone’s PKCE verifier. The app opens the computer picker with its own session.
+- The return link is enabled only in the Ekza build. The emulator test covers the package link, stale and repeated callbacks, cancellation and writing test cookies on an isolated domain. A real Google account is still needed to check the full provider flow.
+
 ## 0.91.0 — 2026-12-28
 
 - Build Kepos Android 1.2 with `make kepos-android-ekza` and connect to an enrolled personal computer over the internet. This APK uses the Ekza account and device picker. No VPN, temporary URL or pairing code is bundled. The same local signing identity supports updating a previous personal build.

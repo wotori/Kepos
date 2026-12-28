@@ -33,6 +33,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.List;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +49,7 @@ public final class MainActivity extends Activity {
     private EditText link;
     private boolean quick;
     private boolean ekza;
+    private GoogleSignIn google;
     private VoicePermission microphone;
     private DeviceDictation dictation;
     private TextView status;
@@ -117,7 +120,50 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::leave);
         }
-        if (quick) showAddress(); else connect();
+        if (ekza) google = new GoogleSignIn(this);
+        if (quick) showAddress();
+        else if (!returnFromGoogle(getIntent())) connect();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        returnFromGoogle(intent);
+    }
+
+    private boolean returnFromGoogle(Intent intent) {
+        if (google == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return false;
+        GoogleSignIn.Grant grant = google.take(intent);
+        setIntent(new Intent(this, MainActivity.class));
+        if (grant == null || grant.cancelled()) {
+            Toast.makeText(this, grant == null ? "Ссылка устарела. Начните вход в Kepos снова."
+                    : "Вход через Google отменён.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        int token = ++attempt;
+        discard();
+        sheet.setVisibility(View.VISIBLE);
+        retry.setVisibility(View.GONE);
+        status.setText("Завершаем вход через Google…");
+        resolver.execute(() -> {
+            try {
+                List<String> cookies = grant.exchange();
+                runOnUiThread(() -> {
+                    if (attempt != token || isFinishing()) return;
+                    GoogleSignIn.install(cookies, ok -> {
+                        if (attempt != token || isFinishing()) return;
+                        if (ok) connect(); else googleFailed();
+                    });
+                });
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> { if (attempt == token) googleFailed(); });
+            }
+        });
+        return true;
+    }
+
+    private void googleFailed() {
+        status.setText("Не удалось завершить вход через Google. Проверьте интернет и начните вход снова.");
+        retry.setVisibility(View.VISIBLE);
     }
 
     private void leave() {
@@ -238,15 +284,14 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (view == page && dictation != null && dictation.handle(request)) return true;
-                if (ekza && request.isForMainFrame() && request.hasGesture()
+                if (google != null && view == page && request.isForMainFrame() && request.hasGesture()
                         && "https".equals(uri.getScheme()) && "hub.ekza.io".equals(uri.getEncodedAuthority())
                         && "/auth/google".equals(uri.getPath())) {
-                    // Google sign-in needs the user's browser. Keep the whole
-                    // session there rather than copying its cookies into WebView.
                     try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.ekza.io/login?app=kepos")));
+                        startActivity(google.start());
                     } catch (ActivityNotFoundException e) {
-                        Toast.makeText(MainActivity.this, "Откройте kepos.ekza.io в браузере.", Toast.LENGTH_LONG).show();
+                        google.cancel();
+                        Toast.makeText(MainActivity.this, "Для входа через Google нужен браузер.", Toast.LENGTH_LONG).show();
                     }
                     return true;
                 }
@@ -271,6 +316,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view == page && trusted(Uri.parse(url))) {
+                    if (google != null && VoicePermission.chat(Uri.parse(url))) google.cancel();
                     attempt++;
                     sheet.setVisibility(View.GONE);
                     if (dictation != null && VoicePermission.chat(Uri.parse(url))) dictation.install();
