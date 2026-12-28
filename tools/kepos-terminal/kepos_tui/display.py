@@ -2,9 +2,10 @@
 from collections import defaultdict
 import curses
 from datetime import datetime
-import unicodedata
 
+from . import mathtext
 from .library import LENGTHS
+from .text import cells, clip, safe, size, wrap
 
 BASE, MUTE, ACCENT, GOLD, TITLE, SELECT, WARN = range(7)
 
@@ -22,47 +23,6 @@ def palette():
         except curses.error:
             pass
     return colors
-
-
-def safe(text):
-    return "".join(c if c.isprintable() else " " for c in text)
-
-
-def size(c):
-    if ord(c) < 0x300:
-        return 1
-    if unicodedata.combining(c):
-        return 0
-    return 2 if unicodedata.east_asian_width(c) in "WF" else 1
-
-
-def cells(text):
-    return sum(map(size, text))
-
-
-def clip(text, width):
-    used = 0
-    for i, char in enumerate(text):
-        used += size(char)
-        if used > width:
-            return text[:i]
-    return text
-
-
-def wrap(text, width):
-    """Wrap Latin/Cyrillic at spaces and long unbroken words at cell boundaries."""
-    for raw in text.split("\n"):
-        line = safe(raw.expandtabs(4))
-        start = 0
-        while len(line) - start > width // 2:
-            chunk = clip(line[start:start + width + 1], width)
-            if start + len(chunk) == len(line):
-                break
-            space = chunk.rfind(" ")
-            cut = space + 1 if space > width // 2 else len(chunk)
-            yield chunk[:cut].rstrip()
-            start += cut
-        yield line[start:]
 
 
 def editor_lines(text, cursor, width):
@@ -85,7 +45,8 @@ def editor_lines(text, cursor, width):
     return rows, (row, x) if cursor == len(text) else caret
 
 
-def transcript(view, width):
+def transcript(view, width, formulas=True):
+    render = mathtext.lines if formulas else wrap
     notes = defaultdict(list)
     for note in view["notes"]:
         notes[note["at"]].append(note)
@@ -99,7 +60,7 @@ def transcript(view, width):
             lines.append((GOLD, "⑂  " + branches.get(previous, "Ветка")))
         mark = " ★" if any(n.get("insight") for n in notes[turn["id"]]) else ""
         lines.append((ACCENT, f"ВЫ  /  {index:02}{mark}  " + "─" * max(0, width - 10 - len(mark))))
-        lines.extend((TITLE, s) for s in wrap(turn["question"], width))
+        lines.extend((TITLE, s) for s in render(turn["question"], width))
         energy = turn.get("energy")
         duration = energy.get("seconds") if isinstance(energy, dict) else None
         model = (turn.get("model") or "Ответ").split(":", 1)[-1]
@@ -107,10 +68,10 @@ def transcript(view, width):
             model += "  ·  Обдумать" if turn["replyThinking"] else "  ·  Сразу"
         timing = f"  ·  {duration:.1f} с" if isinstance(duration, (float, int)) else ""
         lines.append((MUTE, f"↳ {model}{timing}"))
-        lines.extend((BASE, s) for s in wrap(turn["answer"], width))
+        lines.extend((BASE, s) for s in render(turn["answer"], width))
         for note in notes[turn["id"]]:
             marker = "★ " if note.get("insight") else "✎ "
-            lines.extend((GOLD, s) for s in wrap(marker + note["text"], width))
+            lines.extend((GOLD, s) for s in render(marker + note["text"], width))
         lines.append((BASE, ""))
     return lines, starts
 

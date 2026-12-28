@@ -38,6 +38,8 @@ uses a private Node.js 22.13+ child process and the existing SQLite library.
 No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`
 to check access without generating a response.
 
+In navigation mode, press `x` to toggle formula rendering and original LaTeX. The CLI renders common inline expressions in `$…$` or `\(…\)` and centers display math in `$$…$$`, `\[…\]` or fenced `math`, `tex` and `latex` blocks. Fractions and limits stack when space permits. Rendering starts when an expression closes, even during streaming. Unsupported commands keep their source. The original conversation is unchanged.
+
 For a lightweight second laptop, connect both devices to Tailscale under the same
 account. On the host run `make kepos-cli-pack`, copy `build/kepos.pyz` to the laptop,
 then run `make kepos-remote` on the host. Keep it running. On the laptop use Python

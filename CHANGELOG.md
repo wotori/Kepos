@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.98.0 — 2026-12-28
+
+- Kepos CLI renders common LaTeX in questions, answers and notes. Inline expressions use Unicode. Display equations stack fractions and limits where space permits. Press `x` during navigation to switch between formulas and source.
+- Completed expressions render while the answer streams. Code, unfinished expressions and unsupported commands retain their source. The renderer runs locally with the Python standard library and leaves stored messages unchanged.
+
 ## 0.97.0 — 2026-12-28
 
 - Android Ekza 1.7 and the personal Ekza client offer Agent mode when the owner’s host explicitly enables `--branch-agent`. The composer identifies the selected computer and file. New sessions start in Chat.

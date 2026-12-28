@@ -10,7 +10,7 @@ from unittest.mock import patch
 SOURCE = Path(__file__).resolve().parents[1] / "tools/kepos-terminal"
 sys.path.insert(0, str(SOURCE))
 try:
-    from kepos_tui import app, battery, client, display, library
+    from kepos_tui import app, battery, client, display, library, mathtext
 finally:
     sys.path.remove(str(SOURCE))
 
@@ -72,6 +72,85 @@ class TerminalDataTests(unittest.TestCase):
             self.assertIsNone(meter.start)
             self.assertNotIn(" W", meter.summary())
             self.assertFalse(battery.sample(bat))
+
+
+class TerminalFormulaTests(unittest.TestCase):
+    def render(self, text, width=70):
+        return list(mathtext.lines(text, width))
+
+    def test_inline_letters_and_notation(self):
+        self.assertEqual(self.render(r"Пусть $x_i^2 + \alpha^{12} \le \pi$ и \(n \in \mathbb{N}\)."),
+                         ["Пусть xᵢ² + α¹² ≤ π и n ∈ ℕ."])
+        self.assertEqual(self.render(r"$\frac{x+1}{2y} \to \sqrt{2}$"), ["(x+1)/(2y) → √2"])
+        self.assertEqual(self.render(r"$-12В$ и $e^{-x}$"), ["-12В и e⁻ˣ"])
+
+    def test_display_fraction_baseline_limits_and_complex_power(self):
+        self.assertEqual(self.render(r"\[\int_0^1 x^2\,dx = \frac{1}{3}\]", 18),
+                         ["  1          1", "  ∫ x² dx = ───", "  0          3"])
+        self.assertEqual(self.render(r"$$e^{i\pi} + 1 = 0$$", 12), [" iπ", "e   + 1 = 0"])
+        nested = self.render(r"$$\frac{1}{1+\frac{1}{x}}$$")
+        self.assertEqual(len(nested), 5)
+        self.assertEqual(nested[1].strip(), "───────")
+        self.assertEqual(nested[3].strip(), "1+───")
+
+    def test_fenced_math_and_multiline_display(self):
+        for delimiter, end in [("$$", "$$"), (r"\[", r"\]"), ("```math", "```"),
+                               ("```latex", "```"), ("~~~tex", "~~~")]:
+            text = "До\n" + delimiter + "\n" + r"\frac{a}" + "\n{b}\n" + end + "\nПосле"
+            self.assertEqual([s.strip() for s in self.render(text)], ["До", "a", "───", "b", "После"])
+        self.assertEqual([s.strip() for s in self.render(r"$$\sum_{k=1}^n k$$")], ["n", "∑  k", "k=1"])
+
+    def test_paths_prices_code_and_incomplete_markup_are_preserved(self):
+        for original in (r"От $5 до $10, \$20 и ~/foo_bar", r"`$x^2$` и ``\(\alpha\)``",
+                         "```py\nprint('$x^2$')\n```", "```\n$x^2$", r"$$x_1 + \frac{a}{b}",
+                         r"\(\unknown{x_i}\)", r"$\frac{a}{b$", r"$a^$", r"$x_{y$", r"$$\int^1_0",
+                         "$" + "{" * 50 + "x" + "}" * 50 + "$", "$" + "a" * 2500 + "$"):
+            with self.subTest(original=original[:20]):
+                self.assertEqual(self.render(original), list(display.wrap(original, 70)))
+        self.assertEqual(self.render("`$x^2$` и $x^2$"), ["`$x^2$` и x²"])
+        self.assertNotIn("\x1b", "".join(self.render("$$\x1b[2J$$")))
+
+    def test_narrow_output_and_wide_cells(self):
+        source = r"$$\frac{界+1}{x} + \frac{1}{1+x}$$"
+        wide = self.render(source, 40)
+        self.assertEqual(len(wide), 3)
+        self.assertEqual(display.cells(wide[0].rsplit("1", 1)[0]),
+                         display.cells(wide[2].rsplit("1+x", 1)[0]) + 1)
+        narrow = self.render(source, 9)
+        self.assertTrue(all(display.cells(row) <= 9 for row in narrow))
+        self.assertNotIn("─", "".join(narrow))
+        self.assertIn("(界+1)/x", "".join(narrow))
+
+    def test_live_and_saved_transcripts_toggle_without_rewriting_history(self):
+        ui = app.App(None)
+        turn = dict(branch="root", id="t", question=r"$a^2$", answer=r"$$\frac{1}{2}$$")
+        view = dict(app.EMPTY, id="c", turns=[turn], notes=[dict(at="t", text=r"$\pi$")])
+        original = json.dumps(view)
+        ui.set_view(view)
+        ui.layout(44)
+        rows = lambda: "\n".join(line for _, line in ui.lines)
+        for word in ("a²", "───", "✎ π"):
+            self.assertIn(word, rows())
+        ui.handle("x")
+        ui.layout(44)
+        self.assertIn(turn["answer"], rows())
+        self.assertIn(turn["question"], rows())
+        ui.handle("ч")
+        ui.layout(44)
+        self.assertIn("───", rows())
+        self.assertEqual(json.dumps(view), original)
+        ui.pending = {"question": "$x^2$", "answer": r"\[\sqrt{3}"}
+        ui.layout(44)
+        self.assertIn(r"\[\sqrt{3}", rows())
+        ui.pending["answer"] += r"\]"
+        ui.layout(44)
+        self.assertIn("√3", rows())
+        self.assertIn("x²", rows())
+        ui.pending = None
+        ui.compose()
+        ui.handle("x")
+        self.assertEqual(ui.text, "x")
+        self.assertTrue(ui.formulas)
 
 
 class TransportTests(unittest.TestCase):

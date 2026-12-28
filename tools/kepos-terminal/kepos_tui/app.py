@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-from . import battery, display
+from . import battery, display, mathtext
 from .client import Problem, call
 from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, tree_rows
 
@@ -19,6 +19,7 @@ ACTIONS = [
     ("c", "Вариант от последнего ответа"), ("g", "Вернуться в исходную ветку"),
     ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
+    ("x", "Формулы / исходный LaTeX"),
     ("u", "Обновить историю и модели"), ("q", "Выйти"),
 ]
 ENTER = ("\r", "\n", curses.KEY_ENTER)
@@ -47,6 +48,7 @@ class App:
         self.events = queue.Queue()
         self.busy = self.menu = self.edit = self.pending = None
         self.running = True
+        self.formulas = True
         self.error = False
         self.message = ""
         self.focus = "list"
@@ -167,14 +169,15 @@ class App:
 
     def layout(self, width):
         if self.width != width:
-            self.base, self.starts = display.transcript(self.view, width)
+            self.base, self.starts = display.transcript(self.view, width, self.formulas)
             self.width = width
         self.lines = self.base
         if self.pending:
+            render = mathtext.lines if self.formulas else display.wrap
             extra = [(display.ACCENT, "ВЫ  /  " + str(len(self.starts) + 1))]
-            extra.extend((display.TITLE, s) for s in display.wrap(self.pending["question"], width))
+            extra.extend((display.TITLE, s) for s in render(self.pending["question"], width))
             extra.append((display.MUTE, "↳ " + self.model_label()))
-            extra.extend((display.BASE, s) for s in display.wrap(self.pending["answer"], width))
+            extra.extend((display.BASE, s) for s in render(self.pending["answer"], width))
             self.lines = self.base + extra
         if self.target:
             index = next((i for i, t in enumerate(self.view["turns"]) if t["id"] == self.target), None)
@@ -384,6 +387,12 @@ class App:
             else:
                 self.thinking = not self.thinking
                 self.message = "Обдумать · для совместимых моделей" if self.thinking else "Сразу"
+        elif key == "x":
+            self.formulas = not self.formulas
+            self.width = 0
+            if not self.follow:
+                self.target = self.selected_id()
+            self.message = "Формулы · x для исходника" if self.formulas else "LaTeX · x для формул"
         elif key == "v":
             self.show_battery()
         elif self.focus == "list" or not self.view.get("id"):
