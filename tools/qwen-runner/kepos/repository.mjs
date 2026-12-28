@@ -16,6 +16,17 @@ export function conversationRepository(storage, uuid) {
     (...args) => {
       const request = run(false, () => prepare(...args))
       if (!request?.[commit]) return request
+      if (commit === 'finish' && storage.tasks) {
+        return {
+          ...request,
+          finish: (answer, energy, execution, requestId) =>
+            run(true, () => {
+              const saved = request.finish(answer, energy, execution)
+              storage.tasks.commit(requestId, saved, request.destination.branch)
+              return saved
+            }),
+        }
+      }
       return { ...request, [commit]: wrap(request[commit], true) }
     }
   return {

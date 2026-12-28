@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {basename} from 'node:path'
-import {contextMeter,estimatePrompt} from './kepos/context-meter.mjs'
+import {contextMeter,reserveContext} from './kepos/context-meter.mjs'
 import {measured} from './kepos/power.mjs'
 import {defaultChatTokens} from './kepos/prompt.mjs'
 import {minThinkingTokens} from './kepos/strategy-settings.mjs'
@@ -10,8 +10,9 @@ export {defaultChatTokens}
 const llama='http://127.0.0.1:8080'
 const ollama='http://127.0.0.1:11434'
 
-export async function localRequest(path,body,timeout=15000) {
-  const options={redirect:'error',signal:AbortSignal.timeout(timeout)}
+export async function localRequest(path,body,timeout=15000,signal) {
+  const expiry=AbortSignal.timeout(timeout)
+  const options={redirect:'error',signal:signal?AbortSignal.any([signal,expiry]):expiry}
   if(body) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   const res=await fetch((path.startsWith('/api/')?ollama:llama)+path,options)
   if(!res.ok) throw Error('api_'+res.status)
@@ -45,9 +46,13 @@ export async function available() {
   ]
 }
 
-export async function localModel(name) {
-  if(!(await available()).some(m=>m.id==='ollama:'+name)) throw Error('not_installed')
-  const info=await localRequest('/api/show',{model:name})
+export async function localModel(name,signal,bindModel) {
+  const tags=await localRequest('/api/tags',null,2500,signal).catch(()=>null)
+  signal?.throwIfAborted()
+  const row=tags?.models?.find(m=>m.name===name)
+  if(!row||!installed([row]).includes(name))throw Error('not_installed')
+  bindModel?.('ollama:'+name+':'+(row.digest??''))
+  const info=await localRequest('/api/show',{model:name},15000,signal)
   if(info.remote_model||info.remote_host||info.details?.remote_host) throw Error('not_installed')
   return info.capabilities?.includes('thinking')?{think:false}:{}
 }
@@ -62,64 +67,57 @@ export async function ollamaCompletion(body,features,timeout) {
 export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter,schema) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
-  const thinking=!schema&&maxTokens>=minThinkingTokens?meter?.thinking:undefined
-  let url,body,capacity,input
-  const originalCount=messages.length
-  messages=messages.slice()
+  const thinking=!schema?meter?.thinking:undefined
+  let url,body,capacity,window
   if(isOllama) {
     const model=id.slice(7)
     url=ollama+'/api/chat'
     capacity=8192
-    input=estimatePrompt(messages)
-    // Keep the task itself intact. Evict old chat pairs before a file draft
-    // instead of letting the backend silently truncate its instructions.
-    if(schema?.properties?.source){
-      while(messages.length>=4 && input+maxTokens>capacity){
-        messages.splice(1,2)
-        input=estimatePrompt(messages)
-      }
-      if(capacity-input<160)throw Error('context')
-      maxTokens=Math.min(maxTokens,capacity-input)
-    }
-    body={model,messages,stream:true,...await localModel(model),options:{num_ctx:capacity,num_predict:maxTokens}}
-    if(thinking&&'think' in body)body.think=true
+    window=await reserveContext(messages,capacity,maxTokens)
+    body={model,messages:window.messages,stream:true,...await localModel(model,signal,meter?.bindModel),options:{num_ctx:capacity,num_predict:window.limit}}
+    if(thinking&&window.limit>=minThinkingTokens&&'think' in body)body.think=true
     if(schema){body.format=schema;body.options.temperature=0}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads
   } else {
     if(id!=='llama'&&!id.startsWith('llama:')) throw Error('not_installed')
-    const model=(await localRequest('/v1/models').catch(()=>null))?.data?.[0]?.id
+    const model=(await localRequest('/v1/models',null,15000,signal).catch(()=>null))?.data?.[0]?.id
+    signal.throwIfAborted()
     if(!model || (id!=='llama' && llamaDescriptor(model).id!==id))throw Error('model_changed')
-    const ctx=(await localRequest('/props')).default_generation_settings.n_ctx
-    const count=async()=> (await localRequest('/tokenize',{content:messages.map(m=>m.content).join('\n')})).tokens.length+16*messages.length+80
-    capacity=ctx
-    let room=ctx-await count()
-    while(room<(schema?.properties?.source?maxTokens:Math.min(1200,ctx/3))&&messages.length>=4) {
-      messages.splice(1,2)
-      room=ctx-await count()
-    }
-    input=ctx-room
-    if(!Number.isSafeInteger(room)||room<160) throw Error('context')
+    meter?.bindModel?.(llamaDescriptor(model).id)
+    capacity=(await localRequest('/props',null,15000,signal)).default_generation_settings.n_ctx
+    const count=async(prompt)=> (await localRequest('/tokenize',{content:prompt.map(m=>m.content).join('\n')},15000,signal)).tokens.length+16*prompt.length+80
+    window=await reserveContext(messages,capacity,maxTokens,count)
     url=llama+'/v1/chat/completions'
-    const enable=!!thinking&&room>=minThinkingTokens
-    body={model,messages,stream:true,max_tokens:Math.min(room,maxTokens),chat_template_kwargs:{enable_thinking:enable}}
+    const enable=!!thinking&&window.limit>=minThinkingTokens
+    body={model,messages:window.messages,stream:true,max_tokens:window.limit,chat_template_kwargs:{enable_thinking:enable}}
     if(enable)body.reasoning_format='deepseek'
     if(schema){
       body.response_format={type:'json_schema',json_schema:{name:'kepos_action',strict:true,schema}}
       body.temperature=0
     }
   }
+  signal.throwIfAborted()
   const enabled=isOllama?body.think:body.chat_template_kwargs.enable_thinking
-  const context=contextMeter(meter?.context,capacity,input,isOllama?body.options.num_predict:body.max_tokens,
-    (originalCount-messages.length)/2)
+  const context=contextMeter(meter?.context,capacity,window.input,window.limit,window.omitted)
   const run=()=>completion(url,body,signal,emit,isOllama,enabled?thinking:undefined,context)
-  if(meter)return measured(meter.power,meter.report,run)
-  await run()
+  if(!meter)return run()
+  let generation
+  const metrics=await measured(meter.power,meter.report,async()=>{
+    generation=await run()
+    return generation.tokens
+  })
+  return {...generation,...metrics}
 }
 
 async function completion(url,body,signal,emit,isOllama,thinking,context){
   const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!res.ok) throw Error('api_'+res.status)
-  let pending='',reasoned=false,answered=false
+  let pending='',reasoned=false,answered=false,finishReason,prompt,tokens
+  function finish(){
+    if(reasoned&&!answered)throw Error('thinking_only')
+    if(finishReason!=='stop'&&finishReason!=='length')throw Error('generation')
+    return {finishReason,usage:context.finish(prompt,tokens),tokens}
+  }
   for await(const part of res.body.pipeThrough(new TextDecoderStream())) {
     const lines=(pending+part).split('\n')
     pending=lines.pop()
@@ -128,9 +126,8 @@ async function completion(url,body,signal,emit,isOllama,thinking,context){
       line=line.replace(/^data:\s*/,'').trim()
       if(!line) continue
       if(line==='[DONE]') {
-        context?.finish()
-        if(reasoned&&!answered)throw Error('thinking_only')
-        return
+        finishReason??='stop'
+        return finish()
       }
       const data=JSON.parse(line)
       if(data.error) throw Error(data.error.message==='Compute error.'?'compute':'generation')
@@ -148,14 +145,17 @@ async function completion(url,body,signal,emit,isOllama,thinking,context){
         context?.add(text)
         emit(text)
       }
-      if(data.done||choice?.finish_reason) {
-        if(reasoned&&!answered)throw Error('thinking_only')
-        if((data.done_reason||choice?.finish_reason)==='length') emit('\n\n[Достигнут лимит ответа]')
-        const tokens=isOllama?data.eval_count:data.timings?.predicted_n??data.usage?.completion_tokens
-        context?.finish(isOllama?data.prompt_eval_count:data.usage?.prompt_tokens,tokens)
-        return tokens
+      // OpenAI-compatible servers may put usage on a separate final
+      // event after the choice. Keep the explicit reason until [DONE].
+      prompt=(isOllama?data.prompt_eval_count:data.usage?.prompt_tokens??data.timings?.prompt_n)??prompt
+      tokens=(isOllama?data.eval_count:data.usage?.completion_tokens??data.timings?.predicted_n)??tokens
+      if(isOllama&&data.done){
+        finishReason=data.done_reason??'stop'
+        return finish()
       }
+      if(choice?.finish_reason)finishReason=choice.finish_reason
     }
   }
+  if(finishReason)return finish()
   throw Error('interrupted')
 }

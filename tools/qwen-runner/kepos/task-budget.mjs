@@ -1,0 +1,158 @@
+import { estimatePrompt } from './context-meter.mjs'
+
+export class BudgetError extends Error {}
+
+// A repair strategy may branch into four continuations per attempt. These
+// limits apply to the entire user action, across files, plans and retries.
+export const taskLimits = Object.freeze({ maxCalls: 12, maxOutput: 32768, durationMs: 300000 })
+
+const valid = (value) => Number.isSafeInteger(value) && value >= 0
+const tokenFailure = 'Исчерпан общий лимит токенов задания. Разбейте задачу на меньшие шаги.'
+
+// A partial reading cannot describe the cost of the whole task. Keep the
+// inference time and sample count, omit any unavailable measurement.
+function aggregate(points, calls) {
+  if (!points.length || points.length !== calls) return
+  const total = (key) => points.reduce((sum, p) => sum + p[key], 0)
+  const energy = { mode: points[0].mode, seconds: total('seconds'), samples: total('samples') }
+  if (points.every((p) => p.source === points[0].source)) {
+    if (points[0].source) energy.source = points[0].source
+    for (const key of ['wh', 'batteryPct'])
+      if (points.every((p) => Number.isFinite(p[key]))) energy[key] = total(key)
+  }
+  if (points.every((p) => valid(p.tokens))) energy.tokens = total('tokens')
+  return energy
+}
+
+/**
+ * One sequential budget per owner action. Share it across the route, files,
+ * continuations and diagnostics. Only the host chooses a model and limits.
+ * The provider enforces the remaining generation allowance per call. Prompt
+ * tokens are accounted separately because each call has its own context.
+ * @typedef {'route'|'draft'|'part'|'repair'} CallKind
+ * @typedef {{input:number,output:number,estimated:boolean}} Usage
+ * @typedef {{finishReason:'stop'|'length',usage:Usage,energy?:object}} Generation
+ */
+export function taskBudget({
+  model,
+  generate,
+  power = {},
+  signal: ownerSignal,
+  emit = () => {},
+  deadline = Date.now() + taskLimits.durationMs,
+  maxCalls = taskLimits.maxCalls,
+  maxOutput = taskLimits.maxOutput,
+}) {
+  if (!valid(maxCalls) || !valid(maxOutput) || !valid(deadline)) throw Error('budget')
+  maxCalls = Math.min(maxCalls, taskLimits.maxCalls)
+  maxOutput = Math.min(maxOutput, taskLimits.maxOutput)
+  const start = Date.now()
+  deadline = Math.min(deadline, start + taskLimits.durationMs)
+  const timeout = AbortSignal.timeout(Math.max(0, deadline - start))
+  const signal = ownerSignal ? AbortSignal.any([ownerSignal, timeout]) : timeout
+  const points = []
+  const totals = { calls: 0, parts: 0, repairs: 0, input: 0, output: 0, estimated: false }
+  // Ollama tags may be replaced in place. Legacy llama identifiers can
+  // point at a different model after a server restart. Recheck each call.
+  let identity
+  function bindModel(current) {
+    if (identity === undefined) identity = current
+    if (current !== identity)
+      throw new BudgetError(
+        'Модель была заменена во время задания. Проверьте выбор модели и повторите запрос.',
+      )
+  }
+  let running = false
+  function check() {
+    ownerSignal?.throwIfAborted()
+    if (Date.now() >= deadline || timeout.aborted)
+      throw new BudgetError('Закончилось время на выполнение задания.')
+    if (totals.output > maxOutput) throw new BudgetError(tokenFailure)
+  }
+  function snapshot() {
+    return { ...totals, maxCalls, maxOutput, elapsedMs: Math.max(0, Date.now() - start) }
+  }
+  function report(provisional) {
+    if (signal.aborted) return
+    const budget = snapshot()
+    if (provisional && valid(provisional.input) && valid(provisional.output)) {
+      budget.input += provisional.input
+      budget.output += provisional.output
+      budget.estimated ||= provisional.estimated !== false
+    }
+    emit({ budget })
+  }
+
+  /**
+   * @param {CallKind} kind
+   * @returns {Promise<Generation>}
+   */
+  async function invoke(messages, onChunk, limit, schema, kind = 'draft') {
+    check()
+    if (running) throw new BudgetError('Предыдущий вызов модели ещё не завершён.')
+    if (totals.calls >= maxCalls) throw new BudgetError('Исчерпан общий лимит вызовов модели для задания.')
+    const allowed = Math.min(limit ?? 4096, power.limit ?? 4096, maxOutput - totals.output)
+    if (!valid(allowed) || !allowed) throw new BudgetError(tokenFailure)
+    running = true
+    totals.calls++
+    if (kind !== 'route') totals.parts++
+    if (kind === 'repair') totals.repairs++
+    let bytes = 0,
+      latest,
+      response
+    const meter = {
+      power,
+      bindModel,
+      context(context) {
+        latest = context
+        if (!signal.aborted) {
+          emit({ context })
+          report(context)
+        }
+      },
+      report(meter) {
+        if (!signal.aborted) emit({ meter })
+      },
+    }
+    const chunk = (text) => {
+      check()
+      bytes += Buffer.byteLength(text)
+      onChunk(text)
+    }
+    let usage
+    try {
+      response = await generate(model, messages, signal, chunk, allowed, meter, schema)
+    } finally {
+      running = false
+      // Third-party and test adapters may only supply the meter. Never
+      // infer a stop reason from text or treat a missing reading as exact.
+      const counts = response?.usage ?? latest
+      const input = valid(counts?.input) ? counts.input : estimatePrompt(messages)
+      const output = valid(counts?.output)
+        ? counts.output
+        : valid(response?.energy?.tokens)
+          ? response.energy.tokens
+          : Math.ceil(bytes / 3)
+      const estimated = !valid(counts?.input) || !valid(counts?.output) || counts.estimated !== false
+      usage = { input, output, estimated }
+      totals.input += input
+      totals.output += output
+      totals.estimated ||= estimated
+      if (response?.energy) points.push(response.energy)
+      report()
+    }
+    check()
+    const finishReason = response?.finishReason ?? 'stop'
+    if (finishReason !== 'stop' && finishReason !== 'length')
+      throw new BudgetError('Модель прервала генерацию. Проверьте её настройки.')
+    return { ...response, finishReason, usage }
+  }
+  return Object.freeze({
+    signal,
+    check,
+    generate: invoke,
+    snapshot,
+    report,
+    energy: () => aggregate(points, totals.calls),
+  })
+}

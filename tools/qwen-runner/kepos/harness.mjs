@@ -6,6 +6,8 @@ import { defaultAgent } from './strategy-settings.mjs'
 import { strategies } from './strategies/index.mjs'
 import { completeLines, handoff, maxParts } from './strategies/handoff.mjs'
 import { smoke } from './smoke.mjs'
+import { BudgetError, taskBudget } from './task-budget.mjs'
+import { localTools } from './tools.mjs'
 
 const list =
   /^(?:покажи|перечисли|какие|список) (?:мне )?файл(?:ы|ов)(?: есть)? (?:в (?:этой |текущей )?(?:ветке|папке чата)|этой ветки|чата)[?.!]?$/iu
@@ -14,10 +16,9 @@ function record(properties) {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
 }
 class ActionError extends Error {}
-class BudgetError extends ActionError {}
 class NeedsInput extends ActionError {}
 const failure = (error) =>
-  error instanceof FileError || error instanceof ActionError
+  error instanceof FileError || error instanceof ActionError || error instanceof BudgetError
     ? error.message
     : 'Не удалось завершить операцию. Проверьте доступность модели и файла.'
 const printable = (text) => text.replace(/[\x00-\x1f\x7f`]/g, ' ').slice(0, 240)
@@ -32,7 +33,6 @@ function publicDiagnostic(detail) {
   return exception ? exception[0] + '.' : message
 }
 const fileLabel = (name) => '`' + name + '`'
-const limitNotice = '\n\n[Достигнут лимит ответа]'
 
 // Count the model's output, including the JSON envelope, never the size of
 // the file on disk. Each private draft gets a fresh counter, including retries.
@@ -42,7 +42,6 @@ function draftProgress(emit) {
   let next = 0
   return (chunk) => {
     if (chunk !== undefined) {
-      if (chunk === limitNotice) return
       for (const _ of chunk) characters++
     }
     if (characters === reported) return
@@ -69,16 +68,30 @@ function decode(raw, properties) {
   throw new ActionError('Модель не вернула корректный результат для инструмента.')
 }
 
-// Each tool has one user-side permission, a prompt description and a handler.
-// Its handler prepares a synchronous publish function for the turn guard.
-const tools = {
-  create: {
-    description: 'Создать новый файл с программой или документом. Не заменять существующий файл.',
-    prepare: program,
-  },
-  edit: { description: 'Прочитать текущую версию файла и сохранить исправления.', prepare: program },
-  run: { description: 'Только проверить запуск существующего файла, не менять его.', prepare: program },
-  list: { description: 'Перечислить файлы текущей ветки.', prepare: listFiles },
+const tools = localTools({ program, listFiles })
+
+function generator(budget, emit, power) {
+  return async (prompt, properties, limit = power.limit ?? 4096, kind = 'route') => {
+    let raw = ''
+    const progress = properties.source ? draftProgress(emit) : undefined
+    const response = await budget.generate(
+      prompt,
+      (chunk) => {
+        raw += chunk
+        if (raw.length > 65536) throw new ActionError('Файл слишком большой для одной операции.')
+        progress?.(chunk)
+      },
+      limit,
+      record(properties),
+      kind,
+    )
+    progress?.()
+    if (response.finishReason === 'length') {
+      if (properties.source) return { partial: raw }
+      throw new BudgetError('Не хватило токенов для выбора действия.')
+    }
+    return decode(raw, properties)
+  }
 }
 
 async function plan({ intent, question, ask, preview, emit }) {
@@ -158,7 +171,8 @@ async function draft({ history, ask, stage, agent }, task, step) {
   let prefix = ''
   const parts = agent.strategy === 'repair' ? maxParts : 1
   for (let part = 1; part <= parts; part++) {
-    const { source, partial } = await ask(prompt, { source: { type: 'string' } })
+    const kind = part > 1 ? 'part' : step.diagnostic !== undefined ? 'repair' : 'draft'
+    const { source, partial } = await ask(prompt, { source: { type: 'string' } }, undefined, kind)
     const chunk = partial === undefined ? source : completeLines(partial)
     if (prefix && (!chunk.trim() || chunk.startsWith(prefix.slice(0, 100)) || prefix.endsWith(chunk)))
       throw new BudgetError('Модель не продолжила файл. Попробуйте увеличить лимит ответа.')
@@ -172,12 +186,42 @@ async function draft({ history, ask, stage, agent }, task, step) {
   }
 }
 
+/**
+ * Prepare one source for a project. No file or process capability crosses
+ * this boundary. The caller owns validation, diagnostics and the shared
+ * budget for all files. A continuation always uses the same model.
+ */
+export function generateSource({
+  budget,
+  request,
+  name,
+  source = null,
+  diagnostic,
+  history = [],
+  agent = defaultAgent,
+  power = {},
+  emit = () => {},
+}) {
+  const stage = (stage) => emit({ stage })
+  return draft(
+    { history, ask: generator(budget, emit, power), stage, agent },
+    { request, name },
+    {
+      source: source ?? undefined,
+      diagnostic,
+      instruction: diagnostic
+        ? 'Исправь ошибку из diagnostic и сохрани назначение файла.'
+        : 'Сохрани остальную функциональность.',
+    },
+  )
+}
+
 function report(text, activeFile) {
   return { text, activeFile }
 }
 
 async function program(ctx) {
-  const { data, files, intent, stage, signal, check, agent } = ctx
+  const { data, files, intent, stage, signal, check, agent, budget } = ctx
   const file = files.action(data, intent)
   const name = fileLabel(file.name)
   const canRun = /\.(py|m?js)$/i.test(file.name)
@@ -185,6 +229,7 @@ async function program(ctx) {
     /\.py$/i.test(file.name) &&
     (file.interactive || intent.interactive || terminalGame(data.question.replaceAll(file.name, '')))
   const verify = async (source) => {
+    budget.check()
     stage('Проверяю запуск · ' + file.name)
     const result = await check({
       name: file.name,
@@ -193,7 +238,7 @@ async function program(ctx) {
       interactive,
       checkSeconds: agent.checkSeconds,
     })
-    signal.throwIfAborted()
+    budget.check()
     ctx.checkStatus =
       result.status === 'ok' || result.status === 'running'
         ? 'passed'
@@ -207,7 +252,7 @@ async function program(ctx) {
   if (intent.operation === 'run') {
     const result = await verify(file.source)
     if (ctx.checkStatus !== 'passed') ctx.outcome = 'failed'
-    return () => report(name + ' · ' + publicDiagnostic(result.detail))
+    return { publish: () => report(name + ' · ' + publicDiagnostic(result.detail)) }
   }
   const strategy = strategies[agent.strategy]
   // Remember only the destination already authorized and checked by the host.
@@ -250,20 +295,23 @@ async function program(ctx) {
     const status = result?.detail ?? (canRun ? 'Без запуска по вашему запросу.' : 'Запуск не выполнялся.')
     const verb = intent.operation === 'edit' ? 'Обновлён' : 'Создан'
     stage('Сохраняю · ' + file.name)
-    return (target) => {
-      signal.throwIfAborted()
-      const published = file.commit(target, source, interactive)
-      const where = file.name.includes('/') ? '' : ' в папке ветки'
-      return report(
-        verb +
-          ' ' +
-          name +
-          where +
-          '. ' +
-          (attempt ? 'Исправлено с ' + attempt + '-й попытки. ' : '') +
-          status,
-        published,
-      )
+    return {
+      publication: { name: file.name, before: file.source, after: source },
+      publish(target) {
+        budget.check()
+        const published = file.commit(target, source, interactive)
+        const where = file.name.includes('/') ? '' : ' в папке ветки'
+        return report(
+          verb +
+            ' ' +
+            name +
+            where +
+            '. ' +
+            (attempt ? 'Исправлено с ' + attempt + '-й попытки. ' : '') +
+            status,
+          published,
+        )
+      },
     }
   }
   const count = failures.length - 1
@@ -282,12 +330,14 @@ function listFiles({ data, files }) {
     : { names: [] }
   if (result.error) throw new ActionError(result.error)
   const { names } = result
-  return () =>
-    report(
-      names.length
-        ? 'Файлов в ветке: ' + names.length + '\n' + names.slice(0, 50).map(fileLabel).join('\n')
-        : 'В этой ветке пока нет файлов.',
-    )
+  return {
+    publish: () =>
+      report(
+        names.length
+          ? 'Файлов в ветке: ' + names.length + '\n' + names.slice(0, 50).map(fileLabel).join('\n')
+          : 'В этой ветке пока нет файлов.',
+      ),
+  }
 }
 
 const repeat =
@@ -323,56 +373,24 @@ export async function harness({
   intent,
   messages,
   generate,
-  signal,
+  signal: ownerSignal,
   emit,
   power,
   check = smoke,
   agent = defaultAgent,
   preview = false,
+  deadline,
+  budget = taskBudget({ model: data.model, generate, power, signal: ownerSignal, emit, deadline }),
 }) {
+  const { signal } = budget
   const stage = (stage) => {
-    signal.throwIfAborted()
+    budget.check()
     emit({ stage })
   }
-  const measurements = []
-  const ask = async (prompt, properties, limit = power.limit ?? 4096) => {
-    let raw = ''
-    const progress = properties.source ? draftProgress(emit) : undefined
-    signal.throwIfAborted()
-    const response = await generate(
-      data.model,
-      prompt,
-      signal,
-      (chunk) => {
-        signal.throwIfAborted()
-        raw += chunk
-        if (raw.length > 65536) throw new ActionError('Файл слишком большой для одной операции.')
-        progress?.(chunk)
-      },
-      limit,
-      {
-        power,
-        context: (context) => {
-          if (!signal.aborted) emit({ context })
-        },
-        report: (meter) => {
-          if (!signal.aborted) emit({ meter })
-        },
-      },
-      record(properties),
-    )
-    signal.throwIfAborted()
-    progress?.()
-    if (response?.energy) measurements.push(response.energy)
-    if (raw.endsWith(limitNotice)) {
-      if (properties.source) return { partial: raw.slice(0, -limitNotice.length) }
-      throw new BudgetError('Не хватило токенов для выбора действия.')
-    }
-    return decode(raw, properties)
-  }
+  const ask = generator(budget, emit, power)
   const question = data.question
-  const ctx = { data, files, intent, stage, signal, check, agent, ask }
-  let publish
+  const ctx = { data, files, intent, stage, signal, check, agent, ask, budget }
+  let publish, publication
   try {
     if (!intent)
       throw new NeedsInput(
@@ -403,15 +421,16 @@ export async function harness({
       )
     }
     ctx.operation = selected
-    ctx.history = messages
-      .slice(1, -1)
-      .slice(-6)
-      .map((m) => ({ ...m, content: m.content.slice(0, 3000) }))
+    // Keep complete pairs only. The adapter can evict more old turns
+    // using the active model's actual window before sending the prompt.
+    ctx.history = messages.slice(1, -1).slice(-6)
     ctx.question = intent.retry
       ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
         question
       : messages.at(-1).content
-    publish = await tools[selected].prepare(ctx)
+    const prepared = await tools[selected].prepare(ctx)
+    publish = prepared.publish
+    publication = prepared.publication
   } catch (error) {
     signal.throwIfAborted()
     ctx.outcome = error instanceof NeedsInput || error instanceof FileError ? 'needs_input' : 'failed'
@@ -420,13 +439,17 @@ export async function harness({
         'Файлы не изменены. ' +
         (error.message === 'context'
           ? 'Задача не помещается в окно модели. Сократите запрос или выберите модель с большим контекстом.'
-          : failure(error)) +
+          : ['not_installed', 'model_changed'].includes(error.message)
+            ? 'Модель недоступна или заменена. Проверьте выбор модели и повторите запрос.'
+            : failure(error)) +
         (ctx.retry ? ' Можно написать «Попробуй ещё раз» или уточнить задачу.' : ''),
       retry: ctx.retry,
     })
   }
+  budget.report()
   return {
-    energy: usage(measurements),
+    energy: budget.energy(),
+    ...(publication ? { publication } : {}),
     finish(target) {
       signal.throwIfAborted()
       let result
@@ -450,18 +473,4 @@ export async function harness({
       }
     },
   }
-}
-
-// Sum inference measurements, never invent readings for unavailable sensors.
-function usage(points) {
-  if (!points.length) return
-  const total = (key) => points.reduce((sum, p) => sum + p[key], 0)
-  const energy = { mode: points[0].mode, seconds: total('seconds'), samples: total('samples') }
-  if (points.every((p) => p.source === points[0].source)) {
-    if (points[0].source) energy.source = points[0].source
-    for (const key of ['wh', 'batteryPct'])
-      if (points.every((p) => Number.isFinite(p[key]))) energy[key] = total(key)
-  }
-  if (points.every((p) => Number.isFinite(p.tokens))) energy.tokens = total('tokens')
-  return energy
 }

@@ -293,7 +293,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     const {system,maxTokens}=replySettings(question,replyLength)
     const messages=[{role:'system',content:system},...context(chat,branch,question)]
     const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
-    return {messages,maxTokens,previous,finish(answer,energy,execution=undefined){
+    return {messages,maxTokens,previous,destination:{id:chat.id,branch},finish(answer,energy,execution=undefined){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       const current=path(latest,branch)

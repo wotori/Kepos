@@ -13,6 +13,8 @@ import {
   readdirSync,
   renameSync,
   mkdirSync,
+  mkdtempSync,
+  rmdirSync,
   unlinkSync,
   linkSync,
   realpathSync,
@@ -217,13 +219,21 @@ export function workspace(dir, chats, home = homedir()) {
     // finish() already checked this branch inside its transaction. Do not open a nested one.
     if (!inTurn) prune(id, chats.edit('/read', { id, branch }))
     let current = root
-    for (const segment of ['files', id, branch]) {
+    for (const segment of create === 'parents' ? ['files', id] : ['files', id, branch]) {
       current = join(current, segment)
       if (create && !info(current)) mkdirSync(current, { mode: 0o700 })
       const stat = info(current)
       if (stat && (!stat.isDirectory() || realpathSync(current) !== current)) throw new FileError(unsafe)
     }
     return current
+  }
+  // Only for the host's own publication journal. A crash may precede the
+  // first conversation commit. Reading a digest never grants file access.
+  function recoveryVersion({ id, branch, name }) {
+    const path = folder({ id, branch }, false, true)
+    if (!homeName(name)) return read(path, name).version
+    const { parent, leaf } = homeTarget({ id, branch }, name, true)
+    return read(parent, leaf).version
   }
   function snapshot(target, file) {
     if (homeName(file?.name)) {
@@ -329,12 +339,110 @@ export function workspace(dir, chats, home = homedir()) {
           version: saved.file.version,
           interactive,
         })
-        return { name, version: saved.file.version, ...(command ? { command } : {}) }
+        return {
+          name,
+          version: saved.file.version,
+          ...(command ? { command } : {}),
+        }
+      },
+    }
+  }
+  // The host chooses names approved by the owner before any source is read.
+  // Keep the references captured here private across generation and review.
+  // Publication runs synchronously under the turn guard, after journalling.
+  function fileSet({ id, branch }, names) {
+    const path = id ? folder({ id, branch }) : undefined
+    if (!id && (id !== '' || branch !== 'root')) throw new FileError(missing)
+    const rows = names.map((name) => {
+      checkName(name)
+      const exists = path && info(join(path, name))
+      const operation = exists ? 'edit' : 'create'
+      const file = action({ id, branch }, { operation, name, explicit: true })
+      const ref = managed.get(id + '/' + branch + '/' + name)
+      return { file, ref }
+    })
+    let used = false
+    return {
+      entries: rows.map(({ file }) => ({
+        name: file.name,
+        source: file.source,
+      })),
+      publish(target, sources) {
+        if (used || (id && id !== target.id) || target.branch !== branch || sources.length !== rows.length)
+          throw new FileError(stale)
+        used = true
+        const path = folder(target, false, true)
+        // Check the whole set before the first write. Each save rechecks its
+        // own identity and version again immediately before publication.
+        for (const [index, { file, ref }] of rows.entries()) {
+          file.validate(sources[index])
+          if (file.version === null) {
+            if (info(join(path, file.name))) throw new FileError(stale)
+          } else if (
+            managed.get(id + '/' + branch + '/' + file.name) !== ref ||
+            read(path, file.name, ref.identity).version !== file.version
+          )
+            throw new FileError(stale)
+        }
+        if (!info(path)) {
+          // A new branch has no files yet. Publish the entire directory
+          // with one same-filesystem rename, never individual partial files.
+          const parent = folder(target, 'parents', true)
+          const staging = mkdtempSync(join(parent, '.project-'))
+          let moved = false
+          try {
+            const batch = rows.map(({ file }, i) =>
+              save(staging, {
+                name: file.name,
+                source: sources[i],
+                version: null,
+                confirm: true,
+              }),
+            )
+            if (info(path)) throw new FileError(stale)
+            renameSync(staging, path)
+            moved = true
+            return batch.map(({ file, identity }) => {
+              const { name, version } = file
+              managed.set(target.id + '/' + target.branch + '/' + name, {
+                id: target.id,
+                branch: target.branch,
+                name,
+                identity,
+                version,
+              })
+              const command = launchCommand(name, join(path, name))
+              return { name, version, ...(command ? { command } : {}) }
+            })
+          } finally {
+            if (!moved) {
+              for (const { file } of rows) {
+                const temp = join(staging, file.name)
+                if (info(temp)) unlinkSync(temp)
+              }
+              rmdirSync(staging)
+            }
+          }
+        }
+        const published = []
+        try {
+          for (const [index, { file }] of rows.entries())
+            published.push(file.commit(target, sources[index], file.interactive))
+          return published
+        } catch (error) {
+          if (!published.length && error instanceof FileError) throw error
+          for (const { name } of published) bind({ ...target, name }, null)
+          throw Object.assign(Error('publication'), {
+            code: 'outcome_unknown',
+          })
+        }
       },
     }
   }
   return {
     action,
+    fileSet,
+    recoveryVersion,
     bind,
     prune,
     currentReceipt,

@@ -18,6 +18,7 @@ import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
+import {backgroundJobs} from './kepos/background-jobs.mjs'
 import {modelRuntime} from './kepos/runtime.mjs'
 import {json,stream,readBody,failure} from './kepos/http.mjs'
 import {diagramAssets} from './diagrams.mjs'
@@ -31,7 +32,7 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir()) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
@@ -43,7 +44,12 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const voice=remote?null:localVoice()
   const files=remote?null:workspace(dir,chats,home)
   const runtime=modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
-  const {share,stop,occupied}=runtime
+  const {share,occupied}=runtime
+  let jobs
+  function stop(){
+    jobs?.stop()
+    runtime.stop()
+  }
   const server=createServer(async(req,res)=>{
     const send=(status,body)=>json(res,status,body)
     res.setHeader('Cache-Control','no-store')
@@ -73,7 +79,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     }else if(req.headers['x-session']!==token)return send(403,{})
     if(req.url==='/session')return send(200,{})
     if(remote&&req.url==='/guest')return send(403,{})
-    if(!['/memory','/guest'].includes(req.url))last=Date.now()
+    if(!['/memory','/guest','/jobs'].includes(req.url))last=Date.now()
     try {
       if(req.url==='/voice'||req.url==='/voice/status'){
         if(!voice)return send(403,{})
@@ -86,8 +92,27 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         return
       }
       if((req.url==='/files'||req.url==='/turn')&&!files)return send(403,{})
+      if((req.url==='/jobs'||req.url==='/file-set')&&!jobs)return send(403,{})
       // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
       const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
+      if(req.url==='/jobs'){
+        if(!['list','events'].includes(data.action))last=Date.now()
+        if(data.action==='inspect')return send(200,{items:chats.tasks.inspect(files)})
+        if(data.action==='checked'){
+          if(data.confirm!==true||typeof data.requestId!=='string')return send(400,{})
+          return send(chats.tasks.forget(data.requestId)?200:404,{})
+        }
+        if(data.action==='submit'&&typeof data.request?.requestId==='string'&&runtime.reserved(data.request.requestId)&&!chats.tasks.has(data.request.requestId))
+          return send(409,{error:'Номер запроса уже используется.'})
+        if(data.action==='submit'&&typeof data.request?.requestId==='string'&&chats.tasks.pending(data.request.requestId))
+          return send(409,{error:'Сначала проверьте результат записи.'})
+        const {status,body}=jobs.request(data)
+        return send(status,body)
+      }
+      if(req.url==='/turn'&&typeof data.requestId==='string'&&chats.tasks.pending(data.requestId))
+        return send(409,{code:'outcome_unknown',error:'Проверьте результат записи в разделе «Задачи».'})
+      if(req.url==='/turn'&&typeof data.requestId==='string'&&chats.tasks.has(data.requestId))
+        return send(409,{error:'Это задание уже принято в фоновую очередь.'})
       if(req.url==='/files')return send(200,await files.request(data))
       if(data.activeFile!==undefined&&(!files||req.url!=='/send'))return send(403,{})
       if(data.file!==undefined&&req.url==='/send'&&!files)return send(403,{})
@@ -103,6 +128,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         try{
           const view=chats.edit(req.url,data)
           runtime.prune(data.id,view)
+          jobs?.prune(data.id,view)
           return send(200,view)
         }
         catch(error){
@@ -117,7 +143,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(['/branch','/note','/rename','/delete','/directions'].includes(req.url)){
         const view=chats.edit(req.url,data)
-        if(req.url==='/delete'&&!data.note)runtime.prune(data.id,view)
+        if(req.url==='/delete'&&!data.note){runtime.prune(data.id,view);jobs?.prune(data.id,view)}
         return send(200,view)
       }
       if(req.url==='/settings') return send(200,await models.settings(roots))
@@ -142,6 +168,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       }
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
+        if(!jobs)delete catalog.ownerTasks
         return send(200,req.url==='/list'?{...catalog,chats:chats.list(),theme:theme()}:catalog)
       }
       if(res.destroyed)return
@@ -172,8 +199,12 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       else send(status,error?{error}:body??{})
     }catch(error){failure(res,error)}
   })
+  // A losing double-launch must not mark the active owner's jobs interrupted.
+  server.once('listening',()=>{
+    if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks})
+  })
   server.once('close',()=>{stop();chats.close()})
-  return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!occupied()&&Date.now()-last>3600000}
+  return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
@@ -205,7 +236,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   let app
   try{
     app=conversationServer(join(base,'conversations'),streamChat,
-      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote)
+      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view)
   }catch(error){
     console.error('Не удалось открыть Kepos. '+error.message)
     process.exit(1)

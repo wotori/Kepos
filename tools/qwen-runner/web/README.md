@@ -32,6 +32,24 @@ For saved Python and JavaScript files the host adds a display-only `activeFile.c
 
 The owner keeps [strategy preferences](../kepos/strategy-settings.mjs) under `kepos.agent.v2`, migrating validated limits from `kepos.agent.v1`. Every new branch and reload begins in Chat. Agent strategy `once` stops on the first error. The `repair` strategy allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
 
+## Local host tasks
+
+Only the primary local owner listener advertises `ownerTasks: 1`. Its authenticated [task client](src/api/tasks.ts) uses the same session and origin checks as the local conversation. Remote, guest and static adapters have no access. Never replay a rejected task through a different route.
+
+| POST route | Action | Contract |
+| --- | --- | --- |
+| `/jobs` | `submit` | Send a complete `request` in the local turn format. Optionally add a UUID `group` to chain questions before the first conversation ID exists. A file dependency can reference a preceding job via `dependsOn`. The response contains `job`. |
+| `/jobs` | `list`, `events` | List returns `jobs`. Events takes `requestId` and the last seen `after` sequence number. Read `job`, `events` and `reset`. On reset discard local partial text and render the snapshot. Read the stored answer by conversation, branch and turn. |
+| `/jobs` | `cancel`, `resume`, `remove` | Specify `requestId`. Resume a paused job with `confirm: true` only after review. Cancel active work before removal. Removing a log entry preserves chat history. |
+| `/jobs` | `inspect`, `checked` | Inspect reports unresolved file versions. After manual review, send `requestId` and `confirm: true` to clear the warning. No files are modified. |
+| `/file-set` | `plan` | Send an Agent `request` without `target`. Optionally include 2–6 flat `names` for the branch. Returns proposed names, usage and a plan token. |
+| `/file-set` | `prepare`, `progress` | Send the plan token, reviewed names and `confirm: true` to prepare. During generation poll progress by plan token. The result contains a new token, an immutable before/after preview, static checks and total usage. |
+| `/file-set` | `publish`, `discard` | Publish accepts only the new preview token and `confirm: true`. The host revalidates the conversation path and file identities. Discard takes the token and drops the preview. |
+
+[Background jobs](../kepos/background-jobs.mjs) run serially through the normal owner runtime. The host retains 64 jobs for up to seven days. The last 128 events per job are available in memory. Up to 16 lifecycle records survive restart. The job store never persists token deltas, model thinking or generated source drafts. Jobs include the user's prompt, settings and target version, so protect the local database like chat history. A queued job requires confirmation after restart. An interrupted job with no receipt becomes unknown. A stored path cannot grant authority to edit.
+
+The [publication journal](../kepos/task-store.mjs) records original and proposed hashes before touching disk. The receipt is bound to the turn in the same SQLite transaction. Existing folders can have a partial publication after a crash. Inspection compares each version, without rollback or automatic retry. Multi-file checks never run the proposed code.
+
 ## Removing an exchange
 
 The owner client posts `{id, branch, turn, confirm: true, notes, last}` to `/delete-turn`. The browser-only client uses the same conversation operation. Never fall back to `/delete` on older hosts because that route can remove a whole branch or chat. The request includes every attached note ID and whether the confirmation covers deleting the only pair in the chat. The transaction verifies both, checks the turn belongs to this branch and rejects fork anchors. It returns the updated branch view or `{deleted: true}`.

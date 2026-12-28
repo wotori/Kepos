@@ -1,3 +1,4 @@
+import type { TaskRequest } from '../api/tasks'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
 import { markdownParts } from '../markdown/parser'
@@ -282,6 +283,13 @@ export class Threads {
       this.newDrafts.set(prior.project ?? '', { draft: original, mode })
     if (draft) this.prefill(draft)
     return true
+  }
+  prepareTaskVisit(target: Target, turn?: string) {
+    const { chat, draft, mode } = this.state
+    if (!chat.id && draft) this.newDrafts.set(chat.project ?? '', { draft, mode })
+    if (!this.agent || !target.id || !turn || this.local(target)?.file) return
+    // The host verifies the reference before restoring a managed file.
+    fileTurn(target, turn)
   }
   async open(target: Target) {
     if (this.jobs.length && target.id !== this.state.chat.id) return
@@ -673,6 +681,29 @@ export class Threads {
       notice: 'Вопрос снят с очереди.',
     })
     job.resolve()
+  }
+  // Explicit handoff to the local host. Never duplicate a job from the
+  // tab queue, hand off a manual attachment or persist an unsent draft.
+  taskRequest(model: string, allowMultiple: boolean, files = false): TaskRequest {
+    const { chat, draft, mode, file, power, replyLength, uncertain } = this.state
+    const question = draft.trim()
+    if (!model || !question) throw Error('Выберите модель и напишите задачу.')
+    if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
+      throw Error('Перед продолжением проверьте состояние файла в беседе.')
+    if (files && mode !== 'agent') throw Error('Выберите режим «Агент».')
+    const { request } = snapshotRequest(this.state, question, this.agent(), [])
+    if (!request.protocol) throw Error('Локальные задачи недоступны.')
+    if (files && request.selection.mode === 'agent') delete request.selection.target
+    return {
+      ...request,
+      ...this.target(),
+      model,
+      question,
+      allowMultiple,
+      power,
+      replyLength,
+      ...(!chat.id && chat.project ? { project: chat.project } : {}),
+    }
   }
   send(options: SendOptions, delivery: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return

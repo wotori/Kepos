@@ -1,0 +1,134 @@
+// SQLite owns queue metadata and the boundary between two different stores.
+// An intent commits *before* any filesystem operation. The final receipt is
+// written inside the history transaction. Recovery observes versions only.
+// Neither the journal nor an imported conversation conveys editing rights.
+import { createHash } from 'node:crypto'
+
+const week = 7 * 86400000
+const digest = (value) => (value === null ? null : createHash('sha256').update(value).digest('hex'))
+
+export function taskStore(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS owner_jobs(
+      request TEXT PRIMARY KEY, data TEXT NOT NULL,
+      chat TEXT AS (json_extract(data,'$.id')),
+      branch TEXT AS (json_extract(data,'$.branch')),
+      turn TEXT AS (json_extract(data,'$.turn'))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS owner_receipts(
+      request TEXT PRIMARY KEY, chat TEXT NOT NULL, branch TEXT NOT NULL,
+      turn TEXT, stamp INTEGER NOT NULL, paths TEXT
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS owner_job_chat ON owner_jobs(chat);
+    CREATE INDEX IF NOT EXISTS owner_receipt_chat ON owner_receipts(chat);
+    CREATE TRIGGER IF NOT EXISTS drop_owner_state AFTER DELETE ON chats BEGIN
+      DELETE FROM owner_jobs WHERE chat=old.id;
+      DELETE FROM owner_receipts WHERE chat=old.id;
+    END;
+  `)
+  const insert = db.prepare('INSERT INTO owner_jobs(request,data) VALUES (?,?)')
+  const change = db.prepare('UPDATE owner_jobs SET data=? WHERE request=?')
+  const recorded = db.prepare(`SELECT r.chat AS id,r.branch,r.turn,t.data FROM owner_receipts r
+    JOIN turns t ON r.chat=t.chat AND r.turn=t.id AND r.branch=t.branch WHERE r.request=?`)
+  const exists = db.prepare('SELECT 1 FROM owner_jobs WHERE request=?')
+  const pending = db.prepare(`SELECT request AS requestId,chat AS id,branch,stamp,paths
+    FROM owner_receipts WHERE turn IS NULL ORDER BY stamp DESC`)
+  const forget = db.prepare('DELETE FROM owner_receipts WHERE turn IS NULL AND request=?')
+  const expire = db.prepare('DELETE FROM owner_receipts WHERE stamp<?')
+  const purge = () => expire.run(Date.now() - week)
+  purge()
+  const trim = ['owner_jobs', 'owner_receipts'].map((table) =>
+    db.prepare(`
+    DELETE FROM ${table} WHERE chat=? AND (
+      (branch<>'root' AND branch NOT IN (SELECT json_extract(data,'$.id') FROM branches WHERE chat=?))
+      OR (turn IS NOT NULL AND turn NOT IN (SELECT id FROM turns WHERE chat=?))
+    )`),
+  )
+  return {
+    list: () =>
+      db
+        .prepare('SELECT data FROM owner_jobs ORDER BY rowid')
+        .all()
+        .map((row) => JSON.parse(row.data)),
+    save: (record) => insert.run(record.requestId, JSON.stringify(record)),
+    update: (record) => change.run(JSON.stringify(record), record.requestId).changes === 1,
+    has: (request) => !!exists.get(request),
+    remove: (request) => db.prepare('DELETE FROM owner_jobs WHERE request=?').run(request),
+    recorded(request) {
+      const row = recorded.get(request)
+      if (!row) return
+      const { id, branch, turn, data } = row
+      return { id, branch, turn, execution: JSON.parse(data).execution }
+    },
+    prune(id) {
+      for (const statement of trim) statement.run(id, id, id)
+    },
+    prepare(request, { id, branch }, changes) {
+      purge()
+      const paths = changes.map(({ name, before, after }) => ({
+        name,
+        before: digest(before),
+        after: digest(after),
+      }))
+      db.prepare('INSERT INTO owner_receipts VALUES(?,?,?,NULL,?,?)').run(
+        request,
+        id,
+        branch,
+        Date.now(),
+        JSON.stringify(paths),
+      )
+    },
+    // Invoked with the write lock held, after the conversation was saved.
+    commit(request, { id, turn }, branch) {
+      if (!request) return
+      const saved = db
+        .prepare(
+          `UPDATE owner_receipts SET turn=?,paths=NULL,stamp=?
+        WHERE request=? AND chat=? AND branch=? AND turn IS NULL`,
+        )
+        .run(turn, Date.now(), request, id, branch)
+      if (exists.get(request)) {
+        if (!saved.changes)
+          db.prepare('INSERT INTO owner_receipts VALUES(?,?,?,?,?,NULL)').run(
+            request,
+            id,
+            branch,
+            turn,
+            Date.now(),
+          )
+        // Tie the first result and pending siblings to the new chat inside
+        // COMMIT so a concurrent delete can also remove unfinished jobs.
+        db.prepare(
+          `UPDATE owner_jobs SET data=json_set(data,'$.id',?)
+          WHERE chat='' AND json_extract(data,'$.group')=
+          (SELECT json_extract(data,'$.group') FROM owner_jobs WHERE request=?)`,
+        ).run(id, request)
+        db.prepare("UPDATE owner_jobs SET data=json_set(data,'$.id',?,'$.turn',?) WHERE request=?").run(
+          id,
+          turn,
+          request,
+        )
+      }
+    },
+    pending(request) {
+      return !!db.prepare('SELECT 1 FROM owner_receipts WHERE request=? AND turn IS NULL').get(request)
+    },
+    forget: (request) => forget.run(request).changes === 1,
+    inspect(files) {
+      purge()
+      return pending.all().map(({ paths, ...entry }) => {
+        const items = JSON.parse(paths).map(({ name, before, after }) => {
+          let state = 'unavailable'
+          try {
+            const actual = files.recoveryVersion({ ...entry, name })
+            state = actual === before ? 'original' : actual === after ? 'published' : 'different'
+          } catch {
+            /* Unsafe paths are not followed. */
+          }
+          return { name, state }
+        })
+        return { ...entry, files: items }
+      })
+    },
+  }
+}

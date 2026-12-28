@@ -1,3 +1,4 @@
+import { taskStore } from './task-store.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -222,7 +223,17 @@ export function sqliteRepository(dir) {
         if (error.code !== 'EEXIST') throw error
       }
     }
-    return { ...store, transaction, close: () => db.close() }
+    const tasks = transaction(true, () => taskStore(db))
+    return {
+      ...store,
+      tasks,
+      transaction,
+      close: () => db.close(),
+      save(chat, updated) {
+        store.save(chat, updated)
+        tasks.prune(chat.id)
+      },
+    }
   } catch (error) {
     db.close()
     throw error

@@ -1,6 +1,6 @@
 import { ownerCredentials, ekzaTransport } from './access'
 import { isExecution, type Execution } from '../../../kepos/turn-protocol.mjs'
-import type { ContextUsage } from '../state/answer'
+import type { ContextUsage, TaskUsage } from '../state/answer'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {
   constructor(
@@ -41,7 +41,12 @@ export function transport(header: string, errors: Record<number, string>, offlin
     }
     if (!response.ok) {
       if (path === '/turn' && response.status >= 500) throw new InterruptedTurnError()
-      if (path === '/turn' || ((path === '/projects' || path === '/send') && response.status === 400)) {
+      if (
+        path === '/jobs' ||
+        path === '/file-set' ||
+        path === '/turn' ||
+        ((path === '/projects' || path === '/send') && response.status === 400)
+      ) {
         const info = await response.json().catch(() => null)
         if (info?.code === 'outcome_unknown') throw new InterruptedTurnError()
         if (info?.error) throw new RequestError(response.status, info.error)
@@ -122,7 +127,9 @@ async function* turnEvents(response: Response, expected: ExpectedTurn) {
           throw new InterruptedTurnError()
         terminal = true
       } else if (
-        !['stage', 'plan', 'characters', 'context', 'meter', 'thinking', 'delta'].includes(event.type) ||
+        !['stage', 'plan', 'characters', 'context', 'budget', 'meter', 'thinking', 'delta'].includes(
+          event.type,
+        ) ||
         event.id !== undefined ||
         event.error !== undefined
       )
@@ -142,6 +149,7 @@ export async function readAnswer(
   progress?: {
     stage: (label: string) => void
     context?: (context: ContextUsage) => void
+    budget?: (budget: TaskUsage) => void
     characters: (count: number) => void
     plan: (text: string) => void
     think: (chunk: string, truncated: boolean) => void
@@ -153,6 +161,24 @@ export async function readAnswer(
   for await (const event of expected ? turnEvents(response, expected) : readEvents(response)) {
     if (event.error) throw Error(event.error)
     if (typeof event.stage === 'string') progress?.stage(event.stage)
+    const cost = event.budget
+    if (
+      cost &&
+      typeof cost.estimated === 'boolean' &&
+      cost.maxCalls > 0 &&
+      cost.maxOutput > 0 &&
+      [
+        cost.calls,
+        cost.maxCalls,
+        cost.parts,
+        cost.repairs,
+        cost.elapsedMs,
+        cost.input,
+        cost.output,
+        cost.maxOutput,
+      ].every((n) => Number.isSafeInteger(n) && n >= 0)
+    )
+      progress?.budget?.(cost)
     const ctx = event.context
     if (
       ctx &&

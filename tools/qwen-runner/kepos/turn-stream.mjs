@@ -17,7 +17,10 @@ function fingerprint(data) {
   return createHash('sha256').update(canonical).digest('hex')
 }
 
-const conflict = { status: 409, error: 'Запрос уже принят. Проверьте результат в истории перед повтором.' }
+const conflict = {
+  status: 409,
+  error: 'Запрос уже принят. Проверьте результат в истории перед повтором.',
+}
 
 // Keep transport metadata independent of both field order and optional
 // payloads such as truncated thinking deltas or the final energy meter.
@@ -25,7 +28,7 @@ function eventType(event) {
   if ('error' in event) return 'error'
   if ('id' in event) return 'result'
   if ('text' in event) return 'delta'
-  for (const key of ['stage', 'context', 'meter', 'plan', 'characters', 'thinking']) {
+  for (const key of ['stage', 'context', 'budget', 'meter', 'plan', 'characters', 'thinking']) {
     if (key in event) return key
   }
   throw Error('event')
@@ -34,7 +37,7 @@ function eventType(event) {
 export function turnLedger(chats, resumeFile) {
   const requests = new Map()
   // Called with the model slot held, after admission and memory preflight.
-  return async function run(data, openStream, execute) {
+  async function run(data, openStream, execute) {
     const { requestId, branch } = data
     const hash = fingerprint(data)
     const previous = requests.get(requestId)
@@ -68,9 +71,16 @@ export function turnLedger(chats, resumeFile) {
       if (row?.id !== turn || row.branch !== branch || !row.execution) return conflict
       start()
       emit({ text: row.answer })
-      emit({ id, turn, execution: row.execution, energy: row.energy, activeFile: resumeFile(view, turn) })
+      emit({
+        id,
+        turn,
+        execution: row.execution,
+        energy: row.energy,
+        activeFile: resumeFile(view, turn),
+      })
       return { streamed: true }
     }
+    if (chats.tasks?.pending(requestId) || chats.tasks?.recorded(requestId)) return conflict
     if (requests.size >= 128) requests.delete(requests.keys().next().value)
     requests.set(requestId, { hash })
     try {
@@ -88,4 +98,6 @@ export function turnLedger(chats, resumeFile) {
       return { streamed: true }
     }
   }
+  run.has = (requestId) => requests.has(requestId)
+  return run
 }

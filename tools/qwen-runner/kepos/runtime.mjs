@@ -5,6 +5,7 @@ import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
+import {fileReview} from './file-review.mjs'
 import {turnLedger} from './turn-stream.mjs'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
@@ -42,6 +43,10 @@ async function generateText({generate,model,messages,signal,emit,power,preview,r
     context:reportContext?context=>{if(!signal.aborted)emit({context})}:undefined,
     report:meter=>{if(!signal.aborted)emit({meter})}})
   if(!text.trim()||signal.aborted)throw Error('aborted')
+  if(result?.finishReason==='length'){
+    const notice='\n\n[Достигнут лимит ответа]'
+    if(text.length+notice.length<=64000){text+=notice;emit({text:notice})}
+  }
   return {text,energy:result?.energy}
 }
 
@@ -57,8 +62,12 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
         files.currentReceipt(view,turn,file.name))return file
   }
   const localTurn=turnLedger(chats,resumeFile)
+  let activeRequest
+  const reserved=id=>activeRequest===id||localTurn.has(id)||!!review?.has(id)
+  const review=files&&chats.tasks?fileReview({chats,files,generate,shutdown:shutdown.signal}):null
   function prune(id,view){
     if(!files)return
+    review?.prune(id)
     files.prune(id,view)
     const branches=new Set(view.deleted?[]:['root',...view.branches.map(b=>b.id)])
     const turns=new Set(view.turns?.map(turn=>turn.id))
@@ -167,25 +176,28 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
       return {status:400,error:'Обновите вкладку Kepos и выберите «Агент», чтобы поручить действие.'}
   }
 
-  async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous}){
+  async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline}){
     const {target,...agent}=selection
     const action={...data,activeFile:target}
     const intent=candidate(action,previous,fileTurns.get(previous?.id)?.retry)
-    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview})
+    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview,deadline})
     signal.throwIfAborted()
+    const journal=task.publication&&chats.tasks
+    journal?.prepare(data.requestId,destination,[task.publication])
     let result,saved,publishing
     try{
       saved=finish(destination=>{
         publishing=destination
         result=task.finish(destination)
         return result.text
-      },task.energy,()=>result.execution)
+      },task.energy,()=>result.execution,data.requestId)
     }catch(error){
       // A file publish and SQLite COMMIT are distinct operations. Never
       // advertise an unrecorded file as safe to retry or edit.
       if(result?.activeFile)files.bind({...publishing,name:result.activeFile.name},null)
       if(publishing&&(!result||result.activeFile))
         throw Object.assign(Error('publication'),{code:'outcome_unknown'})
+      journal?.forget(data.requestId)
       throw error
     }
     const {branch}=data
@@ -205,7 +217,8 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const {model}=data
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
-    const {messages,maxTokens,finish,previous}=temporary?temporaryJob(data):chats.begin(data)
+    const deadline=Date.now()+300000
+    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):chats.begin(data)
     let file
     if(data.file!==undefined){
       if(temporary||!files)return {status:403}
@@ -216,14 +229,14 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     const preview=(selection?data.thinking:data.agent?.thinking)===true && (power.limit??Infinity)>=minThinkingTokens
     const emit=openStream()
     if(selection?.mode==='agent')
-      return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous})
+      return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
     const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,reportContext:!temporary&&!!files})
     if(temporary){
       emit({id:'temporary',energy})
       return {streamed:true}
     }
     const execution=selection?{mode:'chat',outcome:'completed'}:undefined
-    const saved=finish(text,energy,execution)
+    const saved=finish(text,energy,execution,data.requestId)
     if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
     recentTurn=saved.turn
     emit(file?{...saved,file}:execution?{...saved,execution}:saved)
@@ -258,10 +271,18 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     }
   }
 
-  async function foreground(route,data,disconnected,openStream){
-    if(route==='/turn'){
+  async function foreground(route,data,disconnected,openStream,guard){
+    let inference=data
+    if(route==='/file-set'){
+      if(!review)return {status:403}
+      inference=review.modelRequest(data)
+      if(!inference)return review.handle(data,disconnected)
+      if(!validTurn(inference)||inference.selection.mode!=='agent')return {status:400}
+      if(localTurn.has(inference.requestId))return {status:409,error:'Номер запроса уже использован.'}
+    }else if(route==='/turn'){
       if(!files)return {status:403}
       if(!validTurn(data))return {status:400}
+      if(review?.has(data.requestId))return {status:409,error:'Запрос занят подготовкой файлов.'}
       try{
         budget(data.power)
         replySettings(data.question,data.replyLength)
@@ -275,39 +296,43 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     extracting?.abort()
     recentTurn=undefined
     busy=true
+    activeRequest=inference.requestId
     try{
       if(route==='/release')return await release(data)
       const loading=route==='/load'||route==='/start'
-      const switching=loading||typeof data.model==='string'&&data.model.startsWith('ollama:')
+      const switching=loading||typeof inference.model==='string'&&inference.model.startsWith('ollama:')
       if(switching){
         const state=await memory.snapshot()
         if(loading&&state.rows.some(row=>row.id==='llama'))return {status:412}
-        if(data.allowMultiple!==true&&needsConfirmation(state,loading?'llama':data.model))return {status:412}
+        if(inference.allowMultiple!==true&&needsConfirmation(state,loading?'llama':inference.model))return {status:412}
       }
       if(disconnected.aborted||stopped)return {status:400}
+      if(guard&&!guard())return {status:409,error:'Ветка изменилась. Проверьте историю.'}
+      if(route==='/file-set')return await review.handle(data,disconnected)
       if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection))
       if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
       if(route==='/start'&&!canLaunch())return {status:400}
       if(route==='/load'&&typeof data.id!=='string')return {status:400}
       return await load(route==='/load'?data.id:undefined,disconnected)
-    }finally{busy=false}
+    }finally{busy=false;activeRequest=undefined}
   }
 
   function stop(){
     if(stopped)return
     stopped=true
     shutdown.abort()
+    review?.prune()
     naming?.abort()
     extracting?.abort()
     guest?.close()
     models.stop()
   }
   return {
-    share,stop,occupied,title,analyze,foreground,resumeFile,prune,
+    share,stop,occupied,title,analyze,foreground,resumeFile,prune,reserved,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()
-      return {...(files?{turnProtocol,agentAvailable:true}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
+      return {...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
   }

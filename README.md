@@ -92,6 +92,16 @@ On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .
 
 No arbitrary shell commands or package installations are available. Temporary, guest, remote and static web sessions have no local file tools. See the [action workflow](tools/qwen-runner/web/README.md#local-file-actions).
 
+### Run local tasks
+
+Open **Задачи** in the header of the primary `make kepos` window. It uses the current draft and selected model.
+
+- **Фоновая очередь → Выполнить в фоне** submits a Chat question or single-file Agent task to the host. Once the job appears, you can close the tab. Keep the computer awake and the server running. Reopen **Задачи** to see progress, cancel work or jump to the saved answer. Ordinary Enter and the shortcut queue still belong to the tab.
+- The local SQLite journal holds up to 64 background jobs for seven days, including prompts and status. Answers stay in history. After a server restart, review paused jobs before resuming them. Check history and disk if an interrupted action has no confirmed receipt. Permissions to edit files are session-bound.
+- **Несколько файлов** requires Agent mode. Supply 2–6 filenames or ask for a proposed list. Review the scope, select **Подготовить изменения**, expand the previews and select **Подтвердить запись** to publish. The review stays in this tab and expires in ten minutes. The staged set receives static checks without running generated code. Only flat files in the current branch folder are supported.
+- A new folder publishes as a unit. Existing folders update file by file. After a partial write, compare each file against the original and expected versions in **Задачи**. Recovery never overwrites external changes or grants edit rights. There is no automatic rollback.
+- Each agent task has a shared limit of 12 model calls, 32,768 generated tokens and five minutes across files, continuations and repairs. Expand **Ход работы** for task totals. Per-call context remains separate. Estimated counts use ≈.
+
 ### Follow a local reply
 
 **Контекст** above the timer shows input plus output as a share of the current inference window. Expand it for the separate output budget. ≈ marks an estimate until both provider counts arrive. Each call starts a new reading.

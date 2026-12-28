@@ -1,0 +1,197 @@
+#openTasks b {
+  color: var(--agent-color);
+  font: 600 12px var(--mono);
+}
+#taskCenter {
+  width: min(660px, 94vw);
+  padding: 22px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+#taskCenter h2,
+#taskCenter h3 {
+  margin: 0;
+  font-size: 18px;
+}
+#taskCenter h3 {
+  font-size: 15px;
+  margin-block: 16px 8px;
+}
+#taskCenter textarea {
+  display: block;
+  width: 100%;
+  min-height: 76px;
+  color: var(--ink);
+  font: inherit;
+}
+#taskCenter #fileNames {
+  font: 13px/1.5 var(--mono);
+}
+.task-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.task-tabs button {
+  flex: 1;
+  background: none;
+  border-color: transparent;
+  color: var(--dim);
+  padding: 8px;
+  font-size: 13px;
+}
+.task-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--hover);
+}
+#taskCenter .task-hint,
+.job-card small {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+  display: block;
+  margin: 10px 0;
+}
+#taskCenter [role='alert'] {
+  color: var(--marker-red);
+}
+.jobs-heading,
+.job-label,
+.job-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jobs-heading {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  margin-top: 18px;
+  padding-top: 14px;
+}
+.job-actions {
+  margin-top: 10px;
+}
+.job-actions button,
+#taskCenter button.minor {
+  font-size: 13px;
+  padding: 7px 11px;
+}
+.job-label,
+.task-cost {
+  font: 12px/1.5 var(--mono);
+  color: var(--dim);
+}
+.job-label time {
+  margin-left: auto;
+}
+.job-label b,
+.job-card strong {
+  color: var(--agent-color);
+  font-weight: 550;
+}
+.job-card[data-state='completed'] b,
+.job-card[data-state='completed'] strong {
+  color: var(--accent);
+}
+.job-card[data-state='failed'] b,
+.job-card[data-state='unknown'] b {
+  color: var(--marker-red);
+}
+.job-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 9px;
+}
+.job-card p {
+  margin: 9px 0;
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}
+.job-preview {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.job-preview progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--agent-color);
+}
+.file-preview details {
+  border-bottom: 1px solid var(--line);
+  padding-block: 7px;
+}
+.file-preview summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.file-preview code {
+  color: var(--ink);
+}
+.file-preview ul {
+  padding-left: 20px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.compare-files {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  margin-top: 10px;
+}
+.compare-files pre {
+  margin: 4px 0;
+  font: 12px/1.5 var(--mono);
+  padding: 10px;
+  overflow: auto;
+  background: var(--bg);
+  max-height: 38vh;
+  border-radius: 8px;
+  white-space: pre;
+}
+@media (max-width: 970px) {
+  #openTasks span {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  #taskCenter {
+    padding: 14px;
+    max-height: 92dvh;
+  }
+  .job-card {
+    padding: 10px;
+  }
+  #taskCenter button {
+    min-height: 36px;
+  }
+}
+
+#taskCenter .task-tabs [aria-pressed='true']:disabled {
+  opacity: 1;
+}
+#taskCenter .file-preview ~ .job-actions {
+  position: sticky;
+  bottom: -14px;
+  background: var(--panel);
+  padding: 7px 0;
+}
+#taskCenter .job-label span + span::before {
+  content: '·';
+  margin-right: 8px;
+}
+#taskCenter .job-label span {
+  min-width: 0;
+}

@@ -1,3 +1,4 @@
+import { taskClient } from './tasks'
 import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
 import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
 import type { Marker } from '../../../kepos/markers.mjs'
@@ -140,6 +141,7 @@ type Catalog = {
   guest: boolean
   turnProtocol?: number
   agentAvailable?: boolean
+  ownerTasks?: number
 }
 type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type SendRequest = Target &
@@ -213,6 +215,7 @@ export type Routes = {
 export function ownerApi(token: string, remote = false) {
   let turnProtocol = false
   let agentAvailable = false
+  let tasks = false
   let listing = 0
   const reopen = ekzaTransport()
     ? 'Проверьте доступность компьютера и откройте Kepos заново.'
@@ -233,6 +236,10 @@ export function ownerApi(token: string, remote = false) {
     reopen,
   )
   return {
+    tasks: taskClient(async (path, body, signal) => {
+      if (!tasks) throw Error('Задачи доступны только на локальном сервере владельца.')
+      return request(path, token, body, signal)
+    }),
     voice: (path: '/voice/status' | '/voice', data: object, signal: AbortSignal) =>
       request(path, token, data, signal),
     async call<K extends keyof Routes>(
@@ -245,6 +252,7 @@ export function ownerApi(token: string, remote = false) {
       if (version === listing) {
         turnProtocol = result.turnProtocol === 1 && !remote && !ekzaTransport()
         agentAvailable = turnProtocol && result.agentAvailable === true
+        tasks = agentAvailable && result.ownerTasks === 1
       }
       return result
     },
@@ -289,4 +297,4 @@ export function ownerApi(token: string, remote = false) {
   }
 }
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
-export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary' | 'voice'>
+export type OwnerApi = Omit<ReturnType<typeof ownerApi>, 'temporary' | 'voice' | 'tasks'>

@@ -107,12 +107,16 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
         messages.push({role:'user',content:question})
         const emit=stream(res)
         let answer=''
-        await generate(model,messages,signal,text=>{
+        const generation=await generate(model,messages,signal,text=>{
           if(signal.aborted||answer.length+text.length>64000)throw Error('stopped')
           answer+=text
           emit({text})
         },Math.min(maxTokens??ceiling,ceiling))
         if(!answer.trim()||signal.aborted)throw Error('stopped')
+        if(generation?.finishReason==='length'){
+          const notice='\n\n[Достигнут лимит ответа]'
+          if(answer.length+notice.length<=64000){answer+=notice;emit({text:notice})}
+        }
         turns.push({question,answer})
         if(turns.length>12)turns.shift()
         emit({id:'guest'})

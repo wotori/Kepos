@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.0 — 2026-12-28
+
+- Bound each local agent task to 12 model calls, 32,768 generated tokens and five minutes across planning, files, handoffs and repairs. Show totals next to per-call context details. Adapters return stop reasons separately from model text.
+- Use **Задачи → Несколько файлов** in the local owner interface to propose or name 2–6 files. Confirm the scope, inspect the staged changes and approve publication separately. Static checks do not execute the generated code. A new folder publishes together. For existing folders, the recovery journal identifies individual writes after an interruption.
+- Use **Задачи → Фоновая очередь** to hand off a question or single-file action to the running host. Closing the tab leaves the job running. Reopen the panel for progress, cancellation and saved answers. The local queue holds up to 64 jobs for seven days. A server restart pauses queued work and reconciles interrupted results without automatically repeating actions.
+- Keep job records and publication fingerprints in the same SQLite database as conversations. Removing a conversation clears its associated records. No remote file tools, new server process or new production dependency are required.
+
 ## 0.89.0 — 2026-12-28
 
 - Choose **Чат** or **Агент** for the next message in a local Kepos conversation. Chat answers in text. Agent can create, edit, check or list files within its existing permissions. New chats, forks and page reloads start in Chat. Manual review remains available through **＋**.

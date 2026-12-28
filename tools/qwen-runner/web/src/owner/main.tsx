@@ -1,3 +1,5 @@
+import { useHostQueue } from './HostQueue'
+import { TaskCenter } from './TaskCenter'
 import { FileTool, FileDialog } from './Workspace'
 import { WriteCode, type Snippet } from '../markdown/CodeBlock'
 import { useVoiceSupport, Voice } from './Voice'
@@ -85,7 +87,15 @@ function useAppearance(threads: Threads) {
 }
 
 type Panel =
-  'temporary' | 'temporary-memory' | 'map' | 'tree' | 'preferences' | 'sharing' | 'memory' | GraphRequest
+  | 'temporary'
+  | 'temporary-memory'
+  | 'map'
+  | 'tree'
+  | 'preferences'
+  | 'sharing'
+  | 'memory'
+  | 'tasks'
+  | GraphRequest
 function Kepos({ credential }: { credential: string }) {
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
@@ -149,6 +159,12 @@ function Kepos({ credential }: { credential: string }) {
   const { model, select, restore, models, allowMultiple } = hub
   const manual = !!file && !file.managed
   const canAct = !!agent && !!hub.capabilities?.agent
+  const hasTasks = canAct && !!hub.capabilities?.tasks
+  const taskGroup = useMemo(
+    () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
+    [hasTasks, revision, chat.id],
+  )
+  const queue = useHostQueue(api.tasks, threads, hasTasks, panel === 'tasks')
   const transfer = useCallback(
     (question: string, next: 'chat' | 'agent') => {
       const state = threads.snapshot()
@@ -267,6 +283,31 @@ function Kepos({ credential }: { credential: string }) {
             ☰<span className="kepos-mark" aria-hidden />
           </button>
           <div className="spacer" />
+          {hasTasks && (
+            <button
+              id="openTasks"
+              aria-label="Задачи"
+              title="Фоновая очередь и несколько файлов"
+              aria-haspopup="dialog"
+              onClick={() => setPanel('tasks')}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M2 5l1.5 1.5 3-3M10 5h8M2 11l1.5 1.5 3-3M10 11h8M3 16h3m4 0h8" />
+              </svg>
+              <span>Задачи</span>
+              {!!(queue.pending || queue.attention) && <b>{queue.pending || '!'}</b>}
+            </button>
+          )}
           <button hidden={privateGpu} id="memory" onClick={() => memory()}>
             Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
@@ -530,6 +571,23 @@ function Kepos({ credential }: { credential: string }) {
           close={panel === 'temporary-memory' ? () => setPanel('temporary') : close}
           message={guard}
           edit={editor}
+        />
+      )}
+      {panel === 'tasks' && hasTasks && (
+        <TaskCenter
+          key={revision}
+          group={taskGroup}
+          {...{ threads, model, queue, allowMultiple, close }}
+          visit={(job) => {
+            threads.prepareTaskVisit(
+              job,
+              job.execution?.mode === 'agent' && ['create', 'edit'].includes(job.execution.operation ?? '')
+                ? job.turn
+                : undefined,
+            )
+            close()
+            links.visit({ id: job.id, branch: job.branch, turn: job.turn, side: 'answer' })
+          }}
         />
       )}
       {panel === 'preferences' && (

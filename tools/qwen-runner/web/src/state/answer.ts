@@ -10,7 +10,20 @@ export type ContextUsage = {
   estimated: boolean
 }
 
+export type TaskUsage = {
+  calls: number
+  maxCalls: number
+  parts: number
+  repairs: number
+  elapsedMs: number
+  input: number
+  output: number
+  maxOutput: number
+  estimated: boolean
+}
+
 export type Trace = {
+  budget?: TaskUsage
   context?: ContextUsage
   thinking: string
   plan?: string
@@ -46,6 +59,10 @@ export class Answer {
   plan = (plan: string) => {
     if (!this.detail?.steps.length || !plan) return
     this.detail = { ...this.detail, plan: plan.slice(0, 160) }
+    this.publish()
+  }
+  budget = (budget: TaskUsage) => {
+    this.detail = { ...(this.detail ?? emptyTrace), budget }
     this.publish()
   }
   context = (context: ContextUsage) => {

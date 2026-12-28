@@ -59,13 +59,16 @@ function fixture(t) {
         const request = prompt.at(-1).content
         queries.push(plan ? request : JSON.parse(request))
         const result = plan ? { tool: choice ?? intent.operation, plan: planText } : answers.shift()
-        const raw = typeof result === 'string' ? result : JSON.stringify(result)
+        const raw = typeof result === 'string' ? result : (result.cut ?? JSON.stringify(result))
         if (!plan && stream) stream(raw, emit)
         else {
           emit(raw.slice(0, 4))
           emit(raw.slice(4))
         }
-        return { energy: { mode: 'standard', seconds: 2, samples: 3, tokens: 5 } }
+        return {
+          finishReason: result.cut === undefined ? 'stop' : 'length',
+          energy: { mode: 'standard', seconds: 2, samples: 3, tokens: 5 },
+        }
       },
       check: async ({ source, checkSeconds, interactive }) => {
         interactiveChecks.push(interactive)
@@ -246,31 +249,38 @@ test('private generation emits only throttled counts, with a fresh counter on re
     { characters: 12 },
     { characters: [...JSON.stringify(draft)].length },
   ]
-  assert.deepEqual(events, [
-    { stage: 'Определяю действие…' },
-    { stage: 'Готовлю файл · ~/game-of-life.py' },
-    ...progress(first),
-    { stage: 'Проверяю запуск · ~/game-of-life.py' },
-    { stage: 'Исправляю · 1 из 1 · ~/game-of-life.py' },
-    ...progress(fixed),
-    { stage: 'Проверяю запуск · ~/game-of-life.py' },
-    { stage: 'Сохраняю · ~/game-of-life.py' },
-  ])
+  assert.deepEqual(
+    events.filter((e) => !e.budget),
+    [
+      { stage: 'Определяю действие…' },
+      { stage: 'Готовлю файл · ~/game-of-life.py' },
+      ...progress(first),
+      { stage: 'Проверяю запуск · ~/game-of-life.py' },
+      { stage: 'Исправляю · 1 из 1 · ~/game-of-life.py' },
+      ...progress(fixed),
+      { stage: 'Проверяю запуск · ~/game-of-life.py' },
+      { stage: 'Сохраняю · ~/game-of-life.py' },
+    ],
+  )
 })
 
 test('the plan is a display-only label and cannot change the selected action or reach future turns', async (t) => {
   const { send, prepare, events, queries, chats, dir } = fixture(t)
   const planText = 'Сохраню другой файл.'
   const saved = await send({ planText, answers: [{ source: 'print(4)' }] })
-  assert.deepEqual(events[1], { plan: planText })
-  assert.ok(events[2].stage.startsWith('Готовлю файл'))
+  const progress = events.filter((e) => !e.budget)
+  assert.deepEqual(progress[1], { plan: planText })
+  assert.ok(progress[2].stage.startsWith('Готовлю файл'))
   assert.equal(queries[1].file, '~/game-of-life.py')
   assert.ok(!JSON.stringify(queries).includes(planText))
   assert.equal(readFileSync(join(dir, 'game-of-life.py'), 'utf8'), 'print(4)')
   assert.ok(!JSON.stringify(chats.edit('/read', { id: saved.id, branch: 'root' })).includes(planText))
   events.length = 0
   await prepare({ planText, choice: 'chat' })
-  assert.deepEqual(events, [{ stage: 'Определяю действие…' }])
+  assert.deepEqual(
+    events.filter((e) => !e.budget),
+    [{ stage: 'Определяю действие…' }],
+  )
 })
 
 test('second failure stops without leaking code or overwriting the last good version', async (t) => {
@@ -359,10 +369,9 @@ test('an exhausted budget stops before retrying a truncated file', async (t) => 
   const { send, runs, queries, dir, events } = fixture(t)
   const partial = '{"source":"partial'
   const receipt = await send({
-    answers: [partial],
+    answers: [{ cut: partial }],
     stream(raw, emit) {
       emit(raw)
-      emit('\n\n[Достигнут лимит ответа]')
     },
   })
   assert.deepEqual(
@@ -475,7 +484,7 @@ test('untrusted agent settings are rejected before inference; chat never enters 
   runtime.stop()
 })
 
-const truncated = (source) => JSON.stringify({ source }).slice(0, -2) + '\n\n[Достигнут лимит ответа]'
+const truncated = (source) => ({ cut: JSON.stringify({ source }).slice(0, -2) })
 
 test('fresh workers receive the task, declarations and a bounded tail, never an unfinished line', async (t) => {
   const { send, runs, queries, dir, events, chats } = fixture(t)

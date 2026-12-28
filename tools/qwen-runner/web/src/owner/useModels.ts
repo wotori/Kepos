@@ -22,7 +22,7 @@ export function useModels(
   onGuard: (message: string) => void,
 ) {
   const [models, setModels] = useState<Model[]>([])
-  const [capabilities, setCapabilities] = useState<{ protocol: boolean; agent: boolean }>()
+  const [capabilities, setCapabilities] = useState<{ protocol: boolean; agent: boolean; tasks: boolean }>()
   const [initial] = useState(() => sessionStorage.getItem(tabChoice))
   const [selection, setSelection] = useState(initial ?? '')
   const [loading, setLoading] = useState('')
@@ -72,6 +72,7 @@ export function useModels(
       if (version !== listing.current) return
       setCapabilities({
         protocol: catalog.turnProtocol === 1,
+        tasks: catalog.ownerTasks === 1,
         agent: catalog.turnProtocol === 1 && catalog.agentAvailable === true,
       })
       setModels(catalog.models)

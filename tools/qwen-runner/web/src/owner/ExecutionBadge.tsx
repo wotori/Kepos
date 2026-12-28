@@ -27,6 +27,7 @@ export function ActionGlyph({ label }: { label?: string }) {
 
 const operations = {
   create: 'Файл создан',
+  files: 'Файлы сохранены',
   edit: 'Файл обновлён',
   run: 'Проверка запуска',
   list: 'Список файлов',

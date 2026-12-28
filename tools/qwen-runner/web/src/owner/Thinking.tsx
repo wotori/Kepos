@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
-import type { Answer, Trace, ContextUsage } from '../state/answer'
+import type { Answer, Trace, ContextUsage, TaskUsage } from '../state/answer'
 import './thinking.css'
 
 const idle = () => () => {}
@@ -44,6 +44,33 @@ function ContextDetails({ usage }: { usage: ContextUsage }) {
   )
 }
 
+function TaskDetails({ usage }: { usage: TaskUsage }) {
+  const { calls, maxCalls, parts, repairs, input, output, maxOutput, elapsedMs, estimated } = usage
+  const mark = estimated ? '≈' : ''
+  return (
+    <div className="task-details">
+      <div>
+        <span>Задание · {(elapsedMs / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</span>
+        <span>
+          Вызовы {calls} / {maxCalls}
+        </span>
+        <span>Части {parts}</span>
+        <span>Исправления {repairs}</span>
+      </div>
+      <div>
+        <span>
+          Вход {mark}
+          {count.format(input)}
+        </span>
+        <span>
+          Вывод {mark}
+          {count.format(output)} / {count.format(maxOutput)} ток.
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) {
   const data = useSyncExternalStore(stream?.subscribe ?? idle, stream?.trace ?? (() => trace))
   const pane = useRef<HTMLDivElement>(null)
@@ -60,7 +87,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
   }, [data])
 
   if (!data) return null
-  const { steps, thinking, truncated, plan, context } = data
+  const { steps, thinking, truncated, plan, context, budget } = data
   const label = thinking ? (live ? 'Thinking…' : 'Размышления модели') : live ? 'Ход работы…' : 'Ход работы'
   return (
     <details
@@ -106,6 +133,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
           pinned.current = view.scrollHeight - view.clientHeight - view.scrollTop <= 3
         }}
       >
+        {budget && budget.calls > 0 && <TaskDetails usage={budget} />}
         {context && <ContextDetails usage={context} />}
         {plan && (
           <>

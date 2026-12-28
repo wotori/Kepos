@@ -105,6 +105,10 @@ export async function start(personal = false) {
       )
       return
     }
+    if (schema?.properties.names) {
+      emit(JSON.stringify({names:['main.py','helper.py']}))
+      return
+    }
     if (schema?.properties.source) {
       const { source, request: task } = JSON.parse(request)
       if (task.includes('таймер по частям')) {
@@ -119,7 +123,7 @@ export async function start(personal = false) {
         })
         if (!checkpoint) {
           emit('{"source":"seconds = 60\\npri')
-          emit('\n\n[Достигнут лимит ответа]')
+          return { finishReason: 'length' }
         } else emit(JSON.stringify({ source: 'print(seconds)\n' }))
         return
       }
