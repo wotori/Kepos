@@ -1,9 +1,48 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
-import type { Answer, Trace } from '../state/answer'
+import type { Answer, Trace, ContextUsage } from '../state/answer'
 import './thinking.css'
 
 const idle = () => () => {}
 const count = new Intl.NumberFormat('ru-RU')
+
+function contextPercent({ capacity, input, output, estimated }: ContextUsage) {
+  const ratio = (input + output) / capacity
+  return (estimated ? '≈' : '') + Math.min(100, Math.round(100 * ratio)) + '%'
+}
+
+function ContextGauge({ usage }: { usage: ContextUsage }) {
+  const { capacity, input, output } = usage
+  const ratio = (input + output) / capacity
+  return (
+    <span
+      className="context-gauge"
+      data-full={ratio >= 0.85}
+      title="Контекст текущего запроса. Раскройте для подробностей"
+    >
+      <span className="context-track" aria-hidden>
+        <span style={{ width: Math.min(100, ratio * 100) + '%' }} />
+      </span>
+      Контекст {contextPercent(usage)}
+    </span>
+  )
+}
+
+function ContextDetails({ usage }: { usage: ContextUsage }) {
+  const { capacity, input, output, limit, estimated, omitted } = usage
+  return (
+    <div className="context-details">
+      <div>
+        Контекст · {estimated ? '≈' : ''}
+        {count.format(input + output)} / {count.format(capacity)} ток.
+      </div>
+      <div>
+        Вход {count.format(input)} · Вывод {count.format(output)} / {count.format(limit)} ток.
+      </div>
+      {estimated && <div>Приблизительно · нет полных счётчиков модели</div>}
+      {omitted > 0 && <div>Пропущено ранних пар сообщений · {omitted}</div>}
+    </div>
+  )
+}
 
 export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) {
   const data = useSyncExternalStore(stream?.subscribe ?? idle, stream?.trace ?? (() => trace))
@@ -21,7 +60,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
   }, [data])
 
   if (!data) return null
-  const { steps, thinking, truncated, plan } = data
+  const { steps, thinking, truncated, plan, context } = data
   const label = thinking ? (live ? 'Thinking…' : 'Размышления модели') : live ? 'Ход работы…' : 'Ход работы'
   return (
     <details
@@ -46,6 +85,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
           <path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2" />
         </svg>
         {label}
+        {context && <ContextGauge usage={context} />}
         <svg
           width="12"
           height="12"
@@ -66,6 +106,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
           pinned.current = view.scrollHeight - view.clientHeight - view.scrollTop <= 3
         }}
       >
+        {context && <ContextDetails usage={context} />}
         {plan && (
           <>
             <div className="thinking-source">План модели</div>
@@ -78,10 +119,21 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
           <>
             <div className="thinking-source">Действия Kepos</div>
             <ol>
-              {steps.map(({ label, characters }, i) => (
+              {steps.map(({ label, characters, context: usage }, i) => (
                 <li key={i}>
                   {label}
-                  {characters != null && <span> · {count.format(characters)} симв.</span>}
+                  {usage ? (
+                    <span className="step-usage">
+                      <span>Контекст {contextPercent(usage)}</span>
+                      <span>
+                        Вывод {usage.estimated ? '≈' : ''}
+                        {count.format(usage.output)}/{count.format(usage.limit)}
+                      </span>
+                      {characters != null && <span>{count.format(characters)} симв.</span>}
+                    </span>
+                  ) : (
+                    characters != null && <span> · {count.format(characters)} симв.</span>
+                  )}
                 </li>
               ))}
             </ol>

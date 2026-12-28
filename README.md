@@ -90,6 +90,10 @@ No arbitrary shell commands or package installations are available. Temporary, g
 
 ### Follow a local reply
 
+**Контекст** above the timer shows input plus output as a share of the current inference window. Expand it for the separate output budget. ≈ marks an estimate until both provider counts arrive. Each call starts a new reading.
+
+With **До успешной проверки**, a file draft cut off by the response budget can span up to four calls per attempt. A fresh worker on the selected model receives the request, an outline, recent complete lines and any original edit input. Kepos checks the assembled file. A missing complete line, a stalled continuation or an oversized task can still stop generation. Single attempts and ordinary chat replies keep their existing limits.
+
 Click **Thinking…** just above the timer to read a compatible local model’s separate reasoning stream. It becomes **Размышления модели** once the answer starts. The control appears only when the model provides text. **Настройки → Агент → Размышления модели** is enabled by default for ordinary local chats with a budget of at least 1,024 tokens. Reasoning shares that budget and can delay the answer. Switch it off for faster replies. Collapsing the panel only hides the text.
 
 For file tasks, expand **Ход работы** to see the current step and a live count of generated characters per draft, including JSON formatting. When reasoning is enabled and the budget allows, the model can provide a short plan for creation and edits. Open the file itself to inspect the code.

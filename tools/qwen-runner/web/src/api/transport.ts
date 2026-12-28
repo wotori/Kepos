@@ -1,4 +1,5 @@
 import { ownerCredentials, ekzaTransport } from './access'
+import type { ContextUsage } from '../state/answer'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {
   constructor(
@@ -75,6 +76,7 @@ export async function readAnswer(
   onMeter?: (meter: Energy) => void,
   progress?: {
     stage: (label: string) => void
+    context?: (context: ContextUsage) => void
     characters: (count: number) => void
     plan: (text: string) => void
     think: (chunk: string, truncated: boolean) => void
@@ -85,6 +87,17 @@ export async function readAnswer(
   for await (const event of readEvents(response)) {
     if (event.error) throw Error(event.error)
     if (typeof event.stage === 'string') progress?.stage(event.stage)
+    const ctx = event.context
+    if (
+      ctx &&
+      typeof ctx.estimated === 'boolean' &&
+      ctx.capacity > 0 &&
+      ctx.limit > 0 &&
+      [ctx.input, ctx.output, ctx.capacity, ctx.limit, ctx.omitted].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      )
+    )
+      progress?.context?.(ctx)
     if (typeof event.plan === 'string') progress?.plan(event.plan)
     if (Number.isSafeInteger(event.characters) && event.characters >= 0)
       progress?.characters(event.characters)

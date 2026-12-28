@@ -65,7 +65,7 @@
   list-style: decimal-leading-zero;
 }
 .thinking-body li span {
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .thinking-body .thinking-source:not(:first-child) {
   margin-top: 10px;
@@ -73,4 +73,54 @@
 .thinking-text {
   white-space: pre-wrap;
   font: 13px/1.6 var(--reader-font, system-ui);
+}
+.thinking summary:has(.context-gauge) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.step-usage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+.step-usage span {
+  white-space: nowrap;
+}
+.context-gauge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-start: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.context-track {
+  display: block;
+  width: 44px;
+  height: 4px;
+  background: var(--soft);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.context-track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.context-gauge[data-full='true'] .context-track > span {
+  background: currentColor;
+}
+.context-details {
+  color: var(--dim);
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.context-details > :first-child {
+  color: var(--ink);
+}
+@media (max-width: 460px) {
+  .context-track {
+    width: 24px;
+  }
 }

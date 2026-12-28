@@ -4132,3 +4132,22 @@ test('a moment selected while streaming keeps its star through recoloring and co
     at: chat.turns[0].id,
   })
 })
+
+test('agent hands off only complete lines and shows per-call context separately from output', async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await enter(page, app.url)
+  await ask(page, 'а таймер по частям можешь сделать в ~/demo.py без запуска?')
+  await saved(page)
+  const details = page.locator('.answer details.thinking')
+  await expect(details.locator('summary')).toContainText('Контекст 25%')
+  await details.locator('summary').click()
+  await expect(details).toContainText('Контекст сжат · часть 2 из 4')
+  await expect(details.locator('.context-details')).toContainText(/Вход 1\s024 · Вывод 1\s024 \/ 2\s048/)
+  await expect(details).not.toContainText('print(seconds)')
+  expect(readFileSync(app.dir + '/demo.py', 'utf8')).toBe('seconds = 60\nprint(seconds)\n')
+  expect(JSON.parse(app.calls[2].request).checkpoint.tail).toBe('seconds = 60\n')
+  expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+})

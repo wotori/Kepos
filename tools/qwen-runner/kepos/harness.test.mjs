@@ -441,3 +441,81 @@ test('untrusted agent settings are rejected before inference; chat never enters 
   assert.equal(events[0].text, 'regular chat')
   runtime.stop()
 })
+
+const truncated = (source) => JSON.stringify({ source }).slice(0, -2) + '\n\n[Достигнут лимит ответа]'
+
+test('fresh workers receive the task, declarations and a bounded tail, never an unfinished line', async (t) => {
+  const { send, runs, queries, dir, events, chats } = fixture(t)
+  const question = 'а мини таймер можешь сделать в ~/demo.py ? тоже пускай на питоне будет'
+  const first = 'def seconds():\n    return 42\n' + '# private line\n'.repeat(220)
+  const second = 'label = "time"\n'
+  const final = 'print(label, seconds())\n'
+  const result = await send({
+    question,
+    answers: [truncated(first + 'BROKEN'), truncated(second + 'unfinished'), { source: final }],
+  })
+  assert.equal(queries.length, 4)
+  assert.equal(queries[2].request, question)
+  assert.match(queries[2].checkpoint.outline, /def seconds/)
+  assert.ok(queries[2].checkpoint.tail.length <= 2000)
+  assert.ok(queries[3].checkpoint.tail.endsWith(second))
+  assert.doesNotMatch(JSON.stringify(queries), /BROKEN|unfinished/)
+  assert.deepEqual(runs, [first + second + final])
+  assert.equal(readFileSync(join(dir, 'demo.py'), 'utf8'), runs[0])
+  assert.equal(result.energy.tokens, 20)
+  assert.equal(events.filter((e) => e.stage?.startsWith('Контекст сжат')).length, 2)
+  assert.doesNotMatch(JSON.stringify(events), /private line|label =/)
+  assert.doesNotMatch(
+    JSON.stringify(chats.edit('/read', { id: result.id, branch: 'root' })),
+    /private line|label =/,
+  )
+})
+
+test('continuations are bounded and never run or save truncated or repeated output', async (t) => {
+  for (const [parts, agent, expected] of [
+    [['a', 'b', 'c', 'd', 'e'], defaultAgent, 4],
+    [['x', 'x'], defaultAgent, 2],
+    [['a', 'b'], { ...defaultAgent, strategy: 'once' }, 1],
+  ]) {
+    const { send, runs, queries, dir } = fixture(t)
+    const result = await send({ agent, answers: parts.map((x) => truncated('print("' + x + '")\n')) })
+    assert.match(result.text, /Файлы не изменены/)
+    assert.equal(queries.length, expected + 1)
+    assert.deepEqual(runs, [])
+    assert.equal(existsSync(join(dir, 'game-of-life.py')), false)
+  }
+})
+
+test('repairs operate on the whole assembled file and can continue their own draft', async (t) => {
+  const { send, runs, queries } = fixture(t)
+  const answers = [
+    truncated('a = 1\nprint('),
+    { source: 'print(b)' },
+    truncated('b = 2\nprin'),
+    { source: 'print(b)' },
+  ]
+  await send({ answers, checks: [bad, ok] })
+  assert.deepEqual(runs, ['a = 1\nprint(b)', 'b = 2\nprint(b)'])
+  assert.equal(queries[4].source, runs[0])
+  assert.equal(queries[4].diagnostic, bad.detail)
+})
+
+test('cancel during handoff or exceed the total file limit without publishing a prefix', async (t) => {
+  const { send, queries, runs, controller, dir } = fixture(t)
+  const result = await send({ answers: [truncated('#\n'.repeat(8000)), { source: '#'.repeat(400) }] })
+  assert.match(result.text, /16 384/)
+  let parts = 0
+  await assert.rejects(
+    send({
+      answers: [truncated('x = 1\n'), { source: 'print(x)' }],
+      stream(raw, emit) {
+        emit(raw)
+        if (++parts === 2) controller.abort()
+      },
+    }),
+    { name: 'AbortError' },
+  )
+  assert.equal(queries.length, 6)
+  assert.deepEqual(runs, [])
+  assert.equal(existsSync(join(dir, 'game-of-life.py')), false)
+})

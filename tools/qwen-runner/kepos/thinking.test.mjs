@@ -7,8 +7,16 @@ import { agentSettings, defaultAgent, maxThinkingChars } from './strategy-settin
 // Captured wire formats with synthetic payloads. No running model is needed.
 function adapter(t) {
   const bodies = []
-  const run = async ({ llama = false, support = true, exhausted = false, tokens = 2048, schema } = {}) => {
-    const answer = [],
+  const run = async ({
+    llama = false,
+    support = true,
+    exhausted = false,
+    tokens = 2048,
+    messages = [],
+    schema,
+  } = {}) => {
+    const context = [],
+      answer = [],
       thinking = []
     const mock = t.mock.method(globalThis, 'fetch', async (url, opts) => {
       const path = new URL(url).pathname
@@ -23,7 +31,7 @@ function adapter(t) {
           [
             { message: { thinking: 'Проверка' } },
             { message: { thinking: '…', content: exhausted ? '' : 'Готово' } },
-            { done: true, done_reason: exhausted ? 'length' : 'stop', eval_count: 7 },
+            { done: true, done_reason: exhausted ? 'length' : 'stop', eval_count: 7, prompt_eval_count: 125 },
           ]
             .map((e) => JSON.stringify(e) + '\n')
             .join(''),
@@ -42,15 +50,20 @@ function adapter(t) {
     try {
       await streamChat(
         llama ? 'llama' : 'ollama:local',
-        [],
+        messages,
         new AbortController().signal,
         (chunk) => answer.push(chunk),
         tokens,
-        { power: { mode: 'standard' }, report() {}, thinking: (chunk) => thinking.push(chunk) },
+        {
+          power: { mode: 'standard' },
+          report() {},
+          context: (point) => context.push(point),
+          thinking: (chunk) => thinking.push(chunk),
+        },
         schema,
       )
       assert.deepEqual(answer, ['Готово'])
-      return { body: bodies.at(-1), thinking }
+      return { body: bodies.at(-1), thinking, context }
     } finally {
       mock.mock.restore()
     }
@@ -121,4 +134,41 @@ test('owner traces are bounded and stay out of history, temporary chats and cons
   assert.deepEqual(await send({ agent: old }), [])
   assert.deepEqual(await send({ turns: [] }, '/temporary'), [])
   assert.deepEqual(saved, ['ok', 'ok', 'ok'])
+})
+
+test('current request meter uses provider counters when available and labels estimates otherwise', async (t) => {
+  const run = adapter(t)
+  const { context } = await run()
+  assert.equal(context[0].estimated, true)
+  assert.deepEqual(context.at(-1), {
+    capacity: 8192,
+    input: 125,
+    output: 7,
+    limit: 2048,
+    omitted: 0,
+    estimated: false,
+  })
+  const llama = await run({ llama: true })
+  assert.equal(llama.context.at(-1).estimated, true)
+  assert.ok(llama.context.at(-1).output > 0)
+  assert.doesNotMatch(JSON.stringify(llama.context), /Проверка|Готово/)
+})
+
+test('structured drafts reserve space by omitting old pairs without mutating history or clipping the task', async (t) => {
+  const run = adapter(t)
+  const schema = { properties: { source: { type: 'string' } } }
+  const messages = [
+    { role: 'system', content: 'policy' },
+    { role: 'user', content: 'old' },
+    { role: 'assistant', content: 'x'.repeat(24000) },
+    { role: 'user', content: 'current task' },
+  ]
+  const { body, context } = await run({ messages, schema })
+  assert.equal(messages.length, 4)
+  assert.deepEqual(body.messages, [messages[0], messages.at(-1)])
+  assert.equal(context.at(-1).omitted, 1)
+  await assert.rejects(
+    run({ messages: [messages[0], { role: 'user', content: 'x'.repeat(25000) }], schema }),
+    /context/,
+  )
 })

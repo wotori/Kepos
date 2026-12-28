@@ -23,7 +23,7 @@ import { Script } from 'node:vm'
 import { homedir } from 'node:os'
 import { supported } from './file-request.mjs'
 
-const max = 16384
+export const maxFileChars = 16384
 const missing = 'Файл больше не найден. Выберите его заново.'
 const stale = 'Файл изменился на диске. Откройте свежую версию и повторите запрос.'
 const unsafe = 'Доступны только обычные текстовые файлы этой ветки без ссылок.'
@@ -33,7 +33,12 @@ function checkName(name) {
     throw new FileError('Введите имя с расширением без пути, например index.html, app.py или main.js.')
 }
 function validate(source) {
-  if (typeof source !== 'string' || source.length > max || source.includes('\0') || !source.isWellFormed())
+  if (
+    typeof source !== 'string' ||
+    source.length > maxFileChars ||
+    source.includes('\0') ||
+    !source.isWellFormed()
+  )
     throw new FileError('Нужен текстовый файл до 16 384 символов без двоичных данных.')
 }
 function syntax(name, source) {
@@ -68,7 +73,8 @@ function read(folder, name, identity) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const current = fstatSync(fd)
-    if (!current.isFile() || current.nlink !== 1 || current.size > max * 4) throw new FileError(unsafe)
+    if (!current.isFile() || current.nlink !== 1 || current.size > maxFileChars * 4)
+      throw new FileError(unsafe)
     if (identity && (current.dev !== identity.dev || current.ino !== identity.ino)) throw new FileError(stale)
     const bytes = readFileSync(fd)
     const source = bytes.toString('utf8')

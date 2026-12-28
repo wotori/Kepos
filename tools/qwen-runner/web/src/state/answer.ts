@@ -1,11 +1,21 @@
 import type { Energy } from './energy'
 import { maxThinkingChars } from '../../../kepos/strategy-settings.mjs'
 
+export type ContextUsage = {
+  capacity: number
+  input: number
+  output: number
+  limit: number
+  omitted: number
+  estimated: boolean
+}
+
 export type Trace = {
+  context?: ContextUsage
   thinking: string
   plan?: string
   truncated: boolean
-  steps: { label: string; characters?: number }[]
+  steps: { label: string; characters?: number; context?: ContextUsage }[]
   answering: boolean
 }
 
@@ -36,6 +46,16 @@ export class Answer {
   plan = (plan: string) => {
     if (!this.detail?.steps.length || !plan) return
     this.detail = { ...this.detail, plan: plan.slice(0, 160) }
+    this.publish()
+  }
+  context = (context: ContextUsage) => {
+    const detail = this.detail ?? emptyTrace
+    const last = detail.steps.at(-1)
+    this.detail = {
+      ...detail,
+      context,
+      steps: last ? [...detail.steps.slice(0, -1), { ...last, context }] : detail.steps,
+    }
     this.publish()
   }
   characters = (characters: number) => {

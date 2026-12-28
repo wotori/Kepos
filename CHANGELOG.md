@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.88.0 — 2026-12-28
+
+- Continue interrupted file drafts in the local Kepos repair strategy. Each attempt can span up to four calls to the selected model. A fresh request gets a compact summary and the last complete lines. Only the assembled draft reaches the launch check and save step.
+- Recognize object-first requests such as “А таймер можешь сделать в ~/timer.py?” with the same destination checks as other direct file requests.
+- Follow the current local model context above the timer. Expand the details for input, output and response limits per call. Approximate counts carry ≈ until both provider counters are available.
+
 ## 0.87.0 — 2026-12-28
 
 - Queue several questions in the same Kepos branch while the model answers. Use Ctrl+Tab where the browser allows it, Ctrl+Enter, ⌘Enter or the queue button beside Stop.

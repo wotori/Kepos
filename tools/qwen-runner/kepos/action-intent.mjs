@@ -75,12 +75,22 @@ export function actionIntent(question) {
   if (typeof question !== 'string' || question.length > 8000 || /\x00|\x60{3}|&&|\|/.test(question)) return
   const input = question.trim().replace(/\s+/g, ' ')
   const prefix = input.match(courtesy)?.[0] ?? ''
-  const request = input
+  let request = input
     .slice(prefix.length)
     .replace(keys, '$1WASD')
     .replace(/ W\/A\/S\/D(?= (?:keys|controls)\b)/giu, ' WASD')
     .replace(/^на (питоне|python|javascript|js) (написать|напиши|создать|создай) /iu, '$2 на $1 ')
     .replace(/,? пожалуйста[,.!?]*$/iu, '')
+  // Object-first requests still require a direct verb AND a destination.
+  // Never infer an action from quoted instructions or an arbitrary sentence.
+  const inverted =
+    /^([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:можешь|можете|сможешь|сможете) (сделать|написать|создать) в (?=[~/])/iu
+  const subject = request.match(inverted)?.[1]
+  if (
+    subject &&
+    !/^(?:как|зачем|когда|где|что|почему|если|кто|какой|сколько|разве|правда|ты ли)(?!\p{L})/iu.test(subject)
+  )
+    request = request.replace(inverted, '$2 $1 в ')
   const display = request.replace(noDisplay, '')
   const text = display.replace(noRun, '')
   if (declined.test(text) || chatOnly.test(text) || examples.test(text)) return

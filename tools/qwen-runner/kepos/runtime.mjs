@@ -167,7 +167,9 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
       text+=chunk
       if(text.length>64000)throw Error('context')
       emit({text:chunk})
-    },power.limit,{power,thinking,report:meter=>{if(!signal.aborted)emit({meter})}})
+    },power.limit,{power,thinking,
+      context:!temporary&&files?context=>{if(!signal.aborted)emit({context})}:undefined,
+      report:meter=>{if(!signal.aborted)emit({meter})}})
     if(!text.trim()||signal.aborted)throw Error('aborted')
     if(temporary){
       emit({id:'temporary',energy:result?.energy})

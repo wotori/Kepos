@@ -107,6 +107,22 @@ export async function start(personal = false) {
     }
     if (schema?.properties.source) {
       const { source, request: task } = JSON.parse(request)
+      if (task.includes('таймер по частям')) {
+        const { checkpoint } = JSON.parse(request)
+        metrics.context({
+          capacity: 8192,
+          input: 1024,
+          output: checkpoint ? 1024 : 2048,
+          limit: 2048,
+          estimated: !checkpoint,
+          omitted: 0,
+        })
+        if (!checkpoint) {
+          emit('{"source":"seconds = 60\\npri')
+          emit('\n\n[Достигнут лимит ответа]')
+        } else emit(JSON.stringify({ source: 'print(seconds)\n' }))
+        return
+      }
       // Fail before the platform-dependent launch check on every attempt.
       const draft = task.includes('сломанный скрипт') ? '' : source ? 'print(2)\n' : 'print(1)\n'
       emit(JSON.stringify({ source: draft }))

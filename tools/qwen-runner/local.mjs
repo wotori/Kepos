@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {basename} from 'node:path'
+import {contextMeter,estimatePrompt} from './kepos/context-meter.mjs'
 import {measured} from './kepos/power.mjs'
 import {defaultChatTokens} from './kepos/prompt.mjs'
 import {minThinkingTokens} from './kepos/strategy-settings.mjs'
@@ -62,11 +63,25 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
   const thinking=!schema&&maxTokens>=minThinkingTokens?meter?.thinking:undefined
-  let url,body
+  let url,body,capacity,input
+  const originalCount=messages.length
+  messages=messages.slice()
   if(isOllama) {
     const model=id.slice(7)
     url=ollama+'/api/chat'
-    body={model,messages,stream:true,...await localModel(model),options:{num_ctx:8192,num_predict:maxTokens}}
+    capacity=8192
+    input=estimatePrompt(messages)
+    // Keep the task itself intact. Evict old chat pairs before a file draft
+    // instead of letting the backend silently truncate its instructions.
+    if(schema?.properties?.source){
+      while(messages.length>=4 && input+maxTokens>capacity){
+        messages.splice(1,2)
+        input=estimatePrompt(messages)
+      }
+      if(capacity-input<160)throw Error('context')
+      maxTokens=Math.min(maxTokens,capacity-input)
+    }
+    body={model,messages,stream:true,...await localModel(model),options:{num_ctx:capacity,num_predict:maxTokens}}
     if(thinking&&'think' in body)body.think=true
     if(schema){body.format=schema;body.options.temperature=0}
     if(meter?.power.threads)body.options.num_thread=meter.power.threads
@@ -76,11 +91,13 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     if(!model || (id!=='llama' && llamaDescriptor(model).id!==id))throw Error('model_changed')
     const ctx=(await localRequest('/props')).default_generation_settings.n_ctx
     const count=async()=> (await localRequest('/tokenize',{content:messages.map(m=>m.content).join('\n')})).tokens.length+16*messages.length+80
+    capacity=ctx
     let room=ctx-await count()
-    while(room<Math.min(1200,ctx/3)&&messages.length>2) {
+    while(room<(schema?.properties?.source?maxTokens:Math.min(1200,ctx/3))&&messages.length>=4) {
       messages.splice(1,2)
       room=ctx-await count()
     }
+    input=ctx-room
     if(!Number.isSafeInteger(room)||room<160) throw Error('context')
     url=llama+'/v1/chat/completions'
     const enable=!!thinking&&room>=minThinkingTokens
@@ -92,12 +109,14 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     }
   }
   const enabled=isOllama?body.think:body.chat_template_kwargs.enable_thinking
-  const run=()=>completion(url,body,signal,emit,isOllama,enabled?thinking:undefined)
+  const context=contextMeter(meter?.context,capacity,input,isOllama?body.options.num_predict:body.max_tokens,
+    (originalCount-messages.length)/2)
+  const run=()=>completion(url,body,signal,emit,isOllama,enabled?thinking:undefined,context)
   if(meter)return measured(meter.power,meter.report,run)
   await run()
 }
 
-async function completion(url,body,signal,emit,isOllama,thinking){
+async function completion(url,body,signal,emit,isOllama,thinking,context){
   const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!res.ok) throw Error('api_'+res.status)
   let pending='',reasoned=false,answered=false
@@ -109,6 +128,7 @@ async function completion(url,body,signal,emit,isOllama,thinking){
       line=line.replace(/^data:\s*/,'').trim()
       if(!line) continue
       if(line==='[DONE]') {
+        context?.finish()
         if(reasoned&&!answered)throw Error('thinking_only')
         return
       }
@@ -117,6 +137,7 @@ async function completion(url,body,signal,emit,isOllama,thinking){
       const choice=data.choices?.[0]
       const delta=isOllama?data.message:choice?.delta
       const thought=isOllama?delta?.thinking:delta?.reasoning_content??delta?.reasoning
+      if(typeof thought==='string'&&thought)context?.add(thought)
       if(thinking&&typeof thought==='string'&&thought){
         reasoned=true
         thinking(thought)
@@ -124,12 +145,15 @@ async function completion(url,body,signal,emit,isOllama,thinking){
       const text=delta?.content
       if(text){
         if(text.trim())answered=true
+        context?.add(text)
         emit(text)
       }
       if(data.done||choice?.finish_reason) {
         if(reasoned&&!answered)throw Error('thinking_only')
         if((data.done_reason||choice?.finish_reason)==='length') emit('\n\n[Достигнут лимит ответа]')
-        return isOllama?data.eval_count:data.timings?.predicted_n??data.usage?.completion_tokens
+        const tokens=isOllama?data.eval_count:data.timings?.predicted_n??data.usage?.completion_tokens
+        context?.finish(isOllama?data.prompt_eval_count:data.usage?.prompt_tokens,tokens)
+        return tokens
       }
     }
   }
