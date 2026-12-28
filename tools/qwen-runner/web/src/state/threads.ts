@@ -51,6 +51,7 @@ export type ThreadState = {
   busy: boolean
   // First branch is generating, the others are waiting for the same model slot.
   activity: string[]
+  paused?: Job[]
   autoIdeas: boolean
   ideaRevision: number
   analyzing: boolean
@@ -60,8 +61,9 @@ export type ThreadState = {
 }
 type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
 
-type Local = Pick<ThreadState, 'draft' | 'pending' | 'file' | 'temporary' | 'notice'>
+type Local = Pick<ThreadState, 'draft' | 'pending' | 'file' | 'temporary' | 'notice' | 'paused'>
 type Job = {
+  id: number
   target: Target
   question: string
   first: boolean
@@ -106,8 +108,9 @@ export class Threads {
     if (this.traces.size > 64) this.traces.delete(this.traces.keys().next().value!)
   }
   private inactive = new Map<string, Local>()
-  private newDrafts = new Map<string, string>()
+  private newDrafts = new Map<string, Pick<Local, 'draft' | 'paused'>>()
   private jobs: Job[] = []
+  private jobSequence = 0
   private deletingTurn = false
   private rowSequence = 0
   private analysis?: AbortController
@@ -133,7 +136,7 @@ export class Threads {
       ...this.state,
       ...patch,
       busy: this.jobs.some((j) => key(j.target) === key(chat)),
-      activity: this.jobs.map((j) => j.target.branch),
+      activity: [...new Set(this.jobs.map((j) => j.target.branch))],
     }
     for (const listener of this.listeners) listener()
   }
@@ -162,8 +165,9 @@ export class Threads {
   }
   private show(chat: Conversation, focus = false) {
     this.reading++
-    const { chat: prior, draft, pending, temporary, notice, file } = this.state
-    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice, file })
+    const { chat: prior, draft, pending, temporary, notice, file, paused } = this.state
+    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice, file, paused })
+    else if (paused?.length) this.newDrafts.set(prior.project ?? '', { draft, paused })
     const restored = this.inactive.get(key(chat))
     this.inactive.delete(key(chat))
     this.update({
@@ -171,6 +175,7 @@ export class Threads {
       notice: restored?.notice ?? '',
       draft: restored?.draft ?? '',
       pending: restored?.pending,
+      paused: restored?.paused,
       file: restored?.file,
       temporary: restored?.temporary ?? [],
       revision: this.state.revision + 1,
@@ -183,14 +188,15 @@ export class Threads {
     const draft = this.newDrafts.get(project ?? '')
     if (draft) {
       this.newDrafts.delete(project ?? '')
-      this.prefill(draft)
+      this.update(draft)
     }
   }
   async openSavedTemporary(target: Target, draft: string) {
     const { chat: prior, draft: original } = this.state
     if (!(await this.open(target))) return false
     // A brand new ordinary chat has no ID under which to park its unfinished message.
-    if (!prior.id && original) this.newDrafts.set(prior.project ?? '', original)
+    if (!prior.id && original && !this.newDrafts.has(prior.project ?? ''))
+      this.newDrafts.set(prior.project ?? '', { draft: original })
     if (draft) this.prefill(draft)
     return true
   }
@@ -507,37 +513,86 @@ export class Threads {
   private activeJob() {
     return this.jobs.find((j) => key(j.target) === key(this.state.chat))
   }
+  waiting(): ReadonlyArray<Pick<Job, 'id' | 'question'>> {
+    return this.state.paused ?? this.jobs.slice(1).filter((j) => key(j.target) === key(this.state.chat))
+  }
+  removeWaiting = (id: number) => {
+    const job = this.waiting().find((j) => j.id === id)
+    if (!job) return
+    const { paused } = this.state
+    if (paused) {
+      paused.find((j) => j.id === id)?.resolve()
+      this.update({ paused: paused.length === 1 ? undefined : paused.filter((j) => j.id !== id) })
+    } else if (this.activeJob()?.id === id) this.stop()
+    else {
+      const index = this.jobs.findIndex((j) => j.id === id)
+      if (index <= 0) return
+      this.jobs.splice(index, 1)[0].resolve()
+      this.update({})
+    }
+  }
+  resume = () => {
+    const { paused, busy, chat } = this.state
+    if (busy || !paused?.length || this.deletingTurn) return
+    const idle = !this.jobs.length
+    const target = this.target()
+    for (const job of paused) job.target = target
+    paused[0].first = !chat.turns.some((t) => t.branch === target.branch)
+    this.analysis?.abort()
+    this.jobs.push(...paused)
+    this.update({ paused: undefined, pending: this.placeholder(paused[0]), notice: '' })
+    if (idle) void this.run(paused[0], true)
+  }
+  private placeholder(job: Job): Pending {
+    return {
+      id: 'unsaved',
+      branch: job.target.branch,
+      question: job.question,
+      model: job.options.model,
+      answer: 'В очереди…',
+    }
+  }
   stop = () => {
     const job = this.activeJob()
     if (!job) return
     if (job === this.jobs[0]) return job.controller.abort()
     this.jobs.splice(this.jobs.indexOf(job), 1)
+    const next = this.activeJob()
+    if (next) next.first = job.first
     const { draft, pending } = this.state
     // Leave the cancelled text available to copy if the input is already in use.
     this.update({
-      pending: draft && pending ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' } : undefined,
+      pending: next
+        ? this.placeholder(next)
+        : draft && pending
+          ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' }
+          : undefined,
       draft: draft || job.question,
       notice: 'Вопрос снят с очереди.',
     })
     job.resolve()
   }
-  send(options: SendOptions) {
+  send(options: SendOptions, mode: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return
     const question = this.state.draft.trim()
-    if (!question || this.activeJob()) return
+    const active = this.activeJob()
+    if (!question || (active && mode !== 'queue')) return
     if (!options.model) {
       this.notice('Сначала выберите локальную модель.')
       return
     }
     this.reading++
-    const target = this.target()
+    // The first answer assigns the chat ID. All its followers share this
+    // target so a burst of questions in a new chat creates just one tree.
+    const target = active?.target ?? this.target()
     let resolve!: (saved?: Saved) => void
     const done = new Promise<Saved | undefined>((finish) => {
       resolve = finish
     })
-    const first = !this.state.chat.turns.some((t) => t.branch === target.branch)
+    const first = !active && !this.state.chat.turns.some((t) => t.branch === target.branch)
     const file = this.state.file
-    const job = {
+    const job: Job = {
+      id: ++this.jobSequence,
       target,
       file: file ? { name: file.name, version: file.version, managed: file.managed } : undefined,
       options: {
@@ -553,20 +608,20 @@ export class Threads {
       done,
       resolve,
     }
+    if (mode === 'queue' && this.state.paused) {
+      this.update({ draft: '', paused: [...this.state.paused, job] })
+      return done
+    }
     this.analysis?.abort()
     this.jobs.push(job)
-    if (this.jobs.length === 1) void this.run(job)
-    else
+    if (active || this.jobs.length === 1) {
+      this.update({ draft: '' })
+      if (!active) void this.run(job)
+    } else
       this.update({
         draft: '',
         notice: 'Вопрос в очереди. Модель ответит после предыдущего запроса.',
-        pending: {
-          id: 'unsaved',
-          branch: target.branch,
-          question,
-          model: options.model,
-          answer: 'В очереди…',
-        },
+        pending: this.placeholder(job),
       })
     return done
   }
@@ -582,10 +637,16 @@ export class Threads {
     // transfer it to a different reply when an earlier row is removed.
     const rowKey = 'live:' + ++this.rowSequence
     let saved: Saved | undefined
-    const waiting = queued && this.local(target)?.pending
+    const local = this.local(target)
+    // Follow edits published by earlier tasks in this branch. Never pass an
+    // old file version or a launch command into the next request.
+    if (queued && job.options.agent) {
+      const file = local?.file
+      job.file = file?.managed ? { name: file.name, version: file.version, managed: true } : undefined
+    }
     this.patch(target, {
       notice: 'Проверяю модель…',
-      pending: waiting ? { ...waiting, answer: 'Отправляю…' } : undefined,
+      pending: queued ? { ...this.placeholder(job), answer: 'Отправляю…' } : undefined,
     })
     try {
       const response = await this.api.send(
@@ -594,7 +655,7 @@ export class Threads {
           ...options,
           question,
           replyLength: job.replyLength,
-          project: job.project,
+          project: target.id ? undefined : job.project,
           ...(job.file
             ? {
                 [job.file.managed ? 'activeFile' : 'file']: {
@@ -615,10 +676,8 @@ export class Threads {
         model: options.model,
         stream,
       }
-      const draft = this.local(target)?.draft ?? ''
       this.patch(target, {
         pending,
-        draft: draft.trim() === question ? '' : draft,
         notice: '',
       })
       const result = await readAnswer(response, stream.append, stream.meter, stream)
@@ -683,6 +742,16 @@ export class Threads {
       stream.finish()
       await this.settle(target, saved)
       this.jobs.shift()
+      if (!saved) {
+        const remaining = this.jobs.filter((j) => key(j.target) === key(target))
+        if (remaining.length) {
+          this.jobs = this.jobs.filter((j) => key(j.target) !== key(target))
+          this.patch(target, { paused: remaining })
+        }
+      }
+      const waitingHere = this.jobs.find((j) => key(j.target) === key(target))
+      if (waitingHere && waitingHere !== this.jobs[0])
+        this.patch(target, { pending: this.placeholder(waitingHere), notice: 'Вопрос в очереди.' })
       this.update({})
       job.resolve(saved)
       const next = this.jobs[0]

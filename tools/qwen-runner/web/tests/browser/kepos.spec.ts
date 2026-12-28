@@ -898,6 +898,99 @@ test('3D tree rotates, zooms, selects a question and retains it across layouts',
   await expect(page.locator('#conversationMap')).toHaveCount(0)
 })
 
+test('queue follow-ups during the first reply and continue the same chat in order', async ({
+  page,
+  app,
+  context,
+}) => {
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('Контекст первого ответа')
+  const field = page.locator('#input')
+  const queue = page.getByRole('region', { name: 'Очередь вопросов' })
+  await field.fill('Второй вопрос')
+  await field.press('Control+Tab')
+  await expect(field).toHaveValue('')
+  await expect(queue.locator('summary')).toContainText('Второй вопрос')
+  await field.fill('Убрать меня')
+  await field.press('Control+Enter')
+  await field.fill('Третий вопрос')
+  await page.getByRole('button', { name: 'Добавить в очередь' }).click()
+  await expect(field).toBeFocused()
+  await expect(queue.locator('summary')).toContainText('В очереди · 3')
+  await expect(page.locator('.answer .content')).toHaveText('Контекст первого ответа')
+  await queue.locator('summary').click()
+  await queue.getByRole('button', { name: 'Убрать вопрос 2 из очереди' }).click()
+  await expect(queue.locator('li span')).toHaveText(['Второй вопрос', 'Третий вопрос'])
+  await field.fill('Новый черновик')
+  expect(app.calls).toHaveLength(1)
+  const other = await context.newPage()
+  await other.bringToFront()
+  app.end()
+  await expect.poll(() => app.calls.length).toBe(3)
+  await page.bringToFront()
+  await other.close()
+  await saved(page)
+  await expect(queue).toHaveCount(0)
+  await expect(field).toHaveValue('Новый черновик')
+  expect(app.count()).toBe(1)
+  const id = new URL(page.url()).searchParams.get('chat')!
+  expect(app.read(id).turns.map((t: { question: string }) => t.question)).toEqual([
+    'Поток',
+    'Второй вопрос',
+    'Третий вопрос',
+  ])
+  expect(app.calls[1].messages.at(-2)?.content).toBe('Контекст первого ответа')
+  expect(app.calls[2].messages.at(-3)?.content).toBe('Второй вопрос')
+  expect(app.calls[2].messages.at(-2)?.content).toContain('**Интерфейс**')
+  await page.reload()
+  await expect(page.locator('article.answer')).toHaveCount(3)
+})
+
+test('stopping a reply pauses the queue until explicitly resumed on mobile', async ({ page, app }) => {
+  await page.setViewportSize({ width: 360, height: 720 })
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('Отменённая часть')
+  const add = page.getByRole('button', { name: 'Добавить в очередь' })
+  await expect(add).toBeInViewport({ ratio: 1 })
+  for (const q of ['Продолжение', 'Финал']) {
+    await page.fill('#input', q)
+    await add.click()
+  }
+  await page.click('#send')
+  const resume = page.getByRole('button', { name: 'Продолжить очередь' })
+  await expect(resume).toBeVisible()
+  await expect(page.locator('#input')).toHaveValue('Поток')
+  expect(app.calls).toHaveLength(1)
+  await resume.click()
+  await expect(page.locator('article.answer')).toHaveCount(2)
+  await saved(page)
+  expect(app.calls.map((c) => c.request)).toEqual(['Поток', 'Продолжение', 'Финал'])
+  expect(JSON.stringify(app.calls[2].messages)).not.toContain('Отменённая часть')
+  await expect(page.locator('#input')).toHaveValue('Поток')
+})
+
+test('queued file edits use the receipt from the preceding task', async ({ page, app }) => {
+  await enter(page, app.url)
+  await ask(page, 'Поток')
+  await expect(page.locator('[data-at=pending]')).toHaveCount(2)
+  app.chunk('Начало')
+  for (const q of ['Создай скрипт ~/program.py без запуска', 'Доработай программу без запуска']) {
+    await page.fill('#input', q)
+    await page.press('#input', 'Meta+Enter')
+  }
+  await expect(page.locator('.question-queue summary')).toContainText('В очереди · 2')
+  app.end()
+  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  await saved(page)
+  expect(readFileSync(app.dir + '/program.py', 'utf8')).toBe('print(2)\n')
+  expect(JSON.parse(app.calls.at(-1)!.request).source).toBe('print(1)\n')
+  expect(app.count()).toBe(1)
+})
+
 test('a fork can stream in the background while the original conversation continues', async ({
   page,
   app,

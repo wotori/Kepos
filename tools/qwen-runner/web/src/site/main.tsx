@@ -15,6 +15,7 @@ import { BranchBar } from '../owner/BranchBar'
 import { ReadingControls } from '../owner/ReadingControls'
 import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
+import { QuestionQueue } from '../components/QuestionQueue'
 import { SettingsDialog } from '../owner/Appearance'
 import { useTypography } from '../owner/useTypography'
 import { Visuals } from '../markdown/Markdown'
@@ -200,6 +201,7 @@ function Site() {
           value={draft}
           change={threads.type}
           send={() => void threads.send({ model, allowMultiple: false })}
+          addToQueue={() => void threads.send({ model, allowMultiple: false }, 'queue')}
           stop={threads.stop}
           notice={
             notice ||
@@ -216,6 +218,7 @@ function Site() {
         >
           <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
+          <QuestionQueue threads={threads} />
         </Composer>
         {notes && (
           <Notebook

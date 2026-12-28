@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.87.0 — 2026-12-28
+
+- Queue several questions in the same Kepos branch while the model answers. Use Ctrl+Tab where the browser allows it, Ctrl+Enter, ⌘Enter or the queue button beside Stop.
+- Expand the list to remove waiting questions. Stopping a reply or losing its stream pauses the rest of that branch until you resume. Keep the tab open while the queue runs.
+
 ## 0.86.0 — 2026-12-28
 
 - Ask the local agent for a Python terminal game and follow up with a change such as “Add a pause key”. On macOS the launch check provides a private terminal for `curses` and `termios`. Interactive games must draw something and stay open through the check. Gameplay still needs a human test.

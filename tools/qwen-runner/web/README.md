@@ -133,12 +133,20 @@ Guest traffic is plain HTTP for trusted LANs only.
 The server emits one JSON object per line. Each `text` event is a delta.
 A final `id` with `turn` confirms owner persistence. A guest receipt only
 has `id`. A request that ends without a receipt remains unsaved. Use one
-foreground operation per server. Within a conversation, the tab queues at most
-one question per path. Each job owns its target, model options and stream even
+foreground operation per server. Within a conversation, the tab serializes questions
+in submission order. A new chat's jobs share the target that receives its first saved ID.
+Each job owns its model options and stream even
 when the reader switches branches. Returning to a path restores its local draft
 and pending reply, and reads completed turns from storage. An annotation on a pending answer waits for
 its permanent turn ID. Creating a branch reuses the normal send path, including
-the model memory guard. A rejected question stays in the input for retry.
+the model memory guard. A rejected question returns to the input if the draft is empty.
+
+The owner and static web composers enqueue follow-ups with Ctrl+Tab, Ctrl+Enter,
+⌘Enter or the queue button. The browser may reserve Ctrl+Tab. On dispatch each job
+reads the committed branch context and the latest managed file reference.
+If a reply ends without a receipt, the remaining jobs on that branch pause until
+the user resumes them. Other branches keep running. Waiting questions stay in
+tab memory and are discarded on reload. Completed answers use the configured store.
 
 The owner store publishes immutable snapshots through `useSyncExternalStore`.
 Only the active answer subscribes to token updates, at most once per animation

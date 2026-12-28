@@ -81,6 +81,45 @@ test('HTTP failure before a stream preserves a newer draft and suppresses double
   assert.equal(state.snapshot().busy, false)
 })
 
+test('a burst before HTTP headers pauses on failure without losing later questions or a draft', async (t) => {
+  let release!: (response: Response) => void
+  const post = t.mock.method(
+    globalThis,
+    'fetch',
+    () =>
+      new Promise<Response>((resolve) => {
+        release = resolve
+      }),
+  )
+  const threads = new Threads(ownerApi('test'))
+  const opts = { model: 'llama', allowMultiple: false }
+  threads.type('first')
+  const first = threads.send(opts)
+  assert.equal(threads.snapshot().draft, '')
+  threads.type('second')
+  const second = threads.send(opts, 'queue')
+  threads.type('third')
+  const third = threads.send(opts, 'queue')
+  threads.type('typing')
+  assert.deepEqual(threads.snapshot().activity, ['root'])
+  assert.deepEqual(
+    threads.waiting().map((item) => item.question),
+    ['second', 'third'],
+  )
+  release(Response.json({}, { status: 409 }))
+  await first
+  assert.equal(threads.snapshot().busy, false)
+  assert.equal(threads.snapshot().draft, 'typing')
+  assert.equal(threads.snapshot().paused?.length, 2)
+  threads.removeWaiting(threads.waiting()[0].id)
+  assert.equal(await second, undefined)
+  assert.equal(threads.waiting()[0].question, 'third')
+  threads.removeWaiting(threads.waiting()[0].id)
+  assert.equal(await third, undefined)
+  assert.equal(threads.snapshot().paused, undefined)
+  assert.equal(post.mock.calls.length, 1)
+})
+
 test('saving a temporary chat parks the unsent draft of an ordinary new chat in its project', async (t) => {
   const { fetch, pending } = pendingRequests()
   t.mock.method(globalThis, 'fetch', fetch)

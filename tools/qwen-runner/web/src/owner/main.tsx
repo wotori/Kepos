@@ -24,6 +24,7 @@ import { BranchBar } from '../owner/BranchBar'
 import { ReadingControls } from '../owner/ReadingControls'
 import { shortcut } from '../owner/shortcuts'
 import { Composer } from '../components/Composer'
+import { QuestionQueue } from '../components/QuestionQueue'
 import { Graph, type GraphRequest } from '../math/Graph'
 import { Diagram } from './Diagram'
 import { ProjectBadge } from '../owner/Projects'
@@ -412,6 +413,7 @@ function Kepos({ credential }: { credential: string }) {
           value={draft}
           change={threads.type}
           send={sendMessage}
+          addToQueue={() => void threads.send({ model, allowMultiple }, 'queue')}
           stop={threads.stop}
           notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
           sendDisabled={!model}
@@ -425,6 +427,7 @@ function Kepos({ credential }: { credential: string }) {
           )}
           <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
+          <QuestionQueue threads={threads} />
         </Composer>
         {notes && (
           <Notebook

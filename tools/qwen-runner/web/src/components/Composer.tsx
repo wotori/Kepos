@@ -11,6 +11,7 @@ type Props = ReplyProps & {
   change: (text: string) => void
   busy: boolean
   send: () => void
+  addToQueue?: () => void
   stop: () => void
   notice: string
   children?: ReactNode
@@ -34,6 +35,7 @@ export function Composer({
   change,
   busy,
   send,
+  addToQueue,
   stop,
   notice,
   label,
@@ -47,6 +49,7 @@ export function Composer({
   enqueue,
 }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
+  const queueHint = 'В очередь · Ctrl+Tab или Ctrl+Enter (⌘Enter на Mac)'
   useLayoutEffect(() => {
     const field = input.current!
     field.style.height = 'auto'
@@ -84,9 +87,28 @@ export function Composer({
             onChange={(event) => change(event.target.value)}
             rows={model ? 1 : 2}
             maxLength={label ? 4000 : 8000}
-            placeholder={label ? 'Задайте вопрос…' : 'Напишите сообщение…'}
+            placeholder={
+              busy && addToQueue
+                ? 'Следующий вопрос · Ctrl+Enter'
+                : label
+                  ? 'Задайте вопрос…'
+                  : 'Напишите сообщение…'
+            }
+            aria-keyshortcuts={addToQueue ? 'Control+Tab Control+Enter Meta+Enter' : undefined}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.nativeEvent.isComposing || event.shiftKey) return
+              if (
+                addToQueue &&
+                !event.altKey &&
+                ((event.ctrlKey && event.key === 'Tab') ||
+                  ((event.ctrlKey || event.metaKey) && event.key === 'Enter'))
+              ) {
+                if (!value.trim() || disabled || sendDisabled) return
+                event.preventDefault()
+                if (!event.repeat) addToQueue()
+                return
+              }
+              if (event.key === 'Enter') {
                 event.preventDefault()
                 if (!busy) event.currentTarget.form?.requestSubmit()
               }
@@ -107,6 +129,32 @@ export function Composer({
               </>
             )}
             {voice}
+            {busy && addToQueue && (
+              <button
+                className="queue-add"
+                type="button"
+                aria-label="Добавить в очередь"
+                title={queueHint}
+                disabled={disabled || sendDisabled || !value.trim()}
+                onClick={() => {
+                  addToQueue()
+                  input.current?.focus({ preventScroll: true })
+                }}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 5h16M4 11h10M4 17h6m7-3v7m-3.5-3.5h7" />
+                </svg>
+              </button>
+            )}
             <button
               id="send"
               aria-label={action}
