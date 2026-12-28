@@ -6,10 +6,11 @@ kepos-mobile-test:
 	@python3 -m unittest discover -s mobile/tests
 
 .PHONY: kepos-android-quick kepos-android-quick-install
+.PHONY: kepos-android-ekza kepos-android-ekza-install
 
-kepos-android kepos-android-install kepos-android-quick kepos-android-quick-install:
-	@python3 mobile/configure.py $(if $(findstring -quick,$@),android-quick,android)
-	@sh mobile/android-build.sh $(if $(filter %-install,$@),install)
+kepos-android kepos-android-install kepos-android-quick kepos-android-quick-install kepos-android-ekza kepos-android-ekza-install:
+	@python3 mobile/configure.py $(patsubst kepos-%,%,$(patsubst %-install,%,$@))
+	@sh mobile/android-build.sh $(if $(filter %-install,$@),install,build) $(if $(findstring -ekza,$@),personal,debug)
 
 kepos-ios-project:
 	@python3 mobile/configure.py ios

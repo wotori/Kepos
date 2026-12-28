@@ -9,12 +9,13 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
+import android.webkit.PermissionRequest;
 import android.widget.Button;
 import android.widget.EditText;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-// Explicit opt-in smoke test for the Quick build on a disposable emulator.
-// Stops at the Access login screen. Never enters an email, PIN or Kepos code.
+// Explicit opt-in smoke tests on a disposable emulator. No login, microphone
+// capture or real credentials are required.
 public final class AccessSmoke extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -38,6 +39,10 @@ public final class AccessSmoke extends Instrumentation {
         Activity activity = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         View root = activity.getWindow().getDecorView();
+        if (activity.getResources().getBoolean(R.bool.kepos_ekza)) {
+            ekza(root, result);
+            return;
+        }
         AtomicBoolean valid = new AtomicBoolean();
         runOnMainSync(() -> {
             EditText field = find(root, EditText.class);
@@ -66,5 +71,38 @@ public final class AccessSmoke extends Instrumentation {
         result.putBoolean("invalidLinkRejected", valid.get());
         result.putBoolean("reachedSignIn", ready.get());
         finish(ready.get() ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void ekza(View root, Bundle result) {
+        String chat = "https://kepos.ekza.io/";
+        Uri origin = Uri.parse(chat);
+        String[] audio = {PermissionRequest.RESOURCE_AUDIO_CAPTURE};
+        boolean safe = VoicePermission.allowed(origin, chat + "?chat=example", audio)
+                && !VoicePermission.allowed(origin, null, audio)
+                && !VoicePermission.allowed(origin, chat, new String[]{})
+                && !VoicePermission.allowed(origin, chat, new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE})
+                && !VoicePermission.allowed(origin, chat, new String[]{audio[0], PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        for (String other : new String[]{"https://www.ekza.io/login", "https://hub.ekza.io/",
+                "https://kepos.ekza.io.evil.example", "https://kepos.ekza.io@evil.example",
+                "http://kepos.ekza.io/", "https://kepos.ekza.io:8788/", "file:///local", "null"}) {
+            safe &= !VoicePermission.allowed(Uri.parse(other), chat, audio)
+                    && !VoicePermission.allowed(origin, other, audio);
+        }
+        result.putBoolean("restrictedMicrophone", safe);
+        AtomicBoolean ready = new AtomicBoolean();
+        for (int i = 0; i < 100 && !ready.get(); i++) {
+            SystemClock.sleep(250);
+            runOnMainSync(() -> {
+                WebView web = find(root, WebView.class);
+                if (web != null && chat.equals(web.getUrl()) && web.getProgress() == 100
+                        && "Kepos · Ekza".equals(web.getTitle())) {
+                    web.evaluateJavascript("!!(document.querySelector('#picker button') && navigator.mediaDevices"
+                            + " && navigator.mediaDevices.getUserMedia && window.AudioWorkletNode)",
+                            value -> ready.set("true".equals(value)));
+                }
+            });
+        }
+        result.putBoolean("reachedEkzaWithAudio", ready.get());
+        finish(ready.get() && safe ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
 }

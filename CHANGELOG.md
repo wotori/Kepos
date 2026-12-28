@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.91.0 — 2026-12-28
+
+- Build Kepos Android 1.2 with `make kepos-android-ekza` and connect to an enrolled personal computer over the internet. This APK uses the Ekza account and device picker. No VPN, temporary URL or pairing code is bundled. The same local signing identity supports updating a previous personal build.
+- Allow audio capture only on the active Kepos chat origin after the Android microphone prompt. Voice-enabled hosts can transcribe a question for review or sending. If the host has no voice service, supported Android 12+ devices offer offline Russian dictation into the regular chat draft.
+
 ## 0.90.1 — 2026-12-28
 
 - Recognize a Python traceback and an informal change request as one Agent edit. Keep the exception and relevant frames with the request through repairs and continuations. Pasted commands, library paths and logs alone cannot authorize an action.

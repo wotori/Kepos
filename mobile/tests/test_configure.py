@@ -13,6 +13,27 @@ import configure
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_ekza_https_and_fixed_host_without_vpn_or_user_credentials(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for url in ("", "https://kepos.ekza.io/"):
+                self.assertEqual(configure.configure("android-ekza", url, root), "https://kepos.ekza.io/")
+                resources = root / "android/app/src/main/res"
+                values = ElementTree.parse(resources / "values/server.xml")
+                self.assertEqual(values.find("string").text, "https://kepos.ekza.io/")
+                self.assertEqual(values.find("bool[@name='kepos_quick']").text, "false")
+                self.assertEqual(values.find("bool[@name='kepos_ekza']").text, "true")
+                android = ElementTree.parse(resources / "xml/transport.xml")
+                self.assertIsNone(android.find("domain-config"))
+                self.assertEqual(android.find("base-config").get("cleartextTrafficPermitted"), "false")
+            for bad in ["http://kepos.ekza.io/", "https://kepos.ekza.io.evil/", "https://example.com/",
+                        "https://kepos.ekza.io/#secret", "https://kepos.ekza.io/?chat=private"]:
+                with self.assertRaises(ValueError):
+                    configure.configure("android-ekza", bad, root)
+            configure.configure("android-quick", "", root)
+            values = ElementTree.parse(resources / "values/server.xml")
+            self.assertEqual(values.find("bool[@name='kepos_ekza']").text, "false")
+
     def test_one_exact_host_only(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

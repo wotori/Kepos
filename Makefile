@@ -11,6 +11,8 @@ help:
 	  '  make kepos-public-setup  Настроить поддомен Cloudflare Access' \
 	  '  make kepos-public  Личный Kepos через Cloudflare Access до Ctrl+C' \
 	  '  make kepos-public-check  Проверить настройки Cloudflare без запуска туннеля' \
+	  '  make kepos-android-ekza  Собрать APK с входом через Ekza и голосовым вводом без VPN' \
+	  '  make kepos-android-ekza-install  Установить сборку Ekza на Android по USB' \
 	  '  make kepos-android-quick  Собрать APK без VPN для временных ссылок Cloudflare' \
 	  '  make kepos-android  Собрать APK для личного доступа через Tailscale' \
 	  '  make kepos-android-install  Собрать, установить и запустить на Android по USB' \

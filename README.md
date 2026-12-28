@@ -126,6 +126,8 @@ New local histories use `~/.local/share/kepos/conversations/kepos.sqlite`. If `~
 
 ## Ekza GPU
 
+Use `make kepos-android-ekza` for the [Android app](mobile/README.md#android-через-ekza) or `make kepos-android-ekza-install` for a phone connected over USB. Open **Войти через Ekza**, sign in and choose your online personal host. Keep it awake with Ollama and its Ekza service running. The app uses the host's voice input when available. On Android 12+ with a supported offline recognizer and Russian language pack, a fallback microphone fills the regular chat draft on the phone.
+
 Open [Kepos](https://kepos.ekza.io/), sign in with Ekza and select an online computer enrolled for your account. The personal host keeps the conversation library on that computer. Use the temporary chat to exclude a conversation from its history. This mode does not require Tailscale or SSH on the phone. The following instructions cover the separate Tailscale option.
 
 Use Kepos from a phone with a personal Linux host. Put both devices on the same personal Tailscale account with MagicDNS. On the host use Node.js 22.13+ and a loopback Ollama instance with cloud access disabled. Install the Ekza build of `gemma4:26b-a4b-it-q4_K_M`. Build this checkout with `make kepos-build` and download [ekza-gpu.mjs](https://space.ekza.io/ekza-gpu.mjs) from [Ekza Space](https://space.ekza.io/space/1#compute-guide).

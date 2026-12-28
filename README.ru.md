@@ -152,6 +152,7 @@ make kepos
 | `make kepos-lite` | [Lenovo X1 и другие слабые ноутбуки](#lenovo-x1-и-другие-слабые-ноутбуки-с-linux) |
 | `make kepos` или `make chat` | Kepos с выбором локальной модели |
 | `make kepos-remote` | Мой Kepos с историей на другом устройстве через Tailscale |
+| `make kepos-android-ekza` | [APK с входом через Ekza и голосовым вводом](mobile/README.md#android-через-ekza) |
 | `make kepos-quick KEPOS_EMAIL=owner@example.com` | [Вход на два часа без VPN и домена](tools/qwen-runner/CLOUDFLARE.md) по своей почте и коду Mac |
 | `make kepos-android-quick` | [APK для временной ссылки Cloudflare](mobile/README.md#android-без-vpn) |
 | `make kepos-public-setup` | [Настройка домена и туннеля Cloudflare](tools/qwen-runner/CLOUDFLARE.md) |
@@ -176,6 +177,10 @@ make kepos
 Из любой папки можно вызвать одну команду, например `make -C ~/git/dev-os math`. Для чата и графиков нужны macOS, Node.js 22.12+ и npm. Для Plasma дополнительно нужны Cargo, Rust и Python 3.9+. Сам график работает без запущенной модели. [Архитектура Kepos, проверки и замеры](tools/qwen-runner/web/README.md).
 
 ### Kepos на телефоне
+
+**Через интернет без VPN.** Если компьютер привязан к Ekza, соберите приложение командой `make kepos-android-ekza`. Для установки по USB используйте `make kepos-android-ekza-install`. Войдите в свою учётную запись, выберите домашний компьютер и откройте беседу. [Установка и голосовые вопросы](mobile/README.md#android-через-ekza).
+
+**Через Tailscale**
 
 Запустите `make kepos-remote` на домашнем Mac. Во втором окне выполните `make kepos-android-install` для Android по USB или `make kepos-iphone` для запуска на iPhone через Xcode. [Сборка приложений, подпись IPA и подключение](mobile/README.md).
 

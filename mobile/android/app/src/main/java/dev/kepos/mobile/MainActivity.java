@@ -1,6 +1,9 @@
 package dev.kepos.mobile;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -27,6 +30,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.net.InetAddress;
@@ -42,6 +46,9 @@ public final class MainActivity extends Activity {
     private ScrollView sheet;
     private EditText link;
     private boolean quick;
+    private boolean ekza;
+    private VoicePermission microphone;
+    private DeviceDictation dictation;
     private TextView status;
     private Button retry;
     private WebView page;
@@ -50,6 +57,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         quick = getResources().getBoolean(R.bool.kepos_quick);
+        ekza = getResources().getBoolean(R.bool.kepos_ekza);
         server = Uri.parse(getString(R.string.kepos_server));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setDecorFitsSystemWindows(false);
@@ -103,22 +111,24 @@ public final class MainActivity extends Activity {
         sheet.setBackgroundColor(getColor(R.color.night));
         sheet.addView(cover);
         root.addView(sheet);
-        CookieManager.getInstance().setAcceptCookie(quick);
-        WebStorage.getInstance().deleteAllData();
-        if (quick) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::leave);
-            }
-            showAddress();
-        } else connect();
+        CookieManager.getInstance().setAcceptCookie(quick || ekza);
+        if (!ekza) WebStorage.getInstance().deleteAllData();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::leave);
+        }
+        if (quick) showAddress(); else connect();
     }
 
     private void leave() {
-        if (quick && page != null) showAddress();
+        if (ekza && page != null && page.canGoBack()) page.goBack();
+        else if (quick && page != null) showAddress();
         else finish();
     }
 
+    // Android 11 and 12 use this callback. Android 13+ uses the platform
+    // dispatcher registered in onCreate, including predictive back gestures.
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         leave();
@@ -155,12 +165,12 @@ public final class MainActivity extends Activity {
         int token = ++attempt;
         sheet.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
-        status.setText("Подключаемся к домашнему Mac…");
+        status.setText(ekza ? "Подключаемся к Ekza…" : "Подключаемся к домашнему Mac…");
         discard();
         root.postDelayed(() -> {
             if (attempt == token && sheet.isShown()) failed();
         }, 20000);
-        if (quick) {
+        if (quick || ekza) {
             open();
             return;
         }
@@ -194,6 +204,7 @@ public final class MainActivity extends Activity {
         if (!server.getScheme().equals(url.getScheme())) return false;
         String host = url.getEncodedAuthority();
         if (server.getEncodedAuthority().equals(host)) return true;
+        if (ekza) return "www.ekza.io".equals(host) || "ekza.io".equals(host);
         return quick && "https".equals(url.getScheme())
                 && ("login.trycloudflare.com".equals(host)
                     || "cf-cloudflare-quicktunnels.cloudflareaccess.com".equals(host));
@@ -202,6 +213,11 @@ public final class MainActivity extends Activity {
     private void open() {
         WebView web = new WebView(this);
         page = web;
+        if (ekza) {
+            microphone = new VoicePermission(this, web);
+            web.setWebChromeClient(microphone);
+            dictation = new DeviceDictation(this, web);
+        }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setBackgroundColor(getColor(R.color.night));
         web.setSaveEnabled(false);
@@ -215,12 +231,34 @@ public final class MainActivity extends Activity {
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view == page && microphone != null) microphone.cancel();
+                if (view == page && dictation != null) dictation.cancel();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !trusted(request.getUrl());
+                Uri uri = request.getUrl();
+                if (view == page && dictation != null && dictation.handle(request)) return true;
+                if (ekza && request.isForMainFrame() && request.hasGesture()
+                        && "https".equals(uri.getScheme()) && "hub.ekza.io".equals(uri.getEncodedAuthority())
+                        && "/auth/google".equals(uri.getPath())) {
+                    // Google sign-in needs the user's browser. Keep the whole
+                    // session there rather than copying its cookies into WebView.
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.ekza.io/login?app=kepos")));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(MainActivity.this, "Откройте kepos.ekza.io в браузере.", Toast.LENGTH_LONG).show();
+                    }
+                    return true;
+                }
+                return !trusted(uri);
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (trusted(uri)) return null;
+                if (ekza && !request.isForMainFrame() && "https".equals(uri.getScheme())
+                        && "hub.ekza.io".equals(uri.getEncodedAuthority())
+                        && uri.getEncodedPath() != null
+                        && uri.getEncodedPath().startsWith("/api/studio/ekza/")) return null;
                 if (quick && !request.isForMainFrame() && "https".equals(uri.getScheme())
                         && "challenges.cloudflare.com".equals(uri.getEncodedAuthority())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
@@ -235,6 +273,7 @@ public final class MainActivity extends Activity {
                 if (view == page && trusted(Uri.parse(url))) {
                     attempt++;
                     sheet.setVisibility(View.GONE);
+                    if (dictation != null && VoicePermission.chat(Uri.parse(url))) dictation.install();
                 }
             }
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
@@ -254,17 +293,41 @@ public final class MainActivity extends Activity {
             return;
         }
         sheet.setVisibility(View.VISIBLE);
-        status.setText("Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac.");
+        status.setText(ekza ? "Не удалось открыть Ekza. Проверьте интернет и повторите подключение."
+                : "Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac.");
         retry.setVisibility(View.VISIBLE);
         discard();
     }
 
     private void discard() {
         if (page == null) return;
+        if (microphone != null) microphone.visible(false);
+        if (dictation != null) dictation.cancel();
+        dictation = null;
+        microphone = null;
         WebView old = page;
         page = null;
         root.removeView(old);
         old.destroy();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == VoicePermission.REQUEST_CODE && microphone != null)
+            microphone.result(results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED);
+        if (code == DeviceDictation.REQUEST_CODE && dictation != null)
+            dictation.permissionResult(results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (microphone != null) microphone.visible(true);
+    }
+
+    @Override protected void onStop() {
+        if (microphone != null) microphone.visible(false);
+        if (dictation != null) dictation.cancel();
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

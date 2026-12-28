@@ -14,6 +14,7 @@ ADDRESS = re.compile(rf"(http|https)://({LABEL}\.{LABEL}\.ts\.net):8787/?")
 
 
 QUICK = re.compile(r"https://(?!login[.])(" + LABEL + r"[.]trycloudflare[.]com)/?")
+EKZA = "https://kepos.ekza.io/"
 
 
 def discover():
@@ -30,7 +31,12 @@ def discover():
 
 def configure(platform, address, root=HERE):
     quick = platform == "android-quick"
-    if quick:
+    ekza = platform == "android-ekza"
+    if ekza:
+        if address and address != EKZA:
+            raise ValueError("The Ekza build uses https://kepos.ekza.io/ only. Unset KEPOS_URL.")
+        origin, scheme = EKZA, "https"
+    elif quick:
         if address and not QUICK.fullmatch(address):
             raise ValueError("Expected the HTTPS address from make kepos-quick, without path or parameters.")
         origin = address.rstrip("/") + "/" if address else ""
@@ -41,13 +47,14 @@ def configure(platform, address, root=HERE):
             raise ValueError("Expected http(s)://mac.tailnet.ts.net:8787 with no credentials, query or path.")
         scheme, host = match.groups()
         origin = f"{scheme}://{host}:8787/"
-    if platform == "android" or quick:
+    if platform == "android" or quick or ekza:
         res = root / "android/app/src/main/res"
         for directory in ("values", "xml"):
             (res / directory).mkdir(parents=True, exist_ok=True)
         (res / "values/server.xml").write_text(
             f'<resources><string name="kepos_server" translatable="false">{origin}</string>'
-            f'<bool name="kepos_quick">{str(quick).lower()}</bool></resources>\n')
+            f'<bool name="kepos_quick">{str(quick).lower()}</bool>'
+            f'<bool name="kepos_ekza">{str(ekza).lower()}</bool></resources>\n')
         exception = ""
         if scheme == "http":
             exception = (f'<domain-config cleartextTrafficPermitted="true">'
@@ -71,10 +78,10 @@ def configure(platform, address, root=HERE):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("platform", choices=("ios", "android", "android-quick"))
+    parser.add_argument("platform", choices=("ios", "android", "android-quick", "android-ekza"))
     args = parser.parse_args()
     try:
-        url = os.environ.get("KEPOS_URL") or ("" if args.platform == "android-quick" else discover())
+        url = os.environ.get("KEPOS_URL") or (discover() if args.platform in ("ios", "android") else "")
         print("Kepos ·", configure(args.platform, url) or "Enter the temporary address on the phone")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
