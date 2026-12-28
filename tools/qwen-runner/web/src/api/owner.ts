@@ -1,4 +1,5 @@
 import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
+import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
 import type { Marker } from '../../../kepos/markers.mjs'
 import { ekzaTransport } from './access'
 import type { Energy, PowerMode } from '../state/energy'
@@ -7,6 +8,7 @@ import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
 import { readEvents, transport, type Receipt } from './transport'
 export type { Marker }
+export type { Execution, Selection }
 export type BranchCut = { branches: string[]; questions: number }
 export type DiskFile = { name: string; source: string | null; version: string | null }
 export type AgentSettings = ReturnType<typeof agentSettings>
@@ -23,6 +25,7 @@ export type Thought = Idea & {
   insight?: boolean
 }
 export type Turn = Target & {
+  execution?: Execution
   energy?: Energy
   question: string
   answer: string
@@ -86,6 +89,7 @@ export type GraphData = {
   topics?: Topic[]
   title: string
   turns: (Target & {
+    execution?: Execution
     question: string
     preview: string
     notes: number
@@ -130,8 +134,30 @@ export const themes = {
   matrix: 'Матрица',
 }
 export type Theme = keyof typeof themes
-type Catalog = { models: Model[]; canLaunch: boolean; guest: boolean }
+type Catalog = {
+  models: Model[]
+  canLaunch: boolean
+  guest: boolean
+  turnProtocol?: number
+  agentAvailable?: boolean
+}
 type Policy = { allowMultiple: boolean; power?: PowerMode }
+export type SendRequest = Target &
+  Policy & {
+    question: string
+    model: string
+    replyLength?: ReplyLength
+    project?: string
+  } & (
+    | { protocol: 1; requestId: string; thinking: boolean; selection: Selection; file?: never }
+    | {
+        protocol?: never
+        file?: Pick<DiskFile, 'name' | 'version'>
+        selection?: never
+        requestId?: never
+        thinking?: never
+      }
+  )
 export type Routes = {
   '/files': [
     Target &
@@ -185,6 +211,9 @@ export type Routes = {
   '/guest': [{ action: 'status' | 'open' | 'close'; model?: string }, Invitation]
 }
 export function ownerApi(token: string, remote = false) {
+  let turnProtocol = false
+  let agentAvailable = false
+  let listing = 0
   const reopen = ekzaTransport()
     ? 'Проверьте доступность компьютера и откройте Kepos заново.'
     : remote
@@ -210,8 +239,13 @@ export function ownerApi(token: string, remote = false) {
       path: K,
       ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
     ): Promise<Routes[K][1]> {
+      const version = path === '/catalog' ? ++listing : undefined
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
+      if (version === listing) {
+        turnProtocol = result.turnProtocol === 1 && !remote && !ekzaTransport()
+        agentAvailable = turnProtocol && result.agentAvailable === true
+      }
       return result
     },
     async reflect(
@@ -241,19 +275,17 @@ export function ownerApi(token: string, remote = false) {
       },
       signal: AbortSignal,
     ) => request('/temporary', token, data, signal),
-    send: (
-      data: Target &
-        Policy & {
-          question: string
-          model: string
-          replyLength?: ReplyLength
-          project?: string
-          file?: Pick<DiskFile, 'name' | 'version'>
-          agent?: AgentSettings
-          activeFile?: Pick<DiskFile, 'name' | 'version'>
-        },
-      signal: AbortSignal,
-    ) => request('/send', token, data, signal),
+    async send(data: SendRequest, signal: AbortSignal) {
+      if (data.protocol === 1) {
+        // Never retry on the legacy route. Older hosts default to automatic tools.
+        if (!turnProtocol)
+          throw Error('Обновите локальный сервер Kepos и откройте новую вкладку. Запрос не отправлен.')
+        if (data.selection.mode === 'agent' && !agentAvailable)
+          throw Error('Агент недоступен. Выберите «Чат».')
+        return request('/turn', token, data, signal)
+      }
+      return request('/send', token, data, signal)
+    },
   }
 }
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']

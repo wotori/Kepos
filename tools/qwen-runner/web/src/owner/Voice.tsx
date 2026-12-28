@@ -46,9 +46,11 @@ function release(current: Recording) {
 export function Voice({
   request,
   result,
+  reviewOnly,
 }: {
   request: VoiceRequest
   result: (text: string, send: boolean) => void
+  reviewOnly?: boolean
 }) {
   const current = useRef<Recording | null>(null)
   const [phase, set] = useState<'idle' | 'asking' | 'recording' | 'recognizing'>('idle')
@@ -232,9 +234,11 @@ export function Voice({
           <button type="button" onClick={() => finish('review')}>
             В черновик
           </button>
-          <button type="button" className="primary" onClick={() => finish('send')}>
-            Отправить
-          </button>
+          {!reviewOnly && (
+            <button type="button" className="primary" onClick={() => finish('send')}>
+              Отправить
+            </button>
+          )}
         </>
       ) : (
         <span role="status">{phase === 'asking' ? 'Подключаю микрофон…' : 'Whisper распознаёт речь…'}</span>

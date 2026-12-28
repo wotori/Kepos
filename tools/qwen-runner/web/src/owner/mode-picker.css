@@ -1,0 +1,83 @@
+:root {
+  --agent-color: #efb877;
+}
+:root[data-theme='light'] {
+  --agent-color: #8b470a;
+}
+.turn-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  --selected: var(--accent);
+}
+.turn-picker[data-mode='agent'] {
+  --selected: var(--agent-color);
+}
+.turn-modes {
+  display: flex;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 3px;
+  background: var(--panel);
+}
+.turn-modes button,
+.turn-picker select {
+  border: 0;
+  background: transparent;
+  padding: 0 11px;
+  min-height: 28px;
+  color: var(--dim);
+  border-radius: 8px;
+  line-height: 1.3;
+  font-size: 13px;
+}
+.turn-modes button:hover {
+  color: var(--ink);
+}
+.turn-modes button[aria-pressed='true'],
+.turn-picker select {
+  color: var(--selected);
+  background: color-mix(in srgb, var(--selected) 12%, var(--panel));
+  font-weight: 550;
+}
+.turn-picker select {
+  display: none;
+  height: 34px;
+  padding-inline: 8px;
+  max-width: 88px;
+}
+.turn-scope {
+  font: 11px/1.35 var(--mono);
+  max-width: min(21cqi, 25ch);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width:510px) {
+  .turn-modes {
+    display: none;
+  }
+  .turn-picker select {
+    display: block;
+  }
+  #bar:has(.turn-scope) {
+    padding-bottom: 20px;
+  }
+  .turn-scope {
+    position: absolute;
+    inset: auto 17px 8px;
+    max-width: none;
+  }
+}
+@container (max-width:370px) {
+  #bar:has(.turn-picker) .length-title {
+    display: none;
+  }
+}
+@container (max-width:285px) {
+  #box.compact #bar:has(.turn-picker) > button:not(#send) {
+    width: 30px;
+  }
+}

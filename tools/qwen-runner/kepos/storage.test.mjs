@@ -26,6 +26,91 @@ function folder(t) {
   return dir
 }
 
+test('execution outcomes survive SQLite reopen but are absent from old turns, prompts and tree transfers', (t) => {
+  const dir = folder(t)
+  const first = history(dir)
+  const model = 'llama'
+  const old = first.begin({ model, question: 'Legacy' }).finish('Создан `timer.py`.')
+  const target = { model, id: old.id }
+  const chat = { mode: 'chat', outcome: 'completed' }
+  const agent = { mode: 'agent', outcome: 'completed', operation: 'create', check: 'passed' }
+  const energy = { mode: 'standard', seconds: 1, samples: 0 }
+  const answer = first.begin({ ...target, question: 'Explain' }).finish('Explanation', energy, chat)
+  assert.deepEqual(answer.execution, chat)
+  assert.equal(answer.energy.mode, 'standard')
+  let published = false
+  const action = first.begin({ ...target, question: 'Save' }).finish(
+    () => {
+      published = true
+      return 'Done'
+    },
+    undefined,
+    () => {
+      assert.equal(published, true)
+      return agent
+    },
+  )
+  assert.deepEqual(action.execution, agent)
+  const inactive = { mode: 'agent', outcome: 'needs_input' }
+  first.begin({ ...target, question: 'More' }).finish('Which file?', undefined, inactive)
+  first.close()
+
+  const db = history(dir)
+  t.after(() => db.close())
+  const turns = db.edit('/read', target).turns
+  assert.ok(!('execution' in turns[0]))
+  const expected = [undefined, chat, agent, inactive]
+  assert.deepEqual(
+    turns.map((turn) => turn.execution),
+    expected,
+  )
+  for (const withThoughts of [false, true])
+    assert.deepEqual(
+      db.graph(old.id, withThoughts).turns.map((turn) => turn.execution),
+      expected,
+    )
+  const prompt = db.begin({ ...target, question: 'Continue' }).messages
+  assert.doesNotMatch(JSON.stringify(prompt), /execution|needs_input|passed/)
+  for (const view of [undefined, { layout: 'lines', structure: 'original' }]) {
+    const doc = db.exportTree(old.id, view)
+    assert.doesNotMatch(JSON.stringify(doc), /execution|needs_input|passed/)
+    const imported = db.importTree(doc)
+    assert.ok(db.edit('/read', imported).turns.every((turn) => !('execution' in turn)))
+    doc.turns[0].execution = agent
+    assert.throws(() => db.importTree(doc))
+  }
+})
+
+test('execution is produced only after the stale check and rejects capability fields', (t) => {
+  const db = history(folder(t))
+  t.after(() => db.close())
+  const data = { question: 'Test', model: 'llama' }
+  const { id } = db.begin(data).finish('Old')
+  const start = () => db.begin({ ...data, id })
+  const pending = start()
+  start().finish('New')
+  let read = false
+  assert.throws(
+    () =>
+      pending.finish('Stale', undefined, () => {
+        read = true
+      }),
+    /stale/,
+  )
+  assert.equal(read, false)
+  assert.throws(
+    () =>
+      start().finish('Bad', undefined, {
+        mode: 'agent',
+        outcome: 'completed',
+        operation: 'edit',
+        target: { name: 'private' },
+      }),
+    /execution/,
+  )
+  assert.equal(db.edit('/read', { id }).turns.length, 2)
+})
+
 test('one atomic migration preserves legacy IDs, fallback dates, projects, private artifacts and portable JSON', (t) => {
   const dir = folder(t),
     id = randomUUID(),
@@ -36,7 +121,7 @@ test('one atomic migration preserves legacy IDs, fallback dates, projects, priva
     id,
     project: project.id,
     turns: [
-      { question: 'Start', answer: 'Line', ideas: [] },
+      { question: 'Start', answer: 'Line', ideas: [], execution: { target: { name: 'private' } } },
       { id: 'other', branch: 'b', question: 'Fork', answer: 'Response' },
     ],
     branches: [
@@ -56,6 +141,8 @@ test('one atomic migration preserves legacy IDs, fallback dates, projects, priva
   assert.equal(first.sessions().chats[0].project, project.id)
   assert.deepEqual(first.sessions().projects, [project])
   const view = first.edit('/read', { id, branch: 'b' })
+  assert.ok(!('execution' in view.turns[0]))
+  assert.ok(!('execution' in first.graph(id).turns[0]))
   assert.deepEqual(view.turns[0].ideas, [])
   assert.deepEqual(view.extra, { future: true })
   assert.equal(view.notes[0].text, 'Private note')

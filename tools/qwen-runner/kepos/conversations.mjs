@@ -10,6 +10,7 @@ import {replySettings} from './prompt.mjs'
 import {pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
 import {temporaryConversation} from './temporary.mjs'
+import {isExecution} from './turn-protocol.mjs'
 
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
@@ -154,8 +155,9 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     return {
       ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
       title:chat.title||shortTitle(chat.turns[0].question),
-      turns:chat.turns.map(({id,branch,question,answer,ideas})=>{
+      turns:chat.turns.map(({id,branch,question,answer,ideas,execution})=>{
         const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
+        if(isExecution(execution))turn.execution=execution
         if(!withThoughts)return turn
         const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]
         const annotations=manual.get(id)??[]
@@ -166,7 +168,13 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     }
   }
   function view(chat,branch){
-    const turns=path(chat,branch)
+    const turns=path(chat,branch).map(turn=>{
+      // Older local JSON can include extension fields. Only expose a
+      // well-formed status to readers, just as on the graph.
+      if(turn.execution===undefined||isExecution(turn.execution))return turn
+      const {execution,...row}=turn
+      return row
+    })
     const visible=new Set(turns.map(t=>t.id))
     const notes=chat.notes.filter(n=>visible.has(n.at))
     return {...chat,branches:displayBranches(chat),turns,notes,branch}
@@ -285,7 +293,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     const {system,maxTokens}=replySettings(question,replyLength)
     const messages=[{role:'system',content:system},...context(chat,branch,question)]
     const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
-    return {messages,maxTokens,previous,finish(answer,energy){
+    return {messages,maxTokens,previous,finish(answer,energy,execution=undefined){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       const current=path(latest,branch)
@@ -293,11 +301,16 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         throw Error('stale')
       // A local action can publish its checked file only after the stale-turn guard.
       if(typeof answer==='function')answer=answer({id:latest.id,branch})
+      // Publication itself can fail. The server supplies the actual outcome
+      // afterwards, never the caller's requested mode, file handle or strategy.
+      if(typeof execution==='function')execution=execution()
+      if(execution!==undefined&&!isExecution(execution))throw Error('execution')
       const turn={id:randomUUID(),branch,model,question,answer}
       if(energy)turn.energy=energy
+      if(execution)turn.execution={...execution}
       latest.turns.push(turn)
       save(latest)
-      return {id:latest.id,turn:turn.id,...(energy?{energy}:{})}
+      return {id:latest.id,turn:turn.id,...(energy?{energy}:{}),...(execution?{execution:turn.execution}:{})}
     }}
   }
   function titleRequest({id,branch='root',turn}){

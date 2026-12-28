@@ -15,6 +15,7 @@ function record(properties) {
 }
 class ActionError extends Error {}
 class BudgetError extends ActionError {}
+class NeedsInput extends ActionError {}
 const failure = (error) =>
   error instanceof FileError || error instanceof ActionError
     ? error.message
@@ -193,10 +194,19 @@ async function program(ctx) {
       checkSeconds: agent.checkSeconds,
     })
     signal.throwIfAborted()
+    ctx.checkStatus =
+      result.status === 'ok' || result.status === 'running'
+        ? 'passed'
+        : result.status === 'unavailable'
+          ? 'unavailable'
+          : 'failed'
+    if (ctx.checkStatus === 'failed' && result.status !== 'failed')
+      throw new ActionError('Неизвестный результат проверки запуска.')
     return result
   }
   if (intent.operation === 'run') {
     const result = await verify(file.source)
+    if (ctx.checkStatus !== 'passed') ctx.outcome = 'failed'
     return () => report(name + ' · ' + publicDiagnostic(result.detail))
   }
   const strategy = strategies[agent.strategy]
@@ -219,6 +229,7 @@ async function program(ctx) {
     const step = strategy(task, Object.freeze([...failures]))
     if (!step) break
     stage((attempt ? 'Исправляю · ' + attempt + ' из ' + maxRepairs : 'Готовлю файл') + ' · ' + file.name)
+    ctx.checkStatus = undefined
     let source, result
     try {
       source = await draft(ctx, task, step)
@@ -235,6 +246,7 @@ async function program(ctx) {
       continue
     }
     if (result?.status === 'unavailable' && intent.operation === 'edit') throw new ActionError(result.detail)
+    if (!result) ctx.checkStatus = 'skipped'
     const status = result?.detail ?? (canRun ? 'Без запуска по вашему запросу.' : 'Запуск не выполнялся.')
     const verb = intent.operation === 'edit' ? 'Обновлён' : 'Создан'
     stage('Сохраняю · ' + file.name)
@@ -291,8 +303,7 @@ export function candidate(data, previous, retry) {
   if (!data.activeFile && (repeat.test(data.question.trim()) || intent?.operation === 'edit')) {
     if (retry && (!intent?.name || intent.name === retry.name))
       return { ...retry, retry: true, run: retry.run && intent?.run !== false }
-    if (!intent?.name && /^(?:Файлы не изменены\.|(?:Создан|Обновлён) \x60)/u.test(previous?.answer ?? ''))
-      return { operation: 'missing' }
+    if (!intent?.name && previous) return { operation: 'missing' }
   }
   if (!intent || (!intent.name && !data.activeFile && intent.operation === 'edit')) return
   return intent
@@ -303,8 +314,8 @@ export function candidate(data, previous, retry) {
  * request before opening any file. A strategy may suggest another draft but
  * has no path, process, stream or publication capability. Validation, isolated
  * launch checks and the retry budget belong to the host. The result commits
- * only inside the conversation's stale-turn guard. A chat decision returns
- * undefined to resume the standard streaming reply.
+ * only inside the conversation's stale-turn guard. An ambiguous request or
+ * a model veto yields a clarification, never an unsolicited code listing.
  */
 export async function harness({
   data,
@@ -363,9 +374,20 @@ export async function harness({
   const ctx = { data, files, intent, stage, signal, check, agent, ask }
   let publish
   try {
+    if (!intent)
+      throw new NeedsInput(
+        'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
+      )
     if (intent.operation === 'missing')
-      throw new ActionError(
+      throw new NeedsInput(
         'Нет активного файла. Для правки укажите имя файла из этой ветки. Если файл ещё не создан, повторите исходный запрос с уточнениями.',
+      )
+    if (
+      data.activeFile &&
+      (!['edit', 'run'].includes(intent.operation) || (intent.name && data.activeFile.name !== intent.name))
+    )
+      throw new NeedsInput(
+        'Выбранный файл не подходит для этого действия. Уточните имя файла или снимите прикрепление.',
       )
     stage('Определяю действие…')
     const selected = await plan({
@@ -376,12 +398,11 @@ export async function harness({
       preview: preview && ['create', 'edit'].includes(intent.operation),
     })
     if (selected === 'chat') {
-      // A declined edit must not turn into an unsolicited source-code reply.
-      if (intent.retry || intent.operation === 'edit')
-        throw new ActionError('Модель не подтвердила правку. Уточните, что изменить, и укажите имя файла.')
-      stage('')
-      return
+      throw new NeedsInput(
+        'Модель не подтвердила действие. Уточните поручение или выберите «Чат» для обсуждения.',
+      )
     }
+    ctx.operation = selected
     ctx.history = messages
       .slice(1, -1)
       .slice(-6)
@@ -393,6 +414,7 @@ export async function harness({
     publish = await tools[selected].prepare(ctx)
   } catch (error) {
     signal.throwIfAborted()
+    ctx.outcome = error instanceof NeedsInput || error instanceof FileError ? 'needs_input' : 'failed'
     publish = () => ({
       text:
         'Файлы не изменены. ' +
@@ -407,10 +429,24 @@ export async function harness({
     energy: usage(measurements),
     finish(target) {
       signal.throwIfAborted()
+      let result
       try {
-        return publish(target)
+        result = publish(target)
       } catch (error) {
-        return report('Файлы не изменены. ' + failure(error))
+        // An unexpected I/O failure may have happened after publication.
+        // Leave such failures to the host's indeterminate-outcome handler.
+        if (!(error instanceof FileError)) throw error
+        ctx.outcome = 'failed'
+        result = report('Файлы не изменены. ' + failure(error))
+      }
+      return {
+        ...result,
+        execution: {
+          mode: 'agent',
+          outcome: ctx.outcome ?? 'completed',
+          ...(ctx.operation ? { operation: ctx.operation } : {}),
+          ...(ctx.checkStatus ? { check: ctx.checkStatus } : {}),
+        },
       }
     },
   }

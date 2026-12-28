@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layout, ancestry } from '../src/state/graph'
+import { layout, ancestry, byTopic, project } from '../src/state/graph'
+import { visualizers } from '../../tree/visualizers'
 
 function turn(id: string, branch = 'root') {
   return { id, branch, question: id, preview: '', notes: 0 }
@@ -25,6 +26,30 @@ test('map keeps forks at the original question even after later continuations', 
   assert.equal(nodes.get('empty:D')?.parent, 'two')
   assert.equal(new Set([...last.values()].map((id) => nodes.get(id)?.lane)).size, 5)
 })
+test('execution stays on the exact step in every view, outside the layout plugin input', () => {
+  const execution = { mode: 'agent', outcome: 'completed', operation: 'create', check: 'passed' } as const
+  const graph = {
+    title: 'test',
+    turns: [turn('old'), { ...turn('file', 'A'), execution, insights: 1 }, turn('next')],
+    branches: [fork('A', 'old')],
+  }
+  const { nodes } = layout(graph)
+  const topics = byTopic(graph, nodes, [{ title: 'Project', turns: ['next', 'file'] }])
+  for (const view of [nodes, topics.nodes]) {
+    assert.equal(view.size, 3)
+    assert.equal(view.get('old')?.execution, undefined)
+    assert.equal(view.get('next')?.execution, undefined)
+    for (const { grow } of visualizers) {
+      const tree = project(view, (input) => {
+        assert.ok(!('execution' in input.get('file')!))
+        return grow(input)
+      })
+      assert.deepEqual(tree.get('file')?.step.execution, execution)
+      assert.equal(tree.get('file')?.step.insights, 1)
+    }
+  }
+})
+
 test('map traverses long single conversations without recursive calls', () => {
   const { nodes } = layout({
     title: 'test',

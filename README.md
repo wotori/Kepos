@@ -66,13 +66,15 @@ On macOS a matching configured Qwen launcher (`~/Library/Application Support/Qwe
 
 ## Local dictation and files
 
-The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cache/whisper/ggml-base.bin` exists. Set `KEPOS_WHISPER_MODEL` to use another local whisper.cpp model. Allow microphone access, then dictate up to 90 seconds. Append to your draft or send the combined text. Local dictation pipes the recording to Whisper without saving an audio file.
+The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cache/whisper/ggml-base.bin` exists. Set `KEPOS_WHISPER_MODEL` to use another local whisper.cpp model. Allow microphone access, then dictate up to 90 seconds. In Chat, append to your draft or send the combined text. In Agent or manual file review, check the transcript in the composer before sending. Local dictation pipes the recording to Whisper without saving an audio file.
 
 ### Local file actions
 
-The [Chat and Agent architecture plan](docs/evolution/kepos-modes.md) and [offline mockup](docs/evolution/kepos-modes.html) describe a proposed per-message switch. Current builds use **Settings → Agent**.
+Run `make kepos` and use the new tab. Pick **Чат** (Chat) or **Агент** (Agent) beside the model for the next message. Chat answers in text even if you ask it to create a file. **Перенести в Агент** copies a supported request into the composer for review. Send it when ready. Each branch remembers your choice in this tab. A new chat, fork or page reload starts in Chat.
 
-In a regular local owner chat, ask “Write a Python countdown program” or “Create a timer in ~/Desktop/timer.py”. Kepos can act immediately. The model selects an action and generates the file privately. The chat shows progress and a short result. To get an example in chat, ask “Show me the code for a timer”. For a manual review use **＋** or **В файл** on an earlier code block.
+Queued questions keep the mode and settings selected when you added them. An edit can depend on the file created by a previous task. If the task fails or needs clarification, the remaining questions in that branch pause. If a connection drops during an action, check the file and history before proceeding. Keep this tab open. Completed actions have a lightning bolt on the map and 3D tree. See the [architecture and protocol](docs/evolution/kepos-modes.md).
+
+In **Agent**, ask “Write a Python countdown program” or “Create a timer in ~/Desktop/timer.py”. Kepos can act immediately. The model selects an action and generates the file privately. The chat shows progress and a short result. For a text example, switch to **Chat** and ask “Show me the code for a timer”. For a manual review use **＋** or **В файл** on an earlier code block.
 
 - With no path, look in `conversations/files/<chat>/<branch>/`. Click the name above the composer and choose **Показать папку**. A new program gets a free name such as `main.py` or `main-2.py`.
 - A path in your message can create a new file under your home directory. Specify an existing, non-hidden folder without symlinks. Library and AppData are excluded. Existing names are never replaced on creation.
@@ -86,7 +88,7 @@ Python checks on macOS get a private 100×32 terminal for `curses` and `termios`
 
 On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .mjs, Node) get a brief launch check in a temporary read-only sandbox. The runner blocks network access and subprocesses. It stops after two seconds by default. First output from a long-running program confirms startup only. When creation or editing exhausts all attempts, the target stays untouched. “Run it” checks without editing. Say “without running” to skip execution. Other file types are saved without running. If isolation is unavailable, Kepos reports it, saves a new file without running it and declines an edit that required a check.
 
-**Settings → Agent (Настройки → Агент).** Choose a single attempt, retry until a check passes or chat only. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
+**Settings → Agent (Настройки → Агент).** Choose a single attempt or retries until a check passes. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
 
 No arbitrary shell commands or package installations are available. Temporary, guest, remote and static web sessions have no local file tools. See the [action workflow](tools/qwen-runner/web/README.md#local-file-actions).
 

@@ -4,6 +4,7 @@ import { ancestry, project, type MapProps, type Step, type TreePosition } from '
 import { visualizers, type TreeLayout } from '../../../tree/visualizers'
 import { inline, inlineText } from '../markdown/Inline'
 import { attachView } from './treeView'
+import { ActionGlyph, boltPath, completedAction } from './ExecutionBadge'
 import './tree.css'
 
 type LayoutChoice = readonly [TreeLayout, (layout: TreeLayout) => void]
@@ -48,6 +49,7 @@ export default function TreeCanvas({
   const active = shoots[index]
   const hasIdeas = shoots.some((shoot) => shoot.petioles.length > 0)
   const hasInsights = shoots.some(({ step }) => step.insights)
+  const hasActions = shoots.some(({ step }) => completedAction(step.execution))
   const lastLayout = useRef<TreeLayout | undefined>(undefined)
   const position = useRef<TreePosition | undefined>(placement?.camera)
   const focus = useRef(selected)
@@ -246,10 +248,13 @@ export default function TreeCanvas({
               className={step.empty ? 'tree-bud' : 'tree-leaf'}
               role="button"
               data-insight={step.insights || undefined}
+              data-action={completedAction(step.execution)}
               aria-label={
                 step.empty
                   ? step.title + ' · Ветка без вопросов'
-                  : (step.insights ? 'Инсайт · ' : '') + step.question
+                  : (step.insights ? 'Инсайт · ' : '') +
+                    (completedAction(step.execution) ? 'Действие агента · ' : '') +
+                    step.question
               }
               aria-pressed={selected === step.id}
               aria-current={step.id === current ? 'step' : undefined}
@@ -260,7 +265,14 @@ export default function TreeCanvas({
               {step.empty ? (
                 <path d="M0 -5 L5 0 0 5 -5 0Z" fill="var(--bg)" stroke="currentColor" />
               ) : step.insights && !petioles.length ? (
-                <path className="leaf-star" d={star} />
+                <>
+                  <path className="leaf-star" d={star} />
+                  {completedAction(step.execution) && (
+                    <path className="leaf-action" d={boltPath} transform="translate(-14,0)" />
+                  )}
+                </>
+              ) : completedAction(step.execution) ? (
+                <path className="leaf-action" d={boltPath} />
               ) : (
                 <circle className="leaf-dot" r="4.5" />
               )}
@@ -349,6 +361,11 @@ export default function TreeCanvas({
             ? '● Мысль · ■ Заметка · ○ Тезис'
             : renderer.legend}
         {hasInsights && <span className="insight-key">★ Инсайт</span>}
+        {hasActions && (
+          <span className="tree-action-key">
+            <ActionGlyph /> Агент
+          </span>
+        )}
       </span>
     </div>
   )

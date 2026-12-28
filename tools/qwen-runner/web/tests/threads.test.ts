@@ -136,3 +136,221 @@ test('saving a temporary chat parks the unsent draft of an ordinary new chat in 
   state.fresh('work')
   assert.equal(state.snapshot().draft, 'ordinary draft')
 })
+
+const opts = { model: 'llama', allowMultiple: false }
+const agentPrefs = { strategy: 'repair' as const, checkSeconds: 2, maxRepairs: 1, thinking: true }
+const baseFile = { name: 'timer.py', version: 'a'.repeat(64) }
+const file = { ...baseFile, command: 'python3 timer.py', managed: true, source: null }
+
+// Hold each stream independently. A completed result with a negative outcome
+// still has a chat and turn ID and must be kept in the feed.
+async function ownerFixture(t: import('node:test').TestContext) {
+  const calls: import('../src/api/owner').SendRequest[] = []
+  const pending: Array<(extra?: object | null) => void> = []
+  const prefs = { ...agentPrefs }
+  t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
+    const data = JSON.parse(String(init.body))
+    if (path === '/catalog') return Response.json({ turnProtocol: 1, agentAvailable: true })
+    if (path === '/sessions') return Response.json({ chats: [{ id: 'one', branches: [{ id: 'child' }] }] })
+    if (path === '/read') return Response.json({ ...empty(), id: data.id, branch: data.branch })
+    if (path === '/branch') return Response.json({ ...empty(), id: data.id, branch: 'child' })
+    if (path === '/title') return Response.json({})
+    assert.ok(path === '/turn' || path === '/send')
+    const turn = 't' + calls.push(data)
+    return new Promise<Response>((resolve) => {
+      pending.push((extra = {}) => {
+        const receipt = { id: 'one', branch: data.branch, turn }
+        const result =
+          path === '/send'
+            ? receipt
+            : {
+                ...receipt,
+                seq: 1,
+                type: 'result',
+                requestId: data.requestId,
+                execution: { mode: 'chat', outcome: 'completed' },
+                ...extra,
+              }
+        resolve(new Response(extra === null ? '' : JSON.stringify(result) + '\n'))
+      })
+    })
+  })
+  const api = ownerApi('test')
+  await api.call('/catalog')
+  const threads = new Threads(api, undefined, () => prefs)
+  return { threads, calls, pending, prefs }
+}
+
+test('mode, draft and file scope belong to the branch while a fork starts in Chat', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  const root = { id: 'one', branch: 'root' }
+  await threads.open(root)
+  assert.equal(threads.snapshot().mode, 'chat')
+  threads.setMode('agent')
+  threads.type('parent')
+  threads.attach(file)
+  const editor = threads.capture({ at: 'old', quote: 'abc', start: 0, side: 'answer' })
+  await editor.fork('Создай файл here.py', opts, new AbortController().signal)
+  assert.equal(calls.length, 1)
+  assert.equal(threads.snapshot().mode, 'chat')
+  assert.equal(threads.snapshot().file, undefined)
+  assert.deepEqual(calls[0].selection, { mode: 'chat' })
+  pending[0]()
+  await new Promise((resolve) => setImmediate(resolve))
+  await threads.open(root)
+  assert.equal(threads.snapshot().mode, 'agent')
+  assert.equal(threads.snapshot().draft, 'parent')
+  assert.deepEqual(threads.snapshot().file, file)
+  threads.fresh()
+  assert.equal(threads.snapshot().mode, 'chat')
+  assert.equal(threads.snapshot().draft, '')
+})
+
+test('queued modes and settings are snapshots; only an explicit agent follow-up gets the file receipt', async (t) => {
+  const { threads, calls, pending, prefs } = await ownerFixture(t)
+  threads.setMode('agent')
+  threads.type('Создай скрипт timer.py')
+  const first = threads.send(opts)
+  threads.setMode('chat')
+  threads.type('Объясни алгоритм')
+  const next = threads.send(opts, 'queue')
+  threads.setMode('agent')
+  threads.setPower('eco')
+  threads.type('Исправь код')
+  const edit = threads.send({ ...opts, model: 'other' }, 'queue')
+  threads.setMode('chat')
+  threads.setPower('standard')
+  prefs.thinking = false
+  prefs.maxRepairs = 3
+  pending[0]({
+    activeFile: { ...baseFile, command: 'private' },
+    execution: { mode: 'agent', outcome: 'completed', operation: 'create' },
+  })
+  await first
+  assert.deepEqual(calls[1].selection, { mode: 'chat' })
+  assert.equal(calls[1].id, 'one')
+  assert.doesNotMatch(JSON.stringify(calls[1]), /timer\.py|activeFile|private/)
+  pending[1]()
+  await next
+  assert.deepEqual(calls[2].selection, {
+    mode: 'agent',
+    strategy: 'repair',
+    maxRepairs: 1,
+    checkSeconds: 2,
+    target: baseFile,
+  })
+  assert.equal(calls[2].thinking, true)
+  assert.equal(calls[2].power, 'eco')
+  assert.equal(calls[2].model, 'other')
+  assert.equal(new Set(calls.map((c) => c.requestId)).size, 3)
+  pending[2]({
+    activeFile: { ...baseFile, version: 'b'.repeat(64) },
+    execution: { mode: 'agent', outcome: 'completed', operation: 'edit' },
+  })
+  await edit
+  assert.equal(threads.snapshot().mode, 'chat')
+  assert.deepEqual(
+    threads.snapshot().chat.turns.map((t) => t.execution?.mode),
+    ['agent', 'chat', 'agent'],
+  )
+})
+
+test('saved failure pauses this branch and a missing predecessor cannot silently select another file', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  threads.setMode('agent')
+  threads.type('Создай скрипт timer.py')
+  const first = threads.send(opts)
+  threads.type('Исправь файл')
+  const edit = threads.send(opts, 'queue')
+  threads.setMode('chat')
+  threads.type('Следующий вопрос')
+  const next = threads.send(opts, 'queue')
+  pending[0]({ execution: { mode: 'agent', outcome: 'failed', operation: 'create' } })
+  await first
+  assert.equal(threads.snapshot().chat.turns[0].execution?.outcome, 'failed')
+  assert.equal(threads.snapshot().paused?.length, 2)
+  threads.attach({ ...file, name: 'other.py' })
+  threads.resume()
+  assert.equal(calls.length, 1)
+  assert.equal(threads.firstNeedsFile(), true)
+  threads.clarifyFirst()
+  assert.equal(await edit, undefined)
+  assert.equal(threads.snapshot().draft, 'Исправь файл')
+  threads.resume()
+  assert.deepEqual(calls[1].selection, { mode: 'chat' })
+  pending[1]()
+  await next
+})
+
+test('manual review is an explicit legacy request and cannot be promoted by toggling the mode', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  threads.setMode('agent')
+  threads.attach({ ...file, managed: false })
+  threads.setMode('agent')
+  assert.equal(threads.snapshot().mode, 'chat')
+  threads.type('Исправь')
+  const review = threads.send(opts)
+  assert.equal(calls[0].protocol, undefined)
+  assert.deepEqual(calls[0].file, baseFile)
+  pending[0]()
+  await review
+})
+
+test('missing terminal event blocks further agent actions pending a manual result check', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  threads.setMode('agent')
+  threads.type('Создай скрипт timer.py')
+  const first = threads.send(opts)
+  pending[0](null)
+  await first
+  assert.equal(threads.snapshot().uncertain, true)
+  assert.equal(threads.send(opts), undefined)
+  assert.equal(calls.length, 1)
+  threads.acknowledgeResult()
+  assert.equal(threads.snapshot().uncertain, false)
+  assert.equal(calls.length, 1)
+})
+
+test('stopping a waiting branch keeps its remaining questions paused while another branch finishes', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  await threads.open({ id: 'one', branch: 'root' })
+  threads.type('Объясни алгоритм')
+  const first = threads.send(opts)
+  await threads.open({ id: 'one', branch: 'child' })
+  threads.type('С чего начать?')
+  const cancelled = threads.send(opts)
+  threads.setMode('agent')
+  threads.type('Создай скрипт timer.py')
+  const later = threads.send(opts, 'queue')
+  threads.stop()
+  assert.equal(await cancelled, undefined)
+  assert.equal(threads.snapshot().draft, 'С чего начать?')
+  assert.equal(threads.snapshot().paused?.length, 1)
+  pending[0]()
+  await first
+  assert.equal(calls.length, 1)
+  threads.resume()
+  assert.equal(calls[1].branch, 'child')
+  assert.equal(calls[1].selection?.mode, 'agent')
+  pending[1]({ execution: { mode: 'agent', outcome: 'needs_input' } })
+  await later
+})
+
+test('queued edit pauses for a different file version instead of silently adopting it', async (t) => {
+  const { threads, calls, pending } = await ownerFixture(t)
+  threads.attach(file)
+  threads.type('Объясни алгоритм')
+  const first = threads.send(opts)
+  threads.setMode('agent')
+  threads.type('Исправь файл timer.py')
+  const edit = threads.send(opts, 'queue')
+  threads.attach({ ...file, version: 'b'.repeat(64) })
+  pending[0]()
+  await first
+  assert.equal(calls.length, 1)
+  assert.equal(threads.firstNeedsFile(), true)
+  threads.resume()
+  assert.equal(calls.length, 1)
+  threads.removeWaiting(threads.waiting()[0].id)
+  assert.equal(await edit, undefined)
+})

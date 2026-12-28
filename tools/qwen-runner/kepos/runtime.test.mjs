@@ -33,7 +33,7 @@ test('summaries, model discovery and legacy clients have independent authenticat
   assert.equal(hits[0].side,'answer')
   assert.equal(probes,0)
   const catalog=await (await post('/catalog')).json()
-  assert.deepEqual(catalog,{models,canLaunch:false,guest:false})
+  assert.deepEqual(catalog,{models,canLaunch:false,guest:false,turnProtocol:1,agentAvailable:true})
   assert.equal(probes,1)
   assert.deepEqual(await (await post('/list')).json(),{chats:chats.map(({directions,...row})=>row),theme:'oled',...catalog})
 })

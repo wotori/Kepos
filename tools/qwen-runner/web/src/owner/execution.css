@@ -1,0 +1,68 @@
+.execution-badge {
+  color: var(--dim);
+  font: 12px/1.5 var(--mono);
+  letter-spacing: normal;
+}
+.execution-badge[data-mode='agent'],
+.tree-action-key,
+.action-glyph {
+  color: var(--agent-color, var(--marker-orange));
+}
+.execution-badge[data-outcome='failed'] {
+  color: var(--marker-red);
+}
+.action-glyph {
+  flex: none;
+  vertical-align: -2px;
+  fill: currentColor;
+}
+#feed .execution-badge {
+  margin-left: 10px;
+}
+#feed .execution-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  #feed .execution-result {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  #feed .answer .meta small:has(.execution-badge) b {
+    display: none;
+  }
+  #feed .execution-badge {
+    margin-left: 0;
+  }
+}
+.map-reader .execution-badge {
+  display: block;
+  margin-top: 4px;
+}
+.tree-view .tree-hint {
+  right: 218px;
+  flex-wrap: wrap;
+}
+.tree-action-key {
+  white-space: nowrap;
+}
+.leaf-action {
+  fill: var(--agent-color, var(--marker-orange));
+  stroke: var(--bg);
+  stroke-width: 1.8px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.tree-leaf[aria-current='step'] .leaf-action {
+  fill: var(--bg);
+  stroke: var(--agent-color, var(--marker-orange));
+  stroke-width: 1.4px;
+  paint-order: normal;
+}
+[data-dense] .tree-leaf:not([aria-pressed='true']):not(:hover) .leaf-action {
+  scale: 0.65;
+}

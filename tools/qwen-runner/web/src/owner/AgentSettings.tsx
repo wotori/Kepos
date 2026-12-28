@@ -9,22 +9,13 @@ import {
 import type { AgentSettings } from '../api/owner'
 import './agent-settings.css'
 
-const storageKey = 'kepos.agent.v1'
+const storageKey = 'kepos.agent.v2'
+const previousKey = 'kepos.agent.v1'
 
 // The owner takes a fresh snapshot for each job, including queued forks.
 // When storage is blocked, keep the last selection for the lifetime of the tab.
 export function agentPreferences() {
   let temporary: AgentSettings | undefined
-  function read() {
-    if (temporary) return temporary
-    try {
-      const value = localStorage.getItem(storageKey)
-      if (value) return agentSettings(JSON.parse(value))
-    } catch {
-      // Ignore malformed or unavailable preferences.
-    }
-    return agentSettings()
-  }
   function save(value: AgentSettings) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(value))
@@ -32,6 +23,23 @@ export function agentPreferences() {
     } catch {
       temporary = value
     }
+  }
+  function read() {
+    if (temporary) return temporary
+    try {
+      const current = localStorage.getItem(storageKey)
+      const value = current ?? localStorage.getItem(previousKey)
+      if (value) {
+        const settings = agentSettings(JSON.parse(value))
+        // The old 'chat' strategy never grants a mode. Every new tab opens in Chat.
+        if (settings.strategy === 'chat') settings.strategy = 'repair'
+        if (current === null) save(settings)
+        return settings
+      }
+    } catch {
+      // Ignore malformed or unavailable preferences.
+    }
+    return agentSettings()
   }
   return {
     read,
@@ -73,13 +81,10 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
         >
           <option value="repair">До успешной проверки</option>
           <option value="once">Одна попытка</option>
-          <option value="chat">Только чат</option>
         </select>
       </label>
       <div className="agent-summary" aria-live="polite">
-        {strategy === 'chat' ? (
-          'Автоматические действия выключены. Модель отвечает в чате. Для ручной работы с файлом нажмите «＋».'
-        ) : strategy === 'once' ? (
+        {strategy === 'once' ? (
           'Агент подготовит файл один раз. Если проверка не пройдёт, он сообщит об ошибке и оставит файл без изменений.'
         ) : (
           <>
@@ -105,28 +110,26 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
           />
         </div>
       )}
-      {strategy !== 'chat' && (
-        <div>
-          <label className="agent-option">
-            Время проверки запуска
-            <select
-              aria-label="Время проверки запуска"
-              value={checkSeconds}
-              onChange={(e) => change({ checkSeconds: Number(e.currentTarget.value) })}
-            >
-              {checkDurations.map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {seconds} с
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="agent-hint">
-            На Mac агент проверяет запуск Python и JavaScript на изолированной копии файла. Первый вывод
-            подтверждает только запуск программы.
-          </div>
+      <div>
+        <label className="agent-option">
+          Время проверки запуска
+          <select
+            aria-label="Время проверки запуска"
+            value={checkSeconds}
+            onChange={(e) => change({ checkSeconds: Number(e.currentTarget.value) })}
+          >
+            {checkDurations.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} с
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="agent-hint">
+          На Mac агент проверяет запуск Python и JavaScript на изолированной копии файла. Первый вывод
+          подтверждает только запуск программы.
         </div>
-      )}
+      </div>
       <div>
         <label className="agent-option">
           Размышления модели
@@ -137,8 +140,9 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
           />
         </label>
         <div className="agent-hint">
-          В обычном чате с совместимой моделью при лимите от {minThinkingTokens} токенов. Размышления
-          расходуют часть лимита и могут замедлить ответ. Для файлов всегда видны этапы работы.
+          Режим «Чат» или «Агент» выбирается рядом с полем ввода. В чате с совместимой моделью при лимите от{' '}
+          {minThinkingTokens} токенов размышления расходуют часть лимита и могут замедлить ответ. Для файлов
+          всегда видны этапы работы.
         </div>
       </div>
       <div className="appearance-actions">

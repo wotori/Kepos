@@ -16,6 +16,8 @@ type Props = ReplyProps & {
   notice: string
   children?: ReactNode
   fileTool?: ReactNode
+  modeControl?: ReactNode
+  agentMode?: boolean
   voice?: ReactNode
   queued?: boolean
   enqueue?: boolean
@@ -44,6 +46,8 @@ export function Composer({
   focus,
   children,
   fileTool,
+  modeControl,
+  agentMode,
   voice,
   queued,
   enqueue,
@@ -88,11 +92,15 @@ export function Composer({
             rows={model ? 1 : 2}
             maxLength={label ? 4000 : 8000}
             placeholder={
-              busy && addToQueue
-                ? 'Следующий вопрос · Ctrl+Enter'
-                : label
-                  ? 'Задайте вопрос…'
-                  : 'Напишите сообщение…'
+              agentMode
+                ? busy
+                  ? 'Следующая задача · Ctrl+Enter'
+                  : 'Что создать, изменить или проверить?'
+                : busy && addToQueue
+                  ? 'Следующий вопрос · Ctrl+Enter'
+                  : label
+                    ? 'Задайте вопрос…'
+                    : 'Напишите сообщение…'
             }
             aria-keyshortcuts={addToQueue ? 'Control+Tab Control+Enter Meta+Enter' : undefined}
             onKeyDown={(event) => {
@@ -116,6 +124,7 @@ export function Composer({
           />
           <div id="bar">
             {fileTool}
+            {modeControl}
             {model ? (
               <ComposerOptions {...reply} power={power} model={model} />
             ) : (

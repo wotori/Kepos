@@ -23,6 +23,7 @@ import type { Actions } from './Editor'
 import type { Navigation } from './Feed'
 import type { TreeLayout } from '../../../tree/visualizers'
 import { MapCanvas } from './MapCanvas'
+import { ExecutionBadge } from './ExecutionBadge'
 import { shortcut, useShortcut } from './shortcuts'
 import { Reflection } from './Reflection'
 import { ExtractIdeas } from './ExtractIdeas'
@@ -314,6 +315,7 @@ export default function ConversationMap({
                   {step.topic && <strong>{step.topic} · </strong>}
                   {step.title}
                 </div>
+                <ExecutionBadge execution={step.execution} />
                 <h3>{step.empty ? 'Ветка без вопросов' : inline(step.question)}</h3>
                 {!!step.ideas?.length && (
                   <div className="idea-list">

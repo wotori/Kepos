@@ -13,6 +13,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ancestry, type Step, type MapProps } from '../state/graph'
+import { ActionGlyph, completedAction } from './ExecutionBadge'
 
 type QuestionNode = Node<{ step: Step; active: boolean; here: boolean }, 'question'>
 const width = 244,
@@ -20,6 +21,7 @@ const width = 244,
 const position = (step: Step) => ({ x: step.lane * 288, y: step.depth * 158 })
 
 function Question({ data: { step, active, here } }: NodeProps<QuestionNode>) {
+  const action = completedAction(step.execution)
   return (
     <>
       <Handle isConnectable={false} type="target" position={Position.Top} />
@@ -27,13 +29,15 @@ function Question({ data: { step, active, here } }: NodeProps<QuestionNode>) {
         className="map-step"
         data-tone={step.lane % 5}
         data-insight={step.insights || undefined}
+        data-action={action}
         aria-pressed={active}
         aria-current={here ? 'step' : undefined}
-        title={step.insights ? 'Инсайт · ' + step.question : step.question}
+        title={(step.insights ? 'Инсайт · ' : '') + (action ? 'Действие агента · ' : '') + step.question}
       >
         <span className="map-index">
           {String(step.depth + 1).padStart(2, '0')}
           <span>{step.topic ?? step.title}</span>
+          {action && <ActionGlyph label="Действие агента" />}
           {!!step.insights && (
             <b role="img" aria-label={'Инсайтов ' + step.insights} className="map-star">
               ★
@@ -175,6 +179,7 @@ function Canvas({ nodes, placement, current, selected, select, visit }: MapProps
           {ordered.map((step) => (
             <option key={step.id} value={step.id}>
               {step.insights ? '★ ' : ''}
+              {completedAction(step.execution) ? '⚡︎ ' : ''}
               {step.topic ?? step.title} · {step.depth + 1}. {step.question.slice(0, 100)}
             </option>
           ))}

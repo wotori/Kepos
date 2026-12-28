@@ -32,8 +32,10 @@ export function FileTool({
   open,
   detach,
   busy,
+  chatOnly,
 }: {
   file?: WorkingFile
+  chatOnly?: boolean
   open: () => void
   detach: () => void
   busy: boolean
@@ -44,7 +46,7 @@ export function FileTool({
         type="button"
         className="file-open"
         aria-label="Файл"
-        title="Создать или изменить файл с помощью модели"
+        title="Ручная правка файла с подтверждением"
         disabled={busy}
         onClick={open}
       >
@@ -65,6 +67,13 @@ export function FileTool({
     )
   return (
     <div className="file-active">
+      {(!file.managed || chatOnly) && (
+        <div className="file-use">
+          {file.managed
+            ? 'Файл не передаётся в чат'
+            : 'Ручная правка · файл получит модель, запись после подтверждения'}
+        </div>
+      )}
       <div className="file-chip">
         <button type="button" onClick={open} disabled={busy} title={file.name}>
           <strong>{file.name}</strong>

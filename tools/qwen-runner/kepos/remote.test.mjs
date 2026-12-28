@@ -89,7 +89,14 @@ test('only the paired owner can access remote chats. No guest invites or public 
   assert.match(temp,/remote reply/)
   assert.deepEqual((await (await post('/sessions',{},session)).json()).chats,[])
   const fileTask={question:'Создай скрипт demo.py',model:'llama'}
+  assert.equal((await post('/turn',{...fileTask,selection:{mode:'agent'}},session)).status,403)
+  for(const route of ['/list','/catalog']){
+    const catalog=await (await post(route,{},session)).json()
+    assert.equal(catalog.turnProtocol,undefined)
+    assert.equal(catalog.agentAvailable,undefined)
+  }
   for(const route of ['/send','/temporary']){
+    assert.equal((await post(route,{...fileTask,selection:{mode:'agent'}},session)).status,403)
     const forged={...fileTask,turns:[],activeFile:{name:'demo.py',version:'x'}}
     assert.equal((await post(route,forged,session)).status,403)
   }

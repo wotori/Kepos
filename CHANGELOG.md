@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.89.0 — 2026-12-28
+
+- Choose **Чат** or **Агент** for the next message in a local Kepos conversation. Chat answers in text. Agent can create, edit, check or list files within its existing permissions. New chats, forks and page reloads start in Chat. Manual review remains available through **＋**.
+- Each queued question keeps its own mode, model, limits and file dependency. Failure or a request for clarification pauses that branch. If a result is uncertain, check history and the file before authorizing more actions. Keep the tab open while the queue runs.
+- Show the saved outcome on each new local reply and mark completed actions on the map and 3D tree. Old conversations and portable tree files keep their previous format. File access stays on the local host.
+- Require the versioned local `/turn` protocol for automatic actions. Restart the local server with `make kepos` and use the new tab when upgrading. Remote, guest, temporary and static sessions remain text-only.
+
 ## 0.88.1 — 2026-12-28
 
 - Document the [proposed Chat and Agent modes](docs/evolution/kepos-modes.md) and add a standalone offline walkthrough of queued questions, mode changes and failed checks. This documentation release leaves the running application and its permissions unchanged.

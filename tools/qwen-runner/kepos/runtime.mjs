@@ -4,6 +4,8 @@ import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
+import {turnProtocol,validTurn} from './turn-protocol.mjs'
+import {turnLedger} from './turn-stream.mjs'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
@@ -26,6 +28,23 @@ function thoughtStream(emit,signal){
   }
 }
 
+// The text executor has no workspace, tool router, agent strategy or history
+// writer in scope. Manual review supplies ordinary messages prepared upstream.
+async function generateText({generate,model,messages,signal,emit,power,preview,reportContext}){
+  const thinking=preview?thoughtStream(emit,signal):undefined
+  let text=''
+  const result=await generate(model,messages,signal,chunk=>{
+    signal.throwIfAborted()
+    text+=chunk
+    if(text.length>64000)throw Error('context')
+    emit({text:chunk})
+  },power.limit,{power,thinking,
+    context:reportContext?context=>{if(!signal.aborted)emit({context})}:undefined,
+    report:meter=>{if(!signal.aborted)emit({meter})}})
+  if(!text.trim()||signal.aborted)throw Error('aborted')
+  return {text,energy:result?.energy}
+}
+
 export function modelRuntime({chats,files,models,memory,generate,invite,discover,launcher,desktop}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
@@ -34,7 +53,19 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
   const fileTurns=new Map()
   function resumeFile(view,turn){
     const file=fileTurns.get(turn)?.activeFile
-    if(file&&view.turns.some(t=>t.id===turn&&t.branch===view.branch))return file
+    if(file&&view.turns.some(t=>t.id===turn&&t.branch===view.branch)&&
+        files.currentReceipt(view,turn,file.name))return file
+  }
+  const localTurn=turnLedger(chats,resumeFile)
+  function prune(id,view){
+    if(!files)return
+    files.prune(id,view)
+    const branches=new Set(view.deleted?[]:['root',...view.branches.map(b=>b.id)])
+    const turns=new Set(view.turns?.map(turn=>turn.id))
+    for(const [turn,entry] of fileTurns){
+      if(entry.id===id&&(!branches.has(entry.branch)||(entry.branch===view.branch&&!turns.has(turn))))
+        fileTurns.delete(turn)
+    }
   }
   const occupied=()=>busy||!!guest?.busy
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
@@ -121,12 +152,57 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     return {messages,maxTokens}
   }
 
-  async function answer(data,disconnected,openStream,temporary){
+  // Legacy clients retain explicit manual review and text-only chat. Never
+  // infer agency from a missing field or accept v1 selections over /send.
+  function legacyAdmission(data,temporary){
     const {model,question}=data
     if(typeof question!=='string'||!question.trim()||question.length>8000||
        typeof model!=='string'||model.length>170)return {status:400}
-    if(data.agent!==undefined&&(temporary||!files||data.file!==undefined))return {status:403}
-    const agent=agentSettings(data.agent)
+    if((temporary||!files)&&(data.agent!==undefined||data.file!==undefined||data.activeFile!==undefined||
+       data.selection!==undefined))return {status:403}
+    if(['selection','protocol','mode','strategy','target','requestId','thinking'].some(key=>key in data))
+      return {status:400}
+    if(data.file!==undefined&&data.agent!==undefined)return {status:400}
+    if(data.activeFile!==undefined||(data.agent!==undefined&&agentSettings(data.agent).strategy!=='chat'))
+      return {status:400,error:'Обновите вкладку Kepos и выберите «Агент», чтобы поручить действие.'}
+  }
+
+  async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous}){
+    const {target,...agent}=selection
+    const action={...data,activeFile:target}
+    const intent=candidate(action,previous,fileTurns.get(previous?.id)?.retry)
+    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview})
+    signal.throwIfAborted()
+    let result,saved,publishing
+    try{
+      saved=finish(destination=>{
+        publishing=destination
+        result=task.finish(destination)
+        return result.text
+      },task.energy,()=>result.execution)
+    }catch(error){
+      // A file publish and SQLite COMMIT are distinct operations. Never
+      // advertise an unrecorded file as safe to retry or edit.
+      if(result?.activeFile)files.bind({...publishing,name:result.activeFile.name},null)
+      if(publishing&&(!result||result.activeFile))
+        throw Object.assign(Error('publication'),{code:'outcome_unknown'})
+      throw error
+    }
+    const {branch}=data
+    if(result.activeFile)files.bind({id:saved.id,branch,name:result.activeFile.name},saved.turn)
+    if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
+    if(result.retry||result.activeFile){
+      if(fileTurns.size>=64)fileTurns.delete(fileTurns.keys().next().value)
+      fileTurns.set(saved.turn,{id:saved.id,branch,retry:result.retry,activeFile:result.activeFile})
+    }
+    recentTurn=saved.turn
+    emit({text:result.text})
+    emit({...saved,execution:result.execution,activeFile:result.activeFile})
+    return {streamed:true}
+  }
+
+  async function answer(data,disconnected,openStream,temporary,selection){
+    const {model}=data
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const {messages,maxTokens,finish,previous}=temporary?temporaryJob(data):chats.begin(data)
@@ -137,48 +213,20 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
       catch{return {status:400,error:'Не удалось прочитать выбранный файл. Проверьте его имя, размер и доступ в панели «Файл».'}}
     }
     const power=budget(data.power,maxTokens)
-    const preview=data.agent?.thinking===true && (power.limit??Infinity)>=minThinkingTokens
+    const preview=(selection?data.thinking:data.agent?.thinking)===true && (power.limit??Infinity)>=minThinkingTokens
     const emit=openStream()
-    const intent=!temporary && files && !file && agent.strategy!=='chat' && candidate(data,previous,fileTurns.get(previous?.id)?.retry)
-    if(intent){
-      const task=await harness({data,files,intent,messages,generate,signal,emit,power,agent,preview})
-      if(task){
-        signal.throwIfAborted()
-        let result
-        const saved=finish(target=>{
-          result=task.finish(target)
-          return result.text
-        },task.energy)
-        if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
-        if(result.retry||result.activeFile){
-          if(fileTurns.size>=64)fileTurns.delete(fileTurns.keys().next().value)
-          fileTurns.set(saved.turn,{retry:result.retry,activeFile:result.activeFile})
-        }
-        recentTurn=saved.turn
-        emit({text:result.text})
-        emit({...saved,activeFile:result.activeFile})
-        return {streamed:true}
-      }
-    }
-    const thinking=preview?thoughtStream(emit,signal):undefined
-    let text=''
-    const result=await generate(model,messages,signal,chunk=>{
-      signal.throwIfAborted()
-      text+=chunk
-      if(text.length>64000)throw Error('context')
-      emit({text:chunk})
-    },power.limit,{power,thinking,
-      context:!temporary&&files?context=>{if(!signal.aborted)emit({context})}:undefined,
-      report:meter=>{if(!signal.aborted)emit({meter})}})
-    if(!text.trim()||signal.aborted)throw Error('aborted')
+    if(selection?.mode==='agent')
+      return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous})
+    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,reportContext:!temporary&&!!files})
     if(temporary){
-      emit({id:'temporary',energy:result?.energy})
+      emit({id:'temporary',energy})
       return {streamed:true}
     }
-    const saved=finish(text,result?.energy)
+    const execution=selection?{mode:'chat',outcome:'completed'}:undefined
+    const saved=finish(text,energy,execution)
     if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
     recentTurn=saved.turn
-    emit(file?{...saved,file}:saved)
+    emit(file?{...saved,file}:execution?{...saved,execution}:saved)
     return {streamed:true}
   }
 
@@ -211,7 +259,17 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
   }
 
   async function foreground(route,data,disconnected,openStream){
-    if(!['/release','/load','/start','/send','/temporary'].includes(route))return {status:400}
+    if(route==='/turn'){
+      if(!files)return {status:403}
+      if(!validTurn(data))return {status:400}
+      try{
+        budget(data.power)
+        replySettings(data.question,data.replyLength)
+      }catch{return {status:400}}
+    }else if(route==='/send'||route==='/temporary'){
+      const denied=legacyAdmission(data,route==='/temporary')
+      if(denied)return denied
+    }else if(!['/release','/load','/start'].includes(route))return {status:400}
     if(occupied()||stopped)return {status:409}
     naming?.abort()
     extracting?.abort()
@@ -227,6 +285,7 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
         if(data.allowMultiple!==true&&needsConfirmation(state,loading?'llama':data.model))return {status:412}
       }
       if(disconnected.aborted||stopped)return {status:400}
+      if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection))
       if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
       if(route==='/start'&&!canLaunch())return {status:400}
       if(route==='/load'&&typeof data.id!=='string')return {status:400}
@@ -244,11 +303,11 @@ export function modelRuntime({chats,files,models,memory,generate,invite,discover
     models.stop()
   }
   return {
-    share,stop,occupied,title,analyze,foreground,resumeFile,
+    share,stop,occupied,title,analyze,foreground,resumeFile,prune,
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()
-      return {models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
+      return {...(files?{turnProtocol,agentAvailable:true}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
   }

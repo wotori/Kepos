@@ -5,6 +5,11 @@
   margin-bottom: 8px;
   container-type: inline-size;
 }
+.file-use {
+  flex: 1 0 100%;
+  font: 12px/1.35 var(--mono);
+  color: var(--dim);
+}
 .file-chip,
 .file-chip button {
   display: flex;

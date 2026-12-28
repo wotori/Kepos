@@ -7,8 +7,40 @@ import { CopyLink } from './Bookmarks'
 import { Thinking } from './Thinking'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
+import { actionIntent } from '../../../kepos/action-intent.mjs'
+import { ExecutionBadge } from './ExecutionBadge'
 
 type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions; trace?: Pending['trace'] }
+
+function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
+  const { execution, question } = turn
+  const { onTransfer } = actions
+  if (!onTransfer || !execution || !turn.model || turn.id === 'unsaved') return null
+  if (execution.mode === 'chat' && actionIntent(question))
+    return (
+      <button type="button" className="minor" onClick={() => onTransfer(question, 'agent')}>
+        Перенести в Агент
+      </button>
+    )
+  if (execution.outcome === 'needs_input')
+    return (
+      <div className="execution-actions">
+        <button type="button" className="minor" onClick={() => onTransfer(question, 'agent')}>
+          Уточнить
+        </button>
+        <button type="button" className="minor" onClick={() => onTransfer(question, 'chat')}>
+          Обсудить в чате
+        </button>
+      </div>
+    )
+  if (execution.outcome !== 'failed') return null
+  return (
+    <button type="button" className="minor" onClick={() => onTransfer(question, execution.mode)}>
+      Вернуть запрос в поле ввода
+    </button>
+  )
+}
+
 function Message({ turn, index, actions, side, insights, trace }: Props & { side: Anchor['side'] }) {
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
@@ -43,6 +75,10 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
             ) : (
               <>
                 <b>ОТВЕТ</b>
+                <ExecutionBadge
+                  execution={turn.execution}
+                  mode={turn.id === 'pending' || turn.id === 'unsaved' ? turn.mode : undefined}
+                />
                 <span className="answer-model">{label}</span>
               </>
             )}
@@ -92,11 +128,7 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
           )}
         </div>
         {!user && <Thinking stream={turn.stream} trace={trace ?? turn.trace} />}
-        {!user && !turn.stream && turn.model && turn.answer.startsWith('Файлы не изменены.') && (
-          <button type="button" className="minor" onClick={() => actions.reuseQuestion(turn.question)}>
-            Вернуть запрос в поле ввода
-          </button>
-        )}
+        {!user && !turn.stream && <ExecutionActions turn={turn} actions={actions} />}
         {!user && (turn.stream ? <LiveUsage stream={turn.stream} /> : <Usage data={turn.energy} />)}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>

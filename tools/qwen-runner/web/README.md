@@ -7,7 +7,17 @@ server-side rendering, client-side router or CDN.
 
 ## Local file actions
 
-Only a permanent local owner conversation has a [workspace](../kepos/workspace.mjs). The owner sends an ordinary `/send` request. An optional `activeFile` carries the previous name and version. The older `file` field selects manual review. Other clients cannot grant themselves those capabilities.
+Only a permanent local owner conversation has a [workspace](../kepos/workspace.mjs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.
+
+The local client posts to [`/turn`](../kepos/turn-protocol.mjs) with a fresh UUID in `requestId`, `protocol: 1`, conversation ID (empty for a new conversation), branch, model, question, thinking flag and one of these selections.
+
+- `{"mode":"chat"}` sends the question directly to the text generator. It cannot include an attachment or strategy.
+- `{"mode":"agent","strategy":"repair","maxRepairs":1,"checkSeconds":2}` allows one supported action. A managed file can be referenced by `target: {name, version}`. Only the host can authorize it.
+- Explicit manual review still uses `/send` with `file` and a separate confirmation at `/files`. Old clients cannot request automatic actions through `/send`. A new local client never retries a `/turn` request through `/send`.
+
+The [NDJSON stream](../kepos/turn-stream.mjs) numbers events from 1. Check the request ID, sequence, branch, mode and terminal receipt before progressing. The saved `execution` contains only mode, outcome and optional operation and check status. Only a `completed` receipt advances the queue. A `failed` or `needs_input` receipt pauses this branch. A missing receipt after an action requires manual reconciliation. The session remembers up to 128 recent request IDs and can replay a matching latest answer without repeating the action. Restarting or evicting an ID ends that protection. The queue lives in the tab.
+
+### Agent execution
 
 1. [Intent checks](../kepos/action-intent.mjs) restrict the operation to the current user message and its explicit or authorized destination. The [harness](../kepos/harness.mjs) asks the selected local model to choose that operation or decline it. The model returns typed JSON. Neither generated text nor imported history can select a path or a shell command.
 2. A tool prepares a synchronous publication callback. For create and edit, a private generation supplies the whole source. [Launch checks](../kepos/smoke.mjs) run a disposable copy under macOS sandbox-exec. The runner limits output to 128 KiB, samples resident memory every 100 ms against 256 MiB and stops after the chosen 1, 2, 3 or 5 seconds. Memory sampling is best effort. A failed check can feed a diagnostic and draft back to the generator.
@@ -20,7 +30,7 @@ The host retains up to 64 recent file receipts in memory. A failed first creatio
 
 For saved Python and JavaScript files the host adds a display-only `activeFile.command` to the local response. The UI copies it on demand. A tab keeps only the receipt turn ID in session storage and may include it as `fileTurn` on `/read`. The server matches it to a branch-local turn before returning the attachment metadata. A new send passes only the name and version. The workspace rechecks file identity and contents before editing. Detaching removes the tab's reference.
 
-The optional `agent` field on local owner requests contains a [validated snapshot](../kepos/strategy-settings.mjs) such as `{"strategy":"repair","maxRepairs":1,"checkSeconds":2}`. The owner keeps it in browser storage under `kepos.agent.v1`. Each queued job retains its own snapshot. `chat` skips automatic tools, `once` stops on the first error, and `repair` allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
+The owner keeps [strategy preferences](../kepos/strategy-settings.mjs) under `kepos.agent.v2`, migrating validated limits from `kepos.agent.v1`. Every new branch and reload begins in Chat. Agent strategy `once` stops on the first error. The `repair` strategy allows 1–5 additional attempts. Unsupported settings fail before inference. See [execution strategies](../kepos/strategies/README.md) for the contract, stopping conditions and an extension example.
 
 ## Removing an exchange
 
@@ -30,7 +40,7 @@ The next prompt uses the surviving path. Generation that started on a different 
 
 ## Live generation details
 
-The local owner UI adds `thinking: true` to the `agent` snapshot by default. Older three-field preferences retain their strategy and limits. Requests without an explicit true value keep their previous behavior. The server skips thinking for budgets below 1,024 tokens. It keeps internal generators, temporary chats, guests and remote sessions separate.
+The local owner UI sends `thinking: true` at the top level of `/turn` by default. Older three-field preferences retain their strategy and limits. Requests without an explicit true value keep their previous behavior. The server skips thinking for budgets below 1,024 tokens. It keeps internal generators, temporary chats, guests and remote sessions separate.
 
 - For ordinary replies the [local adapter](../local.mjs) forwards an available Ollama `message.thinking` or llama.cpp `delta.reasoning_content` as NDJSON `{thinking}` events. It never interprets Markdown or tags inside `content` as metadata. The server limits the side stream to 16,384 UTF-16 code units and marks truncation with `truncated: true`.
 - For file creation and edits, the question-only router can add a short `{plan}` label before opening a file. This is display text. Only the validated tool choice controls execution. Drafts publish throttled `{characters}` counts under the current `{stage}`. A new attempt starts a new counter. No file body or repair prompt is streamed.
@@ -132,7 +142,8 @@ Guest traffic is plain HTTP for trusted LANs only.
 
 The server emits one JSON object per line. Each `text` event is a delta.
 A final `id` with `turn` confirms owner persistence. A guest receipt only
-has `id`. A request that ends without a receipt remains unsaved. Use one
+has `id`. A missing receipt leaves persistence unconfirmed. Check stored
+history before retrying an interrupted action. Use one
 foreground operation per server. Within a conversation, the tab serializes questions
 in submission order. A new chat's jobs share the target that receives its first saved ID.
 Each job owns its model options and stream even
@@ -143,9 +154,10 @@ the model memory guard. A rejected question returns to the input if the draft is
 
 The owner and static web composers enqueue follow-ups with Ctrl+Tab, Ctrl+Enter,
 ⌘Enter or the queue button. The browser may reserve Ctrl+Tab. On dispatch each job
-reads the committed branch context and the latest managed file reference.
-If a reply ends without a receipt, the remaining jobs on that branch pause until
-the user resumes them. Other branches keep running. Waiting questions stay in
+reads the committed branch context. Local edits keep their submitted file version
+or depend on one specific preceding task. A missing or mismatched file, a missing
+receipt, a failed action or a request for clarification pauses this branch.
+Other branches keep running. Waiting questions stay in
 tab memory and are discarded on reload. Completed answers use the configured store.
 
 The owner store publishes immutable snapshots through `useSyncExternalStore`.

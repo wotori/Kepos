@@ -41,6 +41,7 @@ import { TemporaryChat } from './TemporaryChat'
 import { Sharing } from './Sharing'
 import { Preferences } from './Preferences'
 import { AgentPanel, agentPreferences } from './AgentSettings'
+import { ModePicker } from './ModePicker'
 import { SettingsDialog } from './Appearance'
 import { useTypography } from './useTypography'
 import '../style.css'
@@ -125,6 +126,7 @@ function Kepos({ credential }: { credential: string }) {
     busy,
     draft,
     file,
+    mode,
     pending,
     temporary,
     revision,
@@ -145,7 +147,25 @@ function Kepos({ credential }: { credential: string }) {
     memory,
   )
   const { model, select, restore, models, allowMultiple } = hub
-  const actions = useActions(threads, editor, notebook, model, allowMultiple)
+  const manual = !!file && !file.managed
+  const canAct = !!agent && !!hub.capabilities?.agent
+  const transfer = useCallback(
+    (question: string, next: 'chat' | 'agent') => {
+      const state = threads.snapshot()
+      if (state.file && !state.file.managed) {
+        threads.notice('Отключите файл ручной правки перед сменой режима.')
+        return
+      }
+      if (state.draft.trim() && state.draft !== question) {
+        threads.notice('В поле ввода уже есть черновик. Сохраните или очистите его перед переносом.')
+        return
+      }
+      threads.setMode(next)
+      threads.prefill(question)
+    },
+    [threads],
+  )
+  const actions = useActions(threads, editor, notebook, model, allowMultiple, canAct ? transfer : undefined)
   function sendMessage() {
     void threads.send({ model, allowMultiple })
   }
@@ -206,13 +226,19 @@ function Kepos({ credential }: { credential: string }) {
     void hub.refresh()
     void hub.scan()
   }
-  const missing = model
-    ? ''
-    : privateGpu
-      ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
-      : models.length
-        ? 'Выберите модель под полем ввода.'
-        : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
+  const incompatible = localFiles && !manual && hub.capabilities && !hub.capabilities.protocol
+  const unavailable = mode === 'agent' && !canAct && !manual
+  const missing = incompatible
+    ? 'Перезапустите локальный сервер через make kepos и откройте новую вкладку.'
+    : unavailable
+      ? 'Агент недоступен. Выберите «Чат», чтобы отправить текст.'
+      : model
+        ? ''
+        : privateGpu
+          ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
+          : models.length
+            ? 'Выберите модель под полем ввода.'
+            : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
   return (
     <Visuals.Provider value={visuals}>
       <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
@@ -381,11 +407,22 @@ function Kepos({ credential }: { credential: string }) {
               <FileTool open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
             ) : null
           }
+          modeControl={
+            unavailable && !incompatible ? (
+              <button type="button" className="minor" onClick={() => threads.setMode('chat')}>
+                Выбрать «Чат»
+              </button>
+            ) : canAct && !manual ? (
+              <ModePicker mode={mode} change={threads.setMode} draft={draft} file={file?.name} />
+            ) : null
+          }
+          agentMode={canAct && mode === 'agent' && !manual}
           voice={
             voice && !working && !panel && !edit && !dialog ? (
               <Voice
                 request={voice}
-                key={revision}
+                key={revision + '/' + mode}
+                reviewOnly={mode === 'agent' || manual}
                 result={(text, send) => {
                   const state = threads.snapshot()
                   if (state.revision !== revision || state.busy) return
@@ -394,7 +431,7 @@ function Kepos({ credential }: { credential: string }) {
                     threads.notice('Недостаточно места для диктовки. Сократите сообщение.')
                     return
                   }
-                  if (send && model) {
+                  if (send && model && mode === 'chat' && state.mode === 'chat' && !manual && !incompatible) {
                     threads.type(combined)
                     sendMessage()
                   } else threads.prefill(combined)
@@ -416,14 +453,20 @@ function Kepos({ credential }: { credential: string }) {
           addToQueue={() => void threads.send({ model, allowMultiple }, 'queue')}
           stop={threads.stop}
           notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
-          sendDisabled={!model}
+          sendDisabled={!model || !!incompatible || unavailable}
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
           enqueue={!busy && working}
           focus={focus}
         >
           {localFiles && file && (
-            <FileTool file={file} open={() => openFile({})} detach={() => threads.attach()} busy={busy} />
+            <FileTool
+              file={file}
+              chatOnly={mode === 'chat'}
+              open={() => openFile({})}
+              detach={() => threads.attach()}
+              busy={busy}
+            />
           )}
           <ProjectBadge projects={projects} project={chat.project} />
           <BranchBar prune={actions.prune} chat={chat} activity={activity} open={open} />
@@ -494,7 +537,7 @@ function Kepos({ credential }: { credential: string }) {
           appearance={appearance}
           close={close}
           working={working}
-          agent={agent && <AgentPanel preferences={agent} />}
+          agent={agent && canAct && <AgentPanel preferences={agent} />}
         >
           {privateGpu ? (
             <p>

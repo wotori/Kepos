@@ -127,10 +127,11 @@ test('owner traces are bounded and stay out of history, temporary chats and cons
     )
     return events.filter((e) => 'thinking' in e)
   }
-  const chunks = await send({ agent: defaultAgent })
+  const chat = { ...defaultAgent, strategy: 'chat' }
+  const chunks = await send({ agent: chat })
   assert.equal(chunks.length, 2)
   assert.deepEqual(chunks[1], { thinking: 'y', truncated: true })
-  assert.deepEqual(await send({ agent: defaultAgent, power: 'eco' }), [])
+  assert.deepEqual(await send({ agent: chat, power: 'eco' }), [])
   assert.deepEqual(await send({ agent: old }), [])
   assert.deepEqual(await send({ turns: [] }, '/temporary'), [])
   assert.deepEqual(saved, ['ok', 'ok', 'ok'])

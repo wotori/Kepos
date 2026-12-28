@@ -85,7 +85,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         if(!res.destroyed)send(status,body)
         return
       }
-      if(req.url==='/files'&&!files)return send(403,{})
+      if((req.url==='/files'||req.url==='/turn')&&!files)return send(403,{})
       // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
       const data=await readBody(req,req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
       if(req.url==='/files')return send(200,await files.request(data))
@@ -100,7 +100,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       // A dedicated route fails closed against an older host whose /delete
       // without a note would otherwise remove the entire conversation.
       if(req.url==='/delete-turn'){
-        try{return send(200,chats.edit(req.url,data))}
+        try{
+          const view=chats.edit(req.url,data)
+          runtime.prune(data.id,view)
+          return send(200,view)
+        }
         catch(error){
           if(['stale','anchored','branch'].includes(error.message)||error.code==='ENOENT')return send(409,{})
           throw error
@@ -111,7 +115,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         if(files&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
         return send(200,view)
       }
-      if(['/branch','/note','/rename','/delete','/directions'].includes(req.url))return send(200,chats.edit(req.url,data))
+      if(['/branch','/note','/rename','/delete','/directions'].includes(req.url)){
+        const view=chats.edit(req.url,data)
+        if(req.url==='/delete'&&!data.note)runtime.prune(data.id,view)
+        return send(200,view)
+      }
       if(req.url==='/settings') return send(200,await models.settings(roots))
       if(req.url==='/guest'){
         if(data.action==='status')return send(200,runtime.guestStatus())

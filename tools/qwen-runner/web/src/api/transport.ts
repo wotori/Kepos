@@ -1,4 +1,5 @@
 import { ownerCredentials, ekzaTransport } from './access'
+import { isExecution, type Execution } from '../../../kepos/turn-protocol.mjs'
 import type { ContextUsage } from '../state/answer'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {
@@ -11,6 +12,12 @@ export class RequestError extends Error {
 }
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : 'Операция не выполнена.'
+
+export class InterruptedTurnError extends Error {
+  constructor() {
+    super('Не удалось подтвердить результат. Проверьте историю перед повтором.')
+  }
+}
 
 export function transport(header: string, errors: Record<number, string>, offline: string) {
   return async (path: string, token: string, data: object = {}, signal?: AbortSignal) => {
@@ -29,11 +36,14 @@ export function transport(header: string, errors: Record<number, string>, offlin
           })
     } catch {
       if (signal?.aborted) throw signal.reason
+      if (path === '/turn') throw new InterruptedTurnError()
       throw new RequestError(0, offline)
     }
     if (!response.ok) {
-      if ((path === '/projects' || path === '/send') && response.status === 400) {
+      if (path === '/turn' && response.status >= 500) throw new InterruptedTurnError()
+      if (path === '/turn' || ((path === '/projects' || path === '/send') && response.status === 400)) {
         const info = await response.json().catch(() => null)
+        if (info?.code === 'outcome_unknown') throw new InterruptedTurnError()
         if (info?.error) throw new RequestError(response.status, info.error)
       }
       throw new RequestError(response.status, errors[response.status] ?? 'Не удалось выполнить запрос.')
@@ -43,6 +53,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
 }
 
 export type Receipt = {
+  execution?: Execution
   file?: import('./owner').DiskFile
   activeFile?: { name: string; version: string; command?: string }
   energy?: Energy
@@ -70,6 +81,60 @@ export async function* readEvents(response: Response, allowSingleJSON = false) {
   }
 }
 
+type ExpectedTurn = { requestId: string; branch: string; mode: Execution['mode'] }
+
+// Only an ordered terminal receipt for this request can advance the queue.
+// A malformed, truncated or disconnected response may have published a file.
+async function* turnEvents(response: Response, expected: ExpectedTurn) {
+  let seq = 0
+  let terminal = false
+  try {
+    for await (const event of readEvents(response)) {
+      if (terminal || event.requestId !== expected.requestId || event.seq !== ++seq)
+        throw new InterruptedTurnError()
+      if (event.type === 'result') {
+        if (
+          !event.id ||
+          typeof event.id !== 'string' ||
+          typeof event.turn !== 'string' ||
+          !event.turn ||
+          event.branch !== expected.branch ||
+          !isExecution(event.execution) ||
+          event.execution.mode !== expected.mode ||
+          event.file !== undefined ||
+          event.error !== undefined ||
+          (event.activeFile !== undefined &&
+            (expected.mode !== 'agent' ||
+              event.execution.outcome !== 'completed' ||
+              !event.activeFile?.name ||
+              typeof event.activeFile.name !== 'string' ||
+              typeof event.activeFile.version !== 'string'))
+        )
+          throw new InterruptedTurnError()
+        terminal = true
+      } else if (event.type === 'error') {
+        if (
+          event.code === 'outcome_unknown' ||
+          typeof event.error !== 'string' ||
+          !event.error ||
+          event.id !== undefined
+        )
+          throw new InterruptedTurnError()
+        terminal = true
+      } else if (
+        !['stage', 'plan', 'characters', 'context', 'meter', 'thinking', 'delta'].includes(event.type) ||
+        event.id !== undefined ||
+        event.error !== undefined
+      )
+        throw new InterruptedTurnError()
+      yield event
+    }
+    if (!terminal) throw new InterruptedTurnError()
+  } catch {
+    throw new InterruptedTurnError()
+  }
+}
+
 export async function readAnswer(
   response: Response,
   onChunk: (text: string) => void,
@@ -81,10 +146,11 @@ export async function readAnswer(
     plan: (text: string) => void
     think: (chunk: string, truncated: boolean) => void
   },
+  expected?: ExpectedTurn,
 ) {
   let answer = '',
     saved: Receipt | undefined
-  for await (const event of readEvents(response)) {
+  for await (const event of expected ? turnEvents(response, expected) : readEvents(response)) {
     if (event.error) throw Error(event.error)
     if (typeof event.stage === 'string') progress?.stage(event.stage)
     const ctx = event.context

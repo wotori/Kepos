@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { inline } from '../src/markdown/Inline'
 import { curve } from '../src/math/curve'
 import { tableAt, cells, markdownParts, parse } from '../src/markdown/parser'
-import { readAnswer } from '../src/api/transport'
+import { readAnswer, InterruptedTurnError } from '../src/api/transport'
 
 test('live Markdown recognizes split bold delimiters and leaves literal code alone', () => {
   const render = (value: string, live = true) =>
@@ -90,4 +90,45 @@ test('Markdown tables keep escaped pipes, code and alignment', () => {
     { head: ['Тип', 'RS-232', 'RS-485'], align: ['left', 'center', 'right'], rows: [['Сеть', '1', '2']] },
   )
   assert.equal(tableAt(['a | b', '--|oops'], 0), undefined)
+})
+
+test('a turn stream must match the request, branch, mode and sequence through one terminal receipt', async () => {
+  const expected = { requestId: 'r1', branch: 'root', mode: 'chat' as const }
+  const delta = { requestId: 'r1', seq: 1, type: 'delta', text: 'Текст' }
+  const saved = {
+    requestId: 'r1',
+    seq: 2,
+    type: 'result',
+    id: 'chat',
+    turn: 't',
+    branch: 'root',
+    execution: { mode: 'chat', outcome: 'completed' },
+  }
+  const parse = (...events: object[]) =>
+    readAnswer(
+      new Response(events.map((e) => JSON.stringify(e) + '\n').join('')),
+      () => {},
+      undefined,
+      undefined,
+      expected,
+    )
+  assert.deepEqual(await parse(delta, saved), { answer: 'Текст', saved })
+  for (const events of [
+    [delta],
+    [delta, delta, saved],
+    [delta, saved, saved],
+    [delta, { ...saved, seq: 3 }],
+    [delta, { ...saved, requestId: 'r2' }],
+    [delta, { ...saved, branch: 'child' }],
+    [delta, { ...saved, execution: { mode: 'agent', outcome: 'needs_input' } }],
+    [delta, { ...saved, activeFile: { name: 'example' } }],
+    [delta, { ...saved, execution: { mode: 'chat', outcome: 'completed', operation: 'run' } }],
+    [delta, { ...saved, type: 'unexpected' }],
+    [delta, { type: 'error', requestId: 'r1', seq: 2, error: 'Сбой', code: 'outcome_unknown' }],
+  ])
+    await assert.rejects(parse(...events), InterruptedTurnError)
+  await assert.rejects(
+    parse({ type: 'error', requestId: 'r1', seq: 1, error: 'Ошибка запроса', code: 'generation' }),
+    /Ошибка запроса/,
+  )
 })

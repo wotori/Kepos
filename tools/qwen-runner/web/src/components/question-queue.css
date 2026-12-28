@@ -66,12 +66,19 @@
   content: counter(question, decimal-leading-zero);
   font: 12px var(--mono);
 }
-.question-queue li span {
+.question-queue li div {
   flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+}
+.question-queue li small {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.question-queue li span {
   color: var(--ink);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  padding-block: 6px;
 }
 .question-queue li button {
   font-size: 18px;

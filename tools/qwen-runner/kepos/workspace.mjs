@@ -137,6 +137,49 @@ export function workspace(dir, chats, home = homedir()) {
   // server lifetime. Never list the home directory or follow linked folders.
   const created = new Map()
   const managed = new Map()
+  // Bind a managed version to its originating pair and most recent edit
+  // only after the history transaction commits. Deletion revokes access,
+  // never the user's files. Recheck on reads for changes from another host.
+  function forget(key, ref) {
+    managed.delete(key)
+    created.get(ref.id + '/' + ref.branch)?.delete(ref.name)
+  }
+  function prune(id, view) {
+    const branches = new Set(view.deleted ? [] : ['root', ...view.branches.map((b) => b.id)])
+    const turns = new Set(view.turns?.map((turn) => turn.id))
+    for (const [key, ref] of managed) {
+      if (ref.id !== id) continue
+      if (
+        !branches.has(ref.branch) ||
+        (ref.branch === view.branch && ref.turn && (!turns.has(ref.turn) || !turns.has(ref.origin)))
+      )
+        forget(key, ref)
+    }
+    for (const key of created.keys()) {
+      if (key.startsWith(id + '/') && !branches.has(key.slice(id.length + 1))) created.delete(key)
+    }
+  }
+  function bind({ id, branch, name }, turn) {
+    const key = id + '/' + branch + '/' + name
+    const ref = managed.get(key)
+    if (!ref) return
+    if (!turn) return forget(key, ref)
+    ref.origin ??= turn
+    ref.turn = turn
+  }
+  function currentReceipt(view, turn, name) {
+    const { id, branch } = view
+    prune(id, view)
+    if (managed.get(id + '/' + branch + '/' + name)?.turn !== turn) return false
+    // Revalidate disk identity and version before returning an active-file
+    // receipt. A stale attachment must not silently become the next target.
+    try {
+      action({ id, branch }, { operation: 'edit', name })
+      return true
+    } catch {
+      return false
+    }
+  }
   const homeName = (name) => typeof name === 'string' && (name.startsWith('~/') || name.startsWith('/'))
   function homeTarget(target, name, fresh) {
     const local = name.startsWith('~/')
@@ -172,7 +215,7 @@ export function workspace(dir, chats, home = homedir()) {
     )
       throw new FileError('Сначала откройте беседу.')
     // finish() already checked this branch inside its transaction. Do not open a nested one.
-    if (!inTurn) chats.edit('/read', { id, branch })
+    if (!inTurn) prune(id, chats.edit('/read', { id, branch }))
     let current = root
     for (const segment of ['files', id, branch]) {
       current = join(current, segment)
@@ -278,6 +321,10 @@ export function workspace(dir, chats, home = homedir()) {
           : join(root, 'files', target.id, branch, name)
         const command = launchCommand(name, path)
         managed.set(target.id + '/' + branch + '/' + name, {
+          id: target.id,
+          branch,
+          name,
+          origin: fresh ? undefined : ref.origin,
           identity: saved.identity,
           version: saved.file.version,
           interactive,
@@ -288,6 +335,9 @@ export function workspace(dir, chats, home = homedir()) {
   }
   return {
     action,
+    bind,
+    prune,
+    currentReceipt,
     request(data) {
       try {
         switch (data.action) {

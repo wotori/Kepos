@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -130,8 +131,17 @@ test('only this host can resume a failed creation, with current user intent and 
   async function submit(question, id = '') {
     const events = []
     const response = await runtime.foreground(
-      '/send',
-      { id, branch: 'root', model: 'llama', agent: { ...defaultAgent, strategy: 'once' }, question },
+      '/turn',
+      {
+        protocol: 1,
+        requestId: randomUUID(),
+        id,
+        branch: 'root',
+        model: 'llama',
+        thinking: false,
+        selection: { mode: 'agent', strategy: 'once', maxRepairs: 1, checkSeconds: 2 },
+        question,
+      },
       controller.signal,
       () => (e) => events.push(e),
     )
@@ -187,6 +197,12 @@ test('a private draft, repair and publication record only a short receipt, then 
   const receipt = finish()
   assert.match(receipt.text, /Создан.*исправлено.*кодом 0/i)
   assert.equal(receipt.energy.tokens, 15)
+  assert.deepEqual(receipt.execution, {
+    mode: 'agent',
+    operation: 'create',
+    outcome: 'completed',
+    check: 'passed',
+  })
   assert.equal(readFileSync(path, 'utf8'), fixed)
   const target = { id: receipt.id, activeFile: receipt.activeFile }
   const read = () => chats.edit('/read', target).turns
@@ -198,9 +214,12 @@ test('a private draft, repair and publication record only a short receipt, then 
   assert.equal(readFileSync(path, 'utf8'), 'print(43)')
   const after = { id: receipt.id, activeFile: edit.activeFile }
   const run = await send({ target: after, question: 'Запусти файл' })
+  assert.deepEqual(run.execution, { mode: 'agent', operation: 'run', outcome: 'completed', check: 'passed' })
   assert.match(run.text, /кодом 0/)
   assert.equal(runs.at(-1), 'print(43)')
-  assert.match((await send({ target: after, question: 'Покажи файлы этой ветки' })).text, /game-of-life.py/)
+  const listing = await send({ target: { id: after.id }, question: 'Покажи файлы этой ветки' })
+  assert.deepEqual(listing.execution, { mode: 'agent', operation: 'list', outcome: 'completed' })
+  assert.match(listing.text, /game-of-life.py/)
   assert.equal(read().length, 4)
 })
 
@@ -251,7 +270,7 @@ test('the plan is a display-only label and cannot change the selected action or 
   assert.ok(!JSON.stringify(chats.edit('/read', { id: saved.id, branch: 'root' })).includes(planText))
   events.length = 0
   await prepare({ planText, choice: 'chat' })
-  assert.deepEqual(events, [{ stage: 'Определяю действие…' }, { stage: '' }])
+  assert.deepEqual(events, [{ stage: 'Определяю действие…' }])
 })
 
 test('second failure stops without leaking code or overwriting the last good version', async (t) => {
@@ -266,6 +285,7 @@ test('second failure stops without leaking code or overwriting the last good ver
   })
   assert.equal(queries.length - before, 3)
   assert.deepEqual(runs, ['print(1)', 'version 1', 'version 2'])
+  assert.deepEqual(result.execution, { mode: 'agent', operation: 'edit', outcome: 'failed', check: 'failed' })
   assert.match(result.text, /не изменены.*одной попытки.*NameError/)
   assert.doesNotMatch(result.text, /private_source|version/)
   assert.equal(readFileSync(join(dir, 'game-of-life.py'), 'utf8'), 'print(1)')
@@ -273,8 +293,9 @@ test('second failure stops without leaking code or overwriting the last good ver
 
 test('model can decline a proposed action but cannot request another tool, name or command', async (t) => {
   const { prepare, send, dir, runs, chats } = fixture(t)
-  assert.equal(await prepare({ choice: 'chat' }), undefined)
+  const veto = await prepare({ choice: 'chat' })
   assert.equal(chats.list().length, 0)
+  assert.deepEqual(veto().execution, { mode: 'agent', outcome: 'needs_input' })
   const declined = await send({ choice: 'shell' })
   assert.match(declined.text, /недоступное действие/)
   const wrong = { source: 'print(1)', name: 'other.py', command: 'echo test' }
@@ -303,9 +324,21 @@ test('an explicit no-run request and an unavailable checker never imply successf
     answers: [{ source: 'print(2)' }],
     checks: [disabled],
   })
+  assert.deepEqual(edit.execution, {
+    mode: 'agent',
+    operation: 'edit',
+    outcome: 'failed',
+    check: 'unavailable',
+  })
   assert.match(edit.text, /не изменены.*недоступен/)
   assert.equal(readFileSync(join(folder, 'main.py'), 'utf8'), 'print(1)')
   const created = await send({ answers: [{ source: 'print(3)' }], checks: [disabled] })
+  assert.deepEqual(created.execution, {
+    mode: 'agent',
+    operation: 'create',
+    outcome: 'completed',
+    check: 'unavailable',
+  })
   assert.match(created.text, /Создан.*недоступен/)
   assert.equal(readFileSync(join(dir, 'game-of-life.py'), 'utf8'), 'print(3)')
 })

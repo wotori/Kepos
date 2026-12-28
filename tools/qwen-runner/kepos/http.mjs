@@ -31,11 +31,14 @@ export function failure(res,error){
     const tooLarge=error instanceof RangeError&&error.message==='body'
     return json(res,tooLarge?413:error.message==='context'?422:400)
   }
-  const message=['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
+  res.end(JSON.stringify({error:failureMessage(error)})+'\n')
+}
+
+export function failureMessage(error){
+  return ['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
     error.message==='context'?'Сократите вопрос или начните новую беседу.':
     error.message==='thinking_only'?'Модель завершила размышления без ответа. Увеличьте лимит токенов или отключите размышления в настройках агента.':
     error.message==='model_changed'?'Модель llama.cpp была выгружена или заменена. Обновите список и выберите модель заново.':
     error.message==='compute'?'Ошибка вычисления. Перезапустите локальный сервер модели.':
     'Модель не ответила. Проверьте сервер и доступность модели.'
-  res.end(JSON.stringify({error:message})+'\n')
 }

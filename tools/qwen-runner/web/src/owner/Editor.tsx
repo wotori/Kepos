@@ -183,6 +183,7 @@ export function useActions(
   notes: (open: boolean) => void,
   model: string,
   allowMultiple: boolean,
+  onTransfer?: (text: string, mode: 'chat' | 'agent') => void,
 ) {
   return useMemo(() => {
     function prune(target: Target, after?: (parent: Target) => void) {
@@ -425,13 +426,7 @@ export function useActions(
       })
     }
     return {
-      reuseQuestion(question: string) {
-        const { draft, busy } = threads.snapshot()
-        if (busy) return threads.notice('Дождитесь завершения ответа.')
-        if (draft.trim())
-          return threads.notice('В поле ввода уже есть черновик. Сохраните или отправьте его.')
-        threads.prefill(question)
-      },
+      onTransfer,
       manage,
       project,
       prune,
@@ -444,5 +439,5 @@ export function useActions(
       removeThought,
       removeNote,
     }
-  }, [threads, show, notes, model, allowMultiple])
+  }, [threads, show, notes, model, allowMultiple, onTransfer])
 }

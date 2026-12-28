@@ -1,3 +1,5 @@
+import { actionIntent } from '../../../kepos/action-intent.mjs'
+import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
 import { markdownParts } from '../markdown/parser'
 import type { PowerMode } from './energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
@@ -16,7 +18,7 @@ import type {
   Turn,
   WorkingFile,
 } from '../api/owner'
-import { describe, readAnswer, RequestError } from '../api/transport'
+import { describe, readAnswer, RequestError, InterruptedTurnError } from '../api/transport'
 import type { MapView } from './graph'
 import { Answer, type Trace } from './answer'
 
@@ -37,7 +39,8 @@ function fileTurn(target: Target, value?: string | null) {
 }
 type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
-export type Pending = Turn & { stream?: Answer; trace?: Trace; rowKey?: string }
+export type Mode = Selection['mode']
+export type Pending = Turn & { mode?: Mode; stream?: Answer; trace?: Trace; rowKey?: string }
 export type ThreadState = {
   chats: Summary[]
   projects: Project[]
@@ -47,6 +50,8 @@ export type ThreadState = {
   replyLength: ReplyLength
   notice: string
   file?: WorkingFile
+  mode: Mode
+  uncertain?: boolean
   pending?: Pending
   busy: boolean
   // First branch is generating, the others are waiting for the same model slot.
@@ -61,19 +66,81 @@ export type ThreadState = {
 }
 type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
 
-type Local = Pick<ThreadState, 'draft' | 'pending' | 'file' | 'temporary' | 'notice' | 'paused'>
+type Local = Pick<
+  ThreadState,
+  'mode' | 'draft' | 'pending' | 'file' | 'temporary' | 'notice' | 'paused' | 'uncertain'
+>
+type FileRef = { name: string; version: string }
+type RequestKind =
+  | { protocol: 1; requestId: string; thinking: boolean; selection: Selection }
+  | { protocol?: never; file?: Pick<WorkingFile, 'name' | 'version'>; selection?: never; requestId?: never }
 type Job = {
   id: number
   target: Target
   question: string
   first: boolean
   project?: string
-  file?: Pick<WorkingFile, 'name' | 'version' | 'managed'>
-  options: SendOptions & { agent?: AgentSettings }
+  request: RequestKind
+  createsOrEdits?: { name?: string }
+  dependsOn?: number
+  options: SendOptions
   replyLength: ReplyLength
   controller: AbortController
   done: Promise<Saved | undefined>
   resolve: (saved?: Saved) => void
+}
+
+// Capture permissions separately from model/power options. The client can predict
+// a file dependency for display. Only the server can authorize an operation.
+function snapshotRequest(
+  local: Local,
+  question: string,
+  preferences: AgentSettings | undefined,
+  predecessors: Job[],
+): Pick<Job, 'request' | 'createsOrEdits' | 'dependsOn'> {
+  const { file } = local
+  if (file && !file.managed) return { request: { file: { name: file.name, version: file.version } } }
+  if (!preferences) return { request: {} }
+  const { strategy, maxRepairs, checkSeconds, thinking } = preferences
+  const base = { protocol: turnProtocol, requestId: crypto.randomUUID(), thinking } as const
+  if (local.mode === 'chat') return { request: { ...base, selection: { mode: 'chat' as const } } }
+
+  const selection: Selection = {
+    mode: 'agent',
+    strategy: strategy === 'once' ? 'once' : 'repair',
+    maxRepairs,
+    checkSeconds,
+  }
+  const request = { ...base, selection }
+  const action = actionIntent(question)
+  if (action?.operation === 'create') return { request, createsOrEdits: { name: action.name } }
+  if (!action || (action.operation !== 'edit' && action.operation !== 'run')) return { request }
+  const previous = predecessors
+    .slice()
+    .reverse()
+    .find((j) => j.createsOrEdits && (!action.name || action.name === j.createsOrEdits.name))
+  if (!previous && file?.managed && file.version && (!action.name || file.name === action.name))
+    selection.target = { name: file.name, version: file.version }
+  return {
+    request,
+    dependsOn: previous?.id,
+    createsOrEdits:
+      action.operation === 'edit'
+        ? { name: action.name || previous?.createsOrEdits?.name || selection.target?.name }
+        : undefined,
+  }
+}
+
+function missingFile(job: Job, file?: WorkingFile) {
+  if (!job.request.protocol) {
+    const target = job.request.file
+    return !!target && (!file || file.managed || file.name !== target.name || file.version !== target.version)
+  }
+  const selection = job.request.selection
+  if (selection.mode !== 'agent') return false
+  const target = selection.target
+  if (!target) return job.dependsOn !== undefined
+  return !file?.managed || file.name !== target.name || file.version !== target.version
 }
 
 // A per-tab store. API calls own data, React owns presentation, and a stream
@@ -84,6 +151,7 @@ export class Threads {
     projects: [],
     chat: empty(),
     draft: '',
+    mode: 'chat',
     power: 'standard',
     replyLength: 'auto',
     notice: '',
@@ -108,7 +176,7 @@ export class Threads {
     if (this.traces.size > 64) this.traces.delete(this.traces.keys().next().value!)
   }
   private inactive = new Map<string, Local>()
-  private newDrafts = new Map<string, Pick<Local, 'draft' | 'paused'>>()
+  private newDrafts = new Map<string, Pick<Local, 'draft' | 'paused' | 'mode' | 'uncertain'>>()
   private jobs: Job[] = []
   private jobSequence = 0
   private deletingTurn = false
@@ -143,9 +211,20 @@ export class Threads {
   notice = (notice: string) => this.update({ notice })
   setPower = (power: PowerMode) => this.update({ power })
   setReplyLength = (replyLength: ReplyLength) => this.update({ replyLength })
+  setMode = (mode: Mode) => {
+    const { file } = this.state
+    if (!this.agent || (file && !file.managed)) return
+    this.update({ mode, focus: this.state.focus + 1 })
+  }
+  acknowledgeResult = () => this.update({ uncertain: false, notice: '' })
   attach = (file?: WorkingFile) => {
     fileTurn(this.target(), null)
-    this.update({ file, notice: '', focus: this.state.focus + 1 })
+    this.update({
+      file,
+      mode: file && !file.managed ? 'chat' : this.state.mode,
+      notice: '',
+      focus: this.state.focus + 1,
+    })
   }
   type = (draft: string) => this.update({ draft })
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
@@ -165,13 +244,17 @@ export class Threads {
   }
   private show(chat: Conversation, focus = false) {
     this.reading++
-    const { chat: prior, draft, pending, temporary, notice, file, paused } = this.state
-    if (prior.id) this.inactive.set(key(prior), { draft, pending, temporary, notice, file, paused })
-    else if (paused?.length) this.newDrafts.set(prior.project ?? '', { draft, paused })
+    const { chat: prior, draft, pending, temporary, notice, file, paused, mode, uncertain } = this.state
+    if (prior.id)
+      this.inactive.set(key(prior), { draft, pending, temporary, notice, file, paused, mode, uncertain })
+    else if (paused?.length || uncertain)
+      this.newDrafts.set(prior.project ?? '', { draft, paused, mode, uncertain })
     const restored = this.inactive.get(key(chat))
     this.inactive.delete(key(chat))
     this.update({
       chat,
+      mode: restored?.mode ?? 'chat',
+      uncertain: restored?.uncertain,
       notice: restored?.notice ?? '',
       draft: restored?.draft ?? '',
       pending: restored?.pending,
@@ -192,11 +275,11 @@ export class Threads {
     }
   }
   async openSavedTemporary(target: Target, draft: string) {
-    const { chat: prior, draft: original } = this.state
+    const { chat: prior, draft: original, mode } = this.state
     if (!(await this.open(target))) return false
     // A brand new ordinary chat has no ID under which to park its unfinished message.
     if (!prior.id && original && !this.newDrafts.has(prior.project ?? ''))
-      this.newDrafts.set(prior.project ?? '', { draft: original })
+      this.newDrafts.set(prior.project ?? '', { draft: original, mode })
     if (draft) this.prefill(draft)
     return true
   }
@@ -225,6 +308,12 @@ export class Threads {
       if (version === this.reading) this.notice(describe(error))
     }
   }
+  private discardBranch(code: string) {
+    const [id, branch] = code.split('/')
+    fileTurn({ id, branch }, null)
+    for (const job of this.inactive.get(code)?.paused ?? []) job.resolve()
+    this.inactive.delete(code)
+  }
   refresh = async () => {
     const version = ++this.listing
     try {
@@ -236,12 +325,12 @@ export class Threads {
         for (const branch of chat.branches) keys.add(chat.id + '/' + branch.id)
       }
       for (const id of this.mapViews.keys()) if (!keys.has(id + '/root')) this.mapViews.delete(id)
-      for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.inactive.delete(draft)
+      for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.discardBranch(draft)
       for (const [id, entry] of this.traces) if (!keys.has(entry.source)) this.traces.delete(id)
       const active = this.state.chat
       if (!this.jobs.length && active.id && !keys.has(key(active))) {
         this.fresh()
-        this.inactive.delete(key(active))
+        this.discardBranch(key(active))
         this.notice('Эта беседа или ветка удалена.')
       }
       const current = this.state.chat
@@ -292,7 +381,7 @@ export class Threads {
         id === target.id &&
         ('deleted' in result || (branch !== 'root' && !result.branches.some((b) => b.id === branch)))
       )
-        this.inactive.delete(code)
+        this.discardBranch(code)
     }
     await this.refresh()
   }
@@ -343,7 +432,7 @@ export class Threads {
           this.show({ ...empty(), project: chat.project }, true)
           this.update({ draft })
         }
-        this.inactive.delete(key(target))
+        this.discardBranch(key(target))
       } else if (key(chat) === key(target)) {
         // Keep open disclosures attached to their original rows even when
         // the server returns a fresh copy with new ordinal positions.
@@ -498,7 +587,8 @@ export class Threads {
     const task = (this.analysis = new AbortController())
     this.update({ analyzing: true })
     try {
-      await this.api.ideas({ ...saved, ...job.options, auto: true }, task.signal)
+      const { model, allowMultiple } = job.options
+      await this.api.ideas({ ...saved, model, allowMultiple, auto: true }, task.signal)
       this.update({ ideaRevision: this.state.ideaRevision + 1 })
     } catch {
       // Non-resident models, a new prompt or an invalid quote leave this
@@ -513,7 +603,7 @@ export class Threads {
   private activeJob() {
     return this.jobs.find((j) => key(j.target) === key(this.state.chat))
   }
-  waiting(): ReadonlyArray<Pick<Job, 'id' | 'question'>> {
+  waiting(): ReadonlyArray<Pick<Job, 'id' | 'question' | 'request' | 'dependsOn'>> {
     return this.state.paused ?? this.jobs.slice(1).filter((j) => key(j.target) === key(this.state.chat))
   }
   removeWaiting = (id: number) => {
@@ -531,9 +621,25 @@ export class Threads {
       this.update({})
     }
   }
+  clarifyFirst = () => {
+    const job = this.state.paused?.[0]
+    if (!job || this.state.busy) return
+    if (this.state.draft) {
+      this.notice('Сохраните текущий черновик перед уточнением вопроса.')
+      return
+    }
+    this.removeWaiting(job.id)
+    if (job.request.selection) this.setMode(job.request.selection.mode)
+    this.prefill(job.question)
+    this.notice('Проверьте имя файла и отправьте вопрос заново.')
+  }
+  firstNeedsFile = () => {
+    const job = this.state.paused?.[0]
+    return !!job && missingFile(job, this.state.file)
+  }
   resume = () => {
-    const { paused, busy, chat } = this.state
-    if (busy || !paused?.length || this.deletingTurn) return
+    const { paused, busy, chat, uncertain } = this.state
+    if (busy || !paused?.length || uncertain || this.deletingTurn || this.firstNeedsFile()) return
     const idle = !this.jobs.length
     const target = this.target()
     for (const job of paused) job.target = target
@@ -548,6 +654,7 @@ export class Threads {
       id: 'unsaved',
       branch: job.target.branch,
       question: job.question,
+      mode: job.request.selection?.mode,
       model: job.options.model,
       answer: 'В очереди…',
     }
@@ -557,26 +664,25 @@ export class Threads {
     if (!job) return
     if (job === this.jobs[0]) return job.controller.abort()
     this.jobs.splice(this.jobs.indexOf(job), 1)
-    const next = this.activeJob()
-    if (next) next.first = job.first
+    this.pause(job.target)
     const { draft, pending } = this.state
     // Leave the cancelled text available to copy if the input is already in use.
     this.update({
-      pending: next
-        ? this.placeholder(next)
-        : draft && pending
-          ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' }
-          : undefined,
+      pending: draft && pending ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' } : undefined,
       draft: draft || job.question,
       notice: 'Вопрос снят с очереди.',
     })
     job.resolve()
   }
-  send(options: SendOptions, mode: 'send' | 'queue' = 'send') {
+  send(options: SendOptions, delivery: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return
     const question = this.state.draft.trim()
     const active = this.activeJob()
-    if (!question || (active && mode !== 'queue')) return
+    if (!question || (active && delivery !== 'queue')) return
+    if (this.state.mode === 'agent' && this.state.uncertain) {
+      this.notice('Сверьте историю и файл перед новым действием.')
+      return
+    }
     if (!options.model) {
       this.notice('Сначала выберите локальную модель.')
       return
@@ -590,25 +696,25 @@ export class Threads {
       resolve = finish
     })
     const first = !active && !this.state.chat.turns.some((t) => t.branch === target.branch)
-    const file = this.state.file
+    const prior =
+      delivery === 'queue' && this.state.paused
+        ? this.state.paused
+        : this.jobs.filter((j) => key(j.target) === key(target))
     const job: Job = {
       id: ++this.jobSequence,
       target,
-      file: file ? { name: file.name, version: file.version, managed: file.managed } : undefined,
-      options: {
-        ...options,
-        power: this.state.power,
-        ...(this.agent && (!file || file.managed) ? { agent: this.agent() } : {}),
-      },
+      ...snapshotRequest(this.state, question, this.agent?.(), prior),
+      options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
-      replyLength: this.state.replyLength,
+      replyLength:
+        typeof this.state.replyLength === 'string' ? this.state.replyLength : { ...this.state.replyLength },
       question,
       first,
       controller: new AbortController(),
       done,
       resolve,
     }
-    if (mode === 'queue' && this.state.paused) {
+    if (delivery === 'queue' && this.state.paused) {
       this.update({ draft: '', paused: [...this.state.paused, job] })
       return done
     }
@@ -637,12 +743,19 @@ export class Threads {
     // transfer it to a different reply when an earlier row is removed.
     const rowKey = 'live:' + ++this.rowSequence
     let saved: Saved | undefined
+    let completed = false
+    let output: FileRef | undefined
+    const mode = job.request.selection?.mode
     const local = this.local(target)
-    // Follow edits published by earlier tasks in this branch. Never pass an
-    // old file version or a launch command into the next request.
-    if (queued && job.options.agent) {
-      const file = local?.file
-      job.file = file?.managed ? { name: file.name, version: file.version, managed: true } : undefined
+    if (queued && missingFile(job, local?.file)) {
+      this.pause(target)
+      this.patch(target, {
+        pending: undefined,
+        notice:
+          'Файл из предыдущей задачи недоступен или изменился. Уточните цель первого вопроса или удалите его из очереди.',
+      })
+      this.advance()
+      return
     }
     this.patch(target, {
       notice: 'Проверяю модель…',
@@ -656,14 +769,7 @@ export class Threads {
           question,
           replyLength: job.replyLength,
           project: target.id ? undefined : job.project,
-          ...(job.file
-            ? {
-                [job.file.managed ? 'activeFile' : 'file']: {
-                  name: job.file.name,
-                  version: job.file.version,
-                },
-              }
-            : {}),
+          ...job.request,
         },
         signal,
       )
@@ -671,6 +777,7 @@ export class Threads {
         rowKey,
         id: 'pending',
         question,
+        mode,
         branch: target.branch,
         answer: '',
         model: options.model,
@@ -680,9 +787,19 @@ export class Threads {
         pending,
         notice: '',
       })
-      const result = await readAnswer(response, stream.append, stream.meter, stream)
+      const result = await readAnswer(
+        response,
+        stream.append,
+        stream.meter,
+        stream,
+        job.request.protocol
+          ? { requestId: job.request.requestId, branch: target.branch, mode: job.request.selection.mode }
+          : undefined,
+      )
       if (!result.saved.turn) throw Error('Ответ прерван.')
+      if (job.request.protocol && target.id && result.saved.id !== target.id) throw new InterruptedTurnError()
       saved = { id: result.saved.id, turn: result.saved.turn }
+      completed = !job.request.protocol || result.saved.execution?.outcome === 'completed'
       this.remember(saved, target.branch, stream.trace())
       const { chat } = this.state
       const turn: Pending = {
@@ -692,12 +809,15 @@ export class Threads {
         branch: target.branch,
         id: saved.turn,
         answer: result.answer,
+        ...(result.saved.execution ? { execution: result.saved.execution } : {}),
         ...(result.saved.energy ? { energy: result.saved.energy } : {}),
       }
-      if (result.saved.activeFile) {
+      if (completed && mode === 'agent' && result.saved.activeFile) {
+        const { name, version } = result.saved.activeFile
+        output = { name, version }
         fileTurn({ id: saved.id, branch: target.branch }, saved.turn)
         this.patch(target, { file: { ...result.saved.activeFile, source: null, managed: true } })
-      } else if (job.file && result.saved.file) {
+      } else if (!job.request.protocol && job.request.file && result.saved.file) {
         const base = result.saved.file
         const blocks = [...markdownParts(result.answer.replace(/\r\n/g, '\n'), false)].filter(
           (p) => p.type === 'pre' && p.end !== undefined,
@@ -724,8 +844,18 @@ export class Threads {
     } catch (error) {
       const local = this.local(target)
       const pending = local?.pending
+      const unknown =
+        mode === 'agent' &&
+        (signal.aborted ||
+          error instanceof InterruptedTurnError ||
+          (error instanceof RequestError && error.status === 0))
       this.patch(target, {
-        notice: signal.aborted ? 'Генерация остановлена.' : describe(error),
+        uncertain: unknown || local?.uncertain,
+        notice: unknown
+          ? 'Результат действия неизвестен.'
+          : signal.aborted
+            ? 'Генерация остановлена.'
+            : describe(error),
         draft: local?.draft || question,
         pending: pending
           ? {
@@ -733,7 +863,9 @@ export class Threads {
               id: 'unsaved',
               stream: undefined,
               trace: stream.trace(),
-              answer: (stream.snapshot() || 'Ответ не получен.') + ' [не сохранено]',
+              answer: unknown
+                ? 'Результат неизвестен. Проверьте историю и файл.'
+                : (stream.snapshot() || 'Ответ не получен.') + ' [не сохранено]',
             }
           : undefined,
       })
@@ -742,21 +874,33 @@ export class Threads {
       stream.finish()
       await this.settle(target, saved)
       this.jobs.shift()
-      if (!saved) {
-        const remaining = this.jobs.filter((j) => key(j.target) === key(target))
-        if (remaining.length) {
-          this.jobs = this.jobs.filter((j) => key(j.target) !== key(target))
-          this.patch(target, { paused: remaining })
+      if (!completed) this.pause(target)
+      if (output) {
+        // Bind only explicit dependants to the exact version from this receipt.
+        for (const later of this.jobs) {
+          const selection = later.request.selection
+          if (later.dependsOn !== job.id || selection?.mode !== 'agent') continue
+          const intended = actionIntent(later.question)?.name
+          if (!intended || intended === output.name) selection.target = output
         }
       }
       const waitingHere = this.jobs.find((j) => key(j.target) === key(target))
       if (waitingHere && waitingHere !== this.jobs[0])
         this.patch(target, { pending: this.placeholder(waitingHere), notice: 'Вопрос в очереди.' })
-      this.update({})
       job.resolve(saved)
-      const next = this.jobs[0]
-      if (next) void this.run(next, true)
-      else if (saved) void this.afterReply(saved, job)
+      this.advance()
+      if (!this.jobs.length && completed && saved) void this.afterReply(saved, job)
     }
+  }
+  private pause(target: Target) {
+    const paused = this.jobs.filter((j) => key(j.target) === key(target))
+    if (!paused.length) return
+    this.jobs = this.jobs.filter((j) => key(j.target) !== key(target))
+    this.patch(target, { paused: [...paused, ...(this.local(target)?.paused ?? [])] })
+  }
+  private advance() {
+    const next = this.jobs[0]
+    this.update({})
+    if (next) void this.run(next, true)
   }
 }
