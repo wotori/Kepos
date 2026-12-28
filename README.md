@@ -70,6 +70,8 @@ The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cac
 
 ### Local file actions
 
+The [Chat and Agent architecture plan](docs/evolution/kepos-modes.md) and [offline mockup](docs/evolution/kepos-modes.html) describe a proposed per-message switch. Current builds use **Settings → Agent**.
+
 In a regular local owner chat, ask “Write a Python countdown program” or “Create a timer in ~/Desktop/timer.py”. Kepos can act immediately. The model selects an action and generates the file privately. The chat shows progress and a short result. To get an example in chat, ask “Show me the code for a timer”. For a manual review use **＋** or **В файл** on an earlier code block.
 
 - With no path, look in `conversations/files/<chat>/<branch>/`. Click the name above the composer and choose **Показать папку**. A new program gets a free name such as `main.py` or `main-2.py`.

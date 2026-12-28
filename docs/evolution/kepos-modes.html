@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Kepos · Чат и Агент · Макет</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #0c0e0e;
+        --soft: #1a1e1e;
+        --line: #2b3030;
+        --muted: #a2aaaa;
+        --mint: #7fddca;
+        --amber: #f2bc7d;
+        --ink: #dce1df;
+        --mono: Menlo, Consolas, monospace;
+      }
+      body {
+        margin: 0;
+        background: #050606;
+        color: var(--ink);
+        font:
+          16px/1.53 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      button {
+        color: inherit;
+        cursor: pointer;
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        font: inherit;
+        padding: 9px 14px;
+      }
+      button:hover {
+        background: #242828;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mint);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.42;
+        cursor: default;
+      }
+      body > header,
+      main,
+      footer {
+        width: min(1080px, 93%);
+        margin: auto;
+      }
+      header,
+      nav,
+      .tools,
+      .row,
+      .brand,
+      .modes,
+      .right,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      nav,
+      .row,
+      .tools,
+      footer {
+        justify-content: space-between;
+      }
+      header {
+        height: 94px;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font:
+          600 19px Georgia,
+          serif;
+        letter-spacing: 4px;
+        gap: 14px;
+      }
+      .logo {
+        width: 33px;
+        height: 33px;
+      }
+      .tag,
+      .label,
+      .small,
+      dt,
+      dd,
+      .model,
+      .status {
+        font: 12px/1.55 var(--mono);
+      }
+      .tag,
+      .label,
+      dt,
+      .model,
+      footer,
+      .small {
+        color: var(--muted);
+      }
+      .label,
+      .tag {
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+      }
+      .tag {
+        background: var(--soft);
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      h1 {
+        font-size: clamp(25px, 3vw, 34px);
+        letter-spacing: -0.03em;
+        font-weight: 540;
+        margin: 28px 0 22px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 302px;
+        gap: 24px;
+      }
+      .app {
+        border: 1px solid var(--line);
+        background: #000;
+        border-radius: 20px;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      nav {
+        border-bottom: 1px solid var(--line);
+        padding: 16px 21px;
+      }
+      nav strong {
+        font-weight: 550;
+        font-size: 15px;
+      }
+      nav span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .feed {
+        padding: 18px 22px;
+        max-height: 380px;
+        overflow: auto;
+        scrollbar-width: thin;
+        flex: 1;
+      }
+      .feed article {
+        padding: 0 0 20px;
+      }
+      .feed article:last-child {
+        padding-bottom: 0;
+      }
+      .question {
+        border-left: 2px solid #838889;
+        padding: 9px 13px;
+        background: #121414;
+        line-height: 1.4;
+        border-radius: 0 6px 6px 0;
+      }
+      .kind {
+        font: 600 11px/1.5 var(--mono);
+        letter-spacing: 1.3px;
+        text-transform: uppercase;
+        color: var(--mint);
+        margin: 14px 0 5px;
+      }
+      .agent .kind,
+      .agentColor {
+        color: var(--amber);
+      }
+      .chatColor {
+        color: var(--mint);
+      }
+      p {
+        margin: 0;
+      }
+      .feed p {
+        font-size: 15px;
+      }
+      article button {
+        margin-top: 11px;
+        font-size: 13px;
+        padding: 5px 10px;
+      }
+      .status {
+        margin-top: 8px;
+        color: var(--muted);
+      }
+      .composer {
+        border: 1px solid #414747;
+        background: var(--bg);
+        border-radius: 16px;
+        margin: 12px;
+        padding: 14px;
+      }
+      .prompt {
+        min-height: 64px;
+        font-size: 16px;
+        padding: 3px;
+      }
+      .modes {
+        gap: 3px;
+        padding: 3px;
+        border-radius: 10px;
+        background: #050606;
+        border: 1px solid var(--line);
+      }
+      .modes button {
+        font-size: 14px;
+        padding: 6px 12px;
+        color: var(--muted);
+        border: 0;
+        border-radius: 7px;
+      }
+      #chat[aria-pressed='true'] {
+        color: var(--mint);
+        background: #152e29;
+      }
+      #agent[aria-pressed='true'] {
+        color: var(--amber);
+        background: #302418;
+      }
+      #send {
+        background: var(--ink);
+        border: 0;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        line-height: 1;
+        font-size: 22px;
+        padding: 0;
+        color: black;
+      }
+      #send:hover {
+        background: white;
+      }
+      #scope {
+        display: block;
+        color: var(--amber);
+        margin: 0 0 10px 3px;
+      }
+      #scope:empty {
+        display: none;
+      }
+      #queue {
+        padding: 0 20px;
+        margin-top: 8px;
+        font-size: 13px;
+      }
+      #queue .row {
+        border-top: 1px solid var(--line);
+        padding: 7px 0;
+      }
+      #queue button {
+        padding: 1px 9px;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        padding: 23px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+      }
+      #hint {
+        font-size: 16px;
+        min-height: 115px;
+        margin-top: 13px;
+      }
+      dl {
+        margin: 12px 0 19px;
+      }
+      dl div {
+        border-top: 1px solid var(--line);
+        padding: 10px 0;
+        display: flex;
+        justify-content: space-between;
+        gap: 5px;
+      }
+      dd {
+        margin: 0;
+        text-align: right;
+      }
+      .controls {
+        margin-top: auto;
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        color: var(--muted);
+        padding: 4px 0;
+      }
+      input {
+        accent-color: var(--amber);
+        width: 16px;
+        height: 16px;
+      }
+      .controls button {
+        font-size: 14px;
+      }
+      #finish,
+      #resume {
+        background: var(--ink);
+        color: #0a0a0a;
+      }
+      footer {
+        display: flex;
+        gap: 15px;
+        flex-wrap: wrap;
+        font-size: 13px;
+        padding: 20px 0 40px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (min-width: 821px) {
+        .app {
+          height: clamp(530px, 70vh, 680px);
+        }
+        .feed {
+          max-height: none;
+          min-height: 0;
+        }
+        .layout {
+          grid-template-columns: minmax(0, 1fr) 316px;
+        }
+      }
+      @media (max-width: 820px) {
+        header {
+          height: 64px;
+        }
+        .layout {
+          grid-template-columns: 1fr;
+          gap: 14px;
+        }
+        h1 {
+          margin: 19px 0;
+        }
+        .feed {
+          max-height: 305px;
+          padding: 14px;
+        }
+        .app {
+          min-height: 390px;
+        }
+        aside {
+          padding: 16px;
+        }
+        #hint {
+          min-height: 0;
+        }
+        dl {
+          margin: 14px 0;
+        }
+        .small {
+          font-size: 11px;
+        }
+        .model {
+          max-width: 98px;
+          text-align: right;
+        }
+        .tools,
+        .right {
+          gap: 6px;
+        }
+      }
+      @media (max-width: 480px) {
+        .brand {
+          font-size: 15px;
+        }
+        .tag {
+          font-size: 10px;
+        }
+        .logo {
+          width: 24px;
+        }
+        nav {
+          padding: 12px 14px;
+        }
+        nav strong {
+          font-size: 14px;
+        }
+        nav span {
+          font-size: 11px;
+        }
+        .prompt {
+          min-height: 50px;
+          font-size: 15px;
+        }
+        .model {
+          font-size: 11px;
+          max-width: 88px;
+        }
+        .composer {
+          margin: 7px;
+          padding: 9px;
+        }
+        .modes button {
+          font-size: 13px;
+          padding: 7px 9px;
+        }
+        #send {
+          height: 36px;
+          width: 36px;
+        }
+        .feed p,
+        .question {
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg class="logo" aria-hidden="true" viewBox="0 0 100 100" fill="currentColor">
+          <path
+            d="M3 14H28V16Q22 19 22 27V58Q28 48 38 39 44 7 79 3 72 35 42 42 36 47 31 55 39 51 51 49 72 30 100 47 78 67 52 54 42 55 35 59 70 59 79 95 49 94 39 65 26 60 22 75V84Q22 90 27 92V95H3V93Q8 90 8 84V26Q8 19 3 16Z"
+          /></svg
+        >KEPOS
+      </div>
+      <span class="tag">Демо · без модели</span>
+    </header>
+    <main>
+      <h1>Одна беседа, два режима</h1>
+      <div class="layout">
+        <section class="app" aria-label="Пример беседы">
+          <nav><strong>Точность секундомера</strong><span>Основная ветка</span></nav>
+          <div id="feed" class="feed" role="log" tabindex="0"></div>
+          <div id="queue"></div>
+          <div class="composer">
+            <div id="prompt" class="prompt"></div>
+            <span class="small" id="scope"></span>
+            <div class="tools">
+              <div class="modes" role="group" aria-label="Режим следующего сообщения">
+                <button id="chat" aria-pressed="true">Чат</button>
+                <button id="agent" aria-pressed="false">Агент</button>
+              </div>
+              <div class="right">
+                <span class="model">Gemma 4 · 26B</span><button id="send" aria-label="Отправить">↑</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <aside aria-label="Сценарий">
+          <span class="label">Попробуйте</span>
+          <p id="hint" aria-live="polite"></p>
+          <dl>
+            <div>
+              <dt>В работе</dt>
+              <dd id="running"></dd>
+            </div>
+            <div>
+              <dt>В очереди</dt>
+              <dd id="waiting"></dd>
+            </div>
+            <div>
+              <dt>Следующий ввод</dt>
+              <dd id="next"></dd>
+            </div>
+            <div>
+              <dt>Файл в демо</dt>
+              <dd id="file"></dd>
+            </div>
+          </dl>
+          <div class="controls">
+            <label id="failLabel" hidden><input type="checkbox" id="fail" />Ошибка при проверке</label>
+            <button id="finish" hidden>Завершить проверку</button>
+            <button id="resume" hidden>Продолжить очередь</button>
+            <button id="reset">Начать заново</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <footer>
+      <span>Сценарий с готовыми репликами. Макет ничего не записывает на диск и не отправляет в сеть.</span
+      ><span>KEPOS / 01</span>
+    </footer>
+    <script>
+      'use strict'
+      const $ = (id) => document.getElementById(id)
+      const labels = { chat: 'Чат', agent: 'Агент' }
+      const first = 'Создай секундомер на Python в timer.py.'
+      const second = 'Почему для этого лучше подходят монотонные часы?'
+      const start = {
+        mode: 'chat',
+        question: 'Откуда берётся погрешность у секундомера?',
+        reply:
+          'Если прибавлять по секунде на каждом обновлении экрана, задержки накапливаются. Надёжнее вычитать время старта из текущего показания часов.',
+      }
+      let mode, turns, active, pending, paused, draft, file
+      function reset() {
+        turns = [start]
+        mode = 'chat'
+        active = pending = null
+        draft = first
+        file = paused = $('fail').checked = false
+        render()
+      }
+      function submit() {
+        if (!draft || paused || pending) return
+        const job = { question: draft, mode }
+        draft = ''
+        if (active) pending = job
+        else execute(job)
+        render()
+      }
+      function execute(job) {
+        if (job.mode === 'agent' && job.question === first) {
+          active = job
+          draft = second
+          return
+        }
+        if (job.question === first) {
+          turns.push({
+            ...job,
+            reply:
+              'Можно сделать секундомер с запуском, паузой и сбросом. Чтобы сохранить программу в папку ветки, передайте этот запрос агенту.',
+            status: 'Только объяснение · файл не создан',
+          })
+          draft = first
+        } else if (job.mode === 'chat') {
+          turns.push({
+            ...job,
+            reply:
+              'Монотонные часы идут вперёд независимо от коррекции системного времени. Разность двух показаний даёт длительность интервала.',
+            status: 'Ответ по истории · без чтения файла',
+          })
+        } else {
+          turns.push({
+            ...job,
+            reply: 'Это вопрос об устройстве часов. Обсудим его в чате?',
+            status: 'Нужно уточнение · действий не было',
+          })
+          draft = second
+        }
+      }
+      function resume() {
+        if (!pending) return
+        paused = false
+        const job = pending
+        pending = null
+        execute(job)
+      }
+      function finish() {
+        if (!active) return
+        const failed = $('fail').checked
+        file = !failed
+        turns.push({
+          ...active,
+          reply: failed
+            ? 'Проверка обнаружила ошибку. Файл не сохранён.'
+            : 'Создан timer.py в папке ветки. Проверка запуска прошла.',
+          status: failed ? 'Ошибка · запись отменена' : 'Запуск в терминале · python3 timer.py',
+        })
+        active = null
+        if (pending && failed) paused = true
+        else if (pending) resume()
+        render()
+      }
+      function hint() {
+        if (paused)
+          return 'Квитанция об ошибке сохранилась. Очередь ждёт решения. Можно снять вопрос или продолжить вручную.'
+        if (active && pending)
+          return 'Смените режим ещё раз. Задания сохраняют свой выбор. Завершите проверку или смоделируйте ошибку.'
+        if (active)
+          return mode === 'agent'
+            ? 'Пока агент проверяет файл, переключитесь на «Чат». Задание продолжит выполняться.'
+            : 'Нажмите «＋», чтобы поставить вопрос в очередь. Его обработает чат после проверки.'
+        if (!draft)
+          return 'У каждого ответа свой режим. Смена режима сохранила историю и не открыла чату доступ к файлу.'
+        if (draft === second) return 'Выберите «Чат» и отправьте вопрос. Он получит текст предыдущего ответа.'
+        if (mode === 'agent')
+          return 'Нажмите стрелку, чтобы поручить агенту создание файла. Сама смена режима ничего не запускает.'
+        return turns.length === 1
+          ? 'Отправьте готовую просьбу в «Чате». Затем сравните результат той же просьбы в режиме «Агент».'
+          : 'Перенесите вопрос в «Агент» и нажмите стрелку. Текст останется прежним.'
+      }
+      function message(turn) {
+        return (
+          '<article class="' +
+          turn.mode +
+          '"><div class="question">' +
+          turn.question +
+          '</div>' +
+          '<div class="kind">' +
+          labels[turn.mode] +
+          '</div><p>' +
+          turn.reply +
+          '</p>' +
+          (turn.status ? '<div class="status">' + turn.status + '</div>' : '') +
+          '</article>'
+        )
+      }
+      function render() {
+        const feed = $('feed')
+        feed.innerHTML =
+          turns.map(message).join('') +
+          (active
+            ? message({
+                ...active,
+                reply: 'Проверяю запуск · timer.py',
+                status: 'Часть 2 из 2 · Контекст ≈18%',
+              })
+            : '')
+        if (
+          !active &&
+          draft &&
+          turns.length > 1 &&
+          draft === turns.at(-1).question &&
+          mode === turns.at(-1).mode
+        ) {
+          const button = document.createElement('button')
+          const destination = draft === first ? 'agent' : 'chat'
+          button.textContent = destination === 'agent' ? 'Перенести в Агент' : 'Обсудить в чате'
+          button.onclick = () => {
+            mode = destination
+            render()
+            $('send').focus()
+          }
+          feed.lastElementChild.append(button)
+        }
+        for (const key of ['agent', 'chat']) $(key).setAttribute('aria-pressed', String(mode === key))
+        $('prompt').textContent = draft || (pending ? 'Вопрос в очереди' : 'Сценарий завершён')
+        $('scope').textContent = mode === 'agent' && draft ? 'Папка ветки · до успешной проверки' : ''
+        $('send').textContent = active ? '＋' : '↑'
+        $('send').title = active ? 'В очередь' : 'Отправить'
+        $('send').setAttribute('aria-label', $('send').title)
+        $('send').disabled = !draft || !!pending || paused
+        $('queue').hidden = !pending
+        if (pending) {
+          $('queue').innerHTML =
+            '<div class="row"><span>' +
+            (paused ? 'Пауза' : 'В очереди') +
+            ' · ' +
+            labels[pending.mode] +
+            ' · ' +
+            pending.question +
+            '</span><button aria-label="Снять вопрос" id="remove">×</button></div>'
+          $('remove').onclick = () => {
+            draft = pending.question
+            pending = null
+            paused = false
+            render()
+          }
+        } else $('queue').replaceChildren()
+        $('hint').textContent = hint()
+        $('running').textContent = active ? labels[active.mode] : '—'
+        $('waiting').textContent = pending ? (paused ? 'Пауза · ' : '1 · ') + labels[pending.mode] : '—'
+        $('next').textContent = labels[mode]
+        $('next').className = mode + 'Color'
+        $('file').textContent = file ? 'timer.py' : active ? 'Черновик' : 'Нет'
+        $('failLabel').hidden = $('finish').hidden = !active
+        $('resume').hidden = !paused
+        feed.scrollTop = feed.scrollHeight
+      }
+      $('agent').onclick = () => {
+        mode = 'agent'
+        render()
+      }
+      $('chat').onclick = () => {
+        mode = 'chat'
+        render()
+      }
+      $('send').onclick = submit
+      $('finish').onclick = finish
+      $('resume').onclick = () => {
+        resume()
+        render()
+      }
+      $('reset').onclick = reset
+      reset()
+    </script>
+  </body>
+</html>

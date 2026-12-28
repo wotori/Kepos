@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.88.1 — 2026-12-28
+
+- Document the [proposed Chat and Agent modes](docs/evolution/kepos-modes.md) and add a standalone offline walkthrough of queued questions, mode changes and failed checks. This documentation release leaves the running application and its permissions unchanged.
+
 ## 0.88.0 — 2026-12-28
 
 - Continue interrupted file drafts in the local Kepos repair strategy. Each attempt can span up to four calls to the selected model. A fresh request gets a compact summary and the last complete lines. Only the assembled draft reaches the launch check and save step.
