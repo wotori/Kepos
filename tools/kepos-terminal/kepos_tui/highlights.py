@@ -2,7 +2,8 @@
 from heapq import heappop, heappush
 import re
 
-from .mathtext import CLOSE, lines as math_lines
+from . import markdown
+from .mathtext import CLOSE
 from .text import size, wrap
 
 # Keep keys and picker order in sync with qwen-runner/kepos/markers.mjs.
@@ -13,14 +14,11 @@ MARKERS = {
 }
 
 
-STRONG = re.compile(r"(?<![\w*\\])\*\*(?!\s)([^*\n]{1,512})(?<!\s)\*\*(?![\w*])")
-
-
 def caption(text):
-    """Unwrap complete emphasis in prose. Leave code and incomplete syntax alone."""
-    if "`" in text or "~~~" in text:
+    """Single-ink, single-line question labels in the navigation tree."""
+    if "\n" in text:
         return text
-    return STRONG.sub(r"\1", text)
+    return "".join(p.text for p in markdown.inline(text, 0, ticks=True))
 
 
 def marker_of(note):
@@ -46,18 +44,30 @@ def _ranges(text, notes):
         yield start, (-priority, -order, start + len(raw) // 2, marker)
 
 
-def _glyphs(text, hidden):
+def _glyphs(text):
     offset = 0
     for char in text:
-        if char.isprintable() and char != " " and offset not in hidden:
+        if char.isprintable() and char != " ":
             yield char, offset
         offset += 2 if ord(char) > 0xffff else 1
 
 
-def _paint(source, rows, anchors):
-    """Linear sweep of glyphs, with a heap for overlapping highlights."""
+def _sweep(anchors):
+    """Resolve overlapping markers in one forward pass over source positions."""
     pending = sorted(anchors, reverse=True)
-    active, result = [], {}
+    active = []
+
+    def at(pos):
+        while pending and pending[-1][0] <= pos:
+            heappush(active, pending.pop()[1])
+        while active and active[0][2] <= pos:
+            heappop(active)
+        return active[0] if active else None
+    return at
+
+
+def _paint(source, rows, anchors):
+    at, result = _sweep(anchors), {}
     for y, row in enumerate(rows):
         runs = []
         x, last = 0, None
@@ -69,13 +79,10 @@ def _paint(source, rows, anchors):
             glyph, pos = next(source, (None, None))
             if char != glyph:
                 return None
-            while pending and pending[-1][0] <= pos:
-                heappush(active, pending.pop()[1])
-            while active and active[0][2] <= pos:
-                heappop(active)
+            active = at(pos)
             if not active or left == x:
                 continue
-            _, order, _, marker = active[0]
+            _, order, _, marker = active
             if last == order:
                 left = runs.pop()[0]
             runs.append((left, x, marker))
@@ -104,24 +111,32 @@ def _compact(text):
     return "".join(c for c in text if c.isprintable() and c != " ")
 
 
+def _markers(text, notes):
+    """Resolve annotations before inserting borders, wrapping or reordering table cells."""
+    at, marks = _sweep(_ranges(text, notes)), {}
+    offset = 0
+    for i, char in enumerate(text):
+        active = at(offset)
+        if active:
+            marks[i] = active[3]
+        offset += 2 if ord(char) > 0xffff else 1
+    return marks
+
+
 def message_rows(text, width, formatted, notes=()):
-    """Keep offsets in the original UTF-16 text even when ** delimiters disappear."""
-    body = caption(text) if formatted else text
-    rows = list((math_lines if formatted else wrap)(body, width))
-    hidden, emphasis = set(), []
-    if body != text:
-        prev = offset = 0
-        for i, match in enumerate(STRONG.finditer(text), 1):
-            start = offset + len(text[prev:match.start()].encode("utf-16-le")) // 2
-            offset = start + len(match[0].encode("utf-16-le")) // 2
-            prev = match.end()
-            hidden.update((start, start + 1, offset - 2, offset - 1))
-            # A saved annotation always takes priority over typographic emphasis.
-            emphasis.append((start + 2, (1, i, offset - 2, "strong")))
-    return rows, spans(text, rows, notes, hidden, emphasis)
+    if not formatted:
+        rows = list(wrap(text, width))
+        return rows, spans(text, rows, notes)
+    marks = _markers(text, notes) if notes else {}
+    rows, styles = [], {}
+    for line, runs in markdown.render(text, width, marks):
+        if runs:
+            styles[len(rows)] = runs
+        rows.append(line)
+    return rows, styles
 
 
-def spans(text, rows, notes, hidden=(), emphasis=()):
+def spans(text, rows, notes):
     """Return disjoint (start, end, marker) runs by row, in terminal cells.
 
     Walk source and screen together, ignoring spaces changed by tabs, wrapping
@@ -129,17 +144,15 @@ def spans(text, rows, notes, hidden=(), emphasis=()):
     case only restore exact quotes unique in both source and output.
     """
     notes = list(notes)
-    if not notes and not emphasis:
+    if not notes:
         return {}
     anchors = list(_ranges(text, notes))
-    if not anchors and not emphasis:
-        return {}
-    rows = list(rows)
-    result = _paint(_glyphs(text, hidden), rows, anchors + list(emphasis))
-    if result is not None:
-        return result
     if not anchors:
         return {}
+    rows = list(rows)
+    result = _paint(_glyphs(text), rows, anchors)
+    if result is not None:
+        return result
     # Avoid repeated searches in very long, heavily annotated turns. Source
     # mode still draws every valid anchor using the exact linear pass above.
     if (len(text) + sum(map(len, rows))) * len(anchors) > 4_000_000:

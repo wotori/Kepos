@@ -1,8 +1,8 @@
 """Read-only, cell-wrapped previews from the already loaded Kepos question graph."""
 from itertools import islice
 
-from . import mathtext
-from .highlights import caption, marker_of
+from . import markdown
+from .highlights import marker_of
 from .text import cells, clip, safe
 
 
@@ -23,7 +23,8 @@ def lines(graph, branch_id, turn_id, width, offset=0):
     def excerpt(style, text, prefix="", limit=3):
         # A wide glyph needs at least two cells to advance the line wrapper.
         space = max(2, width - cells(prefix))
-        parts = list(islice(mathtext.lines(caption(text.strip("\r\n")), space), limit + 1))
+        rendered = markdown.render(text.strip("\r\n"), space, {}, mono=True)
+        parts = [line for line, _ in islice(rendered, limit + 1)]
         for index, line in enumerate(parts[:limit]):
             if index == limit - 1 and len(parts) > limit:
                 line = clip(line, space - 1).rstrip() + "…"

@@ -38,7 +38,9 @@ uses a private Node.js 22.13+ child process and the existing SQLite library.
 No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`
 to check access without generating a response.
 
-In navigation mode, press `x` to toggle formula rendering and original LaTeX. The CLI renders common inline expressions in `$…$` or `\(…\)` and centers display math in `$$…$$`, `\[…\]` or fenced `math`, `tex` and `latex` blocks. Fractions and limits stack when space permits. Rendering starts when an expression closes, even during streaming. Unsupported commands keep their source. The original conversation is unchanged.
+The terminal formats headings, emphasis, lists, quotes, links, code and Markdown tables as replies arrive. Press `x` to switch between the rendered message and its source, including in reading mode (`d`). Selection always uses the source.
+
+A closed `plot` fence containing one function of x, such as `exp(-0.1*x) * cos(x)`, produces an inline Unicode Braille chart for −5 ≤ x ≤ 5. The client accepts a small arithmetic grammar and never executes model code. Unsupported expressions remain text. The CLI also renders common inline expressions in `$…$` or `\(…\)` and centers display math in `$$…$$`, `\[…\]` or fenced `math`, `tex` and `latex` blocks. Fractions and limits stack when space permits. Rendering starts when an expression closes, even during streaming. Unsupported commands keep their source. The original conversation is unchanged.
 
 For a lightweight second laptop, connect both devices to Tailscale under the same
 account. On the host run `make kepos-cli-pack`, copy `build/kepos.pyz` to the laptop,

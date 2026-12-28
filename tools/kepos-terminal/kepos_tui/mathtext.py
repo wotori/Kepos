@@ -202,85 +202,107 @@ def parse(source):
         return None
 
 
-# Scan once. In particular, leave unclosed fences and formulas readable during
-# streaming. Only explicit math delimiters opt in, never bare commands or code.
-MARKER = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)|`+|\\[\\$[(]|\$\$|\$", re.M)
+# Keep positions in the original message. Markdown and the plain TeX viewer
+# share delimiter rules, including unfinished fences in streaming replies.
+class Fence(NamedTuple):
+    language: str
+    start: int
+    end: int
+    closed: bool
+
+
+BLOCK = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)|`+|\\[\\$\[]|\$\$", re.M)
+INLINE = re.compile(r"`+|\\[\\$(]|\$\$?")
 CLOSE = {r"\(": r"\)", r"\[": r"\]", "$": "$", "$$": "$$"}
 
 
-def blocks(text):
-    """Yield runs of prose with compact inline math, or standalone boxes."""
-    pos = 0
-    prose = []
+def inline(text, match):
+    """Return end position and replacement, or None for literal delimiters."""
+    mark, start = match.group(), match.end()
+    if mark.startswith("`"):
+        end = text.find(mark, start)
+        if end >= 0:
+            return end + len(mark), None
+    elif mark in ("$", r"\("):
+        if mark == "$" and (start == len(text) or text[start].isspace()):
+            return start, None
+        end = text.find(CLOSE[mark], start, start + MAX_SOURCE + len(CLOSE[mark]))
+        if end >= 0 and "\n" not in text[start:end]:
+            if mark == "$" and (text[end-1].isspace() or text[end+1:end+2].isdigit()):
+                return start, None
+            box = parse(text[start:end])
+            return end + len(CLOSE[mark]), box.linear if box else None
+    return start, None
+
+
+def sections(text):
+    """Yield (start, end, box or fence) for blocks, None for ordinary prose."""
+    pos = first = 0
     while True:
-        match = MARKER.search(text, pos)
+        match = BLOCK.search(text, pos)
         if not match:
             break
-        prose.append(text[pos:match.start()])
-        mark = match.group()
-        start = match.end()
+        mark, pos = match.group(), match.end()
         if match[1]:
             fence = match[1]
-            close = re.compile(r"^ {0,3}" + fence[0] + "{" + str(len(fence)) + r",}[ \t]*$", re.M)
-            endmark = close.search(text, start)
-            if not endmark:
-                pos = match.start()
-                break
-            end, pos = endmark.start(), endmark.end()
-            if match[2].strip().lower() not in ("math", "tex", "latex"):
-                prose.append(text[match.start():pos])
-                continue
+            close = re.compile(r"^ {0,3}" + fence[0] + "{" + str(len(fence)) + r",}[ \t]*\r?$", re.M)
+            endmark = close.search(text, pos)
+            start = min(pos + 1, len(text))
+            end = endmark.start() if endmark else len(text)
+            pos = endmark.end() if endmark else end
+            language = match[2].strip().lower()
+            block = None
+            if endmark and language in ("math", "tex", "latex"):
+                block = parse(text[start:end].strip())
+            if block is None:
+                block = Fence(language, start, end, bool(endmark))
         elif mark in CLOSE:
-            block = mark in (r"\[", "$$")
-            if mark == "$" and (start == len(text) or text[start].isspace()):
-                prose.append(mark)
-                pos = start
+            end = text.find(CLOSE[mark], pos, pos + MAX_SOURCE + len(CLOSE[mark]))
+            if end < 0:
                 continue
-            end = text.find(CLOSE[mark], start, start + MAX_SOURCE + len(CLOSE[mark]))
-            if end < 0 or (not block and "\n" in text[start:end]):
-                prose.append(mark)
-                pos = start
-                continue
-            if mark == "$" and (text[end-1].isspace() or text[end+1:end+2].isdigit()):
-                prose.append(mark)
-                pos = start
-                continue
+            block = parse(text[pos:end].strip())
             pos = end + len(CLOSE[mark])
-            if not block:
-                box = parse(text[start:end])
-                prose.append(box.linear if box else text[match.start():pos])
+            if block is None:
                 continue
         else:
-            pos = start
             if mark.startswith("`"):
-                end = text.find(mark, start)
+                # A stray backtick in prose must not swallow a later fence.
+                stop = text.find("\n", pos)
+                end = text.find(mark, pos, len(text) if stop < 0 else stop)
                 if end >= 0:
                     pos = end + len(mark)
-            prose.append(text[match.start():pos])
             continue
-
-        box = parse(text[start:end].strip())
-        if box is None:
-            prose.append(text[match.start():pos])
-            continue
-        prefix = "".join(prose)
-        if prefix:
-            yield prefix.removesuffix("\n")
-        yield box
-        prose = []
+        if first < match.start():
+            yield first, match.start() - int(text[match.start()-1] == "\n"), None
+        yield match.start(), pos, block
         if text[pos:pos+1] == "\n":
             pos += 1
+        first = pos
+    if first < len(text) or not first:
+        yield first, len(text), None
 
-    tail = "".join(prose) + text[pos:]
-    if tail or not pos:
-        yield tail
+
+def equation(box, width):
+    if cells(box.rows[0]) > width or len(box.rows) > 9:
+        yield from wrap(box.linear, width)
+    else:
+        yield from (row.rstrip() for row in centered(box.rows, width))
 
 
 def lines(text, width):
-    for item in blocks(text):
-        if isinstance(item, str):
-            yield from wrap(item, width)
-        elif cells(item.rows[0]) > width or len(item.rows) > 9:
-            yield from wrap(item.linear, width)
+    for start, end, block in sections(text):
+        if isinstance(block, Box):
+            yield from equation(block, width)
+        elif isinstance(block, Fence):
+            yield from wrap(text[start:end], width)
         else:
-            yield from (row.rstrip() for row in centered(item.rows, width))
+            s = text[start:end]
+            pos, result = 0, []
+            while True:
+                match = INLINE.search(s, pos)
+                if not match:
+                    break
+                result.append(s[pos:match.start()])
+                pos, replacement = inline(s, match)
+                result.append(replacement or s[match.start():pos])
+            yield from wrap("".join(result) + s[pos:], width)

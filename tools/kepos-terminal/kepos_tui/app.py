@@ -24,7 +24,7 @@ ACTIONS = [
     ("c", "Вариант от последнего ответа"), ("g", "Вернуться в исходную ветку"),
     ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
-    ("d", "Режим чтения"), ("x", "Формулы / исходный LaTeX"),
+    ("d", "Режим чтения"), ("x", "Markdown и графики / исходный текст"),
     ("u", "Обновить историю и модели"), ("q", "Выйти"),
 ]
 ENTER = ("\r", "\n", curses.KEY_ENTER)
@@ -49,6 +49,7 @@ class App:
         self.entries, self.expanded = [], set()
         self.running = True
         self.formulas = True
+        self._layout_formatted = None
         self.reading = False
         self.error = False
         self.message = ""
@@ -197,7 +198,7 @@ class App:
                      "Открываю переписку")
 
     def layout(self, width):
-        if self.width != width:
+        if self.width != width or self._layout_formatted != self.formulas:
             # Keep the location within a long answer across resizes and reading mode.
             reflow = self.width and not self.follow and not self.target and self.starts
             if reflow:
@@ -206,6 +207,7 @@ class App:
                 offset = (self.top - self.starts[index]) / max(1, end - self.starts[index])
             self.base_highlights = {}
             self.base, self.starts = display.transcript(self.view, width, self.formulas, self.base_highlights)
+            self._layout_formatted = self.formulas
             self.width = width
             if reflow and index < len(self.starts):
                 end = self.starts[index+1] if index+1 < len(self.starts) else len(self.base)
@@ -302,7 +304,8 @@ class App:
             return "? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос"
         if self.focus == "list":
             return "? Справка  Tab Панели  : Действия  m Модель  u Обновить  q Выход"
-        return "? Справка  Tab Панели  d Чтение  m Модель  : Действия  z Заметки  q Выход"
+        mode = "x Исходник" if self.formulas else "x Оформить"
+        return f"? Справка  Tab Панели  d Чтение  {mode}  m Модель  : Действия  z Заметки  q Выход"
 
     def choose(self, title, rows, done, selected=0, kind=""):
         if not rows:
@@ -507,10 +510,8 @@ class App:
                 self.message = "Обдумать · для совместимых моделей" if self.thinking else "Сразу"
         elif key == "x":
             self.formulas = not self.formulas
-            self.width = 0
-            if not self.follow:
-                self.target = self.selected_id()
-            self.message = "Формулы · x для исходника" if self.formulas else "LaTeX · x для формул"
+            if not self.reading and not self.busy:
+                self.message = "Markdown · x для исходника" if self.formulas else "Исходник · x для оформления"
         elif key == "v":
             self.show_battery()
         elif key == "b":
@@ -623,6 +624,8 @@ class App:
             if key == ESC:
                 self.busy[1].set()
                 self.client.close()
+            elif self.pending and command(key) == "x":
+                self.action("x")
             elif self.pending:
                 self.scroll(key)
             return

@@ -134,7 +134,8 @@ def reading(app, put, h, w):
     put(0, x, fit(app.title(), width - len(counter) - 3), TITLE)
     put(0, x + width - len(counter), counter, MUTE)
     messages(app, put, 2, x, width)
-    hints(put, h - 1, w, "d Интерфейс  b Карта  ↑↓ Читать  Enter Написать  ? Справка")
+    mode = "x Исходник" if app.formulas else "x Оформить"
+    hints(put, h - 1, w, f"d Интерфейс  {mode}  b Карта  ↑↓ Читать  Enter Написать  ? Справка")
 
 
 def messages(app, put, y, x, width):

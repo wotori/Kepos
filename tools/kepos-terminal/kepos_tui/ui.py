@@ -32,6 +32,11 @@ def palette():
     colors["note"] = colors[ACCENT]
     colors["insight"] = colors[GOLD]
     colors["strong"] = colors[TITLE]
+    colors["em"] = getattr(curses, "A_ITALIC", curses.A_UNDERLINE)
+    colors["code"] = colors[GOLD]
+    colors["link"] = curses.A_UNDERLINE
+    colors["rule"] = colors[MUTE]
+    colors["heading"] = colors["bullet"] = colors["curve"] = colors[ACCENT]
     return colors
 
 

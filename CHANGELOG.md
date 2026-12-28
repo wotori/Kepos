@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.102.0 — 2026-12-29
+
+- Kepos CLI formats headings, lists, quotes, emphasis, links, code, tables and TeX in saved and streaming messages. Press `x` to see the source without leaving reading mode. Annotations still refer to the original message.
+- A closed `plot` block with a supported expression draws a Unicode curve for x from −5 to 5 in the terminal. The client evaluates a limited arithmetic grammar locally. Unsupported expressions stay readable as text.
+
 ## 0.101.0 — 2026-12-29
 
 - Web Kepos adds **Сад → Прогулка**, a full-window night landscape of the filtered conversations with optional browser fullscreen. Travel with arrows, the wheel, a swipe or the timeline. The existing 2D and 3D views remain available.
