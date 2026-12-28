@@ -11,6 +11,17 @@ finally:
 
 
 class TerminalHighlightTests(unittest.TestCase):
+    def test_strong_prose_preserves_raw_offsets_and_code(self):
+        source = "💡 **ток** и **ток**"
+        start = len(source[:source.rindex("ток")].encode("utf-16-le")) // 2
+        note = dict(start=start, quote="ток", marker="mint")
+        rows, runs = highlights.message_rows(source, 40, True, [note])
+        self.assertEqual(rows, ["💡 ток и ток"])
+        self.assertEqual(runs, {0: [(3, 6, "strong"), (9, 12, "mint")]})
+        self.assertEqual(highlights.message_rows(source, 40, False)[0], [source])
+        for raw in ("2**3 + 4**5", "**начало", "`**код**`", "~~~\n**код**\n~~~"):
+            self.assertEqual(highlights.caption(raw), raw)
+
     def test_exact_utf16_anchor_not_first_occurrence(self):
         source = "ток 😀界 ток"
         note = {"start": 8, "quote": "ток", "marker": "mint"}

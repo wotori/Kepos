@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.100.0 — 2026-12-29
+
+- Kepos CLI previews a conversation as a miniature branching diagram in the library. It uses only summary data already on the client. Long paths compress to fit the terminal.
+- Press `b` to navigate a question map with collapsible forks anchored to the original questions. Space isolates fork points, `*` visits insights and Tab expands previews of answer excerpts, notes and theses. Enter opens the selected location.
+- Press `d` for a centered reading layout. The refreshed terminal keeps shortcut labels intact on small screens and renders simple Markdown bold in prose while retaining source positions for annotations.
+
 ## 0.99.0 — 2026-12-28
 
 - Kepos CLI adds in-app help with five keyboard guides. Open it with `?` or F1, including F1 while editing a draft. The action menu moved to `:`.

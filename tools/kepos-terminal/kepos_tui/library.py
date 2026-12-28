@@ -1,5 +1,7 @@
 """Pure projections for the library and question tree. IDs always come from Kepos."""
 from collections import Counter, defaultdict
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 
 LENGTHS = {"auto": "Авто", "short": "Кратко", "medium": "Средне", "detailed": "Подробно"}
@@ -57,8 +59,28 @@ def anchor(turn):
     return {"at": turn["id"], "quote": quote, "side": "question", "start": 0}
 
 
-def tree_rows(graph, current):
-    """Expand actual forks at their source question, including empty branches."""
+@dataclass(frozen=True)
+class Node:
+    key: Tuple[str, Optional[str]]
+    parent: Optional[Tuple[str, Optional[str]]]
+    rail: str
+    title: str
+    number: int  # question number on the chat path, or own turn count on a branch
+    children: bool
+    insights: int = 0
+    notes: int = 0
+
+    @property
+    def is_branch(self):
+        return self.key[1] is None
+
+    @property
+    def mark(self):
+        return "★" if self.insights else "✎" if self.notes else ""
+
+
+def tree_nodes(graph, folded=(), forks_only=False):
+    """Derive rails from actual source turns, independent of sidebar folders."""
     by_branch, children = defaultdict(list), defaultdict(list)
     for turn in graph["turns"]:
         by_branch[turn["branch"]].append(turn)
@@ -66,22 +88,43 @@ def tree_rows(graph, current):
         children[branch["at"]].append(branch)
     rows = []
 
-    def walk(branch, title, prefix, edge):
-        marker = "● " if branch == current else "○ "
-        rows.append((prefix + edge + marker + title, (branch, None)))
-        indent = prefix + ("   " if edge == "└─ " else "│  " if edge else "")
-        turns = by_branch[branch]
-        for index, turn in enumerate(turns, 1):
-            last = index == len(turns)
-            line = indent + ("└─ " if last else "├─ ")
-            flags = "★ " if turn.get("insights") else "✎ " if turn.get("notes") else ""
-            rows.append((f"{line}{index:02} {flags}{turn['question']}", (branch, turn["id"])))
-            forks = children[turn["id"]]
-            for i, fork in enumerate(forks):
-                walk(fork["id"], fork["title"], indent + ("   " if last else "│  "),
-                     "└─ " if i == len(forks) - 1 else "├─ ")
+    def edge(last):
+        return "╰─ " if last else "├─ "
 
-    walk("root", graph["title"], "", "")
+    def continuation(last):
+        return "   " if last else "│  "
+
+    def walk(branch, title, parent=None, offset=0, prefix="", last=True):
+        key = branch, None
+        own = by_branch[branch]
+        turns = [(i, t) for i, t in enumerate(own, offset + 1)
+                 if not forks_only or children[t["id"]]]
+        rail = prefix + edge(last) if parent else ""
+        rows.append(Node(key, parent, rail, title, len(own), bool(turns)))
+        if branch in folded:
+            return
+        indent = prefix + continuation(last) if parent else ""
+        for index, (number, turn) in enumerate(turns):
+            end = index == len(turns) - 1
+            ref = branch, turn["id"]
+            forks = children[turn["id"]]
+            rows.append(Node(ref, key, indent + edge(end), turn["question"], number,
+                             bool(forks), turn.get("insights", 0), turn.get("notes", 0)))
+            for i, fork in enumerate(forks):
+                walk(fork["id"], fork["title"], ref, number,
+                     indent + continuation(end), i == len(forks) - 1)
+
+    walk("root", graph["title"])
+    return rows
+
+
+def tree_rows(graph, current):
+    """Plain-text projection for callers without an interactive viewport."""
+    rows = []
+    for node in tree_nodes(graph):
+        marker = "●" if node.key[0] == current else "○"
+        head = marker if node.is_branch else f"{node.number:02} {node.mark}".rstrip()
+        rows.append((node.rail + head + " " + node.title, node.key))
     return rows
 
 

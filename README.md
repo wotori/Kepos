@@ -58,6 +58,16 @@ Use F1 while typing. Press `:` for actions, `Tab` to switch panes, `Enter` to op
 and `f` to fork at the selected question. Use `t` for filters, `e` to edit areas,
 `p` for projects, `a` for a note, `*` for an insight and `u` to refresh.
 Use Right to expand a conversation or branch, Left to collapse or move up, and Enter to open.
+At 78 columns or more, the library draws a miniature tree from the existing conversation
+index. Circles mark questions, filled circles mark forks and diamonds mark empty branches.
+Long paths may be compressed. Press `d` in a chat to toggle centered reading.
+
+Press `b` in either pane to browse the conversation map. Up and Down select a question or
+branch. Left and Right fold, expand or follow the tree. Space isolates fork points,
+`*` finds the next insight and `g` goes back to the starting row. Tab expands the preview
+with an answer excerpt, notes and extracted ideas. Use Left and Right there to browse
+nearby entries. Enter opens the selected location. Press `b` to dismiss the map.
+
 In a chat, choose a turn with `j` or `k`, then press `s` to select text. Tab switches between the
 answer and question. Move with arrows, press Space to mark a start, then move to the last
 character and press Enter. Without a mark, Enter selects one word. Choose a color, comment,

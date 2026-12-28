@@ -6,11 +6,12 @@ import sys
 import threading
 import time
 
-from . import battery, display, mathtext
+from . import battery, display
 from .client import Problem, call
 from .guide import Guide
-from .highlights import MARKERS, marker_of
-from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, sidebar_rows, tree_rows
+from .highlights import MARKERS, marker_of, message_rows
+from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, sidebar_rows
+from .navigation import TreeMap, move
 from .selection import Selection
 
 EMPTY = {"turns": [], "branches": [], "notes": [], "branch": "root"}
@@ -18,12 +19,12 @@ ACTIONS = [
     ("n", "Новая беседа"), ("/", "Найти сообщение или беседу"),
     ("t", "Фильтр по проектам, областям и тегам"), ("e", "Изменить области беседы"),
     ("p", "Назначить или создать проект"), ("r", "Переименовать беседу или ветку"),
-    ("b", "Дерево вопросов"), ("f", "Ответвить от выбранного вопроса"),
+    ("b", "Карта беседы · ветки и вопросы"), ("f", "Ответвить от выбранного вопроса"),
     ("s", "Выделить текст · цвет, комментарий, инсайт, ветка"),
     ("c", "Вариант от последнего ответа"), ("g", "Вернуться в исходную ветку"),
     ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
-    ("x", "Формулы / исходный LaTeX"),
+    ("d", "Режим чтения"), ("x", "Формулы / исходный LaTeX"),
     ("u", "Обновить историю и модели"), ("q", "Выйти"),
 ]
 ENTER = ("\r", "\n", curses.KEY_ENTER)
@@ -35,16 +36,6 @@ def command(key):
     return key.lower().translate(RUSSIAN) if isinstance(key, str) else key
 
 
-def move(key, index, length, page):
-    if key == curses.KEY_HOME:
-        return 0
-    if key == curses.KEY_END:
-        return max(0, length - 1)
-    delta = {curses.KEY_UP: -1, "k": -1, curses.KEY_DOWN: 1, "j": 1,
-             curses.KEY_PPAGE: -page, curses.KEY_NPAGE: page}.get(key, 0)
-    return max(0, min(length - 1, index + delta))
-
-
 class App:
     def __init__(self, client):
         self.client = client
@@ -52,10 +43,13 @@ class App:
         self.events = queue.Queue()
         self.busy = self.menu = self.edit = self.pending = None
         self.guide = self.selection = None
+        self.map = None
+        self.folds = {}
         self.selection_width, self.selection_height = 40, 6
         self.entries, self.expanded = [], set()
         self.running = True
         self.formulas = True
+        self.reading = False
         self.error = False
         self.message = ""
         self.focus = "list"
@@ -69,7 +63,7 @@ class App:
         self.pinned = None
         self.text, self.drafts = "", {}
         self.base, self.starts, self.lines = [], [], []
-        self.highlights = {}
+        self.base_highlights = self.highlights = {}
 
     def work(self, title, action, done):
         """Serialise writes. On interruption the draft survives, never auto-retry."""
@@ -116,6 +110,7 @@ class App:
 
     def update_list(self, data):
         self.chats, self.projects = data["chats"], data["projects"]
+        self.folds = {row["id"]: self.folds[row["id"]] for row in self.chats if row["id"] in self.folds}
         self.apply_filter(self.filter)
         if data.get("projectError"):
             self.message = "Не удалось загрузить список проектов."
@@ -203,16 +198,32 @@ class App:
 
     def layout(self, width):
         if self.width != width:
-            self.highlights = {}
-            self.base, self.starts = display.transcript(self.view, width, self.formulas, self.highlights)
+            # Keep the location within a long answer across resizes and reading mode.
+            reflow = self.width and not self.follow and not self.target and self.starts
+            if reflow:
+                index = max(0, bisect.bisect_right(self.starts, self.top) - 1)
+                end = self.starts[index+1] if index+1 < len(self.starts) else len(self.base)
+                offset = (self.top - self.starts[index]) / max(1, end - self.starts[index])
+            self.base_highlights = {}
+            self.base, self.starts = display.transcript(self.view, width, self.formulas, self.base_highlights)
             self.width = width
+            if reflow and index < len(self.starts):
+                end = self.starts[index+1] if index+1 < len(self.starts) else len(self.base)
+                self.top = self.starts[index] + int(offset * (end - self.starts[index]))
         self.lines = self.base
+        self.highlights = self.base_highlights
         if self.pending:
-            render = mathtext.lines if self.formulas else display.wrap
-            extra = [(display.ACCENT, "ВЫ  /  " + str(len(self.starts) + 1))]
-            extra.extend((display.TITLE, s) for s in render(self.pending["question"], width))
-            extra.append((display.MUTE, "↳ " + self.model_label()))
-            extra.extend((display.BASE, s) for s in render(self.pending["answer"], width))
+            self.highlights = self.base_highlights.copy()
+            extra = []
+            for side, label, style in (
+                ("question", (display.ACCENT, f"ВЫ  /  {len(self.starts)+1:02}"), display.TITLE),
+                ("answer", (display.MUTE, "↳ " + self.model_label()), display.BASE),
+            ):
+                extra.append(label)
+                rows, runs = message_rows(self.pending[side], width, self.formulas)
+                for row, spans in runs.items():
+                    self.highlights[len(self.base) + len(extra) + row] = spans
+                extra.extend((style, s) for s in rows)
             self.lines = self.base + extra
         if self.target:
             index = next((i for i, t in enumerate(self.view["turns"]) if t["id"] == self.target), None)
@@ -248,7 +259,7 @@ class App:
         row = self.row()
         items = [p["name"] for p in self.projects if p["id"] == row.get("project")]
         items.extend("#" + a for a in row.get("directions", {}).get("areas", []))
-        if self.view.get("id"):
+        if self.view["turns"]:
             items.insert(0, f"Вопрос {self.selected()+1}/{len(self.view['turns'])}")
         return "  ·  ".join(items)
 
@@ -279,17 +290,19 @@ class App:
         if self.selection:
             return "Enter Действия  c Цвет  a Комментарий  * Инсайт  f Ветка"
         if self.focus == "list":
-            return "↑↓ Выбор  → Ветки  ← Свернуть  Enter Открыть  n Новая  / Поиск"
+            return "↑↓ Выбор  → Ветки  b Карта  Enter Открыть  n Новая  / Поиск  t Фильтр"
         if any(b.get("variant") and b["id"] == self.view["branch"] for b in self.view["branches"]):
-            return "g К исходной ветке    h Режим    b Дерево    Enter Написать"
-        return "j/k Вопросы  s Выделить  b Ветки  a Заметка  f Форк  Enter Написать"
+            return "g К исходной ветке    h Режим    b Карта    Enter Написать"
+        return "j/k Вопросы  b Карта  s Выделить  a Заметка  f Форк  Enter Написать"
 
     def hint(self):
         if self.edit:
             return "F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить"
         if self.selection:
             return "? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос"
-        return "? Справка  : Действия  Tab Панели  m Модель  z Заметки  u Обновить  q Выход"
+        if self.focus == "list":
+            return "? Справка  Tab Панели  : Действия  m Модель  u Обновить  q Выход"
+        return "? Справка  Tab Панели  d Чтение  m Модель  : Действия  z Заметки  q Выход"
 
     def choose(self, title, rows, done, selected=0, kind=""):
         if not rows:
@@ -460,10 +473,7 @@ class App:
             return
 
         def show(data):
-            rows = tree_rows(data, branch)
-            fallback = next((i for i, (_, key) in enumerate(rows) if key == (branch, None)), 0)
-            selected = next((i for i, (_, key) in enumerate(rows) if key == (branch, at)), fallback)
-            self.choose("Ветки и вопросы · ● выбранная", rows, lambda item: self.open(cid, *item), selected, "tree")
+            self.map = TreeMap(cid, data, branch, at, self.folds.setdefault(cid, set()))
         self.request("/graph", {"id": cid, "withThoughts": True}, show)
 
     def action(self, key):
@@ -507,6 +517,8 @@ class App:
             self.tree()
         elif self.focus == "list" or not self.view.get("id"):
             self.message = "Сначала откройте беседу клавишей Enter."
+        elif key == "d":
+            self.reading = not self.reading
         elif key == "p":
             self.choose("Проект", [("+ Новый проект", None), ("Без проекта", "")] +
                         [(p["name"], p["id"]) for p in self.projects], self.project)
@@ -517,8 +529,8 @@ class App:
                         lambda text: self.edit_chat("/directions", value=directions(self.row(), text)),
                         ", ".join(self.row().get("directions", {}).get("areas", [])), allow_empty=True)
         elif key == "z":
-            self.choose("Заметки и выделения", [(display.note_label(n), n["at"])
-                                   for n in self.view["notes"]], self.jump, kind="notes")
+            rows = [(display.note_label(n), n["at"]) for n in self.view["notes"]]
+            self.choose("Заметки и выделения", rows, self.jump, kind="notes")
         elif key == "g":
             self.parent()
         elif key == "c":
@@ -604,7 +616,7 @@ class App:
             elif self.selection or kind == "notes":
                 topic = 2
             else:
-                topic = 1 if kind == "tree" else 0
+                topic = 1 if self.map else 0
             self.guide = Guide(topic)
             return
         if self.busy:
@@ -619,7 +631,14 @@ class App:
             self.edit_key(key)
             return
         key = command(key)
-        if self.menu:
+        if self.map:
+            if key in ENTER:
+                target = self.map
+                self.map = None
+                self.open(target.chat, *target.node.key)
+            elif not self.map.handle(key):
+                self.map = None
+        elif self.menu:
             _, rows, index, done, kind = self.menu
             if kind == "color" and isinstance(key, str) and key in "123456789":
                 self.menu = None

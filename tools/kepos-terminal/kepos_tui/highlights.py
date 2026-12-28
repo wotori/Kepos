@@ -2,8 +2,8 @@
 from heapq import heappop, heappush
 import re
 
-from .mathtext import CLOSE
-from .text import size
+from .mathtext import CLOSE, lines as math_lines
+from .text import size, wrap
 
 # Keep keys and picker order in sync with qwen-runner/kepos/markers.mjs.
 MARKERS = {
@@ -11,6 +11,16 @@ MARKERS = {
     "green": "Зелёный", "mint": "Мятный", "blue": "Голубой", "indigo": "Синий",
     "violet": "Фиолетовый", "rose": "Розовый",
 }
+
+
+STRONG = re.compile(r"(?<![\w*\\])\*\*(?!\s)([^*\n]{1,512})(?<!\s)\*\*(?![\w*])")
+
+
+def caption(text):
+    """Unwrap complete emphasis in prose. Leave code and incomplete syntax alone."""
+    if "`" in text or "~~~" in text:
+        return text
+    return STRONG.sub(r"\1", text)
 
 
 def marker_of(note):
@@ -36,10 +46,10 @@ def _ranges(text, notes):
         yield start, (-priority, -order, start + len(raw) // 2, marker)
 
 
-def _glyphs(text):
+def _glyphs(text, hidden):
     offset = 0
     for char in text:
-        if char.isprintable() and char != " ":
+        if char.isprintable() and char != " " and offset not in hidden:
             yield char, offset
         offset += 2 if ord(char) > 0xffff else 1
 
@@ -94,7 +104,24 @@ def _compact(text):
     return "".join(c for c in text if c.isprintable() and c != " ")
 
 
-def spans(text, rows, notes):
+def message_rows(text, width, formatted, notes=()):
+    """Keep offsets in the original UTF-16 text even when ** delimiters disappear."""
+    body = caption(text) if formatted else text
+    rows = list((math_lines if formatted else wrap)(body, width))
+    hidden, emphasis = set(), []
+    if body != text:
+        prev = offset = 0
+        for i, match in enumerate(STRONG.finditer(text), 1):
+            start = offset + len(text[prev:match.start()].encode("utf-16-le")) // 2
+            offset = start + len(match[0].encode("utf-16-le")) // 2
+            prev = match.end()
+            hidden.update((start, start + 1, offset - 2, offset - 1))
+            # A saved annotation always takes priority over typographic emphasis.
+            emphasis.append((start + 2, (1, i, offset - 2, "strong")))
+    return rows, spans(text, rows, notes, hidden, emphasis)
+
+
+def spans(text, rows, notes, hidden=(), emphasis=()):
     """Return disjoint (start, end, marker) runs by row, in terminal cells.
 
     Walk source and screen together, ignoring spaces changed by tabs, wrapping
@@ -102,15 +129,17 @@ def spans(text, rows, notes):
     case only restore exact quotes unique in both source and output.
     """
     notes = list(notes)
-    if not notes:
+    if not notes and not emphasis:
         return {}
     anchors = list(_ranges(text, notes))
-    if not anchors:
+    if not anchors and not emphasis:
         return {}
     rows = list(rows)
-    result = _paint(_glyphs(text), rows, anchors)
+    result = _paint(_glyphs(text, hidden), rows, anchors + list(emphasis))
     if result is not None:
         return result
+    if not anchors:
+        return {}
     # Avoid repeated searches in very long, heavily annotated turns. Source
     # mode still draws every valid anchor using the exact linear pass above.
     if (len(text) + sum(map(len, rows))) * len(anchors) > 4_000_000:

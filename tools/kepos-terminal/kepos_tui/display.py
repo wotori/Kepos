@@ -1,41 +1,14 @@
 """Terminal layout. Use the user's background, strip control bytes, fit by cells."""
 from collections import defaultdict
 import curses
-from datetime import datetime
 
-from . import mathtext
+from . import library_view, map_view, mathtext
 from .guide import PAGES
-from .highlights import MARKERS, marker_of, spans
+from .highlights import MARKERS, marker_of, message_rows
 from .library import LENGTHS
+from .library_view import header_row
 from .text import cells, clip, safe, size, wrap
-
-BASE, MUTE, ACCENT, GOLD, TITLE, SELECT, WARN = range(7)
-
-
-def palette():
-    colors = dict(enumerate((0, curses.A_DIM, curses.A_BOLD, curses.A_BOLD, curses.A_BOLD,
-                             curses.A_REVERSE | curses.A_BOLD, curses.A_BOLD)))
-    colors.update({key: curses.A_UNDERLINE for key in MARKERS})
-    if curses.has_colors():
-        try:
-            curses.use_default_colors()
-            for index, color in [(ACCENT, curses.COLOR_CYAN), (GOLD, curses.COLOR_YELLOW),
-                                 (WARN, curses.COLOR_RED)]:
-                curses.init_pair(index, color, -1)
-                colors[index] = curses.color_pair(index) | curses.A_BOLD
-            # The name remains visible on terminals with a reduced palette.
-            shades = [(203, 1), (208, 3), (227, 3), (78, 2), (121, 6), (81, 6),
-                      (69, 4), (141, 5), (211, 5)]
-            for index, (name, pair) in enumerate(zip(list(MARKERS)[1:], shades), 7):
-                if index >= curses.COLOR_PAIRS:
-                    break
-                curses.init_pair(index, pair[0] if curses.COLORS >= 256 else pair[1], -1)
-                colors[name] = curses.color_pair(index) | curses.A_BOLD
-        except curses.error:
-            pass
-    colors["note"] = colors[ACCENT]
-    colors["insight"] = colors[GOLD]
-    return colors
+from .ui import ACCENT, BASE, GOLD, MUTE, SELECT, TITLE, WARN, bar, fit, hints, palette, window
 
 
 def editor_lines(text, cursor, width):
@@ -86,11 +59,10 @@ def transcript(view, width, formulas=True, highlights=None):
     lines, starts = [], []
 
     def message(turn, side, style):
-        body = turn[side]
-        rows = list(render(body, width))
+        marked = [n for n in notes[turn["id"]] if n.get("side") == side]
+        rows, styles = message_rows(turn[side], width, formulas, marked)
         if highlights is not None:
-            marked = [n for n in notes[turn["id"]] if n.get("side") == side]
-            for row, runs in spans(body, rows, marked).items():
+            for row, runs in styles.items():
                 highlights[len(lines) + row] = runs
         lines.extend((style, s) for s in rows)
 
@@ -98,9 +70,10 @@ def transcript(view, width, formulas=True, highlights=None):
         starts.append(len(lines))
         if turn["branch"] != previous:
             previous = turn["branch"]
-            lines.append((GOLD, "⑂  " + branches.get(previous, "Ветка")))
+            lines.append((GOLD, fit("╰─  " + branches.get(previous, "Ветка"), width)))
         mark = " ★" if any(n.get("insight") for n in notes[turn["id"]]) else ""
-        lines.append((ACCENT, f"ВЫ  /  {index:02}{mark}  " + "─" * max(0, width - 10 - len(mark))))
+        label = f"ВЫ  /  {index:02}{mark}  "
+        lines.append((ACCENT, label + "─" * max(0, width - cells(label))))
         message(turn, "question", TITLE)
         energy = turn.get("energy")
         duration = energy.get("seconds") if isinstance(energy, dict) else None
@@ -112,31 +85,12 @@ def transcript(view, width, formulas=True, highlights=None):
         message(turn, "answer", BASE)
         if forks[turn["id"]]:
             names = " · ".join(forks[turn["id"]])
-            lines.append((GOLD, "⑂ b Ветки · " + names))
+            lines.append((GOLD, fit("├─ b Ветки · " + names, width)))
         for note in notes[turn["id"]]:
             style = GOLD if note.get("insight") else marker_of(note)
             lines.extend((style, s) for s in render(note_label(note), width))
         lines.append((BASE, ""))
     return lines, starts
-
-
-def header_row(entry):
-    row = entry["item"]
-    arrow = "▾ " if entry["expanded"] else "▸ " if entry["children"] else "  "
-    star = "★ " if row.get("insights") else ""
-    if entry["depth"]:
-        indent = "  " * min(5, entry["depth"])
-        return indent + (arrow if entry["children"] else "↳ ") + star + row["title"]
-    date = row.get("createdAt", 0)
-    try:
-        stamp = datetime.fromtimestamp(date / 1000).strftime("%d.%m") if date else "     "
-    except (ValueError, OSError, OverflowError):
-        stamp = "     "
-    return f"{arrow}{stamp} {star}{row['label']}"
-
-
-def window(index, height, length):
-    return min(max(0, index - height // 2), max(0, length - height))
 
 
 def help_screen(guide, h, w, put):
@@ -154,20 +108,170 @@ def help_screen(guide, h, w, put):
         "← → Разделы    ↑↓ Прокрутка    PgUp / PgDn    Esc Назад", ACCENT)
 
 
-def selection_screen(app, x, width, put):
+def selection_screen(app, x, width, put, first):
     selection = app.selection
     current = "Ответ" if selection.side == "answer" else "Вопрос"
     other = "вопрос" if selection.side == "answer" else "ответ"
-    put(3, x, f"{current} {app.selected()+1:02} · Tab → {other} · Исходник", GOLD, width)
+    put(first - 2, x, f"{current} {app.selected()+1:02} · Tab → {other} · Исходник", GOLD, width)
     app.selection_width, app.selection_height = width, app.page
     cursor = None
-    for y, (line, start, end, col) in enumerate(selection.viewport(width, app.page), 5):
+    for y, (line, start, end, col) in enumerate(selection.viewport(width, app.page), first):
         put(y, x, line)
         if end > start:
             put(y, x + start, clip(line, end)[len(clip(line, start)):], SELECT)
         if col is not None:
             cursor = y, x + col
     return cursor
+
+
+def reading(app, put, h, w):
+    width = min(w - 6, 82)
+    x = (w - width) // 2
+    app.page = h - 4
+    app.layout(width)
+    total = len(app.view["turns"])
+    counter = f"{app.selected()+1} / {total}" if total else ""
+    put(0, x, fit(app.title(), width - len(counter) - 3), TITLE)
+    put(0, x + width - len(counter), counter, MUTE)
+    messages(app, put, 2, x, width)
+    hints(put, h - 1, w, "d Интерфейс  b Карта  ↑↓ Читать  Enter Написать  ? Справка")
+
+
+def messages(app, put, y, x, width):
+    selected = app.starts[app.selected()] if app.starts else -1
+    for i, (style, line) in enumerate(app.lines[app.top:app.top + app.page]):
+        if selected == app.top + i:
+            put(y + i, x - 1, "›", ACCENT)
+        if style == ACCENT and "─" in line:
+            label, _, rule = line.partition("─")
+            put(y + i, x, label, ACCENT)
+            put(y + i, x + cells(label), "─" + rule, MUTE)
+        else:
+            put(y + i, x, line, style, width)
+        for start, end, marker in app.highlights.get(app.top + i, ()):
+            put(y + i, x + start, clip(line, end)[len(clip(line, start)):], marker, width - start)
+
+
+def conversation(app, put, h, x, width, compact):
+    first_line = 2 if compact else 5
+    if not (compact and app.selection):
+        put(0 if compact else 2, x, fit(app.title(), width), TITLE)
+    bottom = h - 6
+    cursor = None
+    if app.edit:
+        rows, (cy, cx) = editor_lines(app.text, app.cursor, width - 3)
+        visible = min(len(rows), 6, h // 4, bottom - first_line + 1)
+        first = window(cy, visible, len(rows))
+        bottom -= visible - 1
+        for i, line in enumerate(rows[first:first + visible]):
+            put(bottom + 2 + i, x + 2, line, TITLE)
+        put(bottom + 2, x, "›", ACCENT)
+        cursor = bottom + 2 + cy - first, x + 2 + cx
+    app.page = bottom - first_line + 1
+    if app.selection:
+        position = selection_screen(app, x, width, put, first_line)
+        if not app.edit:
+            cursor = position
+    else:
+        app.layout(width)
+        if not compact:
+            put(3, x, fit(app.subtitle(), width), MUTE)
+        messages(app, put, first_line, x, width)
+        if not app.lines:
+            for i, (line, style) in enumerate([
+                ("Начните с вопроса", TITLE), ("Enter  Написать     m  Модель", ACCENT),
+                ("?  Справка    Tab  История    /  Поиск", MUTE)
+            ][:app.page]):
+                put(first_line + i, x, line, style, width)
+    label = app.edit[0] if app.edit else app.model_label() + "  ·  " + LENGTHS[app.length]
+    put(bottom + 1, x, "─" * width, MUTE)
+    put(bottom + 1, x + 2, " " + fit(label, width - 5) + " ", ACCENT if app.edit else MUTE)
+    if not app.edit:
+        if app.selection:
+            marked = app.selection.selecting
+            prompt = "Пробел · сбросить начало" if marked else "Пробел · начало   Enter · слово"
+        elif app.pending:
+            prompt = "↑↓ Читать    End Вернуться к ответу"
+        else:
+            prompt = app.draft() or "Enter  Написать сообщение"
+        put(h - 4, x, "›", ACCENT)
+        put(h - 4, x + 2, fit(prompt, width - 2), TITLE if app.draft() else BASE)
+    return cursor
+
+
+def workspace(app, put, h, w):
+    sidebar = app.focus == "list"
+    if app.reading and not (sidebar or app.menu or app.edit or app.selection or app.busy or app.message):
+        reading(app, put, h, w)
+        return
+    compact = h < 17 and not sidebar and not app.menu
+    split = None
+    if not compact:
+        if not app.menu and w >= (78 if sidebar else 96):
+            split = min(39, max(33, w // 3))
+        battery = app.battery.summary()
+        put(0, 2, "K E P O S", ACCENT)
+        put(0, 13, "╱", MUTE)
+        put(0, 16, fit(app.client.name, w - len(battery) - 20), BASE)
+        put(0, w - len(battery) - 2, battery, GOLD)
+    bar(put, 1, w, split)
+    if app.menu:
+        menu(app.menu, put, h, w)
+        return
+
+    if sidebar or split:
+        library_view.sidebar(app, put, h, split or w)
+    if split:
+        for i in range(2, h - 3):
+            put(i, split, "│", MUTE)
+    x = split + 3 if split else 2
+    width = w - x - 2
+    cursor = None
+    if sidebar:
+        if split and app.entries:
+            library_view.overview(app, put, h, x, width)
+    else:
+        cursor = conversation(app, put, h, x, width, compact)
+
+    bar(put, h - 3, w)
+    if split:
+        put(h - 3, split, "┴", MUTE)
+    if app.busy or app.message:
+        put(h - 2, 2, fit(app.status(), w - 4), WARN if app.error else ACCENT)
+    elif sidebar and w < 50:
+        hints(put, h - 2, w, "↑↓ Выбор  Enter Открыть  b Карта")
+    else:
+        hints(put, h - 2, w, app.status())
+    hints(put, h - 1, w, app.hint())
+    return cursor
+
+
+def menu(state, put, h, w):
+    title, items, selected, _, kind = state
+    mw = min(w - 2, 46 if kind == "color" else 86)
+    mx = (w - mw) // 2
+    count = min(h - 7, len(items))
+    my = max(2, (h - count - 4) // 2)
+    start = window(selected, count, len(items))
+    for y in range(my + 1, my + count + 3):
+        put(y, mx, "│", MUTE)
+        put(y, mx + mw - 1, "│", MUTE)
+    put(my, mx, "╭" + "─" * (mw - 2) + "╮", MUTE)
+    count_label = f"{selected + 1}/{len(items)}"
+    put(my + 1, mx + 2, fit(title, mw - len(count_label) - 6), ACCENT)
+    put(my + 1, mx + mw - 2 - len(count_label), count_label, MUTE)
+    for i, (line, value) in enumerate(items[start:start + count], start):
+        y = my + 2 + i - start
+        prefix = "› " if i == selected else "  "
+        if kind == "color":
+            put(y, mx + 2, prefix + str(i + 1) + " ●", value)
+            put(y, mx + 8, line, SELECT if i == selected else BASE, mw - 10)
+        else:
+            put(y, mx + 2, prefix + fit(line, mw - 6), SELECT if i == selected else BASE)
+    footer = {"notes": "Enter К тексту  → Ответить  Esc Назад",
+              "color": "1–9 или Enter · выбрать  Esc Назад"}.get(kind, "↑↓ Выбор  Enter Открыть  Esc Назад")
+    put(my + count + 2, mx + 2, footer, MUTE, mw - 4)
+    put(my + count + 3, mx, "╰" + "─" * (mw - 2) + "╯", MUTE)
 
 
 def draw(app, screen, colors):
@@ -188,114 +292,13 @@ def draw(app, screen, colors):
         put(0, 0, "Kepos · нужно окно от 40 × 12", WARN)
         screen.refresh()
         return
+    cursor = None
     if app.guide:
         help_screen(app.guide, h, w, put)
-        try:
-            curses.curs_set(0)
-        except curses.error:
-            pass
-        screen.refresh()
-        return
-    sidebar = app.focus == "list"
-    wide = w >= 88
-    show_list = sidebar or wide
-    left = min(38, w // 3) if wide else w
-    x = left + 2 if wide else 2
-    width = w - x - 2
-    battery = app.battery.summary()
-    put(0, 2, "K E P O S", ACCENT)
-    put(0, 14, app.client.name, MUTE, w - len(battery) - 18)
-    put(0, w - len(battery) - 2, battery, GOLD)
-    put(1, 0, "─" * w, MUTE)
-    if show_list and not app.menu:
-        put(2, 2, f"{app.filter_title()}  ·  {len(app.rows)}", ACCENT if sidebar else TITLE, left - 3)
-        count = h - 8
-        start = window(app.index, count, len(app.entries))
-        for i, row in enumerate(app.entries[start:start + count], start):
-            current = row["id"] == app.view.get("id") and row["branch"] == app.view["branch"]
-            style = SELECT if sidebar and i == app.index else ACCENT if current else BASE
-            put(4 + i - start, 1, header_row(row), style, left - 2)
-        if not app.rows:
-            put(4, 2, "Нет бесед", MUTE, left - 3)
-        put(h - 4, 2, "→ Ветки  ← Свернуть  b Дерево", MUTE, left - 3)
-    if wide and not app.menu:
-        for i in range(2, h - 2):
-            put(i, left - 1, "│", MUTE)
-
-    cursor = None
-    if (not sidebar or wide) and not app.menu:
-        put(2, x, app.title(), TITLE, width)
-        editor = app.edit is not None
-        bottom = h - 5
-        if editor:
-            rows, (cy, cx) = editor_lines(app.text, app.cursor, width - 3)
-            visible = min(len(rows), max(1, min(6, h // 4)))
-            first = window(cy, visible, len(rows))
-            bottom -= visible
-            for i, line in enumerate(rows[first:first + visible]):
-                put(bottom + 2 + i, x + 2, line, TITLE)
-            put(bottom + 2, x, "›", ACCENT)
-            cursor = (bottom + 2 + cy - first, x + 2 + cx)
-        app.page = max(1, bottom - 4)
-        if app.selection:
-            position = selection_screen(app, x, width, put)
-            if not editor:
-                cursor = position
-        else:
-            app.layout(width)
-            put(3, x, app.subtitle(), GOLD, width)
-            for i, (style, line) in enumerate(app.lines[app.top:app.top + app.page]):
-                if app.starts and app.starts[app.selected()] == app.top + i:
-                    put(5 + i, x - 1, "›", ACCENT)
-                put(5 + i, x, line, style, width)
-                for start, end, marker in app.highlights.get(app.top + i, ()):
-                    put(5 + i, x + start, clip(line, end)[len(clip(line, start)):], marker)
-        if not app.selection and not app.lines:
-            for i, (line, style) in enumerate([
-                ("Начните с вопроса", TITLE), ("Enter  Написать     m  Модель", ACCENT),
-                ("?  Справка    Tab  История    /  Поиск", MUTE)
-            ]):
-                if i < app.page:
-                    put(5 + i, x, line, style, width)
-        label = app.edit[0] if editor else app.model_label() + "  ·  " + LENGTHS[app.length]
-        put(bottom + 1, x, "─ " + label + " " + "─" * width, ACCENT if editor else MUTE, width)
-        if not editor:
-            if app.selection:
-                marked = app.selection.selecting
-                put(h - 3, x, "Пробел · сбросить начало" if marked else "Пробел · начало   Enter · слово", TITLE, width)
-            elif app.pending:
-                put(h - 3, x, "↑↓ Читать    End Вернуться к ответу", MUTE, width)
-            else:
-                put(h - 3, x, "›  " + (app.draft() or "Enter  Написать сообщение"), TITLE, width)
-
-    if app.menu:
-        title, items, selected, _, kind = app.menu
-        cursor = None
-        mw = min(w - 2, 92)
-        mx = (w - mw) // 2
-        count = min(h - 7, len(items))
-        my = max(2, (h - count - 4) // 2)
-        start = window(selected, count, len(items))
-        for y in range(my + 1, my + count + 3):
-            put(y, mx, "│", MUTE)
-            put(y, mx + mw - 1, "│", MUTE)
-        put(my, mx, "┌" + "─" * (mw - 2) + "┐", MUTE)
-        put(my + 1, mx + 2, f"{title}   {selected + 1}/{len(items)}", ACCENT, mw - 4)
-        for i, (line, value) in enumerate(items[start:start + count], start):
-            y = my + 2 + i - start
-            prefix = "› " if i == selected else "  "
-            if kind == "color":
-                put(y, mx + 2, prefix + str(i + 1) + " ●", value)
-                put(y, mx + 8, line, SELECT if i == selected else BASE, mw - 10)
-            else:
-                put(y, mx + 2, prefix + line, SELECT if i == selected else BASE, mw - 4)
-        footer = {"notes": "Enter К тексту  → Ответить  Esc Назад",
-                  "color": "1–9 или Enter · выбрать  Esc Назад"}.get(kind, "↑↓ Выбор  Enter Открыть  Esc Назад")
-        put(my + count + 2, mx + 2, footer, MUTE, mw - 4)
-        put(my + count + 3, mx, "└" + "─" * (mw - 2) + "┘", MUTE)
+    elif app.map:
+        map_view.draw(app.map, h, w, put)
     else:
-        put(h - 2, 2, app.status(), WARN if app.error else ACCENT)
-        put(h - 1, 2, app.hint(), MUTE)
+        cursor = workspace(app, put, h, w)
     try:
         curses.curs_set(int(bool(cursor)))
     except curses.error:
