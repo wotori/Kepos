@@ -1,0 +1,184 @@
+"""One request at a time. Never replay mutations after losing a connection."""
+import http.client
+import ipaddress
+import json
+from pathlib import Path
+import re
+import socket
+import subprocess
+import threading
+import zipimport
+
+MAX_BODY = 24 * 1024 * 1024
+ERRORS = {
+    400: "Проверьте данные или обновите историю.",
+    403: "Нет доступа. Проверьте код и адрес Kepos.",
+    409: "Модель занята или ветка изменилась. Обновите историю.",
+    412: "В памяти другая модель. Выберите её или выгрузите на сервере.",
+    413: "Слишком большой запрос.",
+    422: "Контекст заполнен. Сократите запрос или начните новую беседу.",
+    429: "Много попыток. Повторите вход через минуту.",
+}
+
+
+class Problem(Exception):
+    pass
+
+
+def checked(body, status=200):
+    if not isinstance(body, dict):
+        raise Problem("Неизвестный ответ Kepos.")
+    status = body.get("status", status)
+    if body.get("error") or status != 200:
+        raise Problem(ERRORS.get(status) or body.get("error") or "Нет ответа от Kepos.")
+    return body
+
+
+def decode(raw):
+    if len(raw) > MAX_BODY:
+        raise Problem("Слишком большой ответ сервера.")
+    if not raw:
+        raise Problem("Связь прервана. Обновите историю перед повтором.")
+    return json.loads(raw)
+
+
+class Local:
+    name = "локально"
+
+    def __init__(self):
+        self.path = Path(__file__).resolve().parents[2] / "qwen-runner/kepos/terminal.mjs"
+        if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
+            raise Problem("Укажите --server с адресом из make kepos-remote.")
+        self.child = None
+        self.lock = threading.Lock()
+
+    def request(self, route, data, emit, stop):
+        with self.lock:
+            if stop.is_set():
+                raise Problem("Остановлено.")
+            if not self.child or self.child.poll() is not None:
+                self.child = subprocess.Popen(
+                    ["node", str(self.path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            child = self.child
+        child.stdin.write(json.dumps(dict(route=route, data=data)).encode() + b"\n")
+        child.stdin.flush()
+        while True:
+            result = decode(child.stdout.readline(MAX_BODY + 1))
+            if "body" in result:
+                return checked(result["body"])
+            emit(checked(result["event"]))
+
+    def close(self):
+        with self.lock:
+            child, self.child = self.child, None
+        if child:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            child.stdin.close()
+            child.stdout.close()
+
+
+def peer_ip(host, status):
+    """Pin plaintext Serve traffic to the exact device reported by Tailscale."""
+    if status.get("BackendState") == "Running":
+        for peer in (status.get("Peer") or {}).values():
+            if peer.get("DNSName", "").rstrip(".").lower() != host:
+                continue
+            for value in peer.get("TailscaleIPs", []):
+                if ipaddress.ip_address(value) in ipaddress.ip_network("100.64.0.0/10"):
+                    return value
+    raise Problem("Сервер не найден среди устройств Tailscale.")
+
+
+class Remote:
+    def __init__(self, address):
+        match = re.fullmatch(r"(https?)://([a-z0-9-]+\.[a-z0-9-]+\.ts\.net):8787/?", address)
+        if not match:
+            raise Problem("Нужен адрес из make kepos-remote, например https://mac.example.ts.net:8787/")
+        scheme, host = match.groups()
+        self.name = host.split(".")[0]
+        self.origin = address.rstrip("/")
+        self.authority = host + ":8787"
+        self.tls = scheme == "https"
+        self.host = host
+        if not self.tls:
+            try:
+                raw = subprocess.check_output(["tailscale", "status", "--json"], timeout=8,
+                                              stderr=subprocess.DEVNULL)
+                self.host = peer_ip(host, json.loads(raw))
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                raise Problem("Включите Tailscale и проверьте tailscale status.") from exc
+        self.token = None
+        self.lock = threading.Lock()
+        self.active = None
+
+    def pair(self, code):
+        code = code.replace(" ", "").replace("-", "")
+        if not re.fullmatch(r"[0-9]{12}", code):
+            raise Problem("Код входа состоит из 12 цифр.")
+        self.token = self.request("/pair", {"code": code}, None, threading.Event()).get("token")
+        if not self.token:
+            raise Problem("Не удалось войти.")
+
+    def request(self, route, data, emit, stop):
+        kind = http.client.HTTPSConnection if self.tls else http.client.HTTPConnection
+        conn = kind(self.host, 8787, timeout=10)
+        headers = {"Host": self.authority, "Origin": self.origin, "Content-Type": "application/json"}
+        if self.token:
+            headers["X-Session"] = self.token
+        try:
+            conn.connect()
+            with self.lock:
+                if stop.is_set():
+                    raise Problem("Остановлено.")
+                self.active = conn.sock
+                conn.sock.settimeout(315 if route == "/send" else 25)
+            conn.request("POST", route, json.dumps(data, ensure_ascii=False).encode(), headers)
+            with conn.getresponse() as response:
+                if response.status != 200:
+                    raise Problem(ERRORS.get(response.status, f"Ошибка подключения · HTTP {response.status}"))
+                if response.headers.get_content_type() == "application/x-ndjson":
+                    for line in iter(lambda: response.readline(MAX_BODY + 1), b""):
+                        emit(checked(decode(line)))
+                    return {}
+                return checked(decode(response.read(MAX_BODY + 1)))
+        finally:
+            with self.lock:
+                self.active = None
+            conn.close()
+
+    def close(self):
+        with self.lock:
+            if self.active:
+                try:
+                    self.active.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+def call(client, route, data=None, emit=None, stop=None):
+    """Only a persisted turn receipt means success, even after streamed text."""
+    receipt = {}
+
+    def event(item):
+        if item.get("turn") and item.get("id"):
+            receipt.update(item)
+        elif emit and item.get("text"):
+            emit(item["text"])
+
+    try:
+        body = client.request(route, data or {}, event, stop or threading.Event())
+    except (ValueError, OSError, http.client.HTTPException) as exc:
+        raise Problem("Связь с Kepos прервана. Проверьте подключение и обновите историю.") from exc
+    if route != "/send":
+        return body
+    if not receipt:
+        raise Problem("Нет подтверждения записи. Проверьте историю перед повтором.")
+    return receipt

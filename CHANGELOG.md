@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.92.0 — 2026-12-28
+
+- Open the shared Kepos library in a Python terminal with `make kepos-cli`. Browse and search conversations, stream replies, change model and response length, edit areas, assign projects, mark insights and jump through a text tree of questions and forks.
+- Package a standalone client for a second laptop with `make kepos-cli-pack`. The client pairs with the existing personal Tailscale service. The server owns the models and SQLite history. No browser, local inference or new listening port is required on the laptop.
+- Show client battery readings separately from server reply time. Linux can show discharge power and consumption over the current battery interval when sensors are available. The terminal is chat-only and does not launch GGUF files, run agent commands or render 3D scenes.
+
 ## 0.91.2 — 2026-12-28
 
 - Local chat starts in **Сразу**. Choose **Обдумать** next to the length slider to ask a compatible model to reason. Choosing a longer answer alone no longer turns reasoning on. Queued questions retain the selection made when submitted.

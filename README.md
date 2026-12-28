@@ -17,6 +17,39 @@ The default session is **DEMO**. Real commands, data connections, recordings and
 managed agent missions start through explicit actions or launch arguments.
 The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
 
+## Kepos in the terminal
+
+Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI
+uses a private Node.js 22.13+ child process and the existing SQLite library.
+No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`
+to check access without generating a response.
+
+For a lightweight second laptop, connect both devices to Tailscale under the same
+account. On the host run `make kepos-cli-pack`, copy `build/kepos.pyz` to the laptop,
+then run `make kepos-remote` on the host. Keep it running. On the laptop use Python
+3.9+ with curses and replace the example URL below with the **exact** URL printed
+on the host. Enter the 12-digit code at the hidden prompt. The terminal keeps
+session credentials in memory. HTTP mode requires the Tailscale CLI to identify the peer.
+
+```sh
+python3 ~/kepos.pyz --server http://mac.example.ts.net:8787/
+```
+
+With a checkout on the laptop, `make kepos-cli SERVER=http://mac.example.ts.net:8787/`
+also works. Press `?` for actions, `Tab` to switch panes, `Enter` to open or compose,
+`n` for a new conversation, `m` for models, `/` to search, `b` for the text tree
+and `f` to fork at the selected question. Use `t` for filters, `e` to edit areas,
+`p` for projects, `a` for a note, `*` for an insight and `u` to refresh.
+Scroll during generation with Page Up and return to the stream with End.
+Esc cancels generation. Check history before retrying after a disconnect.
+Press `q` to exit and Ctrl+C on the host to stop the personal server.
+
+`v` shows whole-laptop battery readings sampled every 30 seconds. On Linux,
+discharge power and energy over the session depend on available battery sensors.
+The response timer measures server generation separately. Inference and history
+stay on the host. The terminal supports chat and ready models. Use the main UI
+to start a GGUF server, run agent tasks or view a 3D tree.
+
 ## Lenovo X1 and low-memory Linux laptops
 
 [Пошаговая инструкция на русском](README.ru.md#lenovo-x1-и-другие-слабые-ноутбуки-с-linux)

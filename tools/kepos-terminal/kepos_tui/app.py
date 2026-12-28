@@ -1,0 +1,537 @@
+"""Keyboard-owned terminal chat. Only the main thread touches curses or UI state."""
+import bisect
+import curses
+import queue
+import sys
+import threading
+import time
+
+from . import battery, display
+from .client import Problem, call
+from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, tree_rows
+
+EMPTY = {"turns": [], "branches": [], "notes": [], "branch": "root"}
+ACTIONS = [
+    ("n", "Новая беседа"), ("/", "Найти сообщение или беседу"),
+    ("t", "Фильтр по проектам, областям и тегам"), ("e", "Изменить области беседы"),
+    ("p", "Назначить или создать проект"), ("r", "Переименовать беседу или ветку"),
+    ("b", "Дерево вопросов"), ("f", "Ответвить от выбранного вопроса"),
+    ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
+    ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
+    ("u", "Обновить историю и модели"), ("q", "Выйти"),
+]
+ENTER = ("\r", "\n", curses.KEY_ENTER)
+ESC = "\x1b"
+RUSSIAN = str.maketrans("йцукенгшщзфывапролдячсмить", "qwertyuiopasdfghjklzxcvbnm")
+
+
+def command(key):
+    return key.lower().translate(RUSSIAN) if isinstance(key, str) else key
+
+
+def move(key, index, length, page):
+    if key == curses.KEY_HOME:
+        return 0
+    if key == curses.KEY_END:
+        return max(0, length - 1)
+    delta = {curses.KEY_UP: -1, "k": -1, curses.KEY_DOWN: 1, "j": 1,
+             curses.KEY_PPAGE: -page, curses.KEY_NPAGE: page}.get(key, 0)
+    return max(0, min(length - 1, index + delta))
+
+
+class App:
+    def __init__(self, client):
+        self.client = client
+        self.battery = battery.Battery()
+        self.events = queue.Queue()
+        self.busy = self.menu = self.edit = self.pending = None
+        self.running = True
+        self.error = False
+        self.message = ""
+        self.focus = "list"
+        self.view = EMPTY
+        self.chats, self.projects, self.rows = [], [], []
+        self.filter = ("Все", "")
+        self.models, self.model, self.length = [], "", "auto"
+        self.index = self.cursor = self.top = self.width = 0
+        self.page, self.target, self.follow = 10, None, True
+        self.pinned = None
+        self.text, self.drafts = "", {}
+        self.base, self.starts, self.lines = [], [], []
+
+    def work(self, title, action, done):
+        """Serialise writes. On interruption the draft survives, never auto-retry."""
+        assert not self.busy
+        stop = threading.Event()
+        self.busy = title, stop, done, time.monotonic()
+        self.message, self.error = "", False
+
+        def request(route, data=None):
+            if stop.is_set():
+                raise Problem("Остановлено.")
+            return call(self.client, route, data, lambda text: self.events.put(("delta", text)), stop)
+
+        def worker():
+            try:
+                self.events.put(("done", action(request)))
+            except Problem as exc:
+                self.events.put(("error", str(exc)))
+            except Exception:
+                self.events.put(("error", "Не удалось выполнить операцию. Обновите историю."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def poll(self):
+        changed = False
+        while not self.events.empty():
+            kind, value = self.events.get_nowait()
+            changed = True
+            if kind == "delta":
+                self.pending["answer"] += value
+                continue
+            _, stop, done, _ = self.busy
+            self.busy = None
+            if kind == "done":
+                done(value)
+            else:
+                self.pending = None
+                self.message = "Остановлено · u Проверить историю" if stop.is_set() else value
+                self.error = not stop.is_set()
+        return changed
+
+    def request(self, route, data, done, title="Обновление"):
+        self.work(title, lambda req: req(route, data), done)
+
+    def update_list(self, data):
+        self.chats, self.projects = data["chats"], data["projects"]
+        self.apply_filter(self.filter)
+        if data.get("projectError"):
+            self.message = "Не удалось загрузить список проектов."
+
+    def apply_filter(self, key):
+        self.filter = key
+        self.rows = [row for row in self.chats if key in filters(row)]
+        self.index = next((i for i, row in enumerate(self.rows) if row["id"] == self.view.get("id")), 0)
+
+    def refresh(self):
+        def received(result):
+            sessions, catalog, snapshot = result
+            self.update_list(sessions)
+            self.models = model_choices(catalog, snapshot)
+            if self.model not in [key for key, _, _ in self.models]:
+                self.model = self.models[0][0] if self.models else ""
+            if self.view.get("id") and self.row():
+                self.open(self.view["id"], self.view["branch"], self.selected_id())
+            elif not self.chats:
+                self.set_view(EMPTY)
+            elif not self.row():
+                self.set_view(EMPTY)
+                self.focus = "list"
+
+        def load(req):
+            sessions = req("/sessions")
+            try:
+                return sessions, req("/catalog"), req("/memory")
+            except Problem:
+                # Model discovery is optional for navigating an existing library.
+                return sessions, {"models": []}, {"rows": []}
+
+        self.work("Подключаюсь", load, received)
+
+    def row(self):
+        return next((row for row in self.chats if row["id"] == self.view.get("id")), {})
+
+    def ref(self):
+        return {"id": self.view["id"], "branch": self.view["branch"]} if self.view.get("id") else {}
+
+    def draft_key(self):
+        return self.view.get("id"), self.view["branch"]
+
+    def draft(self):
+        return self.drafts.get(self.draft_key(), "")
+
+    def set_view(self, view, turn=None):
+        self.view, self.focus = view, "chat"
+        self.width, self.target, self.follow = 0, turn, not turn
+        self.pinned = turn
+        self.index = next((i for i, row in enumerate(self.rows) if row["id"] == view.get("id")), 0)
+
+    def open(self, chat, branch="root", turn=None):
+        self.request("/read", {"id": chat, "branch": branch}, lambda view: self.set_view(view, turn),
+                     "Открываю переписку")
+
+    def layout(self, width):
+        if self.width != width:
+            self.base, self.starts = display.transcript(self.view, width)
+            self.width = width
+        self.lines = self.base
+        if self.pending:
+            extra = [(display.ACCENT, "ВЫ  /  " + str(len(self.starts) + 1))]
+            extra.extend((display.TITLE, s) for s in display.wrap(self.pending["question"], width))
+            extra.append((display.MUTE, "↳ " + self.model_label()))
+            extra.extend((display.BASE, s) for s in display.wrap(self.pending["answer"], width))
+            self.lines = self.base + extra
+        if self.target:
+            index = next((i for i, t in enumerate(self.view["turns"]) if t["id"] == self.target), None)
+            if index is not None:
+                self.top = self.starts[index]
+            self.target = None
+        limit = max(0, len(self.lines) - self.page)
+        self.top = limit if self.follow else min(self.top, limit)
+
+    def selected(self):
+        if self.pinned:
+            return next((i for i, t in enumerate(self.view['turns']) if t['id'] == self.pinned), 0)
+        if self.follow:
+            return len(self.view["turns"]) - 1
+        return max(0, bisect.bisect_right(self.starts, self.top) - 1)
+
+    def selected_id(self):
+        if self.view["turns"]:
+            return self.view["turns"][self.selected()]["id"]
+
+    def filter_title(self):
+        kind, value = self.filter
+        if kind == "Проект":
+            return next((p["name"] for p in self.projects if p["id"] == value), "Проект")
+        return value or ("Беседы" if kind == "Все" else kind)
+
+    def title(self):
+        root = self.row().get("label", self.view.get("title") or "Новая беседа")
+        branch = next((b["title"] for b in self.view["branches"] if b["id"] == self.view["branch"]), "")
+        return "⑂  " + branch + "  /  " + root if branch else root
+
+    def subtitle(self):
+        row = self.row()
+        items = [p["name"] for p in self.projects if p["id"] == row.get("project")]
+        items.extend("#" + a for a in row.get("directions", {}).get("areas", []))
+        if self.view.get("id"):
+            items.insert(0, f"Вопрос {self.selected()+1}/{len(self.view['turns'])}")
+        return "  ·  ".join(items)
+
+    def model_label(self):
+        return next((name for key, name, _ in self.models if key == self.model), "Нет модели · u Обновить")
+
+    def status(self):
+        if self.busy:
+            title, _, _, start = self.busy
+            return f"{title}  ·  {time.monotonic()-start:.1f} с    Esc Стоп"
+        if self.message:
+            return self.message
+        if self.edit:
+            if self.edit[1] == self.send:
+                return "Enter Отправить    Ctrl+J Перенос    Esc В черновик"
+            return "Enter Применить    Esc Отмена"
+        if self.focus == "list":
+            return "↑↓ Беседы    Enter Открыть    n Новая    / Поиск"
+        return "Enter Написать    j/k Вопросы    b Дерево    f Ветка    * Инсайт"
+
+    def hint(self):
+        if self.edit:
+            return "←→ Курсор    Home/End    Ctrl+U Очистить"
+        return "Tab Панели   ? Меню   m Модель   v Батарея   t Фильтр   u Обновить   q Выход"
+
+    def choose(self, title, rows, done, selected=0):
+        if not rows:
+            self.message = "Ничего не найдено."
+            return
+        self.menu = [title, rows, selected, done]
+
+    def prompt(self, label, done, default="", allow_empty=False):
+        self.focus, self.edit = "chat", (label, done)
+        self.allow_empty = allow_empty
+        self.text, self.cursor = default, len(default)
+
+    def compose(self):
+        self.prompt(self.model_label() + "  ·  " + LENGTHS[self.length], self.send, self.draft())
+
+    def send(self, question):
+        self.drafts[self.draft_key()] = question
+        if not self.model:
+            self.message = "На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u."
+            return
+        data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
+        self.pending = dict(data, branch=self.view["branch"], answer="")
+        self.follow = True
+
+        def saved(receipt):
+            self.drafts.pop(self.draft_key(), None)
+            turn = {key: self.pending[key] for key in ("question", "answer", "branch", "model")}
+            turn["id"] = receipt["turn"]
+            if receipt.get("energy"):
+                turn["energy"] = receipt["energy"]
+            self.pending = None
+            self.set_view(dict(self.view, id=receipt["id"], turns=self.view["turns"] + [turn]))
+            self.request("/sessions", {}, self.update_list)
+
+        self.request("/send", data, saved, "Модель отвечает")
+
+    def search(self, query):
+        def results(data):
+            rows = [(row["label"], (row["id"], "root", None)) for row in self.chats
+                    if query.casefold() in row["label"].casefold()]
+            rows.extend((hit["snippet"], (hit["id"], hit["branch"], hit["turn"])) for hit in data["hits"])
+            self.choose("Поиск  /  " + query, rows, lambda item: self.open(*item))
+        self.request("/search", {"query": query}, results, "Ищу сообщения")
+
+    def changed(self, view):
+        if view.get("id"):
+            self.set_view(view, self.selected_id())
+        self.request("/sessions", {}, self.update_list)
+
+    def edit_chat(self, route, **fields):
+        self.request(route, dict(self.ref(), **fields), self.changed, "Сохраняю")
+
+    def project(self, value):
+        if value is None:
+            def create(name):
+                self.request("/projects", {"action": "create", "name": name},
+                             lambda data: self.project(data["project"]["id"]))
+            self.prompt("Новый проект", create)
+        else:
+            self.request("/projects", {"action": "move", "chat": self.view["id"], "id": value}, self.changed)
+
+    def annotate(self, text, star):
+        turn = self.view["turns"][self.selected()]
+        self.edit_chat("/note", **anchor(turn), text=text, insight=star, marker="note")
+
+    def fork(self, question):
+        def created(view):
+            self.set_view(view)
+            self.send(question)
+        source = self.view["turns"][self.selected()]
+        if not self.model:
+            self.message = "Сначала выберите модель · m"
+            self.prompt("Первый вопрос ветки", self.fork, question)
+            return
+        self.request("/branch", dict(self.ref(), **anchor(source), question=question), created, "Создаю ветку")
+
+    def show_tree(self, data):
+        rows = tree_rows(data, self.view["branch"])
+        current = (self.view["branch"], self.selected_id())
+        selected = next((i for i, (_, key) in enumerate(rows) if key == current), 0)
+        self.choose("Дерево  /  ● текущая ветка", rows, lambda item: self.open(self.view["id"], *item), selected)
+
+    def action(self, key):
+        if key == "q":
+            self.running = False
+        elif key == "?":
+            self.choose("Действия", [(f"{k}    {label}", k) for k, label in ACTIONS], self.action)
+        elif key == "n":
+            self.set_view(EMPTY)
+            self.compose()
+        elif key == "/":
+            self.prompt("Поиск во всех сообщениях", self.search)
+        elif key == "u":
+            self.refresh()
+        elif key == "t":
+            self.choose("Библиотека", filter_list(self.chats, self.projects), self.show_filter)
+        elif key == "m":
+            rows = [(("● " if ready else "  ") + name, model) for model, name, ready in self.models]
+            self.choose("Модель  /  ● в памяти при обновлении", rows, lambda m: setattr(self, "model", m),
+                        next((i for i, (_, key) in enumerate(rows) if key == self.model), 0))
+        elif key == "l":
+            self.choose("Длина ответа", [(label, key) for key, label in LENGTHS.items()],
+                        lambda mode: setattr(self, "length", mode), list(LENGTHS).index(self.length))
+        elif key == "v":
+            self.show_battery()
+        elif self.focus == "list" or not self.view.get("id"):
+            self.message = "Сначала откройте беседу клавишей Enter."
+        elif key == "b":
+            self.request("/graph", dict(self.ref(), withThoughts=True), self.show_tree)
+        elif key == "p":
+            self.choose("Проект", [("+ Новый проект", None), ("Без проекта", "")] +
+                        [(p["name"], p["id"]) for p in self.projects], self.project)
+        elif key == "r":
+            self.prompt("Новое название", lambda title: self.edit_chat("/rename", title=title))
+        elif key == "e":
+            self.prompt("Области через запятую  /  пусто = авто",
+                        lambda text: self.edit_chat("/directions", value=directions(self.row(), text)),
+                        ", ".join(self.row().get("directions", {}).get("areas", [])), allow_empty=True)
+        elif key == "z":
+            self.choose("Заметки", [(("★ " if n.get("insight") else "✎ ") + n["text"], n["at"])
+                                   for n in self.view["notes"]], self.jump)
+        elif key == "f":
+            self.prompt(f"Новая ветка от №{self.selected()+1}  /  первый вопрос", self.fork)
+        elif key in ("a", "*"):
+            label = "★ Инсайт" if key == "*" else "Заметка"
+            self.prompt(f"{label} к вопросу №{self.selected()+1}", lambda text: self.annotate(text, key == "*"))
+
+    def show_battery(self):
+        self.choose("Батарея клиента", [(s, None) for s in self.battery.report()], self.dismiss_battery)
+
+    def dismiss_battery(self, _):
+        self.menu = None
+
+    def jump(self, turn):
+        self.pinned = self.target = turn
+        self.follow = False
+
+    def show_filter(self, key):
+        self.apply_filter(key)
+        self.focus = "list"
+
+    def insert(self, value):
+        if len(self.text) + len(value) > 8000:
+            self.message = "Лимит ввода · 8 000 символов"
+            return
+        self.text = self.text[:self.cursor] + value + self.text[self.cursor:]
+        self.cursor += len(value)
+
+    def edit_key(self, key):
+        _, done = self.edit
+        if key == ESC:
+            if done == self.send:
+                self.drafts[self.draft_key()] = self.text
+            self.edit = None
+        elif key == "\n" and done in (self.send, self.fork):
+            self.insert("\n")
+        elif key in ENTER:
+            if self.text.strip() or self.allow_empty:
+                self.edit = None
+                done(self.text.strip())
+        elif key in (curses.KEY_BACKSPACE, "\x7f", "\b") and self.cursor:
+            self.cursor -= 1
+            self.text = self.text[:self.cursor] + self.text[self.cursor+1:]
+        elif key == curses.KEY_DC:
+            self.text = self.text[:self.cursor] + self.text[self.cursor+1:]
+        elif key in (curses.KEY_HOME, "\x01"):
+            self.cursor = 0
+        elif key in (curses.KEY_END, "\x05"):
+            self.cursor = len(self.text)
+        elif key == curses.KEY_LEFT:
+            self.cursor = max(0, self.cursor - 1)
+        elif key == curses.KEY_RIGHT:
+            self.cursor = min(len(self.text), self.cursor + 1)
+        elif key == "\x15":
+            self.text, self.cursor = "", 0
+        elif isinstance(key, str) and key.isprintable():
+            self.insert(key)
+
+    def handle(self, key):
+        if key == curses.KEY_RESIZE:
+            return
+        if self.busy:
+            if key == ESC:
+                self.busy[1].set()
+                self.client.close()
+            elif self.pending:
+                self.scroll(key)
+            return
+        self.message, self.error = "", False
+        if self.edit:
+            self.edit_key(key)
+            return
+        key = command(key)
+        if self.menu:
+            _, rows, index, done = self.menu
+            if key in ENTER:
+                self.menu = None
+                done(rows[index][1])
+            elif key in (ESC, "q", "?"):
+                self.menu = None
+            else:
+                self.menu[2] = move(key, index, len(rows), self.page)
+        elif key == "\t":
+            self.focus = "list" if self.focus == "chat" else "chat"
+        elif key in ENTER or key == "i":
+            if self.focus == "list" and self.rows and key != "i":
+                self.open(self.rows[self.index]["id"])
+            else:
+                self.compose()
+        elif key == ESC:
+            self.focus = "list"
+        elif key == "?" or any(k == key for k, _ in ACTIONS):
+            self.action(key)
+        elif self.focus == "list":
+            self.index = move(key, self.index, len(self.rows), self.page)
+        elif key in ("j", "k") and self.view["turns"]:
+            idx = move(key, self.selected(), len(self.view["turns"]), self.page)
+            self.jump(self.view["turns"][idx]["id"])
+        else:
+            self.scroll(key)
+
+    def scroll(self, key):
+        self.pinned = None
+        limit = max(0, len(self.lines) - self.page)
+        self.top = move(key, self.top, limit + 1, self.page)
+        self.follow = self.top == limit
+
+
+def paste(screen, app):
+    """Consume bracketed paste as one edit. Never interpret pasted text as commands."""
+    screen.timeout(40)
+    consumed = []
+    try:
+        for expected in "[200~":
+            key = screen.get_wch()
+            consumed.append(key)
+            if key != expected:
+                break
+        else:
+            consumed.clear()
+    except curses.error:
+        if not consumed:
+            return False
+    if consumed:
+        for key in reversed(consumed):
+            if isinstance(key, int):
+                curses.ungetch(key)
+            else:
+                curses.unget_wch(key)
+        return False
+    screen.timeout(1500)
+    buf, tail = [], ""
+    try:
+        while not tail.endswith("\x1b[201~"):
+            key = screen.get_wch()
+            if isinstance(key, str):
+                tail = (tail + key)[-6:]
+                if len(buf) <= 8010:
+                    buf.append(key)
+    except curses.error:
+        app.message = "Вставка прервана."
+        return True
+    if not app.edit:
+        app.message = "Для вставки откройте поле ввода."
+    else:
+        text = "".join(buf)[:-6].replace("\r\n", "\n").replace("\r", "\n")
+        app.insert("".join(c if c.isprintable() or c == "\n" else " " for c in text))
+    return True
+
+
+def run(screen, client):
+    curses.nonl()
+    curses.set_escdelay(40)
+    colors = display.palette()
+    app = App(client)
+    app.refresh()
+    sys.stdout.write("\x1b[?2004h")
+    sys.stdout.flush()
+    try:
+        dirty = True
+        while app.running:
+            now = time.monotonic()
+            if now >= app.battery.due:
+                app.battery.update(now, battery.sample())
+                if app.menu and app.menu[3] == app.dismiss_battery:
+                    app.show_battery()
+                dirty = True
+            if app.poll() or dirty or app.busy:
+                display.draw(app, screen, colors)
+            dirty = False
+            # A quiet session blocks in the terminal until input or the next
+            # battery sample. Streaming redraws are capped at about 8 Hz.
+            screen.timeout(125 if app.busy else max(1, int((app.battery.due - now) * 1000)))
+            try:
+                key = screen.get_wch()
+            except curses.error:
+                continue
+            dirty = True
+            if key != ESC or not paste(screen, app):
+                app.handle(key)
+    finally:
+        if app.busy:
+            app.busy[1].set()
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()

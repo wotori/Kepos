@@ -1,0 +1,61 @@
+// Local terminal transport. One private child per UI, no listening socket,
+// browser credential, file service, agent or background task recovery.
+import {mkdirSync,lstatSync} from 'node:fs'
+import {join} from 'node:path'
+import {createInterface} from 'node:readline'
+import {pathToFileURL} from 'node:url'
+import {history} from '../history.mjs'
+import {available,streamChat} from '../local.mjs'
+import {memoryService} from '../memory.mjs'
+import {dataDirectory} from './desktop.mjs'
+import {failureMessage} from './http.mjs'
+import {ProjectError} from './projects.mjs'
+import {modelRuntime} from './runtime.mjs'
+
+export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService()}={}){
+  mkdirSync(dir,{mode:0o700,recursive:true})
+  if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
+  const chats=history(dir)
+  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false})
+  async function request(route,data,signal,emit){
+    switch(route){
+      case '/sessions':return chats.sessions()
+      case '/catalog':return runtime.catalog()
+      case '/memory':return runtime.snapshot()
+      case '/search':return {hits:chats.search(data.query)}
+      case '/projects':return chats.project(data)
+      case '/graph':return chats.graph(data.id,true)
+      case '/read':case '/branch':case '/note':case '/rename':case '/directions':
+        return chats.edit(route,data)
+      case '/send':{
+        const result=await runtime.foreground(route,data,signal,()=>emit)
+        if(result.streamed)return {}
+        return {status:result.status,error:result.error}
+      }
+      default:return {status:403}
+    }
+  }
+  return {request,close(){runtime.stop();chats.close()}}
+}
+
+async function serve(){
+  process.umask(0o077)
+  const bridge=terminalBridge(join(dataDirectory(),'conversations'))
+  const lines=createInterface({input:process.stdin,crlfDelay:Infinity})
+  const controller=new AbortController()
+  const write=value=>process.stdout.write(JSON.stringify(value)+'\n')
+  lines.once('close',()=>controller.abort())
+  try{
+    for await(const line of lines){
+      try{
+        const {route,data}=JSON.parse(line)
+        const body=await bridge.request(route,data,controller.signal,event=>write({event}))
+        write({body})
+      }catch(error){
+        write({body:{error:error instanceof ProjectError?error.message:failureMessage(error)}})
+      }
+    }
+  }finally{bridge.close()}
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)await serve()

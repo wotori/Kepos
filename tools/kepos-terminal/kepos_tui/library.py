@@ -1,0 +1,85 @@
+"""Pure projections for the library and question tree. IDs always come from Kepos."""
+from collections import Counter, defaultdict
+
+
+LENGTHS = {"auto": "Авто", "short": "Кратко", "medium": "Средне", "detailed": "Подробно"}
+
+
+def model_choices(catalog, snapshot):
+    loaded = {row["id"] for row in snapshot["rows"]}
+    choices = []
+    for model in catalog["models"]:
+        if model.get("load"):  # launch-only GGUF entries belong to the desktop UI
+            continue
+        key = model["id"]
+        ready = ("llama" if key.startswith("llama:") else key) in loaded
+        choices.append((key, model["name"], ready))
+    return sorted(choices, key=lambda row: not row[2])
+
+
+def filters(chat):
+    yield ("Все", "")
+    if chat.get("insights"):
+        yield ("★ Инсайты", "")
+    if chat.get("project"):
+        yield ("Проект", chat["project"])
+    for kind, field in (("Занятие", "goals"), ("Область", "areas")):
+        for name in chat.get("directions", {}).get(field, []):
+            yield kind, name
+    for kind, field in (("Категория", "categories"), ("Тип", "types"), ("Тег", "tags")):
+        for name in chat.get("labels", {}).get(field, []):
+            yield kind, name
+
+
+def filter_list(chats, projects):
+    counts = Counter(key for chat in chats for key in set(filters(chat)))
+    order = ["Все", "★ Инсайты", "Проект", "Занятие", "Область", "Категория", "Тип", "Тег"]
+    names = {p["id"]: p["name"] for p in projects}
+    rows = []
+    for kind, value in sorted(counts, key=lambda key: (order.index(key[0]), key[1].casefold())):
+        label = kind
+        if value:
+            label += "  /  " + (names.get(value, value) if kind == "Проект" else value)
+        rows.append((f"{label}  ·  {counts[kind, value]}", (kind, value)))
+    return rows
+
+
+def directions(chat, value):
+    if not value.strip():
+        return None  # restore automatic classification
+    areas = [part.strip() for part in value.split(",") if part.strip()]
+    return {"areas": areas, "goals": chat.get("directions", {}).get("goals", [])}
+
+
+def anchor(turn):
+    # Server lengths count UTF-16 code units. Don't split a surrogate pair.
+    quote = turn["question"].encode("utf-16-le")[:4000].decode("utf-16-le", "ignore")
+    return {"at": turn["id"], "quote": quote, "side": "question", "start": 0}
+
+
+def tree_rows(graph, current):
+    """Expand actual forks at their source question, including empty branches."""
+    by_branch, children = defaultdict(list), defaultdict(list)
+    for turn in graph["turns"]:
+        by_branch[turn["branch"]].append(turn)
+    for branch in graph["branches"]:
+        children[branch["at"]].append(branch)
+    rows = []
+
+    def walk(branch, title, prefix, edge):
+        marker = "● " if branch == current else "○ "
+        rows.append((prefix + edge + marker + title, (branch, None)))
+        indent = prefix + ("   " if edge == "└─ " else "│  " if edge else "")
+        turns = by_branch[branch]
+        for index, turn in enumerate(turns, 1):
+            last = index == len(turns)
+            line = indent + ("└─ " if last else "├─ ")
+            flags = "★ " if turn.get("insights") else "✎ " if turn.get("notes") else ""
+            rows.append((f"{line}{index:02} {flags}{turn['question']}", (branch, turn["id"])))
+            forks = children[turn["id"]]
+            for i, fork in enumerate(forks):
+                walk(fork["id"], fork["title"], indent + ("   " if last else "│  "),
+                     "└─ " if i == len(forks) - 1 else "├─ ")
+
+    walk("root", graph["title"], "", "")
+    return rows

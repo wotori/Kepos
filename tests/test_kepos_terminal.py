@@ -1,0 +1,192 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+SOURCE = Path(__file__).resolve().parents[1] / "tools/kepos-terminal"
+sys.path.insert(0, str(SOURCE))
+try:
+    from kepos_tui import app, battery, client, display, library
+finally:
+    sys.path.remove(str(SOURCE))
+
+
+class TerminalDataTests(unittest.TestCase):
+    def test_area_filters_preserve_automatic_tags_projects_and_goals(self):
+        chat = {"project": "p", "directions": {"areas": ["Сети"], "goals": ["Проекты"]},
+                "labels": {"tags": ["Modbus", "Modbus"]}, "insights": 1}
+        rows = library.filter_list([chat], [{"id": "p", "name": "Дом"}])
+        self.assertIn(("Проект  /  Дом  ·  1", ("Проект", "p")), rows)
+        self.assertIn(("Тег  /  Modbus  ·  1", ("Тег", "Modbus")), rows)
+        self.assertIn(("★ Инсайты", ""), dict(rows).values())
+        self.assertEqual(library.directions(chat, "Тест, Измерения "),
+                         {"goals": ["Проекты"], "areas": ["Тест", "Измерения"]})
+        self.assertIsNone(library.directions(chat, " "))
+
+    def test_tree_keeps_actual_anchor_and_empty_child(self):
+        graph = {"title": "Дом", "turns": [
+            {"branch": "root", "id": "1", "question": "Один"},
+            {"branch": "root", "id": "2", "question": "Два"},
+            {"branch": "b", "id": "3", "question": "Три", "insights": 1}],
+            "branches": [{"id": "b", "title": "Ветка", "at": "1"},
+                         {"id": "c", "title": "Подветка", "at": "3"}]}
+        rows = library.tree_rows(graph, "b")
+        self.assertEqual([pair for _, pair in rows], [
+            ("root", None), ("root", "1"), ("b", None), ("b", "3"), ("c", None), ("root", "2")])
+        self.assertIn("★", rows[3][0])
+        self.assertIn("●", rows[2][0])
+        self.assertEqual(len(library.anchor({"id": "1", "question": "🐍" * 1500})["quote"]), 1000)
+
+    def test_resident_first_no_launch_only_models(self):
+        choices = library.model_choices({"models": [
+            {"id": "ollama:a", "name": "a"}, {"id": "llama:key:b", "name": "b"},
+            {"id": "gguf:c", "name": "c", "load": "c"}]}, {"rows": [{"id": "llama"}]})
+        self.assertEqual(choices, [("llama:key:b", "b", True), ("ollama:a", "a", False)])
+
+    def test_terminal_width_paste_safety_and_multiline_cursor(self):
+        self.assertNotIn("\x1b", display.safe("\x1b[2J"))
+        text = "Проверка 安全" * 200
+        self.assertTrue(all(display.cells(line) <= 23 for line in display.wrap(text, 23)))
+        self.assertEqual(display.editor_lines("да\n界", 4, 8), (["да", "界"], (1, 2)))
+
+    def test_battery_discharge_is_measured_on_client_and_resets_on_charge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bat = root / "BAT0"
+            bat.mkdir()
+            for field, value in [("status", "Discharging"), ("capacity", "70"),
+                                 ("energy_now", "36000000"), ("power_now", "6000000")]:
+                (bat / field).write_text(value)
+            meter = battery.Battery()
+            meter.update(0, battery.sample(root))
+            (bat / "energy_now").write_text("35950000")
+            meter.update(30, battery.sample(root))
+            self.assertIn("6.0 W", meter.summary())
+            self.assertIn("0.05 Вт·ч", " ".join(meter.report()))
+            (bat / "status").write_text("Charging")
+            meter.update(60, battery.sample(root))
+            self.assertIsNone(meter.start)
+            self.assertNotIn(" W", meter.summary())
+            self.assertFalse(battery.sample(bat))
+
+
+class TransportTests(unittest.TestCase):
+    def test_reject_lookalike_origins_and_non_tailnet_peers(self):
+        for url in ["http://localhost:8787", "https://x.y.ts.net:8787/?token=foo",
+                    "https://x.y.ts.net:8787@foo", "http://x.y.ts.net.example:8787"]:
+            with self.assertRaises(client.Problem):
+                client.Remote(url)
+        status = {"BackendState": "Running", "Peer": {"a": {
+            "DNSName": "home.example.ts.net.", "TailscaleIPs": ["192.0.2.1", "100.72.0.1"]}}}
+        self.assertEqual(client.peer_ip("home.example.ts.net", status), "100.72.0.1")
+        with self.assertRaises(client.Problem):
+            client.peer_ip("elsewhere.example.ts.net", status)
+        status["BackendState"] = "Stopped"
+        with self.assertRaises(client.Problem):
+            client.peer_ip("home.example.ts.net", status)
+
+    @patch("kepos_tui.client.http.client.HTTPSConnection")
+    def test_personal_pair_and_stream_require_final_receipt(self, connection):
+        remote = client.Remote("https://home.example.ts.net:8787/")
+        conn = connection.return_value
+        response = conn.getresponse.return_value.__enter__.return_value
+        response.headers.get_content_type.return_value = "application/json"
+        response.status = 200
+        response.read.return_value = b'{"token":"session"}'
+        remote.pair("0000 0000 0000")
+        _, route, body, headers = conn.request.call_args.args
+        self.assertEqual(route, "/pair")
+        self.assertEqual(headers["Origin"], "https://home.example.ts.net:8787")
+        self.assertNotIn("X-Session", headers)
+        self.assertEqual(json.loads(body)["code"], "000000000000")
+        response.headers.get_content_type.return_value = "application/x-ndjson"
+        response.readline.side_effect = [b'{"text":"ok"}\n', b'{"turn":"t","id":"c"}\n', b'']
+        output = []
+        self.assertEqual(client.call(remote, "/send", {}, output.append)["id"], "c")
+        self.assertEqual(output, ["ok"])
+        self.assertEqual(conn.request.call_args.args[-1]["X-Session"], "session")
+        response.readline.side_effect = [b'{"text":"partial"}\n', b'']
+        with self.assertRaises(client.Problem):
+            client.call(remote, "/send")
+        response.status = 302
+        with self.assertRaises(client.Problem):
+            client.call(remote, "/sessions")
+        self.assertEqual(conn.request.call_count, 4)
+
+    def test_cancel_before_write(self):
+        stopped = threading.Event()
+        stopped.set()
+        with patch("kepos_tui.client.subprocess.Popen") as popen:
+            with self.assertRaises(client.Problem):
+                client.call(client.Local(), "/send", stop=stopped)
+            popen.assert_not_called()
+
+
+class ChatTests(unittest.TestCase):
+    def setUp(self):
+        self.ui = app.App(self)
+        self.ui.model = "ollama:sample"
+        self.calls = []
+        self.complete = True
+
+    def request(self, route, data, emit, stop):
+        self.calls.append((route, data))
+        if route == "/send":
+            emit({"text": "Первая "})
+            emit({"text": "строка"})
+            if self.complete:
+                emit({"id": "chat", "turn": "turn"})
+            return {}
+        if route == "/sessions":
+            return {"chats": [{"id": "chat", "label": "Пример"}], "projects": []}
+        raise AssertionError(route)
+
+    def drain(self):
+        until = time.monotonic() + 2
+        while self.ui.busy and time.monotonic() < until:
+            self.ui.poll()
+            time.sleep(0.001)
+        self.assertFalse(self.ui.busy)
+
+    def test_input_is_not_commands_and_draft_survives_escape(self):
+        self.ui.handle("n")
+        for char in "qвопрос\nдва":
+            self.ui.handle(char)
+        self.ui.handle(app.ESC)
+        self.assertEqual(self.ui.draft(), "qвопрос\nдва")
+        self.assertTrue(self.ui.running)
+        self.ui.handle("\r")
+        self.ui.handle("\r")
+        self.drain()
+        self.assertEqual(self.calls[0], ("/send", {"model": "ollama:sample",
+                         "question": "qвопрос\nдва", "replyLength": "auto"}))
+        self.assertEqual(self.ui.view["turns"][0]["answer"], "Первая строка")
+        self.assertFalse(self.ui.drafts)
+
+    def test_disconnect_keeps_draft_without_repeat_or_false_success(self):
+        self.complete = False
+        self.ui.send("тест")
+        self.drain()
+        self.assertTrue(self.ui.error)
+        self.assertEqual(self.ui.draft(), "тест")
+        self.assertFalse(self.ui.view["turns"])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_short_chat_jump_targets_exact_turn_and_scroll_stays_put(self):
+        turns = [{"id": str(i), "branch": "root", "model": "x", "question": "в", "answer": "о"}
+                 for i in range(3)]
+        self.ui.set_view(dict(app.EMPTY, turns=turns), "1")
+        self.ui.page = 40
+        self.ui.layout(50)
+        self.assertEqual(self.ui.selected_id(), "1")
+        self.ui.handle("k")
+        self.ui.layout(50)
+        self.assertEqual(self.ui.selected_id(), "0")
+        self.ui.page = 5
+        self.ui.pending = {"question": "Новая", "answer": "long " * 200}
+        self.ui.layout(50)
+        self.assertEqual(self.ui.top, 0)
