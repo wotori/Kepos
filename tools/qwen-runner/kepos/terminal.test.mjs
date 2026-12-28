@@ -56,6 +56,68 @@ test('terminal streams text, resumes SQLite threads and shares projects, notes a
   }finally{db.close()}
 })
 
+async function selectedAnswer(t){
+  const answer='RS-485\n💡 RS-485'
+  const {request,events}=setup(t,async(id,messages,signal,emit)=>emit(answer))
+  await request('/send',{question,model})
+  const {id,turn:at}=events.at(-1)
+  // The second occurrence starts at UTF-16 offset 10, not Python index 9.
+  const anchor={at,side:'answer',start:10,quote:'RS-485'}
+  assert.equal(answer.lastIndexOf(anchor.quote),anchor.start)
+  return {request,id,anchor}
+}
+
+test('terminal recolors a selected answer without replacing the comment at the same offset',async t=>{
+  const {request,id,anchor}=await selectedAnswer(t)
+  const source={id,branch:'root',...anchor}
+  const {notes:[thought]}=await request('/note',{...source,marker:'mint',text:anchor.quote,insight:true})
+  const comment='Проверить согласование линии'
+  await request('/note',{...source,marker:'note',text:comment})
+  await request('/note',{...source,note:thought.id,marker:'violet',text:thought.text})
+
+  const {notes,turns}=await request('/read',{id})
+  assert.equal(notes.length,2)
+  for(const {at,side,start,quote} of notes){
+    assert.deepEqual({at,side,start,quote},anchor)
+    assert.equal(turns[0][side].slice(start,start+quote.length),quote)
+  }
+  const updated=notes.find(n=>n.id===thought.id)
+  assert.equal(updated.marker,'violet')
+  assert.equal(updated.insight,true)
+  assert.equal(notes.find(n=>n.marker==='note').text,comment)
+  const [turn]=(await request('/graph',{id,withThoughts:true})).turns
+  assert.equal(turn.notes,2)
+  assert.equal(turn.insights,1)
+  assert.equal(turn.ideas.find(n=>n.noteId===thought.id).marker,'violet')
+})
+
+test('terminal keeps the open folder for an inherited fork but reads from its actual source',async t=>{
+  const {request,id,anchor}=await selectedAnswer(t)
+  const first='Как подключить шину?'
+  const second='Как выбрать кабель?'
+  const {branch}=await request('/branch',{id,...anchor,question:first})
+  await request('/send',{id,branch,question:first,model})
+  const nested=await request('/branch',{id,branch,...anchor,question:second})
+  assert.deepEqual(nested.turns.map(t=>t.id),[anchor.at])
+  const [chat]=(await request('/sessions')).chats
+  const folder=chat.branches.find(b=>b.id===nested.branch)
+  assert.equal(folder.folder,branch)
+  assert.equal(folder.parent,'root')
+  assert.equal(folder.questions,0)
+  assert.equal(folder.forkAt,1)
+
+  await request('/send',{id,branch:nested.branch,question:second,model})
+  const view=await request('/read',{id,branch:nested.branch})
+  assert.deepEqual(view.turns.map(t=>t.question),[question,second])
+  assert.deepEqual((await request('/read',{id,branch})).turns.map(t=>t.question),[question,first])
+  assert.equal(view.branches.find(b=>b.id===nested.branch).folder,branch)
+  const graph=await request('/graph',{id})
+  assert.equal(graph.branches.length,2)
+  for(const {at,side,start,quote} of graph.branches)
+    assert.deepEqual({at,side,start,quote},anchor)
+  assert.equal(graph.turns.find(t=>t.branch===nested.branch).question,second)
+})
+
 test('terminal refuses tools, destructive routes and unconfirmed model switching',async t=>{
   const {request,events}=setup(t,()=>assert.fail('must not run a model'))
   for(const path of ['/delete','/turn','/files','/release','/jobs','/load','/start'])

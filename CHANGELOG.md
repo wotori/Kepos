@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.0 — 2026-12-28
+
+- Kepos CLI adds in-app help with five keyboard guides. Open it with `?` or F1, including F1 while editing a draft. The action menu moved to `:`.
+- Expand nested forks in the conversation list with Right, collapse with Left and press Enter to open. The question tree is now available from either pane with `b`.
+- Press `s` to select original question or answer text with the keyboard. Mark a passage in nine colors, comment, add an insight, or fork from that quote. The notes menu supports replies. These actions share the existing history and permissions.
+
 ## 0.98.0 — 2026-12-28
 
 - Kepos CLI renders common LaTeX in questions, answers and notes. Inline expressions use Unicode. Display equations stack fractions and limits where space permits. Press `x` during navigation to switch between formulas and source.

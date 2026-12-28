@@ -83,3 +83,37 @@ def tree_rows(graph, current):
 
     walk("root", graph["title"], "", "")
     return rows
+
+
+def sidebar_rows(chats, expanded, reveal=None):
+    """Project the library by folder. The question tree uses the actual fork instead."""
+    rows = []
+    for chat in chats:
+        cid = chat["id"]
+        branches = chat.get("branches") or []
+        children = defaultdict(list)
+        parent = {}
+        for branch in branches:
+            bid = branch["id"]
+            parent[bid] = branch.get("folder") or branch["parent"]
+            children[parent[bid]].append(branch)
+        if reveal and cid == reveal[0]:
+            bid = reveal[1]
+            seen = set()
+            while bid in parent and bid not in seen:
+                seen.add(bid)
+                bid = parent[bid]
+                expanded.add((cid, bid))
+
+        def add(branch, depth):
+            bid = branch["id"] if branch else "root"
+            opened = bool(children[bid]) and (cid, bid) in expanded
+            rows.append({"id": cid, "branch": bid, "depth": depth,
+                         "parent": parent.get(bid), "expanded": opened,
+                         "children": len(children[bid]), "item": branch or chat})
+            if opened:
+                for child in children[bid]:
+                    add(child, depth + 1)
+
+        add(None, 0)
+    return rows

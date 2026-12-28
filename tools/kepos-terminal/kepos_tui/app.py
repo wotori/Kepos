@@ -8,7 +8,10 @@ import time
 
 from . import battery, display, mathtext
 from .client import Problem, call
-from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, tree_rows
+from .guide import Guide
+from .highlights import MARKERS, marker_of
+from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, sidebar_rows, tree_rows
+from .selection import Selection
 
 EMPTY = {"turns": [], "branches": [], "notes": [], "branch": "root"}
 ACTIONS = [
@@ -16,6 +19,7 @@ ACTIONS = [
     ("t", "Фильтр по проектам, областям и тегам"), ("e", "Изменить области беседы"),
     ("p", "Назначить или создать проект"), ("r", "Переименовать беседу или ветку"),
     ("b", "Дерево вопросов"), ("f", "Ответвить от выбранного вопроса"),
+    ("s", "Выделить текст · цвет, комментарий, инсайт, ветка"),
     ("c", "Вариант от последнего ответа"), ("g", "Вернуться в исходную ветку"),
     ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
@@ -47,6 +51,9 @@ class App:
         self.battery = battery.Battery()
         self.events = queue.Queue()
         self.busy = self.menu = self.edit = self.pending = None
+        self.guide = self.selection = None
+        self.selection_width, self.selection_height = 40, 6
+        self.entries, self.expanded = [], set()
         self.running = True
         self.formulas = True
         self.error = False
@@ -62,6 +69,7 @@ class App:
         self.pinned = None
         self.text, self.drafts = "", {}
         self.base, self.starts, self.lines = [], [], []
+        self.highlights = {}
 
     def work(self, title, action, done):
         """Serialise writes. On interruption the draft survives, never auto-retry."""
@@ -115,7 +123,32 @@ class App:
     def apply_filter(self, key):
         self.filter = key
         self.rows = [row for row in self.chats if key in filters(row)]
-        self.index = next((i for i, row in enumerate(self.rows) if row["id"] == self.view.get("id")), 0)
+        self.rebuild_sidebar()
+
+    def rebuild_sidebar(self, target=None):
+        current = (self.view.get("id"), self.view["branch"])
+        self.entries = sidebar_rows(self.rows, self.expanded, None if target else current)
+        self.index = next((i for i, row in enumerate(self.entries)
+                           if (row["id"], row["branch"]) == (target or current)), 0)
+
+    def expand(self, right):
+        if not self.entries:
+            return
+        row = self.entries[self.index]
+        ref = (row["id"], row["branch"])
+        if right:
+            if row["expanded"]:
+                self.index += 1
+                return
+            if not row["children"]:
+                self.open(*ref)
+                return
+            self.expanded.add(ref)
+        elif row["expanded"]:
+            self.expanded.discard(ref)
+        elif row["parent"]:
+            ref = row["id"], row["parent"]
+        self.rebuild_sidebar(ref)
 
     def refresh(self):
         def received(result):
@@ -159,9 +192,10 @@ class App:
 
     def set_view(self, view, turn=None):
         self.view, self.focus = view, "chat"
+        self.selection = None
         self.width, self.target, self.follow = 0, turn, not turn
         self.pinned = turn
-        self.index = next((i for i, row in enumerate(self.rows) if row["id"] == view.get("id")), 0)
+        self.rebuild_sidebar()
 
     def open(self, chat, branch="root", turn=None):
         self.request("/read", {"id": chat, "branch": branch}, lambda view: self.set_view(view, turn),
@@ -169,7 +203,8 @@ class App:
 
     def layout(self, width):
         if self.width != width:
-            self.base, self.starts = display.transcript(self.view, width, self.formulas)
+            self.highlights = {}
+            self.base, self.starts = display.transcript(self.view, width, self.formulas, self.highlights)
             self.width = width
         self.lines = self.base
         if self.pending:
@@ -238,23 +273,29 @@ class App:
         if self.edit:
             if self.edit[1] == self.send:
                 return "Enter Отправить    Ctrl+J Перенос    Esc В черновик"
+            if self.edit[1] in (self.fork, self.variant):
+                return "Enter Создать и отправить   Esc Назад"
             return "Enter Применить    Esc Отмена"
+        if self.selection:
+            return "Enter Действия  c Цвет  a Комментарий  * Инсайт  f Ветка"
         if self.focus == "list":
-            return "↑↓ Беседы    Enter Открыть    n Новая    / Поиск"
+            return "↑↓ Выбор  → Ветки  ← Свернуть  Enter Открыть  n Новая  / Поиск"
         if any(b.get("variant") and b["id"] == self.view["branch"] for b in self.view["branches"]):
             return "g К исходной ветке    h Режим    b Дерево    Enter Написать"
-        return "Enter Написать   j/k Вопросы   b Дерево   f Ветка   c Вариант   h Режим"
+        return "j/k Вопросы  s Выделить  b Ветки  a Заметка  f Форк  Enter Написать"
 
     def hint(self):
         if self.edit:
-            return "←→ Курсор    Home/End    Ctrl+U Очистить"
-        return "Tab Панели   ? Меню   m Модель   v Батарея   t Фильтр   u Обновить   q Выход"
+            return "F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить"
+        if self.selection:
+            return "? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос"
+        return "? Справка  : Действия  Tab Панели  m Модель  z Заметки  u Обновить  q Выход"
 
-    def choose(self, title, rows, done, selected=0):
+    def choose(self, title, rows, done, selected=0, kind=""):
         if not rows:
             self.message = "Ничего не найдено."
             return
-        self.menu = [title, rows, selected, done]
+        self.menu = [title, rows, selected, done, kind]
 
     def prompt(self, label, done, default="", allow_empty=False):
         self.focus, self.edit = "chat", (label, done)
@@ -314,20 +355,76 @@ class App:
         else:
             self.request("/projects", {"action": "move", "chat": self.view["id"], "id": value}, self.changed)
 
-    def annotate(self, text, star):
-        turn = self.view["turns"][self.selected()]
-        self.edit_chat("/note", **anchor(turn), text=text, insight=star, marker="note")
+    def comment(self, source, star=False, parent=None):
+        label = "Ответ на заметку" if parent else "★ Инсайт" if star else "Комментарий"
+        def save(text):
+            if len(text.encode("utf-16-le")) > 8000:
+                self.prompt(label, save, text)
+                self.message = "Сократите комментарий до 4 000 символов."
+                return
+            self.edit_chat("/note", **source, text=text, insight=star, marker="note", parent=parent or "")
+        self.prompt(label + " · " + source["quote"][:60], save)
+
+    def reply(self, index):
+        note = self.view["notes"][index]
+        source = {k: note[k] for k in ("at", "side", "start", "quote")}
+        self.comment(source, parent=note["id"])
+
+    def thought(self, source, color=None):
+        # A comment on the same passage is independent of the highlight.
+        prior = next((n for n in self.view["notes"] if not n.get("parent")
+                      and marker_of(n) != "note" and all(n.get(k) == v for k, v in source.items())), None)
+        if not prior:
+            self.edit_chat("/note", **source, marker=color or "yellow",
+                           text=source["quote"], insight=color is None)
+        elif color:
+            self.edit_chat("/note", note=prior["id"], text=prior["text"], marker=color)
+        else:
+            self.edit_chat("/note", note=prior["id"], insight=not prior.get("insight"))
+
+    def passage_action(self, key):
+        try:
+            source = self.selection.anchor()
+        except ValueError as exc:
+            self.message = str(exc)
+            return
+        if key == "c":
+            colors = [(name, code) for code, name in MARKERS.items() if code != "note"]
+            self.choose("Цвет выделения", colors, lambda color: self.thought(source, color), kind="color")
+        elif key == "a":
+            self.comment(source)
+        elif key == "*":
+            self.thought(source)
+        elif key == "f":
+            self.prompt("Первый вопрос ветки · " + source["quote"][:60], self.fork)
+        else:
+            self.choose("«" + source["quote"][:50] + "»", [
+                ("c   Выделить цветом", "c"), ("a   Написать комментарий", "a"),
+                ("*   Поставить или снять ★", "*"), ("f   Ветка от цитаты", "f"),
+            ], self.passage_action, kind="passage")
+
+    def select_key(self, key):
+        if key == ESC:
+            self.selection = None
+        elif key == "\t":
+            self.selection.switch()
+        elif key == " ":
+            self.selection.mark()
+        elif key in ENTER or key in ("c", "a", "*", "f"):
+            self.passage_action(key)
+        else:
+            self.selection.move(key, self.selection_width, self.selection_height)
 
     def fork(self, question):
         def created(view):
             self.set_view(view)
             self.send(question)
-        source = self.view["turns"][self.selected()]
+        source = self.selection.anchor() if self.selection else anchor(self.view["turns"][self.selected()])
         if not self.model:
             self.message = "Сначала выберите модель · m"
             self.prompt("Первый вопрос ветки", self.fork, question)
             return
-        self.request("/branch", dict(self.ref(), **anchor(source), question=question), created, "Создаю ветку")
+        self.request("/branch", dict(self.ref(), **source, question=question), created, "Создаю ветку")
 
     def variant(self, question):
         source = self.view["turns"][-1]
@@ -352,16 +449,27 @@ class App:
         if branch:
             self.open(self.view["id"], branch["parent"])
 
-    def show_tree(self, data):
-        rows = tree_rows(data, self.view["branch"])
-        current = (self.view["branch"], self.selected_id())
-        selected = next((i for i, (_, key) in enumerate(rows) if key == current), 0)
-        self.choose("Дерево  /  ● текущая ветка", rows, lambda item: self.open(self.view["id"], *item), selected)
+    def tree(self):
+        if self.focus == "list" and self.entries:
+            entry = self.entries[self.index]
+            cid, branch, at = entry["id"], entry["branch"], None
+        elif self.view.get("id") and self.focus == "chat":
+            cid, branch, at = self.view["id"], self.view["branch"], self.selected_id()
+        else:
+            self.message = "Выберите беседу."
+            return
+
+        def show(data):
+            rows = tree_rows(data, branch)
+            fallback = next((i for i, (_, key) in enumerate(rows) if key == (branch, None)), 0)
+            selected = next((i for i, (_, key) in enumerate(rows) if key == (branch, at)), fallback)
+            self.choose("Ветки и вопросы · ● выбранная", rows, lambda item: self.open(cid, *item), selected, "tree")
+        self.request("/graph", {"id": cid, "withThoughts": True}, show)
 
     def action(self, key):
         if key == "q":
             self.running = False
-        elif key == "?":
+        elif key == ":":
             self.choose("Действия", [(f"{k}    {label}", k) for k, label in ACTIONS], self.action)
         elif key == "n":
             self.set_view(EMPTY)
@@ -395,10 +503,10 @@ class App:
             self.message = "Формулы · x для исходника" if self.formulas else "LaTeX · x для формул"
         elif key == "v":
             self.show_battery()
+        elif key == "b":
+            self.tree()
         elif self.focus == "list" or not self.view.get("id"):
             self.message = "Сначала откройте беседу клавишей Enter."
-        elif key == "b":
-            self.request("/graph", dict(self.ref(), withThoughts=True), self.show_tree)
         elif key == "p":
             self.choose("Проект", [("+ Новый проект", None), ("Без проекта", "")] +
                         [(p["name"], p["id"]) for p in self.projects], self.project)
@@ -409,8 +517,8 @@ class App:
                         lambda text: self.edit_chat("/directions", value=directions(self.row(), text)),
                         ", ".join(self.row().get("directions", {}).get("areas", [])), allow_empty=True)
         elif key == "z":
-            self.choose("Заметки", [(("★ " if n.get("insight") else "✎ ") + n["text"], n["at"])
-                                   for n in self.view["notes"]], self.jump)
+            self.choose("Заметки и выделения", [(display.note_label(n), n["at"])
+                                   for n in self.view["notes"]], self.jump, kind="notes")
         elif key == "g":
             self.parent()
         elif key == "c":
@@ -421,11 +529,15 @@ class App:
                 self.message = "В этой ветке пока нет своего ответа."
             else:
                 self.prompt("Вариант от последнего ответа · копия в черновик", self.variant, self.draft())
+        elif not self.view["turns"]:
+            self.message = "В этой ветке нет сообщений."
+        elif key == "s":
+            turn = self.view["turns"][self.selected()]
+            self.selection = Selection(turn, "answer" if turn["answer"] else "question")
         elif key == "f":
             self.prompt(f"Новая ветка от №{self.selected()+1}  /  первый вопрос", self.fork)
         elif key in ("a", "*"):
-            label = "★ Инсайт" if key == "*" else "Заметка"
-            self.prompt(f"{label} к вопросу №{self.selected()+1}", lambda text: self.annotate(text, key == "*"))
+            self.comment(anchor(self.view["turns"][self.selected()]), key == "*")
 
     def show_battery(self):
         self.choose("Батарея клиента", [(s, None) for s in self.battery.report()], self.dismiss_battery)
@@ -481,6 +593,20 @@ class App:
     def handle(self, key):
         if key == curses.KEY_RESIZE:
             return
+        if self.guide:
+            if not self.guide.handle(command(key)):
+                self.guide = None
+            return
+        if key == curses.KEY_F1 or (not self.edit and key == "?"):
+            kind = self.menu[4] if self.menu else ""
+            if self.edit:
+                topic = 3
+            elif self.selection or kind == "notes":
+                topic = 2
+            else:
+                topic = 1 if kind == "tree" else 0
+            self.guide = Guide(topic)
+            return
         if self.busy:
             if key == ESC:
                 self.busy[1].set()
@@ -494,27 +620,42 @@ class App:
             return
         key = command(key)
         if self.menu:
-            _, rows, index, done = self.menu
-            if key in ENTER:
+            _, rows, index, done, kind = self.menu
+            if kind == "color" and isinstance(key, str) and key in "123456789":
+                self.menu = None
+                done(rows[int(key) - 1][1])
+            elif kind == "passage" and key in ("c", "a", "*", "f"):
+                self.menu = None
+                done(key)
+            elif kind == "notes" and key == curses.KEY_RIGHT:
+                self.menu = None
+                self.reply(index)
+            elif key in ENTER:
                 self.menu = None
                 done(rows[index][1])
-            elif key in (ESC, "q", "?"):
+            elif key in (ESC, "q"):
                 self.menu = None
             else:
                 self.menu[2] = move(key, index, len(rows), self.page)
+        elif self.selection:
+            self.select_key(key)
         elif key == "\t":
             self.focus = "list" if self.focus == "chat" else "chat"
         elif key in ENTER or key == "i":
-            if self.focus == "list" and self.rows and key != "i":
-                self.open(self.rows[self.index]["id"])
+            if self.focus == "list" and self.entries and key != "i":
+                row = self.entries[self.index]
+                self.open(row["id"], row["branch"])
             else:
                 self.compose()
         elif key == ESC:
             self.focus = "list"
-        elif key == "?" or any(k == key for k, _ in ACTIONS):
+        elif key == ":" or any(k == key for k, _ in ACTIONS):
             self.action(key)
         elif self.focus == "list":
-            self.index = move(key, self.index, len(self.rows), self.page)
+            if key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                self.expand(key == curses.KEY_RIGHT)
+            else:
+                self.index = move(key, self.index, len(self.entries), self.page)
         elif key in ("j", "k") and self.view["turns"]:
             idx = move(key, self.selected(), len(self.view["turns"]), self.page)
             self.jump(self.view["turns"][idx]["id"])
@@ -562,7 +703,7 @@ def paste(screen, app):
     except curses.error:
         app.message = "Вставка прервана."
         return True
-    if not app.edit:
+    if not app.edit or app.guide:
         app.message = "Для вставки откройте поле ввода."
     else:
         text = "".join(buf)[:-6].replace("\r\n", "\n").replace("\r", "\n")

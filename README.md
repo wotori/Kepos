@@ -52,10 +52,16 @@ python3 ~/kepos.pyz --server http://mac.example.ts.net:8787/
 ```
 
 With a checkout on the laptop, `make kepos-cli SERVER=http://mac.example.ts.net:8787/`
-also works. Press `?` for actions, `Tab` to switch panes, `Enter` to open or compose,
+also works. Press `?` or F1 for help, then `2` for branches or `3` for selections.
+Use F1 while typing. Press `:` for actions, `Tab` to switch panes, `Enter` to open or compose,
 `n` for a new conversation, `m` for models, `/` to search, `b` for the text tree
 and `f` to fork at the selected question. Use `t` for filters, `e` to edit areas,
 `p` for projects, `a` for a note, `*` for an insight and `u` to refresh.
+Use Right to expand a conversation or branch, Left to collapse or move up, and Enter to open.
+In a chat, choose a turn with `j` or `k`, then press `s` to select text. Tab switches between the
+answer and question. Move with arrows, press Space to mark a start, then move to the last
+character and press Enter. Without a mark, Enter selects one word. Choose a color, comment,
+insight or fork. In the notes list (`z`), press Right to reply to a note.
 Scroll during generation with Page Up and return to the stream with End.
 Esc cancels generation. Check history before retrying after a disconnect.
 Press `q` to exit and Ctrl+C on the host to stop the personal server.
