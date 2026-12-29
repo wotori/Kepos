@@ -16,6 +16,28 @@ test('the quickstart authorizes one replacement without granting a launch', () =
   assert.equal(actionIntent('Как заменить 42 на 43?'), undefined)
 })
 
+test('a function input constraint is distinct from a prohibition on file operations', () => {
+  const create = 'Создай файл demo.py. Реализуй функцию rotate(values, k). '
+  const contract = 'Не изменяй исходный список.'
+  assert.deepEqual(actionIntent(create + contract), {
+    name: 'demo.py',
+    explicit: true,
+    operation: 'create',
+    run: true,
+  })
+  assert.equal(actionIntent(create + 'Не меняй входной массив. Не запускай.')?.run, false)
+  for (const request of [
+    create + 'Не изменяй исходный файл.',
+    create + 'Не изменяй исходный список и файл.',
+    create + contract + ' Ничего не сохраняй.',
+    create + contract + ' Только код.',
+    'Создай demo.py. ' + contract,
+    'Исправь demo.py. Реализуй функцию rotate(values, k). ' + contract,
+    'Создай функцию rotate(values, k). ' + contract,
+  ])
+    assert.equal(actionIntent(request), undefined, request)
+})
+
 const failure = [
   'Last login: Mon Dec 28 09:15:11 on ttys000',
   '➜  ~ python3 ~/viewer.py',

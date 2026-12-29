@@ -1,6 +1,6 @@
 // Local owner protocol. Shared by the HTTP boundary and browser, with no
 // model, filesystem or session dependencies. A selection is a request only.
-import { checkDurations, editProfiles, maxRepairs } from './strategy-settings.mjs'
+import { checkDurations, editProfiles, draftProfiles, maxRepairs } from './strategy-settings.mjs'
 
 export const turnProtocol = 1
 
@@ -9,7 +9,7 @@ export const turnProtocol = 1
  *   mode:'chat'
  * } | {
  *   mode:'agent', strategy:'once'|'repair', maxRepairs:number, checkSeconds:number,
- *   editProfile?:'classic-v1'|'precise-v1', target?:{name:string, version:string}
+ *   editProfile?:'classic-v1'|'precise-v1', draftProfile?:'classic-v1'|'compact-v1', target?:{name:string, version:string}
  * }} Selection
  * @typedef {{
  *   mode:'chat'|'agent', outcome:'completed'|'needs_input'|'failed',
@@ -46,11 +46,13 @@ export function isExecution(value) {
 
 function validSelection(row) {
   if (row?.mode === 'chat') return only(row, ['mode'])
-  if (!only(row, ['mode', 'strategy', 'maxRepairs', 'checkSeconds', 'editProfile', 'target'])) return false
+  if (!only(row, ['mode', 'strategy', 'maxRepairs', 'checkSeconds', 'editProfile', 'draftProfile', 'target']))
+    return false
   const { mode, strategy, maxRepairs: count, checkSeconds, target } = row
   if (
     mode !== 'agent' ||
     (row.editProfile !== undefined && (strategy !== 'repair' || !editProfiles.includes(row.editProfile))) ||
+    (row.draftProfile !== undefined && !draftProfiles.includes(row.draftProfile)) ||
     (strategy !== 'once' && strategy !== 'repair') ||
     !Number.isInteger(count) ||
     count < 1 ||
@@ -69,7 +71,7 @@ function validSelection(row) {
 
 // Reply length and power are also checked by their existing policy validators
 // before entering the model slot. This endpoint never accepts legacy file fields.
-export function validTurn(data) {
+export function validTurn(data, profiles = true) {
   if (
     !only(data, [
       'protocol',
@@ -102,6 +104,7 @@ export function validTurn(data) {
     text(model, 170) &&
     typeof thinking === 'boolean' &&
     (allowMultiple === undefined || typeof allowMultiple === 'boolean') &&
-    validSelection(selection)
+    validSelection(selection) &&
+    (profiles || (selection.editProfile === undefined && selection.draftProfile === undefined))
   )
 }

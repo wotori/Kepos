@@ -108,6 +108,9 @@ test('invalid, unauthorized and ambiguous requests cannot reach generation or fi
     { ...agent, editProfile: 'precise-v1' },
     { ...agent, strategy: 'repair', editProfile: 'other' },
     { ...agent, strategy: 'repair', editProfile: { prompt: 'unsafe' } },
+    { ...agent, draftProfile: 'precise-v1' },
+    { ...agent, draftProfile: { prompt: 'unsafe' } },
+    { ...agent, draftProfile: 'compact-v1' }, // Non-Rust host
     { ...agent, maxRepairs: 0 },
     { ...agent, target: { ...target, version: null } },
     { ...agent, target: { ...target, command: 'ls' } },

@@ -37,6 +37,11 @@ const noDisplay =
   /(?:не (?:показывай(?:те)?|выводи(?:те)?|выводя) (?:мне )?код(?: в чат[еа]?)?|код (?:в чат )?не (?:показывай|выводи)|без вывода кода(?: в чат[еа]?)?|без кода в чате|(?:do not|don't) show (?:the )?code)(?!\p{L})/giu
 const noRun =
   /(?:не запускай(?:те)?|не (?:(?:надо|нужно) )?запускать|без запуска|без выполнения|(?:do not|don't) run|without running)(?!\p{L})/giu
+// Only a standalone function input contract, never a file/path or a list of
+// prohibitions. Use this for the veto check only. The model sees the full task.
+const inputContract =
+  /([.!] )не (?:из)?меняй(?:те)? (?:исходный|входной) (?:список|массив)(?=[.!](?: |$)|$)/giu
+const namedFunction = /(?:^| )функци[юя] [a-z_]\w*\( *[a-z_]\w*(?: *, *[a-z_]\w*)* *\)/iu
 const declined =
   /(?:^|[^\p{L}])(?:не(?! (?:работает|запускается|компилируется))|нет|без (?:записи|создания|сохранения|файла|изменени[яй]|правок)|not|don['’]t|without (?:saving|editing|changing|writing))(?!\p{L})/iu
 const chatOnly =
@@ -225,12 +230,15 @@ function directRequest(question) {
     request = request.replace(inverted, '$2 $1 в ')
   const display = request.replace(noDisplay, '')
   const text = display.replace(noRun, '')
-  if (declined.test(text) || chatOnly.test(text) || examples.test(text)) return
+  if (chatOnly.test(text) || examples.test(text)) return
   const match = actions.find(([, verb, requires]) => verb.test(text) && (!requires || requires.test(prefix)))
   if (!match) return
   const [operation, verb] = match
   const supplied = target(request)
   if (supplied === undefined || guardedPermission(request, verb, supplied)) return
+  const creatingFunction =
+    operation === 'create' && /\.(?:py|m?js)$/i.test(supplied) && namedFunction.test(text)
+  if (declined.test(creatingFunction ? text.replace(inputContract, '$1') : text)) return
   const rest = text
     .replace(verb, '')
     .replace(/^[,\s]+(?:пожалуйста[,\s]+)?/iu, '')

@@ -3,6 +3,7 @@
 //! owns retries and publication. A cut-off answer is never a candidate.
 use crate::edit::FILE_UNITS;
 use crate::handoff::{Checkpoint, checkpoint, complete_lines};
+use crate::prompts;
 use serde::{Deserialize, Serialize};
 
 const MAX_PARTS: u8 = 4;
@@ -44,6 +45,18 @@ pub enum Request {
         strategy: Strategy,
         max_repairs: u8,
     },
+    GenerateGuided {
+        #[serde(deserialize_with = "crate::workflow::label")]
+        purpose: Purpose,
+        #[serde(deserialize_with = "crate::workflow::label")]
+        strategy: Strategy,
+        max_repairs: u8,
+        #[serde(deserialize_with = "crate::workflow::label")]
+        profile: prompts::DraftProfile,
+        #[serde(deserialize_with = "crate::workflow::label")]
+        style: prompts::Style,
+        diagnostic: bool,
+    },
     Submit {
         raw: String,
         truncated: bool,
@@ -66,6 +79,8 @@ pub enum Response {
         attempt: u8,
         part: u8,
         invalid: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        guide: Option<Box<prompts::Draft>>,
         checkpoint: Option<Checkpoint>,
     },
     Verify {
@@ -87,6 +102,7 @@ struct Output {
 }
 
 struct Attempt {
+    writing: Option<prompts::Writing>,
     reductions: u8,
     purpose: Purpose,
     max_repairs: u8,
@@ -110,6 +126,9 @@ impl Attempt {
             attempt: self.attempt,
             part: self.part,
             invalid,
+            guide: self
+                .writing
+                .map(|spec| Box::new(spec.draft(self.attempt, self.part))),
             checkpoint: (!self.prefix.is_empty()).then(|| checkpoint(&self.prefix)),
         })
     }
@@ -237,13 +256,37 @@ impl Generation {
         if let Some(attempt) = &mut self.current {
             return attempt.handle(req);
         }
-        let Request::Generate {
-            purpose,
-            strategy,
-            max_repairs,
-        } = req
-        else {
-            return Err("invalid_start");
+        let (purpose, strategy, max_repairs, writing) = match req {
+            Request::Generate {
+                purpose,
+                strategy,
+                max_repairs,
+            } => (purpose, strategy, max_repairs, None),
+            Request::GenerateGuided {
+                purpose,
+                strategy,
+                max_repairs,
+                profile,
+                style,
+                diagnostic,
+            } => {
+                if (style == prompts::Style::GameProbe && purpose != Purpose::Create)
+                    || (style == prompts::Style::Traceback && purpose != Purpose::Edit)
+                {
+                    return Err("invalid_style");
+                }
+                (
+                    purpose,
+                    strategy,
+                    max_repairs,
+                    Some(prompts::Writing {
+                        profile,
+                        style,
+                        diagnostic,
+                    }),
+                )
+            }
+            _ => return Err("invalid_start"),
         };
         if max_repairs > 5
             || ((strategy == Strategy::Once || purpose == Purpose::Member) && max_repairs > 0)
@@ -251,6 +294,7 @@ impl Generation {
             return Err("invalid_limits");
         }
         let mut attempt = Attempt {
+            writing,
             reductions: 0,
             purpose,
             max_repairs,

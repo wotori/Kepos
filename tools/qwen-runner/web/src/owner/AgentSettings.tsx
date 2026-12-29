@@ -56,6 +56,7 @@ export function AgentPanel({
   const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
   const changed =
     settings.editProfile === 'precise-v1' ||
+    settings.draftProfile === 'compact-v1' ||
     strategy !== defaultAgent.strategy ||
     thinking !== defaultAgent.thinking ||
     retries !== defaultAgent.maxRepairs ||
@@ -111,6 +112,19 @@ export function AgentPanel({
           <option value="once">{tr('Одна попытка')}</option>
         </select>
       </label>
+      {core?.draftProfiles && (
+        <label className="agent-option">
+          {tr('Промпт генерации')}
+          <select
+            aria-label={tr('Промпт генерации')}
+            value={settings.draftProfile ?? 'classic-v1'}
+            onChange={(e) => change({ draftProfile: e.currentTarget.value as AgentSettings['draftProfile'] })}
+          >
+            <option value="classic-v1">{tr('Базовый · v1')}</option>
+            <option value="compact-v1">{tr('Короткий · v1')}</option>
+          </select>
+        </label>
+      )}
       {core?.editProfiles && strategy === 'repair' && (
         <label className="agent-option">
           {tr('Промпт правки')}
@@ -125,6 +139,9 @@ export function AgentPanel({
         </label>
       )}
       <div className="agent-summary" aria-live="polite">
+        {core?.draftProfiles && settings.draftProfile === 'compact-v1' && (
+          <p>{tr('При создании файла инструкция короче, задача в конце запроса. Лимит ответа прежний.')}</p>
+        )}
         {strategy === 'once' ? (
           tr(
             'Агент подготовит файл один раз. Если проверка не пройдёт, он сообщит об ошибке и оставит файл без изменений.',

@@ -50,6 +50,7 @@ export function verifyFeatures(reply, sessions = false) {
     'skills',
     'reader_packs',
     'edit_review',
+    'agent_prompts',
     'batch',
     'compare_screen',
     'recover',

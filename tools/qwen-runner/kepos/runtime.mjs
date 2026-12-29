@@ -323,11 +323,11 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(!review)return {status:403}
       inference=review.modelRequest(data)
       if(!inference)return review.handle(data,disconnected)
-      if(!validTurn(inference)||inference.selection.mode!=='agent')return {status:400}
+      if(!validTurn(inference,rust)||inference.selection.mode!=='agent')return {status:400}
       if(localTurn.has(inference.requestId))return {status:409,error:'Номер запроса уже использован.'}
     }else if(route==='/turn'){
       if(!files)return {status:403}
-      if(!validTurn(data)||(!rust&&data.selection.editProfile!==undefined))return {status:400}
+      if(!validTurn(data,rust))return {status:400}
       if(review?.has(data.requestId))return {status:409,error:'Запрос занят подготовкой файлов.'}
       try{
         budget(data.power)

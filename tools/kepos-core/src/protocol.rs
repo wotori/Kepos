@@ -32,6 +32,9 @@ pub enum Description {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextRequest {
+    RoutePrompt {
+        preview: bool,
+    },
     ReserveTool {
         probe: reservation::Probe,
     },
@@ -79,6 +82,7 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Response {
+    RoutePrompt(crate::prompts::Route),
     Reduction(Reduction),
     Meta(Description),
     Skills(serde_json::Value),
@@ -150,6 +154,7 @@ impl Engine {
                             "skills",
                             "reader_packs",
                             "edit_review",
+                            "agent_prompts",
                             "batch",
                             "compare_screen",
                             "recover",

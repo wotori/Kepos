@@ -32,8 +32,8 @@ const fields = {
   remove: ['requestId'],
 }
 
-function valid(request) {
-  if (!validTurn(request)) return false
+function valid(request, profiles = true) {
+  if (!validTurn(request, profiles)) return false
   try {
     budget(request.power)
     replySettings(request.question, request.replyLength)
@@ -280,7 +280,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
 
   function submit({ request, group, dependsOn }, expected) {
     if (
-      !valid(request) ||
+      !valid(request, rust) ||
       (group !== undefined && (typeof group !== 'string' || !uuid.test(group))) ||
       (dependsOn !== undefined && (typeof dependsOn !== 'string' || !uuid.test(dependsOn)))
     )

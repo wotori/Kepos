@@ -111,8 +111,7 @@ function snapshotRequest(
   question: string,
   preferences: AgentSettings | undefined,
   predecessors: Job[],
-  supportsThinking = false,
-  supportsEditProfiles = false,
+  { supportsThinking, supportsEditProfiles, supportsDraftProfiles }: OwnerApi,
 ): Pick<Job, 'request' | 'createsOrEdits' | 'dependsOn'> {
   const { file } = local
   // Only hosts advertising attachments accept them on the owner chat endpoint.
@@ -134,6 +133,7 @@ function snapshotRequest(
     ...(supportsEditProfiles && strategy === 'repair' && preferences.editProfile
       ? { editProfile: preferences.editProfile }
       : {}),
+    ...(supportsDraftProfiles && preferences.draftProfile ? { draftProfile: preferences.draftProfile } : {}),
   }
   const request = { ...base, selection }
   const action = actionIntent(question)
@@ -805,14 +805,7 @@ export class Threads {
     if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
       throw Error(tr('Перед продолжением проверьте состояние файла в беседе.'))
     if (files && mode !== 'agent') throw Error(tr('Выберите режим «Агент».'))
-    const { request } = snapshotRequest(
-      this.state,
-      question,
-      this.agent(mode),
-      [],
-      false,
-      this.api.supportsEditProfiles,
-    )
+    const { request } = snapshotRequest(this.state, question, this.agent(mode), [], this.api)
     if (!request.protocol) throw Error(tr('Локальные задачи недоступны.'))
     if (files && request.selection.mode === 'agent') delete request.selection.target
     return {
@@ -864,14 +857,7 @@ export class Threads {
       id: ++this.jobSequence,
       attachment,
       target,
-      ...snapshotRequest(
-        this.state,
-        question,
-        this.agent?.(this.state.mode),
-        prior,
-        this.api.supportsThinking,
-        this.api.supportsEditProfiles,
-      ),
+      ...snapshotRequest(this.state, question, this.agent?.(this.state.mode), prior, this.api),
       options: { ...options, power: this.state.power },
       project: !target.id ? this.state.chat.project : undefined,
       replyLength:

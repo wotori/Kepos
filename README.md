@@ -189,6 +189,13 @@ Python draft and correct its return value. The readers match literal line
 patterns. They cannot open other files or run commands. Restart without
 `KEPOS_EDITOR_PACK` to restore the built-in catalog.
 
+With `make kepos-rust`, open **Settings → Agent → Generation prompt**
+to choose how the agent writes whole files. Classic v1 keeps the original
+instructions. Compact v1 uses a shorter general prompt and puts your request
+last, including when continuing a long file. Both strategies support it.
+Queued tasks keep the profile selected at submission. The token limit,
+available tools and launch permissions stay the same.
+
 In local Rust mode, **Settings → Agent → Edit prompt** lets you compare the
 original prompt with a worked example. The latter is `precise-v1`. Run
 `make kepos-edit-bench` to compare them on a synthetic Python edit with

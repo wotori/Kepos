@@ -56,6 +56,14 @@ export function compactEdit(request, inputs, steps, repairs, report) {
   }
 }
 
+// A shorter checkpoint must not silently revert the selected input layout.
+export function draftContent(input, checkpoint, requestLast) {
+  const body = checkpoint ? { ...input, checkpoint } : input
+  if (!requestLast) return JSON.stringify(body)
+  const { request, ...data } = body
+  return JSON.stringify({ ...data, request })
+}
+
 export function compactDraft(request, input, state, report) {
   const { attempt, part } = state
   let before = state.checkpoint
@@ -82,6 +90,10 @@ export function compactDraft(request, input, state, report) {
     const { completedLines, remainingCharacters, outline, tail } = next
     if (before.tail !== tail || before.outline !== outline) report()
     before = next
-    return JSON.stringify({ ...input, checkpoint: { completedLines, outline, tail, remainingCharacters } })
+    return draftContent(
+      input,
+      { completedLines, outline, tail, remainingCharacters },
+      state.guide?.request_last,
+    )
   }
 }

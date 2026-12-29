@@ -235,7 +235,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
-        if(native&&catalog.core?.tools)catalog.core.editProfiles=true
+        if(native&&catalog.core?.tools)Object.assign(catalog.core,{editProfiles:true,draftProfiles:true})
         if(native&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
         if(native&&core.editReview&&catalog.core?.tools)catalog.core.editReview=core.editReview
         if(attachments)catalog.attachments=attachmentSupport

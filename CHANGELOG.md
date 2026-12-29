@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.130.0 — 2026-12-29
+
+- Choose a file generation prompt independently of the targeted edit prompt in local Rust mode. Classic v1 preserves the existing instructions. Compact v1 shortens general requests and places the task last. The local queue keeps the submitted choice across continuations and repairs.
+- Kepos Core 0.40.0 provides versioned routing and draft instructions, output schemas and context ordering. The host checks the route and schema before inference. Existing generation clients keep their original protocol.
+- Recognize a request to preserve the input list of a named function when creating a specified Python or JavaScript file. A separate prohibition on writing or running the file still applies.
+
 ## 0.129.0 — 2026-12-29
 
 - Choose a versioned prompt for targeted Rust edits in Agent settings. Classic v1 preserves existing behavior. Precise v1 adds a worked example and places the request last. The local queue snapshots the choice. Other operations keep their usual prompts and permissions.

@@ -163,6 +163,7 @@ async function ownerFixture(t: import('node:test').TestContext, profiles = false
               recovery: true,
               gameProbe: false,
               editProfiles: true,
+              draftProfiles: true,
             }
           : undefined,
       })
@@ -248,6 +249,7 @@ test('instant replies are independent of agent plans and longer budgets never re
 test('queued modes and settings are snapshots; only an explicit agent follow-up gets the file receipt', async (t) => {
   const { threads, calls, pending, prefs } = await ownerFixture(t, true)
   prefs.editProfile = 'precise-v1'
+  prefs.draftProfile = 'compact-v1'
   threads.setMode('agent')
   threads.type('Создай скрипт timer.py')
   const first = threads.send(opts)
@@ -264,6 +266,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
   prefs.thinking = false
   prefs.maxRepairs = 3
   prefs.editProfile = 'classic-v1'
+  prefs.draftProfile = 'classic-v1'
   pending[0]({
     activeFile: { ...baseFile, command: 'private' },
     execution: { mode: 'agent', outcome: 'completed', operation: 'create' },
@@ -281,6 +284,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
     maxRepairs: 1,
     checkSeconds: 2,
     editProfile: 'precise-v1',
+    draftProfile: 'compact-v1',
     target: baseFile,
   })
   assert.equal(calls[2].thinking, true)

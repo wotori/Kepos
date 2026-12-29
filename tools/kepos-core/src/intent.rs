@@ -195,6 +195,17 @@ pub fn resolve(probe: Probe) -> Option<Resolution> {
 }
 
 impl Intent {
+    /// Only the already resolved action is offered to the router.
+    pub fn route_prompt(self, preview: bool) -> crate::prompts::Route {
+        crate::prompts::route(
+            self.operation,
+            self.condition == Condition::OnFailure,
+            self.traceback,
+            self.retry,
+            preview,
+        )
+    }
+
     pub fn operation(&self) -> Operation {
         self.operation
     }

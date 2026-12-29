@@ -40,6 +40,7 @@ test('agent settings show only supported Core features from the current local ca
       ...core,
       editReview: 'parallel',
       editProfiles: true,
+      draftProfiles: true,
       readers: ['read_python_definition', 'read_' + 'a'.repeat(35)],
     }
     await page.reload()
@@ -49,6 +50,10 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).toContainText('состояние очереди')
     await expect(panel).toContainText('Проверки идут параллельно')
     const profile = page.getByLabel('Промпт правки', { exact: true })
+    const writing = page.getByLabel('Промпт генерации', { exact: true })
+    await expect(writing).toHaveValue('classic-v1')
+    await writing.selectOption('compact-v1')
+    await expect(panel).toContainText('Лимит ответа прежний')
     await expect(profile).toHaveValue('classic-v1')
     await profile.selectOption('precise-v1')
     await expect(panel).toContainText('пример замены кода')
@@ -58,6 +63,7 @@ test('agent settings show only supported Core features from the current local ca
     await page.reload()
     await openAgent(page)
     await expect(profile).toHaveValue('precise-v1')
+    await expect(writing).toHaveValue('compact-v1')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
     await panel.getByText('Навыки чтения · 2').click()
@@ -71,6 +77,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(label).toBeVisible()
     await expect(panel.locator('.agent-readers')).toHaveCount(0)
     await expect(profile).toHaveCount(0)
+    await expect(writing).toHaveCount(0)
     await expect(panel).not.toContainText('два запроса к модели')
     await expect(panel).not.toContainText('состояние очереди')
     await expect(panel).not.toContainText('Запусти demo.py')
@@ -84,6 +91,7 @@ test('agent settings show only supported Core features from the current local ca
       { readers: ['read_../file'] },
       { editReview: true },
       { editProfiles: 'unknown' },
+      { draftProfiles: ['other'] },
     ]) {
       advertised = { ...core, ...invalid }
       await page.reload()

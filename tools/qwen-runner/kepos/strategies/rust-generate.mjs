@@ -1,8 +1,8 @@
-// Rust owns attempts, assembly and continuation boundaries. The host supplies
-// prompts, inference and verdicts. A file-set member can only return a draft.
+// The session pins the writing profile and renders the instruction per part.
+// Only this host combines it with private request data and chat history.
+import { isDeepStrictEqual } from 'node:util'
 import { withCore, CoreTransportError } from '../core-transport.mjs'
-import { continuationPrompt } from './handoff.mjs'
-import { compactDraft } from './compact.mjs'
+import { compactDraft, draftContent } from './compact.mjs'
 
 export class GenerationError extends Error {}
 
@@ -17,13 +17,23 @@ const errors = new Map([
   ['step_limit', 'Исчерпан лимит обращений к модели.'],
 ])
 
-export async function rustGenerate(ctx, task, makePrompt, validate) {
+function draftStyle(task) {
+  if (task.traceback) return 'traceback'
+  if (task.interactive) return task.probe ? 'game_probe' : 'game'
+  return /(?:^|\s)(?:curses|сгкыуы)(?!\p{L})/iu.test(task.request) ? 'terminal' : 'general'
+}
+
+export async function rustGenerate(ctx, task, validate) {
   const { signal, budget, stage, ask, agent } = ctx
   const purpose = validate ? ctx.intent.operation : 'member'
   const maxRepairs = purpose === 'member' ? 0 : task.maxRepairs
+  const profile = agent.draftProfile ?? 'classic-v1'
   return withCore(signal, async (request) => {
     let state = await request({
-      type: 'generate',
+      type: 'generate_guided',
+      profile,
+      style: draftStyle(task),
+      diagnostic: !!task.diagnostic,
       purpose,
       strategy: agent.strategy,
       max_repairs: maxRepairs,
@@ -36,10 +46,16 @@ export async function rustGenerate(ctx, task, makePrompt, validate) {
       budget.check()
       if (state.type === 'failed')
         throw new GenerationError(errors.get(state.code) ?? 'Ядро отклонило генерацию файла.')
-      const { attempt, part, checkpoint, invalid } = state
+      const { attempt, part, checkpoint, invalid, guide } = state
       const next = attempt === previousAttempt ? previousPart + 1 : 1
       if (
         state.type !== 'draft' ||
+        guide?.profile !== profile ||
+        typeof guide.instruction !== 'string' ||
+        !guide.instruction ||
+        guide.include_history !== (part === 1) ||
+        guide.request_last !== (profile === 'compact-v1') ||
+        !isDeepStrictEqual(guide.properties, { source: { type: 'string' } }) ||
         (attempt !== previousAttempt && attempt !== previousAttempt + 1) ||
         attempt > maxRepairs ||
         part !== next ||
@@ -59,20 +75,15 @@ export async function rustGenerate(ctx, task, makePrompt, validate) {
           ? 'Исправляю' + (attempt ? ' · ' + attempt + ' из ' + maxRepairs : '')
           : 'Готовлю файл'
       stage('Rust · ' + label + ' · ' + task.name)
-      const {
-        system,
-        request: input,
-        prompt,
-      } = makePrompt(ctx, task, {
-        source,
-        diagnostic,
-        instruction: diagnostic
-          ? 'Исправь ошибку из diagnostic и сохрани назначение файла.'
-          : 'Сохрани остальную функциональность.',
-      })
+      const input = { request: task.request, file: task.name, source, traceback: task.traceback, diagnostic }
+      const prompt = [
+        { role: 'system', content: guide.instruction },
+        ...(guide.include_history ? ctx.history : []),
+        { role: 'user', content: draftContent(input, checkpoint, guide.request_last) },
+      ]
       const { raw, truncated } = await ask(
-        checkpoint ? continuationPrompt(system, input, checkpoint) : prompt,
-        { source: { type: 'string' } },
+        prompt,
+        guide.properties,
         undefined,
         kind,
         compactDraft(request, input, state, () => stage('Rust · Сжимаю сводку файла · ' + task.name)),

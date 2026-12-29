@@ -11,6 +11,7 @@ pub struct Controller {
     last: Option<admission::Probe>,
     planned: bool,
     pending: Option<intent::Intent>,
+    routed: bool,
     workflow: Option<workflow::Workflow>,
     batch: Option<batch::Batch>,
     closed: bool,
@@ -49,8 +50,19 @@ impl Controller {
         if self.closed {
             return None;
         }
-        // Between resolution and confirmation the only remaining inputs
-        // are the router budget and its vote. A bad vote consumes the turn.
+        // The optional instruction can be read once before admission.
+        // It cannot reselect the operation or supply permissions.
+        if let ContextRequest::RoutePrompt { preview } = event {
+            if let Some(intent) = self.pending
+                && !self.routed
+                && self.last.is_none()
+            {
+                self.routed = true;
+                return Some(Response::RoutePrompt(intent.route_prompt(preview)));
+            }
+            self.closed = true;
+            return None;
+        }
         if let ContextRequest::ConfirmIntent { decision } = event {
             let Some(start) = self
                 .pending
@@ -98,7 +110,9 @@ impl Controller {
                 }
                 Response::Intent(result)
             }
-            ContextRequest::ResolveIntent { .. } | ContextRequest::ConfirmIntent { .. } => {
+            ContextRequest::ResolveIntent { .. }
+            | ContextRequest::ConfirmIntent { .. }
+            | ContextRequest::RoutePrompt { .. } => {
                 self.closed = true;
                 return None;
             }
