@@ -5,6 +5,7 @@ import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { indexChat } from './conversations.mjs'
+import { ideaPrompt, ideaRequest } from './ideas.mjs'
 import { projectCatalog } from './projects.mjs'
 import { legacyChat, legacyProjects } from './storage.mjs'
 
@@ -318,6 +319,52 @@ function records(db, writer = undefined) {
   }
 }
 
+// The writer only acknowledges the commit. Read the verified citations from
+// the same indexed turn afterwards, never from untrusted model output.
+function nativeIdeas(db, writer, read, store) {
+  const get = db.prepare('SELECT data FROM turns WHERE chat=? AND id=? ORDER BY position LIMIT 1')
+  const exists = db.prepare('SELECT 1 FROM chats WHERE id=?')
+  return ({ id, turn }) => {
+    function lookup() {
+      const row = get.get(id, turn)
+      if (!row) {
+        if (!exists.get(id)) throw Object.assign(Error('Беседа удалена'), { code: 'ENOENT' })
+        throw Error('stale')
+      }
+      const item = JSON.parse(row.data)
+      if (item.id !== turn) throw Error('stale')
+      return item
+    }
+    const { answer, ideas } = read(lookup)
+    if (Array.isArray(ideas)) return { ideas }
+    const messages = ideaPrompt(answer)
+    const source = messages[1].content
+    function current() {
+      const latest = lookup()
+      if (latest.answer !== answer) throw Error('stale')
+      if (Array.isArray(latest.ideas)) return { ideas: latest.ideas }
+    }
+    return {
+      messages,
+      apply(raw) {
+        const cached = writer.transaction(read, () => {
+          const result = current()
+          if (result) return result
+          // Legacy JS strings with orphan surrogates cannot cross as Rust strings.
+          if (!answer.isWellFormed() || !raw.isWellFormed() || escapedSurrogate.test(raw)) {
+            const save = (chat) => writer.change(store.document(chat))
+            return ideaRequest(store.load, save, { id, turn }).apply(raw)
+          }
+          writer.change({ type: 'edit', id, updated: Date.now(), edit: { type: 'ideas', turn, source, raw } })
+        })
+        const result = cached ?? read(current)
+        if (!result) throw Error('stale')
+        return result
+      },
+    }
+  }
+}
+
 export function sqliteRepository(dir, { rust = false } = {}) {
   const path = join(dir, 'kepos.sqlite')
   const marker = path + '.migrated'
@@ -436,10 +483,11 @@ export function sqliteRepository(dir, { rust = false } = {}) {
       },
     }
     if (!writer) return storage
+    const read = (callback) => transaction(false, callback)
     return {
       ...storage,
+      ideaRequest: nativeIdeas(db, writer, read, store),
       transaction(write, fn) {
-        const read = (callback) => transaction(false, callback)
         return write ? writer.transaction(read, fn) : read(fn)
       },
       projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },

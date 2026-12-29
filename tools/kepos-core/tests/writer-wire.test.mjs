@@ -232,3 +232,20 @@ test('native edits recheck confirmed turn and note identities under the writer l
     db.close()
   }
 })
+
+test('native ideas reject fabricated anchors, stale sources and overwriting a cached empty result', (t) => {
+  const { cwd, id, run } = fixture(t)
+  const chats = history(cwd)
+  t.after(() => chats.close())
+  const turn = chats.graph(id).turns[0].id
+  const apply = (source, raw) => {
+    const edit = { type: 'ideas', turn, source, raw }
+    const change = { type: 'edit', id, updated: Date.now(), edit }
+    return run(handshake + begin + line(3, { type: 'commit', change })).states.at(-1)
+  }
+  assert.equal(apply('stale', '[]'), 'problem')
+  assert.equal(apply('answer', '[{"text":"private-text","quote":"made up","start":0}]'), 'problem')
+  assert.equal(apply('answer', '[]'), 'committed')
+  assert.equal(apply('answer', '[{"text":"private-text","quote":"answer"}]'), 'problem')
+  assert.deepEqual(chats.ideaRequest({ id, turn }), { ideas: [] })
+})

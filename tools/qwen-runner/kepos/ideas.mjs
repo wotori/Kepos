@@ -32,14 +32,20 @@ export function parseIdeas(raw,source){
   return ideas.sort((a,b)=>a.start-b.start)
 }
 
+export function ideaPrompt(answer){
+  // Keep the 8k UTF-16 budget without sending half an emoji.
+  const end=answer.length>8000&&/[\uD800-\uDBFF]/.test(answer[7999])&&/[\uDC00-\uDFFF]/.test(answer[8000])?7999:8000
+  return [{role:'system',content:instruction},{role:'user',content:answer.slice(0,end)}]
+}
+
 export function ideaRequest(load,save,{id,turn}){
   const find=chat=>chat.turns.find(t=>t.id===turn)
   const original=find(load(id))
   if(!original)throw Error('stale')
   if(Array.isArray(original.ideas))return {ideas:original.ideas}
-  const source=original.answer.slice(0,8000)
+  const messages=ideaPrompt(original.answer),source=messages[1].content
   return {
-    messages:[{role:'system',content:instruction},{role:'user',content:source}],
+    messages,
     apply(raw){
       // A new reply, note or deletion may have arrived during inference.
       const latest=load(id),target=find(latest)

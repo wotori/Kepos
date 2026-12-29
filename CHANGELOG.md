@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.117.0 — 2026-12-29
+
+- Kepos Core 0.27.0 validates up to three model ideas against the visible answer excerpt and computes exact UTF-16 offsets. Other applications can reuse `library::ideas` without SQLite.
+- The local Rust host reads the requested turn and writes its verified citations without loading sibling answers. It preserves concurrent annotations and skips an already analyzed answer, including a saved empty result. Invalid output remains retryable.
+- All launchers now avoid splitting a surrogate pair at the 8,000-unit extraction boundary. The original parser remains available for the ordinary host, offline web and incompatible text. No schema, export or default launcher change.
+
 ## 0.116.0 — 2026-12-29
 
 - Kepos Core 0.26.0 selects a saved conversation's branch and reads the prompt in a single SQLite snapshot. Local Rust web and terminal hosts receive the topology, up to 12 recent pairs and only the fork quotes needed for the next request. Sibling messages and private notes stay out of this projection.

@@ -9,6 +9,12 @@ use serde_json::json;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    /// Only the bounded excerpt used for extraction may cross this channel.
+    Ideas {
+        turn: String,
+        source: String,
+        raw: String,
+    },
     Tree {
         branch: String,
         operation: Box<Operation>,
@@ -72,6 +78,35 @@ pub(super) fn apply(db: &Connection, id: &str, updated: i64, edit: Edit) -> Resu
         .optional()?
         .ok_or(Error::Missing)?;
     match edit {
+        Edit::Ideas { turn, source, raw } => {
+            use crate::library::ideas;
+            if turn.is_empty() {
+                return Err(Error::Invalid);
+            }
+            let (rowid, answer, already): (i64, String, bool) = db
+                .query_row(
+                    "SELECT rowid,answer,json_type(data,'$.ideas') IS 'array'
+                 FROM turns WHERE chat=?1 AND id=?2 ORDER BY position LIMIT 1",
+                    (id, &turn),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?
+                .ok_or(Error::Missing)?;
+            if already || ideas::excerpt(&answer) != source {
+                return Err(Error::Invalid);
+            }
+            let verified = ideas::parse(&raw, &answer).map_err(|_| Error::Invalid)?;
+            // Neither search nor the library summary depends on model ideas.
+            if db.execute(
+                "UPDATE turns SET data=json_set(data,'$.ideas',json(?)) WHERE rowid=?",
+                (serde_json::to_string(&verified)?, rowid),
+            )? != 1
+                || db.execute("UPDATE chats SET updated=? WHERE id=?", (updated, id))? != 1
+            {
+                return Err(Error::Missing);
+            }
+            return Ok(());
+        }
         Edit::Tree { branch, operation } => {
             return apply_tree(db, id, updated, &branch, *operation);
         }

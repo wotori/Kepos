@@ -108,7 +108,9 @@ handles renames, project labels, forks, notes, insights and pruning. The
 [tree operations](tools/kepos-core/src/library/tree/mod.rs) also work in
 other Rust applications without SQLite. Unchanged rows can stay in
 SQLite even when deleting an earlier question shifts their positions. The host
-still loads chats for display and encodes incompatible records. Rust saves each
+still loads chats for display and encodes incompatible records. Idea extraction
+checks citations against one answer and updates only that turn. The
+[citation validator](tools/kepos-core/src/library/ideas.rs) also works without SQLite. Rust saves each
 answer and its task receipt in one transaction. On compatible chats the Rust
 writer checks the visible path before file publication and appends the answer
 without a second read of earlier answers into Node. Run `make kepos-history-bench`
