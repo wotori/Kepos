@@ -3,9 +3,10 @@
 //! this library. A completed session grants no right to publish anything.
 use crate::context::{Window, focus, range};
 use crate::edit::{EditError, replace_exact};
+use crate::{search, skills};
 use serde::{Deserialize, Serialize};
 
-const MAX_STEPS: u8 = 11; // The owner also budgets the initial route and all retries.
+pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route and all retries.
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -15,6 +16,15 @@ pub enum Request {
         source: String,
         at: usize,
         max_repairs: u8,
+    },
+    Invoke {
+        revision: u8,
+        call: skills::Call,
+    },
+    FindText {
+        revision: u8,
+        needle: String,
+        start: usize,
     },
     ReadRange {
         revision: u8,
@@ -114,22 +124,53 @@ impl Draft {
             return Err("step_limit");
         }
         self.steps += 1;
+        // Normalize before comparing. Switching between the embedding API and
+        // the model-facing schema cannot reset the no-progress guard.
+        let step = match step {
+            Request::Invoke { revision, call } if revision == self.revision => {
+                call.resolve(revision)?
+            }
+            Request::Invoke { .. } => return Err("stale_revision"),
+            Request::FindText {
+                revision,
+                needle,
+                start: 0,
+            } => Request::FindText {
+                revision,
+                needle,
+                start: 1,
+            },
+            step => step,
+        };
         if self.last_unproductive.as_ref() == Some(&step) {
             return Err("no_progress");
         }
-        match &step {
+        let view = match &step {
             Request::ReadRange {
                 revision,
                 start,
                 end,
-            } if *revision == self.revision => match range(&self.source, *start, *end) {
+            } if *revision == self.revision => Some(range(&self.source, *start, *end)),
+            Request::FindText {
+                revision,
+                needle,
+                start,
+            } if *revision == self.revision => {
+                Some(search::find_text(&self.source, needle, *start))
+            }
+            _ => None,
+        };
+        if let Some(result) = view {
+            return match result {
                 Ok(window) => {
                     self.window = window;
                     self.last_unproductive = Some(step);
                     Ok(self.observe(None))
                 }
                 Err(err) => Ok(self.observe_error(step, err)),
-            },
+            };
+        }
+        match &step {
             Request::ReplaceExact {
                 revision,
                 old,
@@ -164,7 +205,9 @@ impl Draft {
                     })
                 }
             }
-            Request::ReplaceExact { .. } | Request::ReadRange { .. } => Err("stale_revision"),
+            Request::ReplaceExact { .. } | Request::ReadRange { .. } | Request::FindText { .. } => {
+                Err("stale_revision")
+            }
             _ => Err("invalid_state"),
         }
     }
@@ -173,7 +216,7 @@ impl Draft {
 /// One session per task. Terminal responses consume the draft, including errors.
 #[derive(Debug, Default)]
 pub struct Session {
-    draft: Option<Draft>,
+    draft: Option<Box<Draft>>,
     closed: bool,
 }
 
@@ -218,7 +261,7 @@ impl Session {
                     last_unproductive: None,
                 };
                 let response = draft.observe(None);
-                self.draft = Some(draft);
+                self.draft = Some(Box::new(draft));
                 Ok(response)
             }
             _ => Err("invalid_start"),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.106.1 — 2026-12-29
+
+- The local Rust repair strategy can find a literal in the current draft when the relevant code is outside the visible window. A search returns bounded context, keeps the revision and shares the existing step and model budgets.
+- Kepos Core 0.16.0 now provides the same built-in editor catalog to native clients, stdio and `make kepos-core-skills`. The host uses its input schema and instructions for model calls. The core dispatches validated calls on the current draft. File selection, permission checks, execution and publication remain with the host.
+- Verified a search and edit at line 130 with a fixture model, repeated misses, stale revisions and protocol compatibility. Loading third-party skills is outside this version.
+
 ## 0.106.0 — 2026-12-29
 
 - In local macOS Agent mode with `make kepos-rust`, try “Run demo.py and fix it only if it fails” on a program authorized in this branch. A successful launch leaves the original alone. Only a confirmed failure can start editing, and the repaired draft must pass a new check before saving. An unavailable or inconclusive check leaves the file unchanged.

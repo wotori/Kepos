@@ -71,12 +71,15 @@ kepos-art-gpu:
 kepos-art-card: kepos-core
 	@tools/kepos-core/target/release/kepos-core art "$${ART_SEED:-42}" "$${ART_INDEX:-0}"
 
-.PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench
+.PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench kepos-core-skills
 kepos-core:
 	@cd tools/kepos-core && cargo build --locked --release --target-dir target
 
 kepos-core-package:
 	@cd tools/kepos-core && cargo package --locked --target-dir target
+
+kepos-core-skills: kepos-core
+	@tools/kepos-core/target/release/kepos-core skills
 
 kepos-core-bench: kepos-core
 	@node tools/qwen-runner/kepos/core-benchmark.mjs

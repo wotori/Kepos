@@ -100,6 +100,11 @@ in isolation. A confirmed failure allows a draft, which must pass a new check
 before saving. Success, timeout or missing isolation leaves the original intact.
 A launch check does not establish that the program behaves correctly.
 
+With **До успешной проверки**, an agent can find a literal in the current
+draft even if you don't know its line number. Try **Replace “Start game”
+with “Play” in demo.py**. Run `make kepos-core-skills` for the
+[built-in tools and their JSON schemas](tools/kepos-core/README.md#инструменты-редактора).
+
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run

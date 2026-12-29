@@ -111,6 +111,16 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        (Some("skills"), None) => {
+            let mut out = io::stdout().lock();
+            if serde_json::to_writer(&mut out, &kepos_core::skills::catalog()).is_ok()
+                && writeln!(out).is_ok()
+            {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         (Some("--version"), None) => {
             println!(
                 "kepos-core {} (stdio v{VERSION})",
@@ -120,7 +130,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "Usage: kepos-core stdio | serve [--model-slot] | art SEED INDEX | --version"
+                "Usage: kepos-core stdio | serve [--model-slot] | skills | art SEED INDEX | --version"
             );
             ExitCode::FAILURE
         }

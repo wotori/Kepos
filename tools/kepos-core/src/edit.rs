@@ -3,8 +3,8 @@
 
 // Keep file sizes compatible with String.length in Kepos' JavaScript workspace.
 pub(crate) const FILE_UNITS: usize = 16_384;
-const RANGE_UNITS: usize = 8_192;
-const RANGE_LINES: usize = 160;
+pub(crate) const RANGE_UNITS: usize = 8_192;
+pub(crate) const RANGE_LINES: usize = 160;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditError {
@@ -34,7 +34,7 @@ impl EditError {
     }
 }
 
-fn checked_units(text: &str) -> Result<usize, EditError> {
+pub(crate) fn checked_units(text: &str) -> Result<usize, EditError> {
     let units = text.encode_utf16().take(FILE_UNITS + 1).count();
     if units > FILE_UNITS {
         return Err(EditError::FileTooLarge);

@@ -17,6 +17,7 @@ const features = [
   'admit',
   'plan',
   'workflow',
+  'skills',
   'batch',
   'compare_screen',
   'recover',

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Meta {
     Describe {},
+    Skills {},
 }
 
 #[derive(Deserialize)]
@@ -57,6 +58,7 @@ pub enum Request {
 #[serde(untagged)]
 pub enum Response {
     Meta(Description),
+    Skills(serde_json::Value),
     Inference(inference::Response),
     Provider(provider::Response),
     Probe(screen::Observation),
@@ -90,6 +92,9 @@ impl Engine {
     pub fn handle(&mut self, req: Request) -> Option<Response> {
         if let Self::Idle = self {
             *self = match req {
+                Request::Meta(Meta::Skills {}) => {
+                    return Some(Response::Skills(crate::skills::catalog()));
+                }
                 Request::Meta(Meta::Describe {}) => {
                     return Some(Response::Meta(Description::Capabilities {
                         features: &[
@@ -101,6 +106,7 @@ impl Engine {
                             "admit",
                             "plan",
                             "workflow",
+                            "skills",
                             "batch",
                             "compare_screen",
                             "recover",
