@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.128.0 — 2026-12-29
+
+- With a reader pack enabled, the Rust editor can focus on a uniquely named method, function or class before the first edit. Error locations take precedence. Ambiguous names keep the standard view.
+- Add optional read-only editor skills to the local Rust agent. Start with `KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos-rust` to locate Python definitions, JavaScript functions and Rust functions in the current draft. Agent settings list the installed readers.
+- Kepos Core 0.38.0 accepts a versioned JSON manifest before opening an edit session. Each lookup has a call limit and uses the existing step and model budgets. Templates run as literal comparisons and cannot register executable code or select another file.
+- The default catalog is unchanged in scope. Use `make kepos-core-skills` with the same environment variable to validate a pack and inspect its catalog without calling a model.
+
 ## 0.127.0 — 2026-12-29
 
 - In `make kepos-rust`, Kepos Core 0.37.0 now decides when to hold a submission, which earlier task can supply its file and whether a paused task may resume. It also distinguishes stopping active generation from cancelling queued work and protects results needed by later tasks.

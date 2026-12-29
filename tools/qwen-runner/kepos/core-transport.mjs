@@ -116,6 +116,12 @@ const isolated = createCoreTransport(spawn, 5000, 15000)
 export const checkCore = isolated.checkCore
 const owners = new AsyncLocalStorage()
 
+// Only an owner may configure its editor, and only on a fresh edit channel.
+export function editorCatalog(request) {
+  const manifest = owners.getStore()?.host.editorPack
+  return request(manifest === undefined ? { type: 'skills' } : { type: 'configure_skills', manifest })
+}
+
 // Each owner supplies its own process. Even a nested inference inside an
 // edit gets a fresh channel. Never use enterWith or a global singleton.
 export function bindCore(host, fn) {

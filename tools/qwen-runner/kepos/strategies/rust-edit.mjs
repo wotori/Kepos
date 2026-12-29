@@ -1,10 +1,20 @@
 // The model can ask for a different view of the same snapshot or propose a
 // literal substitution. Only this adapter constructs protocol control messages.
 // The host still owns model budgets, validation, execution and publication.
-import { withCore, CoreTransportError } from '../core-transport.mjs'
+import { withCore, editorCatalog, CoreTransportError } from '../core-transport.mjs'
 import { compactEdit } from './compact.mjs'
 
 export class EditError extends Error {}
+
+// Hints affect only the initial viewport, never the action or destination.
+// Send one explicitly named symbol, not the user's sentence or file name.
+function namedSymbol(text) {
+  const pattern =
+    /(?:^|[^\p{L}\p{N}_])(?:метод(?:а|е|у|ом)?|функци[яию]|класс(?:а|е|у|ом)?|method|function|class)\s+[`"'«]?([\p{L}_][\p{L}\p{N}_]*)(?![\p{L}\p{N}_-]|\.[\p{L}_])/giu
+  const names = new Set(Array.from(text.matchAll(pattern), (match) => match[1]))
+  const [name] = names
+  if (names.size === 1 && name.length <= 256) return name
+}
 
 // Only the installed worker supplies this document. It describes draft
 // transformations and has no channel for paths, shell commands or approvals.
@@ -27,6 +37,7 @@ function editor(catalog) {
     !skills.every(
       (item, i) =>
         item?.id === input.properties.action.enum[i] &&
+        item.version === 1 &&
         typeof item?.usage === 'string' &&
         ((item.access === 'read' && item.success === 'observe') ||
           (item.access === 'draft' && ['observe', 'verify'].includes(item.success)) ||
@@ -58,20 +69,33 @@ const errors = new Map([
   ['invalid_range', 'Нет доступных строк для правки.'],
   ['check_failed', 'Проверка правки не прошла.'],
   ['step_limit', 'Достигнут предел шагов редактирования.'],
+  ['skill_limit', 'Достигнут лимит вызовов навыка чтения.'],
 ])
 
 export async function rustEdit(ctx, task, validate) {
   const { signal, stage, ask, history, budget } = ctx
   return withCore(signal, async (request) => {
     const { source, traceback, maxRepairs, name, interactive } = task
-    const { byId, properties, instructions } = editor(await request({ type: 'skills' }))
-    const at = traceback?.frames.at(-1)?.line ?? task.failureLine ?? 1
-    let state = await request({ type: 'start', source, at, max_repairs: maxRepairs })
+    const { byId, properties, instructions } = editor(await editorCatalog(request))
+    const at = traceback?.frames.at(-1)?.line ?? task.failureLine
+    const symbol =
+      at === undefined && [...byId.values()].some((item) => item.limits) && namedSymbol(task.request)
+    let state = await request(
+      symbol
+        ? { type: 'start_focused', symbol, source, max_repairs: maxRepairs }
+        : { type: 'start', source, at: at ?? 1, max_repairs: maxRepairs },
+    )
     let revision = 0,
       steps = 0,
       repairs = 0,
       diagnostic = task.diagnostic,
       kind = 'draft'
+    if (state.type === 'focused') {
+      const reader = byId.get(state.reader)
+      if (!symbol || reader?.access !== 'read' || !reader.limits) throw new CoreTransportError()
+      steps++
+      state = { type: 'observe', revision, repairs, window: state.window, issue: null }
+    }
     for (;;) {
       budget.check()
       if (state.type === 'failed') {

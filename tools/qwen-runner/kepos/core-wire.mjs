@@ -48,6 +48,7 @@ export function verifyFeatures(reply, sessions = false) {
     'intent',
     'adaptive_context',
     'skills',
+    'reader_packs',
     'batch',
     'compare_screen',
     'recover',

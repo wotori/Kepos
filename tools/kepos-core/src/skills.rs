@@ -9,6 +9,8 @@ use crate::session::{MAX_STEPS, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod readers;
+
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Call {
@@ -130,7 +132,7 @@ impl Call {
 pub fn catalog() -> Value {
     let ids: Vec<_> = BUILTINS.iter().map(|skill| skill.id).collect();
     let line = json!({"type":"integer","minimum":0,"maximum":FILE_UNITS});
-    json!({
+    let mut catalog = json!({
         "type":"skill_catalog",
         "version":1,
         "scope":"draft",
@@ -158,5 +160,9 @@ pub fn catalog() -> Value {
                 {"type":"object","required":["type","code"],"properties":{"type":{"const":"failed"},"code":{"type":"string"}}}
             ]
         }
-    })
+    });
+    for skill in catalog["skills"].as_array_mut().unwrap() {
+        skill["version"] = json!(1);
+    }
+    catalog
 }

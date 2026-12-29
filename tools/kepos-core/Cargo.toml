@@ -1,14 +1,14 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.37.0"
+version = "0.38.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
 description = "Bounded conversation and agent decisions for local Kepos hosts"
 repository = "https://github.com/wotori/Kepos"
 # Node integration fixtures rely on the surrounding host repository.
-include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.rs", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
+include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.rs", "/packs/*.json", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]

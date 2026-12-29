@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub enum Meta {
     Describe {},
     Skills {},
+    ConfigureSkills { manifest: String },
 }
 
 #[derive(Deserialize)]
@@ -122,6 +123,12 @@ impl Engine {
     pub fn handle(&mut self, req: Request) -> Option<Response> {
         if let Self::Idle = self {
             *self = match req {
+                Request::Meta(Meta::ConfigureSkills { manifest }) => {
+                    let pack = crate::skills::readers::ReaderPack::parse(&manifest).ok()?;
+                    let catalog = pack.catalog();
+                    *self = Self::Edit(session::Session::with_readers(pack));
+                    return Some(Response::Skills(catalog));
+                }
                 Request::Meta(Meta::Skills {}) => {
                     return Some(Response::Skills(crate::skills::catalog()));
                 }
@@ -141,6 +148,7 @@ impl Engine {
                             "intent",
                             "adaptive_context",
                             "skills",
+                            "reader_packs",
                             "batch",
                             "compare_screen",
                             "recover",

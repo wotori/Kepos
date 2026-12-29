@@ -78,6 +78,17 @@ export function AgentPanel({
           <strong>Kepos Core · Rust</strong>
           {tr('Точечные правки и генерация по частям доступны в режиме «До успешной проверки».')}
           {core.recovery && ' ' + tr('При перезапуске ядро сверяет состояние очереди задач.')}
+          {!!core.readers?.length && (
+            <details className="agent-readers">
+              <summary>
+                {tr('Навыки чтения')} · {core.readers.length}
+              </summary>
+              {tr('Поиск в текущем черновике. Каждый вызов расходует один шаг правки.')}
+              {core.readers.map((id) => (
+                <code key={id}>{id}</code>
+              ))}
+            </details>
+          )}
         </div>
       )}
       <label className="agent-option">
@@ -98,9 +109,7 @@ export function AgentPanel({
           )
         ) : (
           <>
-            <strong>
-              {tr('До {n} попыток').replace('{n}', String(retries + 1))}
-            </strong>
+            <strong>{tr('До {n} попыток').replace('{n}', String(retries + 1))}</strong>
             {tr(
               'После ошибки агент попробует исправить файл. Он остановится, когда проверка пройдёт или закончатся попытки. Если ответ оборвётся по лимиту, агент продолжит файл по частям. До четырёх частей на попытку.',
             )}

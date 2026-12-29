@@ -36,7 +36,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).not.toContainText('выход по Q')
     expect(requests).toBe(1)
 
-    advertised = core
+    advertised = { ...core, readers: ['read_python_definition', 'read_' + 'a'.repeat(35)] }
     await page.reload()
     await openAgent(page)
     await expect(label).toBeVisible()
@@ -47,6 +47,8 @@ test('agent settings show only supported Core features from the current local ca
     expect(requests).toBe(2)
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
+    await panel.getByText('Навыки чтения · 2').click()
+    await expect(panel.getByText('read_python_definition')).toBeVisible()
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
     await page.setViewportSize({ width: 1340, height: 860 })
 
@@ -54,11 +56,18 @@ test('agent settings show only supported Core features from the current local ca
     await page.reload()
     await openAgent(page)
     await expect(label).toBeVisible()
+    await expect(panel.locator('.agent-readers')).toHaveCount(0)
     await expect(panel).not.toContainText('состояние очереди')
     await expect(panel).not.toContainText('Запусти demo.py')
     await expect(panel).not.toContainText('выход по Q')
 
-    for (const invalid of [{ version: 2 }, { engine: 'other' }, { tools: false }, { gameProbe: 'yes' }]) {
+    for (const invalid of [
+      { version: 2 },
+      { engine: 'other' },
+      { tools: false },
+      { gameProbe: 'yes' },
+      { readers: ['read_../file'] },
+    ]) {
       advertised = { ...core, ...invalid }
       await page.reload()
       await openAgent(page)

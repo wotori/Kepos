@@ -175,6 +175,20 @@ draft even if you don't know its line number. Try **Replace “Start game”
 with “Play” in demo.py**. Run `make kepos-core-skills` for the
 [built-in tools and their JSON schemas](tools/kepos-core/README.md#инструменты-редактора).
 
+To try the optional [code readers](tools/kepos-core/packs/code.json), stop the previous
+local host, then run these commands from the repository root.
+
+```sh
+KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos-core-skills
+KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos-rust
+```
+
+In **Настройки → Агент → Навыки чтения**, check the installed names.
+For example, ask the agent to find the definition of `move` in an authorized
+Python draft and correct its return value. The readers match literal line
+patterns. They cannot open other files or run commands. Restart without
+`KEPOS_EDITOR_PACK` to restore the built-in catalog.
+
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run

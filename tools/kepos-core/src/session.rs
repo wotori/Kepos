@@ -24,6 +24,11 @@ pub enum Request {
         at: usize,
         max_repairs: u8,
     },
+    StartFocused {
+        source: String,
+        symbol: String,
+        max_repairs: u8,
+    },
     Invoke {
         revision: u8,
         call: skills::Call,
@@ -55,6 +60,10 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Pong,
+    Focused {
+        reader: String,
+        window: Window,
+    },
     ReducedEdit {
         revision: u8,
         steps: u8,
@@ -84,6 +93,7 @@ pub enum Response {
 
 #[derive(Debug)]
 struct Draft {
+    readers: skills::readers::ReaderPack,
     original: String,
     source: String,
     window: Window,
@@ -175,6 +185,12 @@ impl Draft {
         // Normalize before comparing. Switching between the embedding API and
         // the model-facing schema cannot reset the no-progress guard.
         let step = match step {
+            Request::Invoke { revision, mut call }
+                if revision == self.revision && self.readers.contains(&call.action) =>
+            {
+                call.start = call.start.max(1);
+                Request::Invoke { revision, call }
+            }
             Request::Invoke { revision, call } if revision == self.revision => {
                 call.resolve(revision)?
             }
@@ -194,6 +210,7 @@ impl Draft {
             return Err("no_progress");
         }
         let view = match &step {
+            Request::Invoke { call, .. } => Some(self.readers.read(&self.source, call)?),
             Request::ReadRange {
                 revision,
                 start,
@@ -270,11 +287,20 @@ impl Draft {
 /// One session per task. Terminal responses consume the draft, including errors.
 #[derive(Debug, Default)]
 pub struct Session {
+    readers: skills::readers::ReaderPack,
     draft: Option<Box<Draft>>,
     closed: bool,
 }
 
 impl Session {
+    /// Bind an owner-selected reader pack to this session before the draft exists.
+    pub fn with_readers(readers: skills::readers::ReaderPack) -> Self {
+        Self {
+            readers,
+            ..Self::default()
+        }
+    }
+
     pub fn handle(&mut self, request: Request) -> Response {
         let response = self
             .dispatch(request)
@@ -296,6 +322,21 @@ impl Session {
         if let Some(draft) = &mut self.draft {
             return draft.advance(request);
         }
+        let (request, hint) = match request {
+            Request::StartFocused {
+                source,
+                symbol,
+                max_repairs,
+            } => (
+                Request::Start {
+                    source,
+                    at: 1,
+                    max_repairs,
+                },
+                Some(symbol),
+            ),
+            other => (other, None),
+        };
         match request {
             Request::Ping {} => Ok(Response::Pong),
             Request::Start {
@@ -304,7 +345,8 @@ impl Session {
                 max_repairs,
             } if max_repairs <= 5 => {
                 let window = focus(&source, at).map_err(|err| err.code())?;
-                let draft = Draft {
+                let mut draft = Draft {
+                    readers: std::mem::take(&mut self.readers),
                     anchor: at.clamp(1, window.lines),
                     window,
                     reductions: 0,
@@ -318,7 +360,21 @@ impl Session {
                     awaiting_check: false,
                     last_unproductive: None,
                 };
-                let response = draft.observe(None);
+                let response = if let Some(call) =
+                    hint.and_then(|name| draft.readers.unique(&draft.source, &name))
+                {
+                    let reader = call.action.clone();
+                    match draft.advance(Request::Invoke { revision: 0, call })? {
+                        Response::Observe {
+                            window,
+                            issue: None,
+                            ..
+                        } => Response::Focused { reader, window },
+                        _ => return Err("invalid_start"),
+                    }
+                } else {
+                    draft.observe(None)
+                };
                 self.draft = Some(Box::new(draft));
                 Ok(response)
             }

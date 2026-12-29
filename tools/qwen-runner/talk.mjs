@@ -19,6 +19,7 @@ import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
+import {withEditorPack} from './kepos/editor-pack.mjs'
 import {libraryAPI,libraryRoute,terminalLibrary} from './kepos/library-api.mjs'
 import {checkHistoryBinary,createHistoryReader} from './kepos/core-store.mjs'
 import {checkWriterBinary} from './kepos/core-writer.mjs'
@@ -234,6 +235,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
+        if(native&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
         if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
         if(branchAgent)catalog.agentScope='branch'
@@ -283,6 +285,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const guest=process.argv.includes('--guest')
   const view=guest?'guest':process.argv.includes('--math')?'math':''
   const rust=process.argv.includes('--rust')
+  const pack=rust&&process.env.KEPOS_EDITOR_PACK
   if(rust&&(personal||cloud||quick||view)){
     console.error('--rust доступен только в основном локальном окне Kepos.')
     process.exit(1)
@@ -302,18 +305,23 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const tryReopen=async()=>{
     try{
       if(!await reopen(base,link,rust))return
+      if(pack)console.log('Набор навыков уже работающего Kepos не изменён. Для замены перезапустите сервер.')
       console.log('Kepos уже работает · http://127.0.0.1:'+port+'/ · Открываю вкладку.')
       process.exit(0)
     }catch(error){console.error(error.message);process.exit(1)}
   }
   if(!remote&&!view)await tryReopen()
-  const core=rust?createOwnerCore(join(base,'conversations')):null
+  let core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
     try{checkHistoryBinary();checkWriterBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')
       process.exit(1)
+    }
+    if(pack){
+      try{core=await withEditorPack(core,pack)}
+      catch(error){core.stop();console.error(error.message);process.exit(1)}
     }
   }
   let app
@@ -374,6 +382,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
       }
       console.log('Kepos · http://127.0.0.1:'+app.server.address().port+'/ · Открываю браузер. Для выхода нажмите Ctrl+C.')
       if(rust)console.log('Kepos Core · Rust · контекст чата, создание и правки файлов в режиме «Агент».')
+      if(core?.readerIds)console.log('Навыки чтения · '+core.readerIds.join(' · '))
       if(!process.stdin.isTTY)process.stdin.on('data',()=>open())
       else if(!view){
         console.log('Enter снова откроет Kepos. Можно вставить ссылку на беседу и нажать Enter.')

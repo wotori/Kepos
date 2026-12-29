@@ -84,7 +84,8 @@ kepos-core-package:
 	@cd tools/kepos-core && cargo package --locked --target-dir target
 
 kepos-core-skills: kepos-core
-	@tools/kepos-core/target/release/kepos-core skills
+	@if [ -n "$$KEPOS_EDITOR_PACK" ]; then node tools/qwen-runner/kepos/editor-pack.mjs; \
+	else tools/kepos-core/target/release/kepos-core skills; fi
 
 kepos-core-bench: kepos-core
 	@node tools/qwen-runner/kepos/core-benchmark.mjs

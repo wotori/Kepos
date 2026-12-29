@@ -1,0 +1,32 @@
+{
+  "format": "kepos.readers/v1",
+  "skills": [
+    {
+      "id": "read_python_definition",
+      "version": 1,
+      "access": "read",
+      "patterns": ["def {query}(", "async def {query}(", "class {query}(", "class {query}:"],
+      "before": 1,
+      "after": 18,
+      "calls": 3
+    },
+    {
+      "id": "read_js_function",
+      "version": 1,
+      "access": "read",
+      "patterns": ["function {query}(", "async function {query}(", "export function {query}(", "export async function {query}(", "const {query} =", "export const {query} ="],
+      "before": 0,
+      "after": 18,
+      "calls": 3
+    },
+    {
+      "id": "read_rust_function",
+      "version": 1,
+      "access": "read",
+      "patterns": ["fn {query}(", "pub fn {query}(", "async fn {query}(", "pub async fn {query}(", "pub(crate) fn {query}("],
+      "before": 0,
+      "after": 18,
+      "calls": 3
+    }
+  ]
+}

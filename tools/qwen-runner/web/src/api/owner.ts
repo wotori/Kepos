@@ -152,6 +152,7 @@ export type CoreCapabilities = {
   recovery: boolean
   gameProbe: boolean
   conditionalRepair?: boolean
+  readers?: string[]
 }
 type Catalog = {
   core?: CoreCapabilities
@@ -173,6 +174,11 @@ function supportsAgentCore(core?: CoreCapabilities) {
     core.tools === true &&
     typeof core.recovery === 'boolean' &&
     typeof core.gameProbe === 'boolean' &&
+    (core.readers === undefined ||
+      (Array.isArray(core.readers) &&
+        core.readers.length <= 8 &&
+        new Set(core.readers).size === core.readers.length &&
+        core.readers.every((id) => typeof id === 'string' && /^read_[a-z0-9_]{1,35}$/.test(id)))) &&
     (core.conditionalRepair === undefined || typeof core.conditionalRepair === 'boolean')
   )
 }
