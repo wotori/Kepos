@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.156.1 — 2026-12-29
+
+- Connect Rust generation to the optional laptop sensor adapter. Stream available readings, combine active intervals across continuations and file reviews, and keep timing when measurements are missing.
+
 ## 0.156.0 — 2026-12-29
 
 - Bring local Whisper dictation and one-turn Ollama attachments to the Rust web owner. Process images, selected PDF pages and UTF-8 text with bounded inputs and private pipes. Only the displayed question and answer are kept in the transcript.

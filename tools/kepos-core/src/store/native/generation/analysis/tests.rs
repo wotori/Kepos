@@ -170,7 +170,7 @@ fn foreground_preempts_only_automatic_work_and_stale_title_never_overwrites_rena
             let mut other = Host::attach(host.profile()).unwrap();
             other.analysis = host.analysis.clone();
             let foreground = s.spawn(move || other.acquire_slot());
-            let start = Instant::now();
+            let start = std::time::Instant::now();
             while !auto.cancelled() && start.elapsed().as_secs() < 1 {
                 std::thread::yield_now()
             }

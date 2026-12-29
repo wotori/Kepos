@@ -160,6 +160,8 @@ impl Host {
             seq += 1;
             event["type"] = json!(if event.get("id").is_some() {
                 "result"
+            } else if event.get("meter").is_some() {
+                "meter"
             } else if event.get("context").is_some() {
                 "context"
             } else if event.get("characters").is_some() {

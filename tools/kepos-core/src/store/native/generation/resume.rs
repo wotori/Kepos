@@ -1,6 +1,7 @@
 //! Extend a saved, incomplete text reply at the tip of its own branch.
 //! Each click admits one more bounded call. The original turn remains
 //! readable until text, usage, search postings and receipt commit together.
+use super::telemetry;
 use super::{
     Error, Failure, Host, Input, LengthChoice, Output, Power, Query, Selection, Send, Snapshot,
     memory, now,
@@ -9,7 +10,6 @@ use crate::store::{compact, journal, native::requests::Identity, prompt};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::Instant;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -24,7 +24,7 @@ struct Resume {
     power: Power,
 }
 
-fn accumulate(mut energy: Value, output: Output, seconds: f64) -> Result<Value, Error> {
+fn accumulate(mut energy: Value, output: Output, measured: Value) -> Result<Value, Error> {
     let mut usage = output.usage.ok_or(Error::Invalid)?;
     let mut calls = energy["generation"]["calls"].take();
     let prior = calls.as_array_mut().ok_or(Error::Invalid)?;
@@ -43,7 +43,7 @@ fn accumulate(mut energy: Value, output: Output, seconds: f64) -> Result<Value, 
     }
     prior.append(more);
     usage["calls"] = calls;
-    energy["seconds"] = json!(energy["seconds"].as_f64().unwrap_or_default() + seconds);
+    telemetry::accumulate(&mut energy, &measured);
     energy["generation"] = usage;
     if let Some((a, b)) = energy["tokens"].as_u64().zip(output.tokens) {
         energy["tokens"] = json!(a.saturating_add(b));
@@ -114,6 +114,7 @@ impl Host {
             .to_owned();
         let model = row["model"].as_str().ok_or(Error::Incompatible)?.to_owned();
         let plan = Send {
+            prepared_meter: None,
             file: None,
             budget,
             id: id.clone(),
@@ -159,7 +160,7 @@ impl Host {
             units,
             ..Output::default()
         };
-        let begin = Instant::now();
+        let meter = telemetry::Meter::start();
         run(
             Input {
                 pin: Default::default(),
@@ -181,13 +182,13 @@ impl Host {
                 auto_continue: false,
             },
             &mut output,
-            emit,
+            &mut |event| meter.report(power, emit, event),
         )?;
         if !output.complete || output.units <= units {
             return Err(crate::local_http::Error::Generation.into());
         }
         let text = std::mem::take(&mut output.text);
-        let mut energy = accumulate(row["energy"].clone(), output, begin.elapsed().as_secs_f64())?;
+        let mut energy = accumulate(row["energy"].clone(), output, meter.finish())?;
         energy["mode"] = json!(power);
         let pending = self.writer.begin()?;
         let db = pending.journal();

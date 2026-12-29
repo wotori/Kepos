@@ -4,6 +4,7 @@ mod continuation;
 pub(super) mod memory;
 pub(super) mod project;
 mod resume;
+mod telemetry;
 mod temporary;
 use super::{Failure, Host, now, uuid};
 use crate::{
@@ -31,7 +32,8 @@ pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{fs::File, time::Instant};
+use std::fs::File;
+use telemetry::Meter;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -64,6 +66,9 @@ impl Budget {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Send {
+    // Active preparation intervals, supplied only by the two-step file review.
+    #[serde(skip)]
+    prepared_meter: Option<Value>,
     #[serde(skip)]
     pub(super) file: Option<super::workspace::Selection>,
     #[serde(skip)]
@@ -124,7 +129,6 @@ pub(super) fn test_manual_context(input: &Input) {
 pub(super) struct Output {
     chat_id: String,
     artifact: Option<agent::Artifact>,
-    elapsed: Option<std::time::Duration>,
     execution: Option<Value>,
     text: String,
     units: usize,
@@ -136,8 +140,8 @@ pub(super) struct Output {
 }
 
 impl Output {
-    fn energy(&mut self, power: Power, begin: Instant) -> Value {
-        let mut energy = json!({"mode":power,"seconds":self.elapsed.unwrap_or_else(||begin.elapsed()).as_secs_f64(),"samples":0});
+    fn energy(&mut self, power: Power, mut energy: Value) -> Value {
+        energy["mode"] = json!(power);
         if let Some(tokens) = self.tokens {
             energy["tokens"] = json!(tokens)
         }
@@ -519,7 +523,7 @@ impl Host {
         if let Some(identity) = &identity {
             identity.claim(self, &id, &branch)?;
         }
-        let begin = Instant::now();
+        let meter = request.prepared_meter.is_none().then(Meter::start);
         let mut output = Output {
             chat_id: id.clone(),
             ..Output::default()
@@ -559,7 +563,10 @@ impl Host {
                 start,
             },
             &mut output,
-            emit,
+            &mut |event| match &meter {
+                Some(meter) => meter.report(power, emit, event),
+                None => emit(event),
+            },
         );
         if result.is_err() || !output.complete {
             if let Some(identity) = identity {
@@ -567,7 +574,11 @@ impl Host {
             }
             return result.and(Err(local_http::Error::Interrupted.into()));
         }
-        let energy = output.energy(power, begin);
+        let measured = request
+            .prepared_meter
+            .or_else(|| meter.map(Meter::finish))
+            .ok_or(Error::Invalid)?;
+        let energy = output.energy(power, measured);
         data["answer"] = Value::String(output.text);
         data["energy"] = energy.clone();
         if let Some(artifact) = &output.artifact {

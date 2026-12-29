@@ -111,7 +111,7 @@ impl Host {
             images: None,
         });
         let _slot = self.acquire_slot()?;
-        let begin = Instant::now();
+        let meter = Meter::start();
         let mut output = Output::default();
         run(
             Input {
@@ -131,12 +131,12 @@ impl Host {
                 auto_continue: request.auto_continue.unwrap_or(true),
             },
             &mut output,
-            emit,
+            &mut |event| meter.report(request.power, emit, event),
         )?;
         if !output.complete {
             return Err(local_http::Error::Interrupted.into());
         }
-        Ok(json!({"id":"temporary","energy":output.energy(request.power,begin)}))
+        Ok(json!({"id":"temporary","energy":output.energy(request.power,meter.finish())}))
     }
 
     pub(in crate::store::native) fn save_temporary(

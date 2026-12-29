@@ -4,7 +4,7 @@
 mod checks;
 mod review;
 
-use super::super::{Prepared, Reason, Send};
+use super::super::{Prepared, Reason, Send, telemetry};
 use super::{
     Artifact, Error, Failure, Host, Input, Runner, Scope, Snapshot, Task,
     draft::{Driver, Usage},
@@ -83,9 +83,9 @@ fn validate(names: &[String]) -> Result<(), Error> {
 }
 
 enum Phase {
-    Plan(Value, Usage, Duration, super::super::Pin),
+    Plan(Value, Usage, Duration, super::super::Pin, Option<Value>),
     Preparing(Value),
-    Ready(Value, Vec<Member>, Usage, Duration),
+    Ready(Value, Vec<Member>, Usage, Value),
 }
 struct Entry {
     expires: Instant,
@@ -208,6 +208,7 @@ impl Host {
             } => {
                 let _slot = self.acquire_slot()?;
                 let (request, selection, input) = context(self, data.clone())?;
+                let meter = names.is_none().then(telemetry::Meter::start);
                 let task = Task {
                     host: self,
                     question: &request.question,
@@ -246,7 +247,13 @@ impl Host {
                 let elapsed = driver.usage.started.elapsed();
                 let token = self.sets.keep(
                     request.id,
-                    Phase::Plan(data, driver.usage, elapsed, input.pin),
+                    Phase::Plan(
+                        data,
+                        driver.usage,
+                        elapsed,
+                        input.pin,
+                        meter.map(telemetry::Meter::finish),
+                    ),
                     300,
                 )?;
                 Ok(json!({"names":names,"token":token,"usage":usage}))
@@ -258,21 +265,22 @@ impl Host {
             } => {
                 validate(&names)?;
                 let _slot = self.acquire_slot()?;
-                let (data, usage, pin) = {
+                let (data, mut usage, pin, previous, elapsed) = {
                     let mut map = self.sets.lock()?;
                     let entry = map.get_mut(&token).ok_or(Error::Stale)?;
                     if !matches!(entry.phase, Phase::Plan(..)) {
                         return Err(Error::Stale.into());
                     }
                     entry.expires = Instant::now() + Duration::from_secs(310);
-                    let Phase::Plan(data, mut usage, elapsed, pin) =
+                    let Phase::Plan(data, usage, elapsed, pin, previous) =
                         std::mem::replace(&mut entry.phase, Phase::Preparing(json!({})))
                     else {
                         unreachable!()
                     };
-                    usage.started = Instant::now() - elapsed;
-                    (data, usage, pin)
+                    (data, usage, pin, previous, elapsed)
                 };
+                let meter = telemetry::Meter::start();
+                usage.started = Instant::now() - elapsed;
                 let result = (|| {
                     let (req, selection, mut input) = context(self, data.clone())?;
                     input.pin = pin;
@@ -302,10 +310,16 @@ impl Host {
                     return Err(Failure::Disconnected);
                 }
                 let stats = usage.snapshot();
-                let elapsed = usage.started.elapsed();
+                let current = meter.finish();
+                let measured = if let Some(mut stats) = previous {
+                    telemetry::accumulate(&mut stats, &current);
+                    stats
+                } else {
+                    current
+                };
                 let token = self
                     .sets
-                    .keep(chat, Phase::Ready(data, rows, usage, elapsed), 600)?;
+                    .keep(chat, Phase::Ready(data, rows, usage, measured), 600)?;
                 Ok(json!({"token":token,"preview":preview,"usage":stats}))
             }
             Action::Publish {
@@ -313,7 +327,7 @@ impl Host {
                 confirm: true,
             } => {
                 let _slot = self.acquire_slot()?;
-                let Phase::Ready(data, rows, usage, elapsed) =
+                let Phase::Ready(data, rows, usage, measured) =
                     self.sets.lock()?.remove(&token).ok_or(Error::Stale)?.phase
                 else {
                     return Err(Error::Stale.into());
@@ -327,6 +341,7 @@ impl Host {
                 let (mut req, _, input) = context(self, data)?;
                 preflight(self, &Scope::new(&req.id, &req.branch)?, &rows)?;
                 req.identity = Some(Identity::new("/file-set", &payload)?);
+                req.prepared_meter = Some(measured);
                 let branch = req.branch.clone();
                 let names = rows
                     .iter()
@@ -344,7 +359,6 @@ impl Host {
                         "mode":"agent","operation":"files","outcome":"completed","check":"skipped"
                     }));
                     out.tokens = usage.tokens;
-                    out.elapsed = Some(elapsed);
                     out.complete = true;
                     Ok(())
                 })?;
