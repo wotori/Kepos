@@ -3,6 +3,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
+from .i18n import tr
+
 
 LENGTHS = {"auto": "Авто", "short": "Кратко", "medium": "Средне", "detailed": "Подробно"}
 
@@ -39,7 +41,7 @@ def filter_list(chats, projects):
     names = {p["id"]: p["name"] for p in projects}
     rows = []
     for kind, value in sorted(counts, key=lambda key: (order.index(key[0]), key[1].casefold())):
-        label = kind
+        label = tr(kind)
         if value:
             label += "  /  " + (names.get(value, value) if kind == "Проект" else value)
         rows.append((f"{label}  ·  {counts[kind, value]}", (kind, value)))
@@ -49,7 +51,7 @@ def filter_list(chats, projects):
 def directions(chat, value):
     if not value.strip():
         return None  # restore automatic classification
-    areas = [part.strip() for part in value.split(",") if part.strip()]
+    areas = [part.strip() for part in value.replace("，", ",").split(",") if part.strip()]
     return {"areas": areas, "goals": chat.get("directions", {}).get("goals", [])}
 
 

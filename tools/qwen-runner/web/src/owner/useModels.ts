@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
 import type { CoreCapabilities, Memory, Model, OwnerApi } from '../api/owner'
@@ -47,7 +48,7 @@ export function useModels(
       if (explicit.current) return
       const saved = models.find((m) => !m.load && m.id === id)
       setSelection(saved?.id ?? '')
-      if (!saved) notice('Предыдущая модель недоступна. Выберите другую.')
+      if (!saved) notice(tr('Предыдущая модель недоступна. Выберите другую.'))
     },
     [models, notice],
   )
@@ -127,21 +128,23 @@ export function useModels(
           ? await api.call('/start', { allowMultiple })
           : await api.call('/load', { id: entry.load, allowMultiple })
       if (!ready?.id.startsWith('llama:') || (entry.load !== 'launcher' && ready.file !== entry.load))
-        throw Error('Сервер не подтвердил выбранную модель. Обновите список.')
+        throw Error(tr('Сервер не подтвердил выбранную модель. Обновите список.'))
       // A catalog requested before startup must not overwrite this receipt.
       listing.current++
       setModels((list) => [ready, ...list.filter((m) => m.id !== entry.id && !m.id.startsWith('llama:'))])
       target.select(ready.id)
-      target.notice('Готова · ' + ready.name)
+      target.notice(tr('Готова ·') + ' ' + ready.name)
       void scan()
     } catch (error) {
       target.select('')
       if (error instanceof RequestError && error.status === 412 && target.guard) {
         wait({ entry, destination })
         target.guard(
-          'Для запуска ' +
+          tr('Для запуска') +
+            ' ' +
             entry.name +
-            ' выгрузите текущую модель. Затем загрузка продолжится автоматически.',
+            ' ' +
+            tr('выгрузите текущую модель. Затем загрузка продолжится автоматически.'),
         )
       } else target.notice(describe(error))
     } finally {

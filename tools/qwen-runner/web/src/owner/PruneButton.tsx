@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { Actions } from './Editor'
 import type { Target } from '../api/owner'
 
@@ -9,13 +10,13 @@ type Props = Target & {
 
 export function PruneButton({ id, branch, prune, disabled, after }: Props) {
   if (!branch || branch === 'root') return null
-  const label = 'Срезать ветку'
+  const label = tr('Срезать ветку')
   return (
     <button
       type="button"
       className="prune"
       aria-label={label}
-      title={disabled ? 'Дождитесь завершения работы модели' : label}
+      title={disabled ? tr('Дождитесь завершения работы модели') : label}
       aria-haspopup="dialog"
       disabled={disabled}
       onClick={() => prune({ id, branch }, after)}

@@ -27,6 +27,17 @@ checkout at `~/git/dev-os` still works. Your conversation database lives
 outside the checkout. The [browser-only site](https://wotori.github.io/Kepos/)
 connects to models on the visitor's device and has its own history.
 
+### Interface language · 界面语言
+
+In the web app, use **Настройки → Оформление → Язык интерфейса** or
+**设置 → 外观 → 界面语言** to switch between Русский and 简体中文.
+The welcome and sign-in screens also offer a language selector. The choice
+is saved in the current browser when local storage is available. Conversations
+stay in their original language.
+
+终端中按 **Y** 切换语言。要直接以简体中文启动，请运行
+`KEPOS_LANG=zh-CN make kepos-cli`。切换语言不会修改对话、笔记或草稿。
+
 | Interface | Command | What it opens |
 | --- | --- | --- |
 | Local web | `make kepos` | Saved chats, projects, trees and the file agent |

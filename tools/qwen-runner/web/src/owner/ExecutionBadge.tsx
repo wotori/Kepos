@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import type { Execution } from '../api/owner'
 import './execution.css'
 
@@ -41,12 +42,14 @@ const checks = {
 
 function outcome(execution?: Execution) {
   if (!execution || execution.mode === 'chat') return
-  if (execution.outcome === 'needs_input') return 'Нужно уточнение'
+  if (execution.outcome === 'needs_input') return tr('Нужно уточнение')
   const { operation, check } = execution
   if (execution.outcome === 'failed')
-    return check === 'failed' || check === 'unavailable' ? checks[check] : 'Не выполнено'
-  if (operation === 'run' && check) return checks[check]
-  return [operation && operations[operation], check && checks[check]].filter(Boolean).join(' · ')
+    return check === 'failed' || check === 'unavailable' ? uiText(checks[check]) : tr('Не выполнено')
+  if (operation === 'run' && check) return uiText(checks[check])
+  return [operation && uiText(operations[operation]), check && uiText(checks[check])]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export function ExecutionBadge({
@@ -57,7 +60,7 @@ export function ExecutionBadge({
   mode?: Execution['mode']
 }) {
   if (!mode) return null
-  const name = mode === 'chat' ? 'Чат' : 'Агент'
+  const name = mode === 'chat' ? tr('Чат') : tr('Агент')
   const result = outcome(execution)
   return (
     <span

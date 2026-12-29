@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { chatDate, newestFirst } from './chronology'
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Project, Summary } from '../api/owner'
@@ -81,7 +82,8 @@ function Rows({
       ))}
       {rows.length > shown.length && (
         <button className="more" onClick={() => setLimit(limit + batch)}>
-          Ещё беседы · {rows.length - shown.length}
+          {tr('Ещё беседы ·') + ' '}
+          {rows.length - shown.length}
         </button>
       )}
     </>
@@ -185,7 +187,14 @@ export function ProjectList({
     if (active) list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, branch, scope, pattern, filter])
   return (
-    <nav id="sessions" ref={list} aria-label="Беседы" onDragStart={start} onDragEnd={end} aria-busy={moving}>
+    <nav
+      id="sessions"
+      ref={list}
+      aria-label={tr('Беседы')}
+      onDragStart={start}
+      onDragEnd={end}
+      aria-busy={moving}
+    >
       {error && <p role="alert">{error}</p>}
       <button
         className="new-project"
@@ -197,7 +206,9 @@ export function ProjectList({
           })
         }
       >
-        <FolderIcon /> Новый проект <span aria-hidden>＋</span>
+        <FolderIcon />
+        {' ' + tr('Новый проект') + ' '}
+        <span aria-hidden>＋</span>
       </button>
       {projects.map((p) => {
         const count = counts.get(p.id) ?? 0
@@ -215,7 +226,7 @@ export function ProjectList({
               <button
                 className="folder-name"
                 aria-pressed={scope === p.id}
-                title={scope === p.id ? 'Показать все чаты' : 'Только проект «' + p.name + '»'}
+                title={scope === p.id ? tr('Показать все чаты') : tr('Только проект «') + p.name + '»'}
                 onClick={() => choose(scope === p.id ? '' : p.id)}
               >
                 <FolderIcon />
@@ -224,16 +235,16 @@ export function ProjectList({
               </button>
               <button
                 disabled={busy}
-                aria-label={'Новая беседа в проекте «' + p.name + '»'}
-                title={'Новая беседа в проекте «' + p.name + '»'}
+                aria-label={tr('Новая беседа в проекте «') + p.name + '»'}
+                title={tr('Новая беседа в проекте «') + p.name + '»'}
                 onClick={() => fresh(p.id)}
               >
                 ＋
               </button>
               <button
                 disabled={busy}
-                aria-label={'Настройки проекта «' + p.name + '»'}
-                title={'Настройки проекта «' + p.name + '»'}
+                aria-label={tr('Настройки проекта «') + p.name + '»'}
+                title={tr('Настройки проекта «') + p.name + '»'}
                 onClick={() => manage(p)}
               >
                 …
@@ -243,9 +254,10 @@ export function ProjectList({
         )
       })}
       {projects.length > 0 && (
-        <div className="history-scope" role="group" aria-label="Фильтр проектов">
+        <div className="history-scope" role="group" aria-label={tr('Фильтр проектов')}>
           <button aria-pressed={!scope} onClick={() => choose('')}>
-            Все чаты <span>{matches.length}</span>
+            {tr('Все чаты') + ' '}
+            <span>{matches.length}</span>
           </button>
           <button
             className="unassigned"
@@ -253,7 +265,8 @@ export function ProjectList({
             onClick={() => choose(scope === 'none' ? '' : 'none')}
             {...destination('')}
           >
-            Без проекта <span>{counts.get('') ?? 0}</span>
+            {tr('Без проекта') + ' '}
+            <span>{counts.get('') ?? 0}</span>
           </button>
         </div>
       )}
@@ -261,10 +274,10 @@ export function ProjectList({
       {!rows.length && (
         <p>
           {pattern || filter
-            ? 'Нет совпадений.'
+            ? tr('Нет совпадений.')
             : scope
-              ? 'Здесь пока нет бесед.'
-              : 'Здесь появятся беседы и ветки.'}
+              ? tr('Здесь пока нет бесед.')
+              : tr('Здесь появятся беседы и ветки.')}
         </p>
       )}
     </nav>

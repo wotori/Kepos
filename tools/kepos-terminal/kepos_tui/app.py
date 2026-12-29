@@ -6,10 +6,11 @@ import sys
 import threading
 import time
 
-from . import battery, display, jobs
+from . import battery, display, i18n, jobs
 from .client import Problem, call, can_monitor
 from .guide import Guide
 from .highlights import MARKERS, marker_of, message_rows
+from .i18n import tr
 from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, sidebar_rows
 from .navigation import TreeMap, move
 from .selection import Selection
@@ -25,7 +26,7 @@ ACTIONS = [
     ("h", "Сразу / Обдумать"), ("a", "Оставить заметку"), ("*", "Записать инсайт"), ("z", "Все заметки ветки"),
     ("m", "Выбрать модель"), ("l", "Длина ответа"), ("v", "Батарея этого ноутбука"),
     ("d", "Режим чтения"), ("x", "Markdown и графики / исходный текст"),
-    ("u", "Обновить историю и модели"), ("q", "Выйти"),
+    ("u", "Обновить историю и модели"), ("y", "Язык интерфейса"), ("q", "Выйти"),
 ]
 ENTER = ("\r", "\n", curses.KEY_ENTER)
 ESC = "\x1b"
@@ -75,7 +76,7 @@ class App:
 
         def request(route, data=None):
             if stop.is_set():
-                raise Problem("Остановлено.")
+                raise Problem(tr("Остановлено."))
             return call(self.client, route, data, lambda text: self.events.put(("delta", text)), stop)
 
         def worker():
@@ -84,7 +85,7 @@ class App:
             except Problem as exc:
                 self.events.put(("error", str(exc)))
             except Exception:
-                self.events.put(("error", "Не удалось выполнить операцию. Обновите историю."))
+                self.events.put(("error", tr("Не удалось выполнить операцию. Обновите историю.")))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -102,19 +103,19 @@ class App:
                 done(value)
             else:
                 self.pending = None
-                self.message = "Остановлено · u Проверить историю" if stop.is_set() else value
+                self.message = tr("Остановлено · u Проверить историю") if stop.is_set() else value
                 self.error = not stop.is_set()
         return changed
 
-    def request(self, route, data, done, title="Обновление"):
-        self.work(title, lambda req: req(route, data), done)
+    def request(self, route, data, done, title=None):
+        self.work(title or tr("Обновление"), lambda req: req(route, data), done)
 
     def update_list(self, data):
         self.chats, self.projects = data["chats"], data["projects"]
         self.folds = {row["id"]: self.folds[row["id"]] for row in self.chats if row["id"] in self.folds}
         self.apply_filter(self.filter)
         if data.get("projectError"):
-            self.message = "Не удалось загрузить список проектов."
+            self.message = tr("Не удалось загрузить список проектов.")
 
     def apply_filter(self, key):
         self.filter = key
@@ -172,7 +173,7 @@ class App:
                 # Model discovery is optional for navigating an existing library.
                 return sessions, {"models": []}, {"rows": []}
 
-        self.work("Подключаюсь", load, received)
+        self.work(tr("Подключаюсь"), load, received)
 
     @property
     def actions(self):
@@ -183,9 +184,9 @@ class App:
     def show_jobs(self):
         # A manual read never starts, resumes or polls the web host's queue.
         self.menu = None
-        self.work("Читаю журнал заданий",
+        self.work(tr("Читаю журнал заданий"),
                   lambda req: jobs.rows(req("/jobs", {"action": "list"})),
-                  lambda rows: self.choose("Фоновые задания", rows, self.open_job, kind="jobs"))
+                  lambda rows: self.choose(tr("Фоновые задания"), rows, self.open_job, kind="jobs"))
 
     def open_job(self, job):
         chat, branch, turn = jobs.target(job)
@@ -202,11 +203,11 @@ class App:
             # fall back to another answer or a turn inherited from an ancestor.
             if (view.get("id") != chat or view.get("branch") != branch or
                     not any(t["id"] == turn and t["branch"] == branch for t in view["turns"])):
-                self.message = "Ответ больше недоступен. Обновите журнал заданий."
+                self.message = tr("Ответ больше недоступен. Обновите журнал заданий.")
                 return
             self.set_view(view, turn)
 
-        self.work("Открываю ответ", load, received)
+        self.work(tr("Открываю ответ"), load, received)
 
     def row(self):
         return next((row for row in self.chats if row["id"] == self.view.get("id")), {})
@@ -229,7 +230,7 @@ class App:
 
     def open(self, chat, branch="root", turn=None):
         self.request("/read", {"id": chat, "branch": branch}, lambda view: self.set_view(view, turn),
-                     "Открываю переписку")
+                     tr("Открываю переписку"))
 
     def layout(self, width):
         if self.width != width or self._layout_formatted != self.formulas:
@@ -252,7 +253,7 @@ class App:
             self.highlights = self.base_highlights.copy()
             extra = []
             for side, label, style in (
-                ("question", (display.ACCENT, f"ВЫ  /  {len(self.starts)+1:02}"), display.TITLE),
+                ("question", (display.ACCENT, tr("ВЫ  /  {:02}", len(self.starts)+1)), display.TITLE),
                 ("answer", (display.MUTE, "↳ " + self.model_label()), display.BASE),
             ):
                 extra.append(label)
@@ -283,11 +284,11 @@ class App:
     def filter_title(self):
         kind, value = self.filter
         if kind == "Проект":
-            return next((p["name"] for p in self.projects if p["id"] == value), "Проект")
-        return value or ("Беседы" if kind == "Все" else kind)
+            return next((p["name"] for p in self.projects if p["id"] == value), tr("Проект"))
+        return value or tr("Беседы" if kind == "Все" else kind)
 
     def title(self):
-        root = self.row().get("label", self.view.get("title") or "Новая беседа")
+        root = self.row().get("label", self.view.get("title") or tr("Новая беседа"))
         branch = next((b["title"] for b in self.view["branches"] if b["id"] == self.view["branch"]), "")
         return "⑂  " + branch + "  /  " + root if branch else root
 
@@ -296,54 +297,54 @@ class App:
         items = [p["name"] for p in self.projects if p["id"] == row.get("project")]
         items.extend("#" + a for a in row.get("directions", {}).get("areas", []))
         if self.view["turns"]:
-            items.insert(0, f"Вопрос {self.selected()+1}/{len(self.view['turns'])}")
+            items.insert(0, tr("Вопрос {}/{}", self.selected()+1, len(self.view['turns'])))
         return "  ·  ".join(items)
 
     def model_label(self):
-        name = next((name for key, name, _ in self.models if key == self.model), "Нет модели · u Обновить")
+        name = next((name for key, name, _ in self.models if key == self.model), tr("Нет модели · u Обновить"))
         if not self.can_think or not self.model:
             return name
-        return name + ("  ·  Обдумать" if self.thinking else "  ·  Сразу")
+        return name + (tr("  ·  Обдумать") if self.thinking else tr("  ·  Сразу"))
 
     def change_length(self, mode):
         self.length = mode
         if mode == "short" and self.thinking:
             self.thinking = False
-            self.message = "Краткий ответ · включён режим «Сразу»"
+            self.message = tr("Краткий ответ · включён режим «Сразу»")
 
     def status(self):
         if self.busy:
             title, _, _, start = self.busy
-            return f"{title}  ·  {time.monotonic()-start:.1f} с    Esc Стоп"
+            return tr("{}  ·  {:.1f} с    Esc Стоп", title, time.monotonic()-start)
         if self.message:
             return self.message
         if self.edit:
             if self.edit[1] == self.send:
-                return "Enter Отправить    Ctrl+J Перенос    Esc В черновик"
+                return tr("Enter Отправить    Ctrl+J Перенос    Esc В черновик")
             if self.edit[1] in (self.fork, self.variant):
-                return "Enter Создать и отправить   Esc Назад"
-            return "Enter Применить    Esc Отмена"
+                return tr("Enter Создать и отправить   Esc Назад")
+            return tr("Enter Применить    Esc Отмена")
         if self.selection:
-            return "Enter Действия  c Цвет  a Комментарий  * Инсайт  f Ветка"
+            return tr("Enter Действия  c Цвет  a Комментарий  * Инсайт  f Ветка")
         if self.focus == "list":
-            return "↑↓ Выбор  → Ветки  b Карта  Enter Открыть  n Новая  / Поиск  t Фильтр"
+            return tr("↑↓ Выбор  → Ветки  b Карта  Enter Открыть  n Новая  / Поиск  t Фильтр")
         if any(b.get("variant") and b["id"] == self.view["branch"] for b in self.view["branches"]):
-            return "g К исходной ветке    h Режим    b Карта    Enter Написать"
-        return "j/k Вопросы  b Карта  s Выделить  a Заметка  f Форк  Enter Написать"
+            return tr("g К исходной ветке    h Режим    b Карта    Enter Написать")
+        return tr("j/k Вопросы  b Карта  s Выделить  a Заметка  f Форк  Enter Написать")
 
     def hint(self):
         if self.edit:
-            return "F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить"
+            return tr("F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить")
         if self.selection:
-            return "? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос"
+            return tr("? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос")
         if self.focus == "list":
-            return "? Справка  Tab Панели  : Действия  m Модель  u Обновить  q Выход"
-        mode = "x Исходник" if self.formulas else "x Оформить"
-        return f"? Справка  Tab Панели  d Чтение  {mode}  m Модель  : Действия  z Заметки  q Выход"
+            return tr("? Справка  Tab Панели  : Действия  m Модель  u Обновить  q Выход")
+        mode = tr("x Исходник") if self.formulas else tr("x Оформить")
+        return tr("? Справка  Tab Панели  d Чтение  {}  m Модель  : Действия  z Заметки  q Выход", mode)
 
     def choose(self, title, rows, done, selected=0, kind=""):
         if not rows:
-            self.message = "Ничего не найдено."
+            self.message = tr("Ничего не найдено.")
             return
         self.menu = [title, rows, selected, done, kind]
 
@@ -353,12 +354,12 @@ class App:
         self.text, self.cursor = default, len(default)
 
     def compose(self):
-        self.prompt(self.model_label() + "  ·  " + LENGTHS[self.length], self.send, self.draft())
+        self.prompt(self.model_label() + "  ·  " + tr(LENGTHS[self.length]), self.send, self.draft())
 
     def send(self, question):
         self.drafts[self.draft_key()] = question
         if not self.model:
-            self.message = "На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u."
+            self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
         data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
         if self.can_think:
@@ -378,15 +379,15 @@ class App:
             self.set_view(dict(self.view, id=receipt["id"], turns=self.view["turns"] + [turn]))
             self.request("/sessions", {}, self.update_list)
 
-        self.request("/send", data, saved, "Модель отвечает")
+        self.request("/send", data, saved, tr("Модель отвечает"))
 
     def search(self, query):
         def results(data):
             rows = [(row["label"], (row["id"], "root", None)) for row in self.chats
                     if query.casefold() in row["label"].casefold()]
             rows.extend((hit["snippet"], (hit["id"], hit["branch"], hit["turn"])) for hit in data["hits"])
-            self.choose("Поиск  /  " + query, rows, lambda item: self.open(*item))
-        self.request("/search", {"query": query}, results, "Ищу сообщения")
+            self.choose(tr("Поиск  /  ") + query, rows, lambda item: self.open(*item))
+        self.request("/search", {"query": query}, results, tr("Ищу сообщения"))
 
     def changed(self, view):
         if view.get("id"):
@@ -394,23 +395,23 @@ class App:
         self.request("/sessions", {}, self.update_list)
 
     def edit_chat(self, route, **fields):
-        self.request(route, dict(self.ref(), **fields), self.changed, "Сохраняю")
+        self.request(route, dict(self.ref(), **fields), self.changed, tr("Сохраняю"))
 
     def project(self, value):
         if value is None:
             def create(name):
                 self.request("/projects", {"action": "create", "name": name},
                              lambda data: self.project(data["project"]["id"]))
-            self.prompt("Новый проект", create)
+            self.prompt(tr("Новый проект"), create)
         else:
             self.request("/projects", {"action": "move", "chat": self.view["id"], "id": value}, self.changed)
 
     def comment(self, source, star=False, parent=None):
-        label = "Ответ на заметку" if parent else "★ Инсайт" if star else "Комментарий"
+        label = tr("Ответ на заметку") if parent else tr("★ Инсайт") if star else tr("Комментарий")
         def save(text):
             if len(text.encode("utf-16-le")) > 8000:
                 self.prompt(label, save, text)
-                self.message = "Сократите комментарий до 4 000 символов."
+                self.message = tr("Сократите комментарий до 4 000 символов.")
                 return
             self.edit_chat("/note", **source, text=text, insight=star, marker="note", parent=parent or "")
         self.prompt(label + " · " + source["quote"][:60], save)
@@ -439,18 +440,18 @@ class App:
             self.message = str(exc)
             return
         if key == "c":
-            colors = [(name, code) for code, name in MARKERS.items() if code != "note"]
-            self.choose("Цвет выделения", colors, lambda color: self.thought(source, color), kind="color")
+            colors = [(tr(name), code) for code, name in MARKERS.items() if code != "note"]
+            self.choose(tr("Цвет выделения"), colors, lambda color: self.thought(source, color), kind="color")
         elif key == "a":
             self.comment(source)
         elif key == "*":
             self.thought(source)
         elif key == "f":
-            self.prompt("Первый вопрос ветки · " + source["quote"][:60], self.fork)
+            self.prompt(tr("Первый вопрос ветки · ") + source["quote"][:60], self.fork)
         else:
             self.choose("«" + source["quote"][:50] + "»", [
-                ("c   Выделить цветом", "c"), ("a   Написать комментарий", "a"),
-                ("*   Поставить или снять ★", "*"), ("f   Ветка от цитаты", "f"),
+                (tr("c   Выделить цветом"), "c"), (tr("a   Написать комментарий"), "a"),
+                (tr("*   Поставить или снять ★"), "*"), (tr("f   Ветка от цитаты"), "f"),
             ], self.passage_action, kind="passage")
 
     def select_key(self, key):
@@ -471,20 +472,20 @@ class App:
             self.send(question)
         source = self.selection.anchor() if self.selection else anchor(self.view["turns"][self.selected()])
         if not self.model:
-            self.message = "Сначала выберите модель · m"
-            self.prompt("Первый вопрос ветки", self.fork, question)
+            self.message = tr("Сначала выберите модель · m")
+            self.prompt(tr("Первый вопрос ветки"), self.fork, question)
             return
-        self.request("/branch", dict(self.ref(), **source, question=question), created, "Создаю ветку")
+        self.request("/branch", dict(self.ref(), **source, question=question), created, tr("Создаю ветку"))
 
     def variant(self, question):
         source = self.view["turns"][-1]
         if self.draft().strip() and self.draft().strip() != question:
-            self.message = "В исходной ветке есть другой черновик. Сначала сохраните его."
+            self.message = tr("В исходной ветке есть другой черновик. Сначала сохраните его.")
             return
 
         def created(view):
             if not any(b.get("variant") and b["id"] == view["branch"] for b in view["branches"]):
-                self.message = "Обновите сервер Kepos. Вопрос не отправлен."
+                self.message = tr("Обновите сервер Kepos. Вопрос не отправлен.")
                 return
             self.drafts[self.draft_key()] = question
             self.set_view(view)
@@ -492,7 +493,7 @@ class App:
 
         self.request("/branch", dict(self.ref(), at=source["id"], side="answer", start=0,
                                      quote=source["answer"][:500], question=question, variant=True),
-                     created, "Создаю вариант")
+                     created, tr("Создаю вариант"))
 
     def parent(self):
         branch = next((b for b in self.view["branches"] if b["id"] == self.view["branch"]), None)
@@ -506,7 +507,7 @@ class App:
         elif self.view.get("id") and self.focus == "chat":
             cid, branch, at = self.view["id"], self.view["branch"], self.selected_id()
         else:
-            self.message = "Выберите беседу."
+            self.message = tr("Выберите беседу.")
             return
 
         def show(data):
@@ -517,79 +518,88 @@ class App:
         if key == "q":
             self.running = False
         elif key == ":":
-            self.choose("Действия", [(f"{k}    {label}", k) for k, label in self.actions], self.action)
+            self.choose(tr("Действия"), [(f"{k}    {tr(label)}", k) for k, label in self.actions], self.action)
+        elif key == "y":
+            choices = [(name, code) for code, name in i18n.LANGUAGES.items()]
+            self.choose(tr("Язык интерфейса"), choices, self.change_language,
+                        list(i18n.LANGUAGES).index(i18n.language()))
         elif key == "o":
             self.show_jobs()
         elif key == "n":
             self.set_view(EMPTY)
             self.compose()
         elif key == "/":
-            self.prompt("Поиск во всех сообщениях", self.search)
+            self.prompt(tr("Поиск во всех сообщениях"), self.search)
         elif key == "u":
             self.refresh()
         elif key == "t":
-            self.choose("Библиотека", filter_list(self.chats, self.projects), self.show_filter)
+            self.choose(tr("Библиотека"), filter_list(self.chats, self.projects), self.show_filter)
         elif key == "m":
             rows = [(("● " if ready else "  ") + name, model) for model, name, ready in self.models]
-            self.choose("Модель  /  ● в памяти при обновлении", rows, lambda m: setattr(self, "model", m),
+            self.choose(tr("Модель  /  ● в памяти при обновлении"), rows, lambda m: setattr(self, "model", m),
                         next((i for i, (_, key) in enumerate(rows) if key == self.model), 0))
         elif key == "l":
-            self.choose("Длина ответа", [(label, key) for key, label in LENGTHS.items()],
+            self.choose(tr("Длина ответа"), [(tr(label), key) for key, label in LENGTHS.items()],
                         self.change_length, list(LENGTHS).index(self.length))
         elif key == "h":
             if not self.can_think:
-                self.message = "Для переключения режима обновите сервер Kepos."
+                self.message = tr("Для переключения режима обновите сервер Kepos.")
             elif self.length == "short":
-                self.message = "Обдумать · выберите длину от 1 024 токенов через l."
+                self.message = tr("Обдумать · выберите длину от 1 024 токенов через l.")
             else:
                 self.thinking = not self.thinking
-                self.message = "Обдумать · для совместимых моделей" if self.thinking else "Сразу"
+                self.message = tr("Обдумать · для совместимых моделей") if self.thinking else tr("Сразу")
         elif key == "x":
             self.formulas = not self.formulas
             if not self.reading and not self.busy:
-                self.message = "Markdown · x для исходника" if self.formulas else "Исходник · x для оформления"
+                self.message = tr("Markdown · x для исходника") if self.formulas else tr("Исходник · x для оформления")
         elif key == "v":
             self.show_battery()
         elif key == "b":
             self.tree()
         elif self.focus == "list" or not self.view.get("id"):
-            self.message = "Сначала откройте беседу клавишей Enter."
+            self.message = tr("Сначала откройте беседу клавишей Enter.")
         elif key == "d":
             self.reading = not self.reading
         elif key == "p":
-            self.choose("Проект", [("+ Новый проект", None), ("Без проекта", "")] +
+            self.choose(tr("Проект"), [(tr("+ Новый проект"), None), (tr("Без проекта"), "")] +
                         [(p["name"], p["id"]) for p in self.projects], self.project)
         elif key == "r":
-            self.prompt("Новое название", lambda title: self.edit_chat("/rename", title=title))
+            self.prompt(tr("Новое название"), lambda title: self.edit_chat("/rename", title=title))
         elif key == "e":
-            self.prompt("Области через запятую  /  пусто = авто",
+            self.prompt(tr("Области через запятую  /  пусто = авто"),
                         lambda text: self.edit_chat("/directions", value=directions(self.row(), text)),
                         ", ".join(self.row().get("directions", {}).get("areas", [])), allow_empty=True)
         elif key == "z":
             rows = [(display.note_label(n), n["at"]) for n in self.view["notes"]]
-            self.choose("Заметки и выделения", rows, self.jump, kind="notes")
+            self.choose(tr("Заметки и выделения"), rows, self.jump, kind="notes")
         elif key == "g":
             self.parent()
         elif key == "c":
             last = self.view["turns"][-1] if self.view["turns"] else None
             if not self.can_think or not self.model:
-                self.message = "Для сравнения нужны обновлённый сервер и выбранная модель."
+                self.message = tr("Для сравнения нужны обновлённый сервер и выбранная модель.")
             elif not last or last["branch"] != self.view["branch"] or not last["answer"].strip():
-                self.message = "В этой ветке пока нет своего ответа."
+                self.message = tr("В этой ветке пока нет своего ответа.")
             else:
-                self.prompt("Вариант от последнего ответа · копия в черновик", self.variant, self.draft())
+                self.prompt(tr("Вариант от последнего ответа · копия в черновик"), self.variant, self.draft())
         elif not self.view["turns"]:
-            self.message = "В этой ветке нет сообщений."
+            self.message = tr("В этой ветке нет сообщений.")
         elif key == "s":
             turn = self.view["turns"][self.selected()]
             self.selection = Selection(turn, "answer" if turn["answer"] else "question")
         elif key == "f":
-            self.prompt(f"Новая ветка от №{self.selected()+1}  /  первый вопрос", self.fork)
+            self.prompt(tr("Новая ветка от №{}  /  первый вопрос", self.selected()+1), self.fork)
         elif key in ("a", "*"):
             self.comment(anchor(self.view["turns"][self.selected()]), key == "*")
 
+    def change_language(self, code):
+        i18n.select(code)
+        # Rebuild the transcript with the same scroll anchor, drafts and filters.
+        self._layout_formatted = None
+
     def show_battery(self):
-        self.choose("Батарея клиента", [(s, None) for s in self.battery.report()], self.dismiss_battery)
+        self.choose(tr("Батарея клиента"), [(s, None) for s in self.battery.report()], self.dismiss_battery)
 
     def dismiss_battery(self, _):
         self.menu = None
@@ -604,7 +614,7 @@ class App:
 
     def insert(self, value):
         if len(self.text) + len(value) > 8000:
-            self.message = "Лимит ввода · 8 000 символов"
+            self.message = tr("Лимит ввода · 8 000 символов")
             return
         self.text = self.text[:self.cursor] + value + self.text[self.cursor:]
         self.cursor += len(value)
@@ -763,10 +773,10 @@ def paste(screen, app):
                 if len(buf) <= 8010:
                     buf.append(key)
     except curses.error:
-        app.message = "Вставка прервана."
+        app.message = tr("Вставка прервана.")
         return True
     if not app.edit or app.guide:
-        app.message = "Для вставки откройте поле ввода."
+        app.message = tr("Для вставки откройте поле ввода.")
     else:
         text = "".join(buf)[:-6].replace("\r\n", "\n").replace("\r", "\n")
         app.insert("".join(c if c.isprintable() or c == "\n" else " " for c in text))

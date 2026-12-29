@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { FeedSection } from './feedSections'
 import type { Anchor } from '../api/owner'
 
@@ -19,8 +20,12 @@ export function BranchDivider({ section, current, showSource, parent, question, 
           <button
             type="button"
             disabled={empty}
-            aria-label={empty ? title : 'К началу · ' + title + (fork ? ' · уровень ' + level : '')}
-            title={empty ? 'Ветка без вопросов' : 'К началу · ' + title}
+            aria-label={
+              empty
+                ? title
+                : tr('К началу ·') + ' ' + title + (fork ? ' ' + tr('· уровень') + ' ' + level : '')
+            }
+            title={empty ? tr('Ветка без вопросов') : tr('К началу ·') + ' ' + title}
             onClick={() => question(start)}
           >
             {fork && (
@@ -39,21 +44,28 @@ export function BranchDivider({ section, current, showSource, parent, question, 
                   <circle cx="12" cy="3" r="1.65" />
                   <path d="M4 4.7v6.6M4 11c0-5 8-1 8-6.3" />
                 </svg>
-                <small>Уровень {String(level).padStart(2, '0')}</small>
+                <small>
+                  {tr('Уровень') + ' '}
+                  {String(level).padStart(2, '0')}
+                </small>
               </>
             )}
             <strong>{title}</strong>
             {!empty && <span aria-hidden="true">↑</span>}
           </button>
-          {current && <small className="branch-current">Текущая</small>}
+          {current && <small className="branch-current">{tr('Текущая')}</small>}
         </div>
       </div>
       {fork && showSource && (
         <div className="branch-source wrap" id={empty ? 'fork' : undefined}>
           <button onClick={() => jump(fork)} title={fork.quote}>
             <span>
-              {fork.variant ? 'Для сравнения' : fork.side === 'answer' ? 'Из ответа' : 'Из вопроса'} ·{' '}
-              {parent} ↗
+              {fork.variant
+                ? tr('Для сравнения')
+                : fork.side === 'answer'
+                  ? tr('Из ответа')
+                  : tr('Из вопроса')}{' '}
+              · {parent} ↗
             </span>
             <span>{fork.quote}</span>
           </button>

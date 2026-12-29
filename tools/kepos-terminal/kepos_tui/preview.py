@@ -3,6 +3,7 @@ from itertools import islice
 
 from . import markdown
 from .highlights import marker_of
+from .i18n import tr
 from .text import cells, clip, safe
 
 
@@ -34,34 +35,34 @@ def lines(graph, branch_id, turn_id, width, offset=0):
     if turn_id is None:
         branch = next((b for b in graph["branches"] if b["id"] == branch_id), None)
         if branch and branch.get("quote"):
-            heading("Из вопроса" if branch.get("side") == "question" else "Из ответа")
+            heading(tr("Из вопроса") if branch.get("side") == "question" else tr("Из ответа"))
             excerpt("title", branch["quote"], "│ ", limit=4)
         if not turns:
-            add("muted", "В ветке пока нет вопросов")
+            add("muted", tr("В ветке пока нет вопросов"))
             return rows
-        heading(f"Вопросы в ветке · {len(turns)}")
+        heading(tr("Вопросы в ветке · {}", len(turns)))
         for index, turn in enumerate(turns[:5], offset + 1):
             excerpt("base", turn["question"], f"{index:02}  ", limit=2)
         if len(turns) > 5:
-            add("muted", f"Ещё · {len(turns) - 5}")
+            add("muted", tr("Ещё · {}", len(turns) - 5))
         return rows
 
     turn = next((t for t in turns if t["id"] == turn_id), None)
     if not turn:
         return []
     excerpt("title", turn["question"], limit=6)
-    heading("Ответ")
+    heading(tr("Ответ"))
     if turn.get("preview"):
         excerpt("base", turn["preview"], limit=16)
     else:
-        add("muted", "Нет фрагмента ответа")
+        add("muted", tr("Нет фрагмента ответа"))
 
     ideas = turn.get("ideas", [])
     notes = [item for item in ideas if item["kind"] == "note"]
     # The graph counts replies, but includes their text only for starred replies.
     count = turn.get("notes", len(notes))
     if count:
-        heading(f"Пометки · {count}")
+        heading(tr("Пометки · {}", count))
         notes.sort(key=lambda item: not item.get("insight"))
         for note in notes[:6]:
             marker = marker_of(note)
@@ -72,10 +73,10 @@ def lines(graph, branch_id, turn_id, width, offset=0):
             else:
                 excerpt(marker, note["text"], "● ")
         if count > min(6, len(notes)):
-            add("muted", f"Ещё в чате · {count - min(6, len(notes))}")
+            add("muted", tr("Ещё в чате · {}", count - min(6, len(notes))))
     theses = [item for item in ideas if item["kind"] == "model"]
     if theses:
-        heading("Тезисы модели")
+        heading(tr("Тезисы модели"))
         for item in theses:
             excerpt("base", item["text"], "· ")
     return rows

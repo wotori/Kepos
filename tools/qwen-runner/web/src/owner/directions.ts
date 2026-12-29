@@ -1,8 +1,14 @@
+import { tr, uiText } from '../i18n'
 import type { Summary } from '../api/owner'
 import { purposes, subjects } from '../../../kepos/directions.mjs'
 
 export const fold = (label: string) => label.normalize('NFC').toLowerCase().replaceAll('ё', 'е')
 export type Option = { key: string; label: string; matches: Set<Summary>; parent?: string }
+
+// Stable Russian category ids are shared with the host. Translate built-ins
+// for display only. User-defined areas and filter identities stay unchanged.
+const builtIn = new Set([...purposes, ...subjects.map(({ name }) => name), 'Без области'])
+export const directionLabel = (label: string) => (builtIn.has(label) ? uiText(label) : label)
 
 export function assigned(chat: Summary) {
   const { goals = [], areas = [], manual } = chat.directions ?? {}
@@ -38,13 +44,14 @@ export function directions(chats: Summary[]) {
     }
     if (!areas.length) register('area', 'Без области').matches.add(chat)
   }
+  const localize = (item: Option) => ({ ...item, label: directionLabel(item.label) })
   return [
-    { title: 'Занятия', items: [...goals.values()] },
+    { title: tr('Занятия'), items: [...goals.values()].map(localize) },
     {
-      title: 'Области',
-      items: [...areas.values()].filter(
-        (item) => item.matches.size || ['Технологии', 'Электроника'].includes(item.label),
-      ),
+      title: tr('Области'),
+      items: [...areas.values()]
+        .filter((item) => item.matches.size || ['Технологии', 'Электроника'].includes(item.label))
+        .map(localize),
     },
   ]
 }

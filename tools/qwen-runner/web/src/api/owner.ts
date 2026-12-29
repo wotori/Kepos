@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
 import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
@@ -275,7 +276,7 @@ export function ownerApi(token: string, remote = false) {
       return supportsThinking
     },
     tasks: taskClient(async (path, body, signal) => {
-      if (!tasks) throw Error('Задачи доступны только на локальном сервере владельца.')
+      if (!tasks) throw Error(tr('Задачи доступны только на локальном сервере владельца.'))
       return request(path, token, body, signal)
     }),
     voice: (path: '/voice/status' | '/voice', data: object, signal: AbortSignal) =>
@@ -315,7 +316,7 @@ export function ownerApi(token: string, remote = false) {
         if (event.progress) report?.(event.progress)
         if (Array.isArray(event.topics)) return { topics: event.topics }
       }
-      throw Error('Рефлексия прервана. Обновите историю и повторите попытку.')
+      throw Error(tr('Рефлексия прервана. Обновите историю и повторите попытку.'))
     },
     async ideas(data: IdeaRequest, signal: AbortSignal): Promise<{ ideas: Idea[] }> {
       const result = await (await request('/ideas', token, data, signal)).json()
@@ -335,14 +336,14 @@ export function ownerApi(token: string, remote = false) {
       if (data.protocol === 1) {
         // Never retry on the legacy route. Older hosts default to automatic tools.
         if (ekza && (!agentAvailable || data.selection.mode !== 'agent' || !ekzaTransport()))
-          throw Error('На этом компьютере удалённый агент недоступен. Проверьте подключение к Ekza.')
+          throw Error(tr('На этом компьютере удалённый агент недоступен. Проверьте подключение к Ekza.'))
         if (!turnProtocol)
-          throw Error('Обновите локальный сервер Kepos и откройте новую вкладку. Запрос не отправлен.')
+          throw Error(tr('Обновите локальный сервер Kepos и откройте новую вкладку. Запрос не отправлен.'))
         if (data.selection.mode === 'agent' && !agentAvailable)
-          throw Error('Агент недоступен. Выберите «Чат».')
+          throw Error(tr('Агент недоступен. Выберите «Чат».'))
         return request('/turn', token, data, signal)
       }
-      if (data.attachment && !acceptsMedia) throw Error('Обновите сервер Kepos для отправки вложений.')
+      if (data.attachment && !acceptsMedia) throw Error(tr('Обновите сервер Kepos для отправки вложений.'))
       return request('/send', token, data, signal)
     },
   }

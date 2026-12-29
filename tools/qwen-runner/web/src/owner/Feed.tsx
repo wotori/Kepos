@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { markerOf } from '../../../kepos/markers.mjs'
 import { useFollowStream } from '../components/useFollowStream'
 import {
@@ -37,11 +38,12 @@ type Props = {
 // Keep the question map complete. Only mount a page of expensive answers
 // until the reader requests adjacent history or jumps to another question.
 export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }: Props) {
+  const lang = useLanguage()
   const turns = useMemo<Pending[]>(
     () => (pending ? [...chat.turns, pending] : chat.turns),
     [chat.turns, pending],
   )
-  const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns])
+  const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns, lang])
   const insights = useMemo(() => {
     const grouped = new Map<string, Note[]>()
     for (const note of chat.notes)
@@ -217,17 +219,18 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
   }))
   return (
     <div id="workspace">
-      <section id="feed" tabIndex={0} ref={feed} onScroll={locate} aria-label="Переписка">
+      <section id="feed" tabIndex={0} ref={feed} onScroll={locate} aria-label={tr('Переписка')}>
         {!turns.length && (
           <div id="empty">
             <span className="kepos-mark" aria-hidden />
-            <h1>Какая мысль не даёт покоя?</h1>
-            <p>Выделите фрагмент беседы, чтобы оставить заметку или начать ветку.</p>
+            <h1>{tr('Какая мысль не даёт покоя?')}</h1>
+            <p>{tr('Выделите фрагмент беседы, чтобы оставить заметку или начать ветку.')}</p>
           </div>
         )}
         {from > 0 && (
           <button id="earlier" className="more" onClick={earlier}>
-            ↑ Предыдущие вопросы · {from}
+            {tr('↑ Предыдущие вопросы ·') + ' '}
+            {from}
           </button>
         )}
         <div id="messages" ref={messages}>
@@ -275,7 +278,8 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
               setPage({ from, to: end + batch })
             }}
           >
-            Ещё вопросы · {turns.length - end} ↓
+            {tr('Ещё вопросы ·') + ' '}
+            {turns.length - end} ↓
           </button>
         )}
       </section>
@@ -295,7 +299,7 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
             feed.current!.scrollTop = feed.current!.scrollHeight
           }}
         >
-          К последнему ↓
+          {tr('К последнему ↓')}
         </button>
       )}
       <SelectionMenu feed={feed} actions={actions} notes={chat.notes} thoughts={thoughts} />

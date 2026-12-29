@@ -4,6 +4,8 @@ import re
 import subprocess
 import sys
 
+from .i18n import tr
+
 
 def read(path):
     try:
@@ -64,23 +66,23 @@ class Battery:
         if "watts" in self.last:
             parts.append(f"{self.last['watts']:.1f} W")
         if self.last and not self.last.get("battery") and self.last.get("state") != "Unknown":
-            parts.append("сеть")
+            parts.append(tr("сеть"))
         return "  ".join(parts)
 
     def report(self):
-        lines = ["Весь ноутбук с терминалом · замер раз в 30 с",
-                 self.summary() or "Нет показаний батареи"]
+        lines = [tr("Весь ноутбук с терминалом · замер раз в 30 с"),
+                 self.summary() or tr("Нет показаний батареи")]
         if self.start:
             start, first = self.start
             elapsed = self.due - 30 - start
-            lines.append(f"От батареи · {int(elapsed // 60)} мин {int(elapsed % 60)} с")
+            lines.append(tr("От батареи · {} мин {} с", int(elapsed // 60), int(elapsed % 60)))
             if first.get("percent") is not None and self.last.get("percent") is not None:
-                lines.append(f"Заряд · {first['percent']}% → {self.last['percent']}%")
+                lines.append(tr("Заряд · {}% → {}%", first['percent'], self.last['percent']))
             if first.get("energy") and self.last.get("energy") is not None:
                 delta = (first["energy"] - self.last["energy"]) / 1e6
                 if delta > 0 and elapsed > 0:
-                    lines.append(f"Расход · {delta:.2f} Вт·ч   Среднее · {delta * 3600 / elapsed:.1f} Вт")
+                    lines.append(tr("Расход · {:.2f} Вт·ч   Среднее · {:.1f} Вт", delta, delta * 3600 / elapsed))
                 else:
-                    lines.append("Жду изменения показаний энергии")
-        lines.append("При подключении питания замер начинается заново")
+                    lines.append(tr("Жду изменения показаний энергии"))
+        lines.append(tr("При подключении питания замер начинается заново"))
         return lines

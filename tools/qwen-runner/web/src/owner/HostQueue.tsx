@@ -1,3 +1,5 @@
+import { tr, uiText, locale } from '../i18n'
+import { stageLabel } from '../i18n/stage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TaskClient, Job, Recovery } from '../api/tasks'
 import type { TaskUsage } from '../state/answer'
@@ -81,8 +83,12 @@ export function Cost({ value }: { value?: TaskUsage }) {
   if (!value) return null
   return (
     <span className="task-cost">
-      Вызовы {value.calls}/{value.maxCalls} · Вывод {value.estimated ? '≈' : ''}
-      {value.output}/{value.maxOutput} ток.
+      {tr('Вызовы') + ' '}
+      {value.calls}/{value.maxCalls}
+      {' ' + tr('· Вывод') + ' '}
+      {value.estimated ? '≈' : ''}
+      {value.output}/{value.maxOutput}
+      {' ' + tr('ток.')}
     </span>
   )
 }
@@ -125,8 +131,8 @@ function LiveJob({ api, id }: { api: TaskClient; id: string }) {
   }, [api, id])
   return (
     <div className="job-preview">
-      <progress aria-label="Задача выполняется" />
-      {stage && <small>{stage}</small>}
+      <progress aria-label={tr('Задача выполняется')} />
+      {stage && <small>{stageLabel(stage)}</small>}
       <Cost value={cost} />
       {text && <p>{text}</p>}
     </div>
@@ -166,25 +172,30 @@ export function HostQueue({
       {warning && <p role="alert">{warning}</p>}
       {recovery.map((item) => (
         <section className="job-card" key={item.requestId}>
-          <strong>Сверьте запись с диском</strong>
-          <p>Публикация прервалась до сохранения ответа. Проверьте каждый файл перед повтором.</p>
+          <strong>{tr('Сверьте запись с диском')}</strong>
+          <p>{tr('Публикация прервалась до сохранения ответа. Проверьте каждый файл перед повтором.')}</p>
           {item.files.map((file) => (
             <div key={file.name}>
-              <code>{file.name}</code> · {versions[file.state]}
+              <code>{file.name}</code> · {uiText(versions[file.state])}
             </div>
           ))}
           <button disabled={!!waiting} onClick={() => void control('checked', item.requestId)}>
-            Я проверил файлы
+            {tr('Я проверил файлы')}
           </button>
         </section>
       ))}
       <div className="jobs-heading">
-        <strong>На компьютере · {jobs.length}</strong>
+        <strong>
+          {tr('На компьютере ·') + ' '}
+          {jobs.length}
+        </strong>
         <button className="minor" onClick={() => void refresh(true)}>
-          Обновить
+          {tr('Обновить')}
         </button>
       </div>
-      {!jobs.length && <p className="task-hint">Очередь пуста. Готовые ответы сохранятся в вашей беседе.</p>}
+      {!jobs.length && (
+        <p className="task-hint">{tr('Очередь пуста. Готовые ответы сохранятся в вашей беседе.')}</p>
+      )}
       {jobs
         .slice()
         .reverse()
@@ -193,12 +204,12 @@ export function HostQueue({
           return (
             <article className="job-card" data-state={job.state} key={job.requestId}>
               <div className="job-label">
-                <b>{states[job.state]}</b>
+                <b>{uiText(states[job.state])}</b>
                 <span>
-                  {job.mode === 'agent' ? 'Агент' : 'Чат'} · {job.model}
+                  {job.mode === 'agent' ? tr('Агент') : tr('Чат')} · {job.model}
                 </span>
                 <time>
-                  {new Date(job.createdAt).toLocaleString('ru', {
+                  {new Date(job.createdAt).toLocaleString(locale(), {
                     month: '2-digit',
                     day: '2-digit',
                     hour: '2-digit',
@@ -207,18 +218,20 @@ export function HostQueue({
                 </time>
               </div>
               <p>{job.question}</p>
-              {job.dependsOn && <small>Файл из предыдущей задачи</small>}
+              {job.dependsOn && <small>{tr('Файл из предыдущей задачи')}</small>}
               {job.state === 'running' && <LiveJob id={job.requestId} api={api} />}
               {job.message && <small>{job.message}</small>}
               {confirm === job.requestId && (
                 <small>
-                  Прочитайте задание и проверьте текущую ветку. Оно будет выполнено с указанной моделью.
+                  {tr(
+                    'Прочитайте задание и проверьте текущую ветку. Оно будет выполнено с указанной моделью.',
+                  )}
                 </small>
               )}
               <div className="job-actions">
                 {job.turn && (
                   <button disabled={working} onClick={() => visit(job)}>
-                    Открыть ответ
+                    {tr('Открыть ответ')}
                   </button>
                 )}
                 {stopped &&
@@ -228,14 +241,14 @@ export function HostQueue({
                       className="primary"
                       onClick={() => void control('resume', job.requestId)}
                     >
-                      Подтверждаю запуск
+                      {tr('Подтверждаю запуск')}
                     </button>
                   ) : (
-                    <button onClick={() => review(job.requestId)}>Возобновить</button>
+                    <button onClick={() => review(job.requestId)}>{tr('Возобновить')}</button>
                   ))}
                 {active(job) || stopped ? (
                   <button disabled={!!waiting} onClick={() => void control('cancel', job.requestId)}>
-                    Отменить
+                    {tr('Отменить')}
                   </button>
                 ) : (
                   <button
@@ -243,7 +256,7 @@ export function HostQueue({
                     disabled={!!waiting}
                     onClick={() => void control('remove', job.requestId)}
                   >
-                    {job.state === 'unknown' ? 'Результат проверен · убрать' : 'Убрать из журнала'}
+                    {job.state === 'unknown' ? tr('Результат проверен · убрать') : tr('Убрать из журнала')}
                   </button>
                 )}
               </div>

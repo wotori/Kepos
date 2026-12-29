@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { LibraryFilter, type Library } from './LibraryFilter'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
@@ -60,7 +61,7 @@ const Crown = memo(function Crown({
     paint(wind?.time)
     return wind?.watch(svg.current, paint)
   }, [draw, wind, chat.id])
-  if (!draw) return <small>Нет данных о ветках</small>
+  if (!draw) return <small>{tr('Нет данных о ветках')}</small>
   return (
     <svg ref={svg} viewBox="-100 -162 200 178" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <g fill="none" stroke="currentColor">
@@ -233,7 +234,7 @@ export default function Garden({
   return createPortal(
     <Modal
       id="garden"
-      title="Сад"
+      title={tr('Сад')}
       close={close}
       tools={
         <>
@@ -242,14 +243,15 @@ export default function Garden({
             {chats.length}
             <span>
               {' '}
-              · вопросов {results.reduce((n, { chat }) => n + chat.questions, 0)} · ответвлений{' '}
-              {results.reduce((n, { chat }) => n + chat.branches.length, 0)}
+              {tr('· вопросов') + ' '}
+              {results.reduce((n, { chat }) => n + chat.questions, 0)}
+              {' ' + tr('· ответвлений')} {results.reduce((n, { chat }) => n + chat.branches.length, 0)}
             </span>
           </span>
           <input
             type="search"
-            placeholder="Найти беседу или ветку"
-            aria-label="Поиск в саду"
+            placeholder={tr('Найти беседу или ветку')}
+            aria-label={tr('Поиск в саду')}
             value={query}
             onChange={(e) => {
               hidePreview()
@@ -268,13 +270,13 @@ export default function Garden({
             aria-pressed={overview}
             onClick={() => setOverview(!overview)}
           >
-            Направления
+            {tr('Направления')}
           </button>
           <button
             className="garden-wind"
             aria-pressed={enabled}
-            aria-label="Ветер"
-            title={enabled ? 'Выключить ветер' : 'Включить ветер'}
+            aria-label={tr('Ветер')}
+            title={enabled ? tr('Выключить ветер') : tr('Включить ветер')}
             onClick={toggle}
           >
             <svg
@@ -289,7 +291,7 @@ export default function Garden({
             >
               <path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a2.5 2.5 0 1 0-2.5-2.5M5 16h9a3 3 0 1 1-3 3" />
             </svg>
-            <span>Ветер</span>
+            <span>{tr('Ветер')}</span>
           </button>
           <LibraryFilter
             filter={library}
@@ -302,7 +304,7 @@ export default function Garden({
           {!!projects.length && (
             <select
               className="garden-project"
-              aria-label="Проект в саду"
+              aria-label={tr('Проект в саду')}
               value={project}
               onChange={(e) => {
                 hidePreview()
@@ -310,8 +312,8 @@ export default function Garden({
                 setProject(e.target.value)
               }}
             >
-              <option value="">Все проекты</option>
-              <option value="none">Без проекта</option>
+              <option value="">{tr('Все проекты')}</option>
+              <option value="none">{tr('Без проекта')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -321,35 +323,37 @@ export default function Garden({
           )}
           {hasTopics && (
             <>
-              <div className="garden-mode" role="group" aria-label="Структура деревьев">
+              <div className="garden-mode" role="group" aria-label={tr('Структура деревьев')}>
                 <button aria-pressed={!reflected} onClick={() => reflect(false)}>
-                  Оригинал
+                  {tr('Оригинал')}
                 </button>
                 <button aria-pressed={reflected} onClick={() => reflect(true)}>
-                  После рефлексии
+                  {tr('После рефлексии')}
                 </button>
               </div>
               <span>
-                {reflected ? 'Для бесед без рефлексии показан оригинал' : 'Деревья по реальным ответвлениям'}
+                {reflected
+                  ? tr('Для бесед без рефлексии показан оригинал')
+                  : tr('Деревья по реальным ответвлениям')}
               </span>
             </>
           )}
         </div>
       )}
       <div className="garden-tools">
-        <div className="garden-mode" role="group" aria-label="Вид сада">
+        <div className="garden-mode" role="group" aria-label={tr('Вид сада')}>
           <button aria-pressed={!space} onClick={() => setSpace(false)}>
             2D
           </button>
           <button aria-pressed={space} onClick={() => setSpace(true)}>
-            3D · по дням
+            {tr('3D · по дням')}
           </button>
           <button
             type="button"
             className="garden-walk-start"
             disabled={!active}
-            aria-label="Прогулка"
-            title="Прогулка по саду на весь экран"
+            aria-label={tr('Прогулка')}
+            title={tr('Прогулка по саду на весь экран')}
             onClick={() => walk(true)}
           >
             <svg
@@ -363,61 +367,67 @@ export default function Garden({
             >
               <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
             </svg>
-            Прогулка
+            {tr('Прогулка')}
           </button>
         </div>
         {space ? (
           <>
             <select
-              aria-label="День беседы"
+              aria-label={tr('День беседы')}
               value={filter}
               onChange={(e) => {
                 hidePreview()
                 setDay(e.target.value)
               }}
             >
-              <option value="">Все дни · {days.size}</option>
+              <option value="">
+                {tr('Все дни ·') + ' '}
+                {days.size}
+              </option>
               {[...days].map(([date, plants]) => (
                 <option key={date} value={date}>
                   {date} · {plants.length}
                 </option>
               ))}
             </select>
-            <span className="garden-help">Вращайте мышью · Shift для сдвига · колесо для масштаба</span>
-            <button aria-label="Отдалить сад" onClick={() => camera.current?.zoomBy(1 / 1.3)}>
+            <span className="garden-help">
+              {tr('Вращайте мышью · Shift для сдвига · колесо для масштаба')}
+            </span>
+            <button aria-label={tr('Отдалить сад')} onClick={() => camera.current?.zoomBy(1 / 1.3)}>
               −
             </button>
             <button
-              aria-label="Сбросить вид сада"
-              title="Сбросить вид"
+              aria-label={tr('Сбросить вид сада')}
+              title={tr('Сбросить вид')}
               onClick={() => camera.current?.reset()}
             >
               ↺
             </button>
-            <button aria-label="Приблизить сад" onClick={() => camera.current?.zoomBy(1.3)}>
+            <button aria-label={tr('Приблизить сад')} onClick={() => camera.current?.zoomBy(1.3)}>
               ＋
             </button>
           </>
         ) : (
           <>
             <span className="garden-legend">
-              Клик — просмотр<span> · двойной клик — открыть беседу</span>
+              {tr('Клик — просмотр')}
+              <span>{' ' + tr('· двойной клик — открыть беседу')}</span>
             </span>
             <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
-              Весь сад
+              {tr('Весь сад')}
             </button>
             <button
-              aria-label="Уменьшить деревья"
+              aria-label={tr('Уменьшить деревья')}
               disabled={fit || level <= -2}
               onClick={() => scale(level - 1)}
             >
               −
             </button>
-            <button aria-label="Исходный масштаб" onClick={() => scale(0)}>
+            <button aria-label={tr('Исходный масштаб')} onClick={() => scale(0)}>
               {fit ? '1:1' : Math.round(100 * 1.4 ** level) + '%'}
             </button>
             <button
-              aria-label="Увеличить деревья"
+              aria-label={tr('Увеличить деревья')}
               disabled={level >= 2}
               onClick={() => scale(fit ? 0 : level + 1)}
             >
@@ -440,14 +450,18 @@ export default function Garden({
         <div
           className="garden-view"
           role="group"
-          aria-label="Деревья бесед"
+          aria-label={tr('Деревья бесед')}
           tabIndex={-1}
           data-focus
           data-compact={spacing < 105 || rise < 105 || undefined}
           ref={viewport}
         >
           {!active && (
-            <p>{chats.length ? 'Нет совпадений.' : 'После первого ответа здесь вырастет дерево беседы.'}</p>
+            <p>
+              {chats.length
+                ? tr('Нет совпадений.')
+                : tr('После первого ответа здесь вырастет дерево беседы.')}
+            </p>
           )}
           {space && active && size.width > 0 && (
             <GardenScene
@@ -479,9 +493,13 @@ export default function Garden({
                         aria-label={chat.label + insightLabel(chat.insights)}
                         title={
                           chat.label +
-                          ' · вопросов ' +
+                          ' ' +
+                          tr('· вопросов') +
+                          ' ' +
                           chat.questions +
-                          ' · веток ' +
+                          ' ' +
+                          tr('· веток') +
+                          ' ' +
                           chat.branches.length +
                           insightLabel(chat.insights)
                         }
@@ -520,7 +538,7 @@ export default function Garden({
           <div>
             <strong title={active.label}>
               {!!active.insights && (
-                <span className="garden-star" role="img" aria-label={'Инсайтов ' + active.insights}>
+                <span className="garden-star" role="img" aria-label={tr('Инсайтов') + ' ' + active.insights}>
                   ★ {active.insights}
                 </span>
               )}
@@ -531,8 +549,8 @@ export default function Garden({
                 <span
                   title={
                     active.estimatedDate
-                      ? 'Приблизительно по дате изменения старого файла'
-                      : 'День начала беседы или импорта'
+                      ? tr('Приблизительно по дате изменения старого файла')
+                      : tr('День начала беседы или импорта')
                   }
                 >
                   {active.estimatedDate ? '≈ ' : ''}
@@ -541,31 +559,40 @@ export default function Garden({
               )}
               {reflected &&
                 !blocked &&
-                (active.topicSizes ? 'Тем ' + active.topicSizes.length + ' · ' : 'Оригинал · ')}
+                (active.topicSizes
+                  ? tr('Тем') + ' ' + active.topicSizes.length + ' · '
+                  : tr('Оригинал ·') + ' ')}
               {blocked
-                ? 'Дождитесь завершения ответа в открытой беседе.'
-                : 'Вопросов ' + active.questions + ' · Ответвлений ' + active.branches.length}
+                ? tr('Дождитесь завершения ответа в открытой беседе.')
+                : tr('Вопросов') +
+                  ' ' +
+                  active.questions +
+                  ' ' +
+                  tr('· Ответвлений') +
+                  ' ' +
+                  active.branches.length}
             </p>
             <button
               className="tree-directions"
               disabled={busy}
-              aria-label="Изменить направления"
+              aria-label={tr('Изменить направления')}
               title={directionTitle(active)}
               onClick={() => edit(active)}
             >
-              <span>{directionTitle(active)}</span>Изменить
+              <span>{directionTitle(active)}</span>
+              {tr('Изменить')}
             </button>
           </div>
           {!!active.branches.length && (
             <select
-              aria-label="Ветка беседы"
+              aria-label={tr('Ветка беседы')}
               value={branch}
               onChange={(e) => pick({ id: active.id, branch: e.target.value })}
             >
               <option value="root">
                 {(active.insights ?? 0) > active.branches.reduce((sum, b) => sum + (b.insights ?? 0), 0) &&
                   '★ '}
-                Основная линия
+                {tr('Основная линия')}
               </option>
               {active.branches.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -577,7 +604,7 @@ export default function Garden({
           )}
           <PruneButton id={active.id} branch={branch} prune={prune} disabled={busy} after={pick} />
           <button className="primary" disabled={blocked} onClick={() => visit({ id: active.id, branch })}>
-            {branch === 'root' ? 'Открыть беседу' : 'Открыть ветку'} ↗
+            {branch === 'root' ? tr('Открыть беседу') : tr('Открыть ветку')} ↗
           </button>
         </div>
       )}

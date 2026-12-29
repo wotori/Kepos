@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
         status = text("", 16, Color.WHITE);
         status.setPadding(0, space, 0, space);
         if (quick) {
-            text("CLOUDFLARE  /  ВХОД ПО ПОЧТЕ", 12, 0xff99aaa9);
+            text(getString(R.string.quick_mode), 12, 0xff99aaa9);
             link = new EditText(this);
             link.setText(getString(R.string.kepos_server));
             link.setHint("https://….trycloudflare.com");
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
             text(server.getHost(), 13, 0xff99aaa9);
         }
         retry = new Button(this);
-        retry.setText(quick ? "Открыть Kepos" : "Подключиться снова");
+        retry.setText(quick ? R.string.open_kepos : R.string.reconnect);
         retry.setAllCaps(false);
         retry.setOnClickListener(v -> connect());
         cover.addView(retry);
@@ -138,15 +138,15 @@ public final class MainActivity extends Activity {
         GoogleSignIn.Grant grant = google.take(intent);
         setIntent(new Intent(this, MainActivity.class));
         if (grant == null || grant.cancelled()) {
-            Toast.makeText(this, grant == null ? "Ссылка устарела. Начните вход в Kepos снова."
-                    : "Вход через Google отменён.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, grant == null ? R.string.expired_link
+                    : R.string.google_cancelled, Toast.LENGTH_LONG).show();
             return false;
         }
         int token = ++attempt;
         discard();
         sheet.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
-        status.setText("Завершаем вход через Google…");
+        status.setText(R.string.google_sign_in);
         resolver.execute(() -> {
             try {
                 List<String> cookies = grant.exchange();
@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
     }
 
     private void googleFailed() {
-        status.setText("Не удалось завершить вход через Google. Проверьте интернет и начните вход снова.");
+        status.setText(R.string.google_failed);
         retry.setVisibility(View.VISIBLE);
     }
 
@@ -188,7 +188,7 @@ public final class MainActivity extends Activity {
         discard();
         sheet.setVisibility(View.VISIBLE);
         retry.setVisibility(View.VISIBLE);
-        status.setText("Сверьте временную ссылку с командой make kepos-quick на Mac. После перезапуска вставьте новую.");
+        status.setText(R.string.quick_address);
     }
 
     private TextView text(String value, int size, int color) {
@@ -205,7 +205,7 @@ public final class MainActivity extends Activity {
         if (quick) {
             String address = link.getText().toString().trim();
             if (!address.matches("https://(?!login[.])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]trycloudflare[.]com/?")) {
-                link.setError("Нужна HTTPS-ссылка из make kepos-quick без пути и параметров");
+                link.setError(getString(R.string.quick_address_error));
                 return;
             }
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(link.getWindowToken(), 0);
@@ -214,7 +214,7 @@ public final class MainActivity extends Activity {
         int token = ++attempt;
         sheet.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
-        status.setText(ekza ? "Подключаемся к Ekza…" : "Подключаемся к домашнему Mac…");
+        status.setText(ekza ? R.string.connecting_ekza : R.string.connecting_home);
         discard();
         root.postDelayed(() -> {
             if (attempt == token && sheet.isShown()) failed();
@@ -295,7 +295,7 @@ public final class MainActivity extends Activity {
                         startActivity(google.start());
                     } catch (ActivityNotFoundException e) {
                         google.cancel();
-                        Toast.makeText(MainActivity.this, "Для входа через Google нужен браузер.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(MainActivity.this, R.string.google_browser, Toast.LENGTH_LONG).show();
                     }
                     return true;
                 }
@@ -347,12 +347,12 @@ public final class MainActivity extends Activity {
         attempt++;
         if (quick) {
             showAddress();
-            status.setText("Не удалось открыть ссылку. Проверьте интернет и адрес на Mac. Временный доступ действует два часа.");
+            status.setText(R.string.quick_unavailable);
             return;
         }
         sheet.setVisibility(View.VISIBLE);
-        status.setText(ekza ? "Не удалось открыть Ekza. Проверьте интернет и повторите подключение."
-                : "Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac.");
+        status.setText(ekza ? R.string.ekza_unavailable
+                : R.string.mac_unavailable);
         retry.setVisibility(View.VISIBLE);
         discard();
     }

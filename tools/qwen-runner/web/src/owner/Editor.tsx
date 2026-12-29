@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
 import { markerOf } from '../../../kepos/markers.mjs'
@@ -77,7 +78,10 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
       )}
       {!!edit.descendants?.length && (
         <details className="cut-branches">
-          <summary>Вложенные ветки · {edit.descendants.length}</summary>
+          <summary>
+            {tr('Вложенные ветки ·') + ' '}
+            {edit.descendants.length}
+          </summary>
           <ul>
             {edit.descendants.map((title, i) => (
               <li key={i}>{title}</li>
@@ -87,7 +91,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
       )}
       {edit.projects && (
         <select id="value" data-focus value={value} onChange={(e) => set(e.target.value)}>
-          <option value="">Без проекта</option>
+          <option value="">{tr('Без проекта')}</option>
           {edit.projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -102,7 +106,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           maxLength={edit.max}
           rows={singleLine ? 1 : 4}
           value={value}
-          placeholder={edit.question ? 'Что хотите уточнить?' : ''}
+          placeholder={edit.question ? tr('Что хотите уточнить?') : ''}
           enterKeyHint={edit.question ? 'send' : 'enter'}
           onFocus={(event) => event.target.select()}
           onChange={(event) => set(event.target.value)}
@@ -130,14 +134,16 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
               setVariant(enabled)
             }}
           />
-          Сравнить ответы
+          {tr('Сравнить ответы')}
         </label>
       )}
       {edit.question && (
         <p id="questionHint">
           {variant
-            ? 'В новую ветку уйдёт вопрос без дополнительной цитаты. В исходной он останется черновиком. Выберите там другой режим или модель и отправьте его.'
-            : 'Название появится автоматически. Shift+Enter переносит строку.'}
+            ? tr(
+                'В новую ветку уйдёт вопрос без дополнительной цитаты. В исходной он останется черновиком. Выберите там другой режим или модель и отправьте его.',
+              )
+            : tr('Название появится автоматически. Shift+Enter переносит строку.')}
         </p>
       )}
       {edit.reflection && (
@@ -172,28 +178,28 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           >
             <path d="M5 16V3L1.5 6.5M5 3l3.5 3.5M15 4v13l-3.5-3.5M15 17l3.5-3.5" />
           </svg>
-          Импорт и экспорт дерева
+          {tr('Импорт и экспорт дерева')}
         </button>
       )}
       <p id="feedback" role="status">
-        {error || (busy && edit.waiting ? 'Отправлю после окончания ответа…' : '')}
+        {error || (busy && edit.waiting ? tr('Отправлю после окончания ответа…') : '')}
       </p>
       <div className="actions">
         {edit.remove && (
           <button id="remove" disabled={busy} onClick={edit.remove}>
-            Удалить
+            {tr('Удалить')}
           </button>
         )}
         {edit.move && (
           <button id="moveProject" disabled={busy} onClick={edit.move}>
-            Метка проекта…
+            {tr('Метка проекта…')}
           </button>
         )}
         <button id="cancel" data-focus={!edit.max || undefined} onClick={close}>
-          Отмена
+          {tr('Отмена')}
         </button>
         <button id="apply" disabled={busy || (!!edit.max && !value.trim())} onClick={submit}>
-          {variant ? 'Отправить вариант ↑' : edit.label}
+          {variant ? tr('Отправить вариант ↑') : edit.label}
         </button>
       </div>
     </Modal>
@@ -223,7 +229,7 @@ function programPicker(threads: Threads, last: Turn, transfer: Transfer) {
       )
         return
       if (before.draft.trim() && before.draft !== question) {
-        threads.notice('Сохраните или очистите черновик перед подключением файла.')
+        threads.notice(tr('Сохраните или очистите черновик перед подключением файла.'))
         return
       }
       // The native picker may stay open while the owner navigates or edits the draft.
@@ -245,7 +251,7 @@ function programPicker(threads: Threads, last: Turn, transfer: Transfer) {
         const { file } = await threads.api.call('/files', { action: 'chooseProgram', id, branch, turn })
         if (!current()) return
         if (!file?.managed || file.name !== name || !file.version || file.source !== null)
-          throw Error('Не удалось подключить выбранный файл.')
+          throw Error(tr('Не удалось подключить выбранный файл.'))
         threads.attach(file)
         transfer(question, 'agent')
       } catch (error) {
@@ -278,20 +284,21 @@ export function useActions(
       const rows = chat.branches.filter((b) => ids.has(b.id))
       const questions = rows.reduce((n, b) => n + b.questions, 0)
       show({
-        title: 'Срезать ветку?',
+        title: tr('Срезать ветку?'),
         quote: item.title,
         caption:
-          'Будут удалены вопросы и ответы (' +
+          tr('Будут удалены вопросы и ответы (') +
           questions +
-          '), заметки на них и все вложенные ветки. ' +
+          tr('), заметки на них и все вложенные ветки.') +
+          ' ' +
           (chat.topicSizes?.length
             ? chat.questions - questions < 2
-              ? 'Для разбора нужно хотя бы два вопроса. Сохранённые темы исчезнут. '
-              : 'Темы и метки, созданные по удалённым вопросам, исчезнут. '
+              ? tr('Для разбора нужно хотя бы два вопроса. Сохранённые темы исчезнут.') + ' '
+              : tr('Темы и метки, созданные по удалённым вопросам, исчезнут.') + ' '
             : '') +
-          'Основная беседа сохранится. Отменить удаление нельзя.',
+          tr('Основная беседа сохранится. Отменить удаление нельзя.'),
         descendants: rows.filter((b) => b.id !== branch).map((b) => b.title),
-        label: 'Удалить навсегда',
+        label: tr('Удалить навсегда'),
         submit: async () => {
           try {
             await threads.remove(target, { branches: [...ids], questions })
@@ -305,11 +312,11 @@ export function useActions(
     }
     function project(item?: Project, created?: (id: string) => void) {
       show({
-        title: item ? 'Настройки проекта' : 'Новый проект',
-        caption: 'Название проекта',
+        title: item ? tr('Настройки проекта') : tr('Новый проект'),
+        caption: tr('Название проекта'),
         initial: item?.name,
         max: 80,
-        label: item ? 'Сохранить' : 'Создать',
+        label: item ? tr('Сохранить') : tr('Создать'),
         submit: async (name) => {
           const saved = await threads.changeProject(
             item ? { action: 'rename', id: item.id, name } : { action: 'create', name },
@@ -319,10 +326,10 @@ export function useActions(
         remove: item
           ? () =>
               show({
-                title: 'Удалить проект?',
+                title: tr('Удалить проект?'),
                 quote: item.name,
-                caption: 'Все беседы и их ветки сохранятся в истории без проекта.',
-                label: 'Удалить проект',
+                caption: tr('Все беседы и их ветки сохранятся в истории без проекта.'),
+                label: tr('Удалить проект'),
                 submit: async () => {
                   await threads.changeProject({ action: 'remove', id: item.id })
                 },
@@ -335,36 +342,36 @@ export function useActions(
       const { projects, chats } = threads.snapshot()
       const folder = chats.find((c) => c.id === target.id)?.project
       show({
-        title: root ? 'Настройки беседы' : 'Название ветки',
+        title: root ? tr('Настройки беседы') : tr('Название ветки'),
         transfer: root ? transfer : undefined,
         reflection: root ? { id: target.id, threads, model, allowMultiple } : undefined,
         move:
           root && projects.length
             ? () =>
                 show({
-                  title: 'Метка проекта',
+                  title: tr('Метка проекта'),
                   quote: title,
-                  caption: 'Метка для беседы и всех её веток. Чат останется в общей истории.',
+                  caption: tr('Метка для беседы и всех её веток. Чат останется в общей истории.'),
                   projects,
                   initial: projects.some((p) => p.id === folder) ? folder : '',
-                  label: 'Сохранить',
+                  label: tr('Сохранить'),
                   submit: async (id) => {
                     await threads.changeProject({ action: 'move', id, chat: target.id })
                   },
                 })
             : undefined,
         initial: title,
-        caption: 'Название',
+        caption: tr('Название'),
         max: 100,
-        label: 'Сохранить',
+        label: tr('Сохранить'),
         submit: (value) => threads.rename(target, value),
         remove: () => {
           if (!root) return prune(target)
           show({
-            title: 'Удалить всю беседу?',
+            title: tr('Удалить всю беседу?'),
             quote: title,
-            caption: 'Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.',
-            label: 'Удалить навсегда',
+            caption: tr('Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.'),
+            label: tr('Удалить навсегда'),
             submit: () => threads.remove(target),
           })
         },
@@ -375,17 +382,17 @@ export function useActions(
       const { id, branch, turns, branches } = chat
       const item = turns.find((t) => t.id === turn)
       if (!item || !id) return
-      if (activity.length) return threads.notice('Дождитесь завершения ответа.')
+      if (activity.length) return threads.notice(tr('Дождитесь завершения ответа.'))
       if (item.branch !== branch) {
-        const origin = branches.find((b) => b.id === item.branch)?.title ?? 'Основная беседа'
-        return threads.notice('Чтобы удалить этот вопрос, откройте исходную ветку «' + origin + '».')
+        const origin = branches.find((b) => b.id === item.branch)?.title ?? tr('Основная беседа')
+        return threads.notice(tr('Чтобы удалить этот вопрос, откройте исходную ветку «') + origin + '».')
       }
       const fork = branches.find((b) => b.at === turn)
       if (fork) {
         return threads.notice(
-          'От этого вопроса отходит ветка «' +
+          tr('От этого вопроса отходит ветка «') +
             fork.title +
-            '». Пока от него растут ветки, удалить пару нельзя.',
+            tr('». Пока от него растут ветки, удалить пару нельзя.'),
         )
       }
       const linked = chat.notes.filter((n) => n.at === turn).map((n) => n.id)
@@ -393,28 +400,29 @@ export function useActions(
       const emptyBranch = branch !== 'root' && !turns.some((t) => t.branch === branch && t.id !== turn)
       const reflected = chats.find((c) => c.id === id)?.topicSizes?.length
       const effect = last
-        ? 'Это единственный вопрос. Беседа будет удалена целиком.'
+        ? tr('Это единственный вопрос. Беседа будет удалена целиком.')
         : emptyBranch
-          ? 'Ветка сохранится. Вы сможете задать в ней новый вопрос.'
-          : 'Остальная переписка, включая последующие ответы, сохранится.'
+          ? tr('Ветка сохранится. Вы сможете задать в ней новый вопрос.')
+          : tr('Остальная переписка, включая последующие ответы, сохранится.')
       show({
-        title: 'Удалить вопрос и ответ?',
+        title: tr('Удалить вопрос и ответ?'),
         quote: item.question.length > 180 ? item.question.slice(0, 180) + '…' : item.question,
         caption:
           effect +
           (linked.length
-            ? ' Связанные заметки и выделения (' + linked.length + ') тоже будут удалены.'
+            ? ' ' + tr('Связанные заметки и выделения (') + linked.length + tr(') тоже будут удалены.')
             : '') +
-          (reflected ? ' Темы, основанные на этом вопросе, придётся извлечь заново.' : '') +
-          ' Отменить удаление нельзя.',
-        label: last ? 'Удалить беседу' : 'Удалить',
+          (reflected ? ' ' + tr('Темы, основанные на этом вопросе, придётся извлечь заново.') : '') +
+          ' ' +
+          tr('Отменить удаление нельзя.'),
+        label: last ? tr('Удалить беседу') : tr('Удалить'),
         submit: () => threads.deleteTurn({ id, branch }, turn, linked, last),
       })
     }
     function selection(anchor: Anchor, target?: Target) {
       getSelection()?.removeAllRanges()
       if (anchor.quote) return threads.capture(anchor, target)
-      threads.notice('Выберите уже появившийся фрагмент.')
+      threads.notice(tr('Выберите уже появившийся фрагмент.'))
     }
     function annotate(anchor: Anchor, mode?: 'edit' | 'reply') {
       const source = selection(anchor)
@@ -422,12 +430,12 @@ export function useActions(
       const edit = mode === 'edit' && 'id' in anchor ? (anchor as Note) : undefined
       const reply = mode === 'reply' && 'id' in anchor ? (anchor as Note) : undefined
       show({
-        title: edit ? 'Изменить заметку' : reply ? 'Ответ на заметку' : 'Новая заметка',
+        title: edit ? tr('Изменить заметку') : reply ? tr('Ответ на заметку') : tr('Новая заметка'),
         quote: anchor.quote,
-        caption: 'Только для вас',
+        caption: tr('Только для вас'),
         max: 4000,
         initial: edit?.text,
-        label: 'Сохранить',
+        label: tr('Сохранить'),
         insight: !!edit?.insight,
         remove: edit ? () => removeNote(edit) : undefined,
         submit: async (text, _signal, insight) => {
@@ -440,13 +448,13 @@ export function useActions(
       const source = selection(anchor, target)
       if (!source) return
       show({
-        title: 'Новая ветка',
-        caption: 'Первый вопрос в ветке',
+        title: tr('Новая ветка'),
+        caption: tr('Первый вопрос в ветке'),
         max: 8000,
         question: true,
         quote: anchor.quote,
         waiting: threads.snapshot().busy,
-        label: 'Создать и отправить ↑',
+        label: tr('Создать и отправить ↑'),
         comparisonDraft: source.canCompare ? threads.snapshot().draft : undefined,
         compare: source.canCompare
           ? (question, signal) => source.fork(question, { model, allowMultiple }, signal, true)
@@ -460,7 +468,7 @@ export function useActions(
       const { chat } = threads.snapshot()
       const prior = thoughtAt(chat.notes, anchor)
       if (prior && markerOf(prior) === marker) {
-        threads.notice('Эта мысль уже есть на карте.')
+        threads.notice(tr('Эта мысль уже есть на карте.'))
         return
       }
       void source.note(prior?.text ?? anchor.quote, prior, undefined, marker, insight).then(
@@ -468,12 +476,14 @@ export function useActions(
           if (threads.snapshot().chat.id === chat.id && threads.snapshot().chat.branch === chat.branch)
             threads.notice(
               anchor.at === 'pending'
-                ? (insight ? 'Инсайт' : 'Мысль') + ' появится на карте после сохранения ответа.'
+                ? (insight ? tr('Инсайт') : tr('Мысль')) +
+                    ' ' +
+                    tr('появится на карте после сохранения ответа.')
                 : insight
-                  ? 'Инсайт отмечен в чате и на дереве.'
+                  ? tr('Инсайт отмечен в чате и на дереве.')
                   : prior
-                    ? 'Цвет мысли изменён.'
-                    : 'Мысль выделена в тексте и добавлена на дерево.',
+                    ? tr('Цвет мысли изменён.')
+                    : tr('Мысль выделена в тексте и добавлена на дерево.'),
             )
         },
         (error) => threads.notice(describe(error)),
@@ -492,20 +502,20 @@ export function useActions(
     function removeThought(note: Note) {
       getSelection()?.removeAllRanges()
       show({
-        title: 'Удалить мысль?',
+        title: tr('Удалить мысль?'),
         quote: note.quote,
-        caption: 'Выделение, лист на дереве и ответы на эту мысль будут удалены. Текст беседы останется.',
-        label: 'Удалить мысль',
+        caption: tr('Выделение, лист на дереве и ответы на эту мысль будут удалены. Текст беседы останется.'),
+        label: tr('Удалить мысль'),
         submit: () => threads.deleteNote(note.id),
       })
     }
     function removeNote(note: Note) {
       if (!note.parent && markerOf(note) !== 'note') return removeThought(note)
       show({
-        title: note.parent ? 'Удалить ответ?' : 'Удалить заметку?',
+        title: note.parent ? tr('Удалить ответ?') : tr('Удалить заметку?'),
         quote: note.text,
-        caption: 'Вложенные ответы тоже будут удалены. Текст беседы останется.',
-        label: 'Удалить навсегда',
+        caption: tr('Вложенные ответы тоже будут удалены. Текст беседы останется.'),
+        label: tr('Удалить навсегда'),
         submit: () => threads.deleteNote(note.id),
       })
     }

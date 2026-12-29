@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { Compare } from './CompareAnswers'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
@@ -47,7 +48,7 @@ export function BranchBar({ api, chat, activity, open, prune }: Props) {
   }
   function status(branch: string) {
     const index = activity.indexOf(branch)
-    return index === 0 ? 'Отвечает' : index > 0 ? 'В очереди' : ''
+    return index === 0 ? tr('Отвечает') : index > 0 ? tr('В очереди') : ''
   }
   function go(branch: string) {
     if (branch !== chat.branch) open({ id: chat.id, branch })
@@ -80,8 +81,8 @@ export function BranchBar({ api, chat, activity, open, prune }: Props) {
     ))
   }
   return (
-    <nav className="branch-bar" aria-label="Ветки беседы">
-      {item('root', 'Основная беседа')}
+    <nav className="branch-bar" aria-label={tr('Ветки беседы')}>
+      {item('root', tr('Основная беседа'))}
       <div ref={list}>
         {[...path.reverse(), ...(children.get(chat.branch) ?? [])].map((b) => {
           const fork = b.variant && chat.branches.find((f) => f.id === b.id)
@@ -96,9 +97,9 @@ export function BranchBar({ api, chat, activity, open, prune }: Props) {
         })}
       </div>
       {chat.branches.length > 1 && (
-        <select aria-label="Все ветки" value="" onChange={(event) => go(event.target.value)}>
+        <select aria-label={tr('Все ветки')} value="" onChange={(event) => go(event.target.value)}>
           <option disabled value="">
-            Ветки
+            {tr('Ветки')}
           </option>
           {options('root', 0)}
         </select>

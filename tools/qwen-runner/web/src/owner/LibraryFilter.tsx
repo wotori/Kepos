@@ -1,3 +1,4 @@
+import { tr, useLanguage, uiText, locale } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { reflectionStatus } from './ChatReflection'
 import type { Summary } from '../api/owner'
@@ -26,18 +27,20 @@ function library(chats: Summary[]) {
         item.matches.add(chat)
       }
     }
-    items.sort((a, b) => b.matches.size - a.matches.size || a.label.localeCompare(b.label, 'ru'))
-    return { title, items }
+    items.sort((a, b) => b.matches.size - a.matches.size || a.label.localeCompare(b.label, locale()))
+    return { title: uiText(title), items }
   })
   const axes = directions(chats)
   for (const axis of axes) for (const item of axis.items) options.set(item.key, item)
   const insights = new Set(chats.filter((c) => c.insights))
-  if (insights.size) options.set('insights', { key: 'insights', label: '★ С инсайтами', matches: insights })
+  if (insights.size)
+    options.set('insights', { key: 'insights', label: tr('★ С инсайтами'), matches: insights })
   const pending = new Set(chats.filter((c) => !c.topicSizes?.length))
   if (pending.size && pending.size < chats.length)
-    options.set('pending', { key: 'pending', label: 'Без рефлексии', matches: pending })
+    options.set('pending', { key: 'pending', label: tr('Без рефлексии'), matches: pending })
   const updates = new Set(chats.filter((c) => reflectionStatus(c).partial))
-  if (updates.size) options.set('updates', { key: 'updates', label: 'Есть новые вопросы', matches: updates })
+  if (updates.size)
+    options.set('updates', { key: 'updates', label: tr('Есть новые вопросы'), matches: updates })
   return { options, sections, axes }
 }
 
@@ -62,7 +65,8 @@ export function counts(item: Option, selected: Option[], scope?: Set<Summary>) {
 
 export function useLibraryFilter(chats: Summary[]) {
   const [keys, setKeys] = useState<string[]>([])
-  const { options, sections, axes } = useMemo(() => library(chats), [chats])
+  const lang = useLanguage()
+  const { options, sections, axes } = useMemo(() => library(chats), [chats, lang])
   const selected = useMemo(
     () => keys.flatMap((key) => options.get(key) ?? []).filter((item) => item.matches.size),
     [keys, options],
@@ -131,12 +135,17 @@ export function LibraryFilter({
     <div className="library-filter">
       <div>
         <select
-          aria-label={garden ? 'Категории в саду' : 'Категории в истории'}
+          aria-label={garden ? tr('Категории в саду') : tr('Категории в истории')}
           value={active?.key ?? ''}
           onChange={(e) => select(e.target.value)}
         >
-          <option value="">Все категории и теги</option>
-          {selected.length > 1 && active && <option value="remove">Убрать «{active.label}»</option>}
+          <option value="">{tr('Все категории и теги')}</option>
+          {selected.length > 1 && active && (
+            <option value="remove">
+              {tr('Убрать «')}
+              {active.label}»
+            </option>
+          )}
           {filter.insights && option(filter.insights)}
           {pending && option(pending)}
           {updates && option(updates)}
@@ -150,7 +159,7 @@ export function LibraryFilter({
           )}
         </select>
         {active && (
-          <button aria-label="Сбросить фильтр" title="Сбросить фильтр" onClick={() => select('')}>
+          <button aria-label={tr('Сбросить фильтр')} title={tr('Сбросить фильтр')} onClick={() => select('')}>
             ×
           </button>
         )}
@@ -161,7 +170,7 @@ export function LibraryFilter({
             <button
               key={item.key}
               title={item.label}
-              aria-label={'Убрать фильтр «' + item.label + '»'}
+              aria-label={tr('Убрать фильтр «') + item.label + '»'}
               onClick={() => {
                 onChange?.()
                 filter.remove(item.key)

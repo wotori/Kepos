@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import type { Selection } from '../api/owner'
 import './mode-picker.css'
@@ -18,47 +19,48 @@ export function ModePicker({ mode, change, draft, file, computer, detach, condit
   // Preview only. A path is never submitted as authority based on this hint.
   const intent = mode === 'agent' ? actionIntent(draft) : undefined
   const target = intent?.explicit ? intent.name : intent?.operation === 'create' ? undefined : file
-  const destination = computer && target?.includes('/') ? 'Укажите имя без пути' : target || 'Папка ветки'
+  const destination =
+    computer && target?.includes('/') ? tr('Укажите имя без пути') : target || tr('Папка ветки')
   const scope = computer
     ? computer + ' · ' + destination
     : intent?.condition === 'on_failure'
       ? conditionalRepair
-        ? 'При сбое · ' + (target || 'Выберите файл')
-        : 'Условная правка недоступна'
+        ? tr('При сбое ·') + ' ' + (target || tr('Выберите файл'))
+        : tr('Условная правка недоступна')
       : destination
   return (
     <div className="turn-picker" data-mode={mode}>
-      <div className="turn-modes" role="group" aria-label={label}>
+      <div className="turn-modes" role="group" aria-label={tr(label)}>
         <button
           type="button"
           aria-pressed={mode === 'chat'}
-          title="Ответ без файловых действий"
+          title={tr('Ответ без файловых действий')}
           onClick={() => change('chat')}
         >
-          Чат
+          {tr('Чат')}
         </button>
         <button
           type="button"
           aria-pressed={mode === 'agent'}
-          title="Создать, изменить или проверить файл"
+          title={tr('Создать, изменить или проверить файл')}
           onClick={() => change('agent')}
         >
-          Агент
+          {tr('Агент')}
         </button>
       </div>
       <select
-        aria-label={label}
+        aria-label={tr(label)}
         value={mode}
         onChange={(e) => change(e.currentTarget.value === 'agent' ? 'agent' : 'chat')}
       >
-        <option value="chat">Чат</option>
-        <option value="agent">Агент</option>
+        <option value="chat">{tr('Чат')}</option>
+        <option value="agent">{tr('Агент')}</option>
       </select>
       {mode === 'agent' && (
         <span className="turn-scope" title={scope}>
           <span dir="auto">{scope}</span>
           {file && detach && (!target || target === file) && (
-            <button type="button" aria-label="Отключить файл" onClick={detach}>
+            <button type="button" aria-label={tr('Отключить файл')} onClick={detach}>
               ×
             </button>
           )}

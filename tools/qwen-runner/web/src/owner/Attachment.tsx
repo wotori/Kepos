@@ -1,10 +1,11 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useRef } from 'react'
 import type { DraftAttachment } from '../state/attachment'
 import './attachment.css'
 
 export function Attach({ pick, pdf, busy }: { pick: (file: File) => void; pdf: boolean; busy: boolean }) {
   const input = useRef<HTMLInputElement>(null)
-  const title = pdf ? 'Прикрепить фото, PDF или текст' : 'Прикрепить фото или текст'
+  const title = pdf ? tr('Прикрепить фото, PDF или текст') : tr('Прикрепить фото или текст')
   return (
     <>
       <input
@@ -62,21 +63,21 @@ export function AttachmentPreview({
   return (
     <div className="media-preview">
       {content?.kind === 'image' ? (
-        <canvas ref={canvas} width="96" height="96" aria-label="Миниатюра изображения" />
+        <canvas ref={canvas} width="96" height="96" aria-label={tr('Миниатюра изображения')} />
       ) : (
         <b aria-hidden="true">{content ? (content.kind === 'pdf' ? 'PDF' : 'TXT') : '…'}</b>
       )}
       <div className="media-details">
         <strong title={name}>{name}</strong>
-        <small>{content ? 'Для одного вопроса · файл не сохранится' : 'Подготовка файла…'}</small>
+        <small>{content ? tr('Для одного вопроса · файл не сохранится') : tr('Подготовка файла…')}</small>
       </div>
-      <button type="button" aria-label="Убрать вложение" onClick={() => change()}>
+      <button type="button" aria-label={tr('Убрать вложение')} onClick={() => change()}>
         ×
       </button>
       {content?.kind === 'pdf' && (
         <div className="media-pages">
           <label>
-            Со страницы
+            {tr('Со страницы')}
             <input
               type="number"
               min={1}
@@ -89,13 +90,13 @@ export function AttachmentPreview({
             />
           </label>
           <select
-            aria-label="Количество страниц"
+            aria-label={tr('Количество страниц')}
             value={content.count}
             onChange={(event) => change({ name, content: { ...content, count: Number(event.target.value) } })}
           >
-            <option value="1">1 страница</option>
-            <option value="2">До 2 страниц</option>
-            <option value="3">До 3 страниц</option>
+            <option value="1">{tr('1 страница')}</option>
+            <option value="2">{tr('До 2 страниц')}</option>
+            <option value="3">{tr('До 3 страниц')}</option>
           </select>
         </div>
       )}

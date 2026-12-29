@@ -1,0 +1,31 @@
+<resources>
+    <string name="quick_mode">CLOUDFLARE  /  邮箱登录</string>
+    <string name="open_kepos">打开 Kepos</string>
+    <string name="reconnect">重新连接</string>
+    <string name="expired_link">链接已过期。请重新登录 Kepos。</string>
+    <string name="google_cancelled">已取消 Google 登录。</string>
+    <string name="google_sign_in">正在完成 Google 登录…</string>
+    <string name="google_failed">无法完成 Google 登录。请检查网络连接并重新登录。</string>
+    <string name="quick_address">请核对 Mac 上运行 make kepos-quick 后显示的临时链接。服务重启后，请粘贴新链接。</string>
+    <string name="quick_address_error">请使用 make kepos-quick 提供的 HTTPS 链接，不要包含路径或参数。</string>
+    <string name="connecting_ekza">正在连接 Ekza…</string>
+    <string name="connecting_home">正在连接家里的 Mac…</string>
+    <string name="google_browser">需要浏览器才能通过 Google 登录。</string>
+    <string name="quick_unavailable">无法打开链接。请检查网络连接并核对 Mac 上的地址。临时访问权限有效期为两小时。</string>
+    <string name="ekza_unavailable">无法打开 Ekza。请检查网络连接后重试。</string>
+    <string name="mac_unavailable">无法连接 Mac。请检查两台设备上的 Tailscale，并在 Mac 上运行 make kepos-remote。</string>
+    <string name="picker_failed">无法打开文件选择器。</string>
+    <string name="voice_timeout">录音已超时。请重新提问。</string>
+    <string name="voice_permission">请在 Android 设置中允许 Kepos 使用麦克风。</string>
+    <string name="voice_question">语音提问</string>
+    <string name="voice_start">正在开启麦克风…</string>
+    <string name="voice_cancel">取消</string>
+    <string name="voice_done">完成</string>
+    <string name="voice_listening">请说话。识别出的文字会出现在草稿中。</string>
+    <string name="voice_draft_changed">草稿已更改。请重新录音。</string>
+    <string name="voice_missing">请在手机上安装普通话离线语音识别包。</string>
+    <string name="voice_error">无法识别语音。请重新录音。</string>
+    <string name="voice_reading">正在手机上识别语音…</string>
+    <string name="voice_unavailable">此手机不支持本地语音识别。</string>
+    <string name="voice_locale">zh-CN</string>
+</resources>

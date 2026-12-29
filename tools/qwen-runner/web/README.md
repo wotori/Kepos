@@ -5,6 +5,24 @@ The existing Node HTTP listeners own the local model and filesystem APIs.
 They serve the built pages directly. There is no additional web service,
 server-side rendering, client-side router or CDN.
 
+## Interface language
+
+The three entries share [one language store](src/i18n/index.ts) and a
+[Simplified Chinese catalog](src/i18n/zh-CN.json). Russian UI copy serves
+as the message key. Use `tr('Настройки')` for literals. TypeScript checks
+that a translation exists. Use `uiText` only for known display labels or
+errors from a separately versioned host. Keep message bodies, filenames,
+model output and user-created names outside the translation layer.
+Translate progress labels with [stageLabel](src/i18n/stage.ts) at display
+time. Keep filter keys and server payloads stable across languages.
+
+The browser stores only the language code in `kepos.language`. A saved
+preference wins over the browser locale. Root components and memoized
+views subscribe with `useLanguage()` so the change takes effect without
+remounting the session. Include the language in memo dependencies when
+computing localized text. Tests cover catalog lookup, live switching,
+blocked storage and the Chinese mobile welcome screen.
+
 ## Owner file actions
 
 A permanent local owner conversation has a full [workspace](../kepos/workspace.mjs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.

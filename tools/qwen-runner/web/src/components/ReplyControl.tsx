@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { useState } from 'react'
 import { maxReplyTokens, replyLengths, type ReplyLength, type ReplyMode } from '../../../kepos/prompt.mjs'
 
@@ -23,11 +24,11 @@ export function ReplyControl({
   const profile = replyLengths[mode]
   const preset = profile.tokens ?? autoTokens ?? (tokenCeiling < maxReplyTokens ? tokenCeiling : undefined)
   const limit = custom ? Math.min(tokenCeiling, replyLength.tokens) : preset && Math.min(preset, tokenCeiling)
-  const value = limit ? 'до ' + limit + ' токенов' : 'лимит сервера'
+  const value = limit ? tr('до') + ' ' + limit + ' ' + tr('токенов') : tr('лимит сервера')
   return (
-    <div className="reply-length" role="group" aria-label="Параметры ответа">
-      <span className="reply-mode" title={profile.hint}>
-        {profile.label}
+    <div className="reply-length" role="group" aria-label={tr('Параметры ответа')}>
+      <span className="reply-mode" title={uiText(profile.hint)}>
+        {uiText(profile.label)}
       </span>
       <div className="reply-track">
         <div className="reply-stops" aria-hidden="true">
@@ -41,9 +42,9 @@ export function ReplyControl({
           max={modes.length - 1}
           step={1}
           value={modes.indexOf(mode)}
-          aria-label="Длина ответа"
-          aria-valuetext={profile.label + ' · ' + profile.hint + ' · ' + value}
-          title={'Длина ответа · ' + profile.hint + ' · ' + value}
+          aria-label={tr('Длина ответа')}
+          aria-valuetext={uiText(profile.label) + ' · ' + uiText(profile.hint) + ' · ' + value}
+          title={tr('Длина ответа ·') + ' ' + uiText(profile.hint) + ' · ' + value}
           disabled={disabled}
           onChange={(event) => setReplyLength(modes[event.currentTarget.valueAsNumber])}
         />
@@ -51,17 +52,17 @@ export function ReplyControl({
       <label
         className="reply-limit"
         data-automatic={!limit || undefined}
-        title={'Максимум от 1 до ' + tokenCeiling + ' токенов. Очистите поле для сброса.'}
+        title={tr('Максимум от 1 до') + ' ' + tokenCeiling + ' ' + tr('токенов. Очистите поле для сброса.')}
       >
-        <span>до</span>
+        <span>{tr('до')}</span>
         <input
           type="number"
           inputMode="numeric"
           min={1}
           max={tokenCeiling}
           step={1}
-          aria-label="Лимит токенов"
-          placeholder={cleared ? '' : 'авто'}
+          aria-label={tr('Лимит токенов')}
+          placeholder={cleared ? '' : tr('авто')}
           disabled={disabled}
           value={cleared ? '' : (limit ?? '')}
           data-custom={custom || undefined}
@@ -81,7 +82,7 @@ export function ReplyControl({
             }
           }}
         />
-        <span>ток.</span>
+        <span>{tr('ток.')}</span>
       </label>
     </div>
   )

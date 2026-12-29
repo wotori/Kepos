@@ -1,18 +1,56 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { matchOwner, mobileConnection, ownerKey, remembered } from '../ekza-session.mjs'
+import {
+  label,
+  matchOwner,
+  mobileConnection,
+  ownerKey,
+  pickerLanguage,
+  remembered,
+  selectLanguage,
+} from '../ekza-session.mjs'
 
 const device = { id: 'my-computer', online: true }
 const account = { username: 'owner', devices: [device] }
 const key = await ownerKey(account.username, device)
 
+test('the picker shares the web language without changing remembered devices or requiring storage', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const values = new Map([['kepos.ekza.computer.v1', 'current']])
+  globalThis.document = { documentElement: { lang: 'ru' } }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-Hans-CN' } })
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (name) => values.get(name),
+      setItem: (name, value) => values.set(name, value),
+    },
+  })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous)
+    else delete globalThis.navigator
+    delete globalThis.localStorage
+    delete globalThis.document
+  })
+  assert.equal(pickerLanguage(), 'zh-CN')
+  selectLanguage('ru')
+  assert.equal(pickerLanguage(), 'ru')
+  assert.equal(values.get('kepos.language'), 'ru')
+  selectLanguage('unsupported')
+  assert.equal(pickerLanguage(), 'ru')
+  assert.equal(remembered(), 'current')
+  delete globalThis.localStorage
+  navigator.language = 'en-US'
+  assert.equal(pickerLanguage(), 'ru')
+  selectLanguage('zh-CN')
+  assert.equal(document.documentElement.lang, 'zh-CN')
+  assert.equal(label('Друзья', '好友'), '好友')
+})
+
 test('automatic selection matches only the same account and personal computer', async () => {
   assert.equal(await matchOwner(account, key), device)
   assert.equal(await matchOwner({ ...account, username: 'other' }, key), undefined)
-  assert.equal(
-    await matchOwner({ ...account, devices: [{ id: 'other' }], shared: [device] }, key),
-    undefined,
-  )
+  assert.equal(await matchOwner({ ...account, devices: [{ id: 'other' }], shared: [device] }, key), undefined)
   assert.equal(await matchOwner(account, null), undefined)
 })
 

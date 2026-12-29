@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useSyncExternalStore } from 'react'
 import type { Summary } from '../api/owner'
 import type { Threads } from '../state/threads'
@@ -9,9 +10,9 @@ export function reflectionStatus(chat: Summary) {
   const partial = topics.length > 0 && remaining > 0
   const complete = topics.length > 0 && !remaining
   const label = partial
-    ? 'Рефлексия · новых вопросов ' + remaining
+    ? tr('Рефлексия · новых вопросов') + ' ' + remaining
     : complete
-      ? 'Рефлексия завершена · тем ' + topics.length
+      ? tr('Рефлексия завершена · тем') + ' ' + topics.length
       : ''
   return { partial, complete, remaining, label }
 }
@@ -68,14 +69,14 @@ export function ChatReflection({
   const hint = complete
     ? label
     : chat.questions < 2
-      ? 'Нужно хотя бы два сохранённых вопроса.'
+      ? tr('Нужно хотя бы два сохранённых вопроса.')
       : !model
-        ? 'Сначала выберите модель в чате.'
+        ? tr('Сначала выберите модель в чате.')
         : activity.length
-          ? 'Дождитесь, пока модель освободится.'
+          ? tr('Дождитесь, пока модель освободится.')
           : partial
-            ? model + ' получит только новые вопросы и названия прежних тем.'
-            : model + ' получит вопросы из всех веток и распределит их по темам.'
+            ? model + ' ' + tr('получит только новые вопросы и названия прежних тем.')
+            : model + ' ' + tr('получит вопросы из всех веток и распределит их по темам.')
   return (
     <div className="chat-reflection">
       <div role="status">
@@ -83,7 +84,7 @@ export function ChatReflection({
         {error || hint}
       </div>
       <button disabled={busy || !model} onClick={() => void run()}>
-        {complete ? 'Всё разобрано' : partial ? 'Дополнить · +' + remaining : 'Рефлексия'}
+        {complete ? tr('Всё разобрано') : partial ? tr('Дополнить · +') + remaining : tr('Рефлексия')}
       </button>
     </div>
   )

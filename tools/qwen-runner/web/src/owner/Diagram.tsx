@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { CodeBlock } from '../markdown/CodeBlock'
@@ -33,12 +34,12 @@ export function Diagram({ source }: { source: string }) {
           loading="lazy"
           ref={ref}
           height={height}
-          title="Диаграмма Mermaid"
+          title={tr('Диаграмма Mermaid')}
           sandbox="allow-scripts"
         />
       )}
       <details open={failed}>
-        <summary>Mermaid · {failed ? 'показан исходный текст' : 'исходный текст'}</summary>
+        <summary>Mermaid · {failed ? tr('показан исходный текст') : tr('исходный текст')}</summary>
         <CodeBlock source={source} language="mermaid" />
       </details>
     </>

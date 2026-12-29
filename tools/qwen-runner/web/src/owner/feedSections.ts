@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { Conversation, Turn } from '../api/owner'
 
 export type FeedSection = {
@@ -20,7 +21,7 @@ export function feedSections(chat: Conversation, turns: Turn[]) {
     const section = {
       id,
       fork,
-      title: fork?.title ?? 'Основная беседа',
+      title: fork?.title ?? tr('Основная беседа'),
       level: sections.length,
       start,
       end: start,

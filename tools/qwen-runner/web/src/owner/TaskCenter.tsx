@@ -1,3 +1,5 @@
+import { tr, uiText } from '../i18n'
+import { stageLabel } from '../i18n/stage'
 import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../components/Modal'
 import { describe } from '../api/transport'
@@ -29,22 +31,25 @@ const steps = {
 function FilePreview({ preview }: { preview: Review }) {
   return (
     <section className="file-preview">
-      <h3>Проверьте изменения · {preview.files.length}</h3>
+      <h3>
+        {tr('Проверьте изменения ·') + ' '}
+        {preview.files.length}
+      </h3>
       {preview.files.map(({ name, before, after }) => (
         <details key={name}>
           <summary>
             <code>{name}</code> ·{' '}
-            {before === null ? 'Новый файл' : before === after ? 'Без изменений' : 'Правка'}
+            {before === null ? tr('Новый файл') : before === after ? tr('Без изменений') : tr('Правка')}
           </summary>
           <div className="compare-files">
             {before !== null && (
               <div>
-                <small>Сейчас</small>
+                <small>{tr('Сейчас')}</small>
                 <pre>{before}</pre>
               </div>
             )}
             <div>
-              <small>После записи</small>
+              <small>{tr('После записи')}</small>
               <pre>{after}</pre>
             </div>
           </div>
@@ -55,7 +60,9 @@ function FilePreview({ preview }: { preview: Review }) {
           <li key={i}>{text}</li>
         ))}
       </ul>
-      <p className="task-hint">При записи версии сверяются повторно. Предпросмотр действует 10 минут.</p>
+      <p className="task-hint">
+        {tr('При записи версии сверяются повторно. Предпросмотр действует 10 минут.')}
+      </p>
     </section>
   )
 }
@@ -84,8 +91,8 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
     .filter(Boolean)
   const label =
     chat.branch === 'root'
-      ? chat.title || 'Новая беседа'
-      : chat.branches.find((b) => b.id === chat.branch)?.title || 'Ветка'
+      ? chat.title || tr('Новая беседа')
+      : chat.branches.find((b) => b.id === chat.branch)?.title || tr('Ветка')
   useEffect(
     () => () => {
       controller.current?.abort()
@@ -161,7 +168,10 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
     } catch (error) {
       if (step === 'prepare' || step === 'publish') reset()
       if (!control.signal.aborted)
-        warn(describe(error) + (step === 'publish' ? ' Проверьте историю и журнал перед повтором.' : ''))
+        warn(
+          describe(error) +
+            (step === 'publish' ? ' ' + tr('Проверьте историю и журнал перед повтором.') : ''),
+        )
       void queue.refresh(true)
     } finally {
       controller.current = null
@@ -173,12 +183,12 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
   return (
     <Modal
       id="taskCenter"
-      title="Задачи"
+      title={tr('Задачи')}
       close={() => {
         if (!saving) close()
       }}
     >
-      <div className="task-tabs" role="group" aria-label="Вид задачи">
+      <div className="task-tabs" role="group" aria-label={tr('Вид задачи')}>
         {[false, true].map((tab) => (
           <button
             key={String(tab)}
@@ -190,16 +200,16 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
               done(undefined)
             }}
           >
-            {tab ? 'Несколько файлов' : 'Фоновая очередь'}
+            {tab ? tr('Несколько файлов') : tr('Фоновая очередь')}
           </button>
         ))}
       </div>
       {saved ? (
         <section className="job-card" data-state="completed">
-          <strong>Файлы сохранены в папке ветки</strong>
+          <strong>{tr('Файлы сохранены в папке ветки')}</strong>
           <div className="job-actions">
             <button className="primary" onClick={() => visit(saved)}>
-              Открыть ответ
+              {tr('Открыть ответ')}
             </button>
             <button
               onClick={() =>
@@ -211,20 +221,20 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
                   .catch((e) => warn(describe(e)))
               }
             >
-              Показать папку
+              {tr('Показать папку')}
             </button>
           </div>
-          {stage && <small>{stage}</small>}
+          {stage && <small>{stageLabel(stage)}</small>}
         </section>
       ) : (
         <>
           <div className="job-label">
-            <b>{mode === 'agent' ? 'Агент' : 'Чат'}</b>
-            <span>{model || 'Модель не выбрана'}</span>
+            <b>{mode === 'agent' ? tr('Агент') : tr('Чат')}</b>
+            <span>{model || tr('Модель не выбрана')}</span>
             <span>{label}</span>
           </div>
           <textarea
-            aria-label="Текст задачи"
+            aria-label={tr('Текст задачи')}
             maxLength={8000}
             disabled={locked}
             data-focus
@@ -235,19 +245,23 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
               threads.type(event.currentTarget.value)
             }}
             placeholder={
-              files ? 'Например, сделай секундомер на HTML, CSS и JS' : 'Что выполнить на этом компьютере?'
+              files
+                ? tr('Например, сделай секундомер на HTML, CSS и JS')
+                : tr('Что выполнить на этом компьютере?')
             }
           />
           {manual ? (
-            <p className="task-hint">Сначала отключите ручную правку файла.</p>
+            <p className="task-hint">{tr('Сначала отключите ручную правку файла.')}</p>
           ) : files && mode !== 'agent' ? (
-            <button onClick={() => threads.setMode('agent')}>Включить режим «Агент»</button>
+            <button onClick={() => threads.setMode('agent')}>{tr('Включить режим «Агент»')}</button>
           ) : files ? (
             <div>
               {!plan?.preview && (
                 <>
                   <label htmlFor="fileNames">
-                    {plan ? 'Проверьте список и разрешите подготовку' : 'Файлы в папке ветки · от 2 до 6'}
+                    {plan
+                      ? tr('Проверьте список и разрешите подготовку')
+                      : tr('Файлы в папке ветки · от 2 до 6')}
                   </label>
                   <textarea
                     id="fileNames"
@@ -256,11 +270,14 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
                     maxLength={1024}
                     value={names}
                     onChange={(e) => list(e.currentTarget.value)}
-                    placeholder="По одному имени в строке или оставьте поле пустым для предложения модели"
+                    placeholder={tr(
+                      'По одному имени в строке или оставьте поле пустым для предложения модели',
+                    )}
                   />
                   <p className="task-hint">
-                    Только имена без путей. Агент получит содержимое выбранных файлов, которыми управляет в
-                    этой ветке. Перед записью вы увидите результат.
+                    {tr(
+                      'Только имена без путей. Агент получит содержимое выбранных файлов, которыми управляет в этой ветке. Перед записью вы увидите результат.',
+                    )}
                   </p>
                 </>
               )}
@@ -269,11 +286,11 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
               <div className="job-actions">
                 {!plan ? (
                   <button className="primary" disabled={!ready || !!busy} onClick={() => void run('plan')}>
-                    {selected.length ? 'Проверить список' : 'Предложить файлы'}
+                    {selected.length ? tr('Проверить список') : tr('Предложить файлы')}
                   </button>
                 ) : plan.preview ? (
                   <button className="primary" disabled={!ready || !!busy} onClick={() => void run('publish')}>
-                    Подтвердить запись
+                    {tr('Подтвердить запись')}
                   </button>
                 ) : (
                   <button
@@ -281,36 +298,39 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
                     disabled={!ready || !!busy || selected.length < 2 || selected.length > 6}
                     onClick={() => void run('prepare')}
                   >
-                    Подготовить изменения
+                    {tr('Подготовить изменения')}
                   </button>
                 )}
-                {(plan || busy) && !saving && <button onClick={() => reset()}>Отменить</button>}
+                {(plan || busy) && !saving && <button onClick={() => reset()}>{tr('Отменить')}</button>}
               </div>
             </div>
           ) : (
             <>
               <div className="job-actions">
                 <button className="primary" disabled={!ready || !!busy} onClick={() => void run('submit')}>
-                  Выполнить в фоне
+                  {tr('Выполнить в фоне')}
                 </button>
                 <button disabled={!!busy} onClick={() => threads.setMode(mode === 'chat' ? 'agent' : 'chat')}>
-                  Выбрать {mode === 'chat' ? '«Агент»' : '«Чат»'}
+                  {tr('Выбрать') + ' '}
+                  {mode === 'chat' ? tr('«Агент»') : tr('«Чат»')}
                 </button>
               </div>
               <p className="task-hint">
                 {accepted
-                  ? 'Задание принято. Вкладку можно закрыть. '
-                  : 'После приёма можно закрыть вкладку. '}
-                Оставьте компьютер включённым и сервер запущенным. Журнал хранится 7 дней.
+                  ? tr('Задание принято. Вкладку можно закрыть.') + ' '
+                  : tr('После приёма можно закрыть вкладку.') + ' '}
+                {tr('Оставьте компьютер включённым и сервер запущенным. Журнал хранится 7 дней.')}
               </p>
             </>
           )}
-          {workingHere && <small>Дождитесь ответов в очереди вкладки.</small>}
-          {uncertain && mode === 'agent' && <small>Проверьте результат предыдущего действия в беседе.</small>}
+          {workingHere && <small>{tr('Дождитесь ответов в очереди вкладки.')}</small>}
+          {uncertain && mode === 'agent' && (
+            <small>{tr('Проверьте результат предыдущего действия в беседе.')}</small>
+          )}
           {busy && (
             <div role="status" className="job-preview">
-              <progress aria-label={steps[busy]} />
-              {stage || steps[busy]}…
+              <progress aria-label={uiText(steps[busy])} />
+              {stageLabel(stage) || uiText(steps[busy])}…
             </div>
           )}
         </>

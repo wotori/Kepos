@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import {
   createContext,
   Fragment,
@@ -70,6 +71,7 @@ function prose({ value, live }: Part) {
 }
 
 const Block = memo(function Block({ part }: { part: Part }) {
+  useLanguage()
   const visuals = useContext(Visuals)
   const { type, value } = part
   if (type === 'prose') return <>{prose(part)}</>
@@ -77,7 +79,8 @@ const Block = memo(function Block({ part }: { part: Part }) {
   if (type === 'plot' && visuals)
     return (
       <button className="plot-button" onClick={() => visuals.plot(value.trim())}>
-        ↗ Построить график · {value.trim().slice(0, 100)}
+        {tr('↗ Построить график ·') + ' '}
+        {value.trim().slice(0, 100)}
       </button>
     )
   if (type === 'mermaid' && visuals) return <>{visuals.diagram(value.trimEnd())}</>
@@ -118,7 +121,7 @@ export function Streaming({ answer }: { answer: Answer }) {
       {text ? (
         <Markdown text={text} live />
       ) : (
-        <span className="stream-wait" role="status" aria-label="Модель готовит ответ…" />
+        <span className="stream-wait" role="status" aria-label={tr('Модель готовит ответ…')} />
       )}
       <span className="stream-caret" aria-hidden="true" />
     </>

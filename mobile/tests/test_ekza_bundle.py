@@ -54,13 +54,22 @@ class EkzaBundleTests(unittest.TestCase):
         self.assertEqual((self.out / "picker.js").read_bytes(), self.source)
         picker, = (self.out / "assets").glob("picker-*.js")
         relay, = (self.out / "assets").glob("relay-*.js")
+        chinese, = (self.out / "assets").glob("zh-relay-*.js")
         session, = (self.out / "assets").glob("session-*.js")
         self.assertIn(f'src="/assets/{picker.name}"', html)
         self.assertIn(relay.name, picker.read_text())
+        self.assertIn(chinese.name, picker.read_text())
         self.assertIn(session.name, picker.read_text())
         self.assertNotIn("original", relay.read_text())
         self.assertIn("export { manager, guestChat, account, session }", relay.read_text())
         self.assertIn("mobileConnection", session.read_text())
+
+    def test_only_exact_verified_ui_labels_are_localized(self):
+        source = br'button("\u0414\u0440\u0443\u0437\u044C\u044F", device.label, "friends")'
+        translated = ekza_bundle.chinese_relay(source)
+        self.assertEqual(translated, br'button("\u597d\u53cb", device.label, "friends")')
+        with self.assertRaisesRegex(ValueError, "Untranslated"):
+            ekza_bundle.chinese_relay(br'button("\u0414", "other")')
 
     def test_pinned_input_must_have_one_known_entry_point(self):
         for changed in (b"other", self.source * 2):

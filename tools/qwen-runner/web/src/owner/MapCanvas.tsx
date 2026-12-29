@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useMemo, useRef, useLayoutEffect } from 'react'
 import {
   Background,
@@ -32,18 +33,22 @@ function Question({ data: { step, active, here } }: NodeProps<QuestionNode>) {
         data-action={action}
         aria-pressed={active}
         aria-current={here ? 'step' : undefined}
-        title={(step.insights ? 'Инсайт · ' : '') + (action ? 'Действие агента · ' : '') + step.question}
+        title={
+          (step.insights ? tr('Инсайт ·') + ' ' : '') +
+          (action ? tr('Действие агента ·') + ' ' : '') +
+          step.question
+        }
       >
         <span className="map-index">
           {String(step.depth + 1).padStart(2, '0')}
           <span>{step.topic ?? step.title}</span>
-          {action && <ActionGlyph label="Действие агента" />}
+          {action && <ActionGlyph label={tr('Действие агента')} />}
           {!!step.insights && (
-            <b role="img" aria-label={'Инсайтов ' + step.insights} className="map-star">
+            <b role="img" aria-label={tr('Инсайтов') + ' ' + step.insights} className="map-star">
               ★
             </b>
           )}
-          {here && <i aria-label="Открыто в чате" />}
+          {here && <i aria-label={tr('Открыто в чате')} />}
         </span>
         <span className="map-text">{step.question}</span>
       </button>
@@ -62,18 +67,18 @@ function ZoomTools({ selected }: { selected: Step }) {
   }
   return (
     <div className="map-tools">
-      <button aria-label="Уменьшить" onClick={() => void flow.zoomOut()}>
+      <button aria-label={tr('Уменьшить')} onClick={() => void flow.zoomOut()}>
         −
       </button>
-      <button title="Масштаб 100%" onClick={() => void flow.zoomTo(1)}>
+      <button title={tr('Масштаб 100%')} onClick={() => void flow.zoomTo(1)}>
         {Math.round(zoom * 100)}%
       </button>
-      <button aria-label="Увеличить" onClick={() => void flow.zoomIn()}>
+      <button aria-label={tr('Увеличить')} onClick={() => void flow.zoomIn()}>
         +
       </button>
-      <button onClick={() => void flow.fitView({ padding: 0.08, maxZoom: 1 })}>Вся карта</button>
-      <button title="Показать выбранный вопрос" onClick={center}>
-        К вопросу
+      <button onClick={() => void flow.fitView({ padding: 0.08, maxZoom: 1 })}>{tr('Вся карта')}</button>
+      <button title={tr('Показать выбранный вопрос')} onClick={center}>
+        {tr('К вопросу')}
       </button>
     </div>
   )
@@ -167,7 +172,7 @@ function Canvas({ nodes, placement, current, selected, select, visit }: MapProps
       {steps.length > 10 && (
         <select
           className="map-jump"
-          aria-label="Перейти к вопросу"
+          aria-label={tr('Перейти к вопросу')}
           value={selected}
           onChange={(e) => {
             const step = nodes.get(e.target.value)!
@@ -203,7 +208,7 @@ function Canvas({ nodes, placement, current, selected, select, visit }: MapProps
           onlyRenderVisibleElements={nodes.size > 100}
           onNodeClick={(_, node) => select(node.id)}
           onNodeDoubleClick={(_, node) => visit(node.data.step)}
-          aria-label="Карта вопросов"
+          aria-label={tr('Карта вопросов')}
         >
           <Background color="var(--line)" gap={20} size={1} />
         </ReactFlow>

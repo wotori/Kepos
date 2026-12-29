@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 // Only a small expression grammar is accepted. Model text is never JavaScript.
 type Fn = (x: number) => number
 export function curve(expression: string) {
@@ -20,7 +21,7 @@ export function curve(expression: string) {
     log: Math.log,
   }
   const fail = (): never => {
-    throw Error('Проверьте скобки и знаки. Например, sin(x) + x^2/5')
+    throw Error(tr('Проверьте скобки и знаки. Например, sin(x) + x^2/5'))
   }
   if (tokens.length > 100 || source.length > 200) fail()
   let i = 0

@@ -5,6 +5,7 @@ nor the public bundle includes a session, a device key or a personal host.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -37,6 +38,25 @@ def pinned_file(name, digest, cache):
     return data
 
 
+def chinese_relay(source):
+    """Localize exact UI literals in the verified, escaped Ekza module.
+
+    No replacement touches device names, guest messages, endpoints or keys.
+    The Russian module and the pinned download stay byte-for-byte intact.
+    """
+    translations = json.loads((MOBILE / "ekza-zh-CN.json").read_text(encoding="utf-8"))
+    for label, translated in translations.items():
+        # Match the pin's JS escapes, including \xB7 and uppercase hex digits.
+        literal = "".join(
+            c if ord(c) < 128 else f"\\x{ord(c):02X}" if ord(c) < 256 else f"\\u{ord(c):04X}"
+            for c in label
+        )
+        source = source.replace(f'"{literal}"'.encode("ascii"), json.dumps(translated).encode("ascii"))
+    if re.search(rb"\\u04[0-9A-Fa-f]{2}", source):
+        raise ValueError("Untranslated label in pinned Ekza relay")
+    return source
+
+
 def package(web, cache, output, site=False):
     owner = web / "dist/owner"
     page = (owner / "index.html").read_text(encoding="utf-8")
@@ -66,10 +86,12 @@ def package(web, cache, output, site=False):
     parts = files["picker.js"].split(b"// picker.mjs\n")
     if len(parts) != 2:
         raise ValueError("Unexpected Ekza picker entry")
-    runtime = module("relay", parts[0] + b"\nexport { manager, guestChat, account, session };\n")
+    relay = parts[0] + b"\nexport { manager, guestChat, account, session };\n"
+    runtime = module("relay", relay)
+    zh_runtime = module("zh-relay", chinese_relay(relay))
     session = module("session", (MOBILE / "ekza-session.mjs").read_bytes())
     picker = (MOBILE / "ekza-picker.js").read_text(encoding="utf-8")
-    picker = picker.replace("@RUNTIME@", runtime).replace("@SESSION@", session)
+    picker = picker.replace("@RUNTIME@", runtime).replace("@ZH_RUNTIME@", zh_runtime).replace("@SESSION@", session)
     entry = module("picker", picker.encode("utf-8"))
     files["index.html"] = template.replace("@PICKER@", entry).encode("utf-8")
 

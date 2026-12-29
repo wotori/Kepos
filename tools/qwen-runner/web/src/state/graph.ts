@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { topology, type TreeNode } from '../../../tree/topology'
 import { growTopics, topicLanes } from '../../../tree/scene'
 import type { Geometry, Visualizer, TreeLayout } from '../../../tree/visualizers'
@@ -84,14 +85,14 @@ export function layout(graph: GraphData) {
   const nodes = new Map<string, Step>()
   for (const { id, branch, depth, parent, lane, empty, fork } of shape.values()) {
     const info = branches.get(branch)
-    const turn = turns.get(id) ?? { id, branch, question: 'Задать первый вопрос', preview: '', notes: 0 }
+    const turn = turns.get(id) ?? { id, branch, question: tr('Задать первый вопрос'), preview: '', notes: 0 }
     nodes.set(id, {
       ...turn,
       depth,
       parent,
       lane,
       empty,
-      title: info?.title ?? 'Основная линия',
+      title: info?.title ?? tr('Основная линия'),
       fork: fork ? info : undefined,
     })
   }
@@ -134,7 +135,7 @@ export function project(nodes: Map<string, Step>, grow: Visualizer['grow']) {
   const result = new Map<string, Shoot>()
   for (const [id, step] of nodes) {
     const curve = geometry.get(id)
-    if (!curve) throw Error('Нет геометрии узла ' + id)
+    if (!curve) throw Error(tr('Нет геометрии узла') + ' ' + id)
     result.set(id, { ...curve, step })
   }
   return result

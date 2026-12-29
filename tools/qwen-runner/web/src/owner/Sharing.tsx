@@ -1,3 +1,4 @@
+import { tr, locale } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Invitation, OwnerApi } from '../api/owner'
 import { describe } from '../api/transport'
@@ -33,16 +34,23 @@ function Link({ url, code, report }: { url: string; code?: string; report: (valu
       set(true)
     } catch {
       link.current?.select()
-      report('Нажмите ⌘C, чтобы скопировать ссылку.')
+      report(tr('Нажмите ⌘C, чтобы скопировать ссылку.'))
     }
   }
   return (
     <div id="shareLink">
-      <canvas ref={qr} id="qr" hidden aria-label="QR-код для входа в гостевой чат" />
+      <canvas ref={qr} id="qr" hidden aria-label={tr('QR-код для входа в гостевой чат')} />
       <div className="row">
-        <input ref={link} type="text" readOnly id="inviteURL" value={url} aria-label="Одноразовая ссылка" />
+        <input
+          ref={link}
+          type="text"
+          readOnly
+          id="inviteURL"
+          value={url}
+          aria-label={tr('Одноразовая ссылка')}
+        />
         <button id="copyLink" className="primary" onClick={copy}>
-          {copied ? 'Скопировано' : 'Скопировать'}
+          {copied ? tr('Скопировано') : tr('Скопировать')}
         </button>
       </div>
     </div>
@@ -84,14 +92,15 @@ export function Sharing({ api, hub, close, badge }: Props) {
     return () => clearInterval(timer)
   }, [info?.expires, access, pending])
   return (
-    <Modal id="sharing" title="Гостевой доступ" close={close}>
+    <Modal id="sharing" title={tr('Гостевой доступ')} close={close}>
       <p>
-        Один человек в вашей сети получит отдельный чат на 30 минут. Ваша история, заметки и настройки
-        останутся закрыты.
+        {tr(
+          'Один человек в вашей сети получит отдельный чат на 30 минут. Ваша история, заметки и настройки останутся закрыты.',
+        )}
       </p>
       {info && !info.expires && (
         <section id="shareSetup">
-          <label htmlFor="shareModel">Модель гостя</label>
+          <label htmlFor="shareModel">{tr('Модель гостя')}</label>
           <select id="shareModel" value={model} onChange={(e) => select(e.target.value)}>
             {hub.models
               .filter((m) => !m.load)
@@ -102,8 +111,9 @@ export function Sharing({ api, hub, close, badge }: Props) {
               ))}
           </select>
           <p>
-            Ollama может загрузить выбранную модель при первом вопросе. Гостевой диалог хранится в памяти до
-            отключения.
+            {tr(
+              'Ollama может загрузить выбранную модель при первом вопросе. Гостевой диалог хранится в памяти до отключения.',
+            )}
           </p>
           <button
             id="issue"
@@ -111,33 +121,38 @@ export function Sharing({ api, hub, close, badge }: Props) {
             disabled={!model || pending}
             onClick={() => access('open', model)}
           >
-            Создать приглашение
+            {tr('Создать приглашение')}
           </button>
         </section>
       )}
       {!!info?.expires && (
         <section id="shareActive">
           <strong id="shareInfo">
-            {info.label} · до{' '}
-            {new Date(info.expires).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}
+            {info.label}
+            {' ' +
+              tr('· до {time}').replace(
+                '{time}',
+                new Date(info.expires).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }),
+              )}
           </strong>
           {info.url && <Link key={info.url} url={info.url} code={info.code} report={report} />}
           <p id="shareState">
             {info.used
-              ? 'Гость вошёл. Ссылка больше не действует.'
-              : 'Покажите QR-код гостю или передайте ему ссылку. Она сработает один раз.'}
+              ? tr('Гость вошёл. Ссылка больше не действует.')
+              : tr('Покажите QR-код гостю или передайте ему ссылку. Она сработает один раз.')}
           </p>
           <button id="revoke" disabled={pending} onClick={() => access('close')}>
-            Отключить гостевой доступ
+            {tr('Отключить гостевой доступ')}
           </button>
         </section>
       )}
       <p id="shareError" role="status">
-        {error || (!model && !info?.expires ? 'Сначала подключите локальную модель.' : '')}
+        {error || (!model && !info?.expires ? tr('Сначала подключите локальную модель.') : '')}
       </p>
       <p className="hint">
-        Только для доверенной Wi-Fi сети. Сообщения передаются по HTTP без шифрования. Оставьте терминал
-        открытым.
+        {tr(
+          'Только для доверенной Wi-Fi сети. Сообщения передаются по HTTP без шифрования. Оставьте терминал открытым.',
+        )}
       </p>
     </Modal>
   )

@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { createContext, useContext } from 'react'
 import { CopyCode } from '../components/CopyAnswer'
 
@@ -9,13 +10,14 @@ export function CodeBlock({ source, language }: { source: string; language: stri
   // Captions use CSS so host.textContent and saved annotation offsets stay unchanged.
   return (
     <div className="code-block">
-      <div className="code-tools" data-language={language || 'Код'}>
+      <div className="code-tools" data-language={language || tr('Код')}>
         {write && (
           <button
             type="button"
             className="write-code"
-            title="Сохранить код в файл"
-            aria-label="Сохранить код в файл"
+            data-caption={tr('В файл')}
+            title={tr('Сохранить код в файл')}
+            aria-label={tr('Сохранить код в файл')}
             onClick={(event) =>
               write({
                 source,

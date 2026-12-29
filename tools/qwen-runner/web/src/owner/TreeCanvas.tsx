@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { markerOf } from '../../../kepos/markers.mjs'
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
 import { ancestry, project, type MapProps, type Step, type TreePosition } from '../state/graph'
@@ -130,11 +131,12 @@ export default function TreeCanvas({
         tabIndex={0}
         role="group"
         aria-label={
-          renderer.label +
+          uiText(renderer.label) +
           '. ' +
-          renderer.legend +
+          uiText(renderer.legend) +
           '.' +
-          ' Стрелки переключают вопросы, Shift и стрелки переключают листики. Enter открывает чат.'
+          ' ' +
+          tr('Стрелки переключают вопросы, Shift и стрелки переключают листики. Enter открывает чат.')
         }
         onKeyDown={(e) => {
           if (e.shiftKey && e.key === 'ArrowRight') moveIdea(1)
@@ -214,12 +216,12 @@ export default function TreeCanvas({
                   role="button"
                   aria-label={
                     (idea.insight
-                      ? 'Инсайт · '
+                      ? tr('Инсайт ·') + ' '
                       : marker === 'note'
-                        ? 'Заметка · '
+                        ? tr('Заметка ·') + ' '
                         : marker
-                          ? 'Мысль · '
-                          : 'Тезис · ') + label
+                          ? tr('Мысль ·') + ' '
+                          : tr('Тезис ·') + ' ') + label
                   }
                   aria-pressed={step.id === selected && ideaIndex === i}
                   {...interact(step, i)}
@@ -251,9 +253,9 @@ export default function TreeCanvas({
               data-action={completedAction(step.execution)}
               aria-label={
                 step.empty
-                  ? step.title + ' · Ветка без вопросов'
-                  : (step.insights ? 'Инсайт · ' : '') +
-                    (completedAction(step.execution) ? 'Действие агента · ' : '') +
+                  ? step.title + ' ' + tr('· Ветка без вопросов')
+                  : (step.insights ? tr('Инсайт ·') + ' ' : '') +
+                    (completedAction(step.execution) ? tr('Действие агента ·') + ' ' : '') +
                     step.question
               }
               aria-pressed={selected === step.id}
@@ -294,32 +296,32 @@ export default function TreeCanvas({
         </g>
       </svg>
       <div className="tree-status">
-        <button aria-label="Предыдущий вопрос" disabled={index === 0} onClick={() => move(index - 1)}>
+        <button aria-label={tr('Предыдущий вопрос')} disabled={index === 0} onClick={() => move(index - 1)}>
           ‹
         </button>
         <span>
           {shoots[index].step.empty
-            ? 'Пустая ветка'
+            ? tr('Пустая ветка')
             : String(index + 1).padStart(2, '0') + ' / ' + String(questions).padStart(2, '0')}
         </span>
         <button
-          aria-label="Следующий вопрос"
+          aria-label={tr('Следующий вопрос')}
           disabled={index === shoots.length - 1}
           onClick={() => move(index + 1)}
         >
           ›
         </button>
         {treeLayout && (
-          <div className="tree-layout" role="group" aria-label="Форма дерева">
+          <div className="tree-layout" role="group" aria-label={tr('Форма дерева')}>
             {visualizers.map((v) => (
               <button
                 type="button"
                 key={v.id}
                 aria-pressed={renderer.id === v.id}
-                title={v.hint}
+                title={uiText(v.hint)}
                 onClick={() => treeLayout[1](v.id)}
               >
-                {v.label}
+                {uiText(v.label)}
               </button>
             ))}
           </div>
@@ -327,43 +329,48 @@ export default function TreeCanvas({
       </div>
       {hover && (
         <div className="tree-preview">
-          {hover.insight && <span className="insight-key">★ Инсайт · </span>}
+          {hover.insight && <span className="insight-key">{tr('★ Инсайт ·') + ' '}</span>}
           {inline(hover.text)}
         </div>
       )}
       <div className="tree-actions">
         <button
-          title="Показать рост дерева"
-          aria-label="Показать рост дерева"
+          title={tr('Показать рост дерева')}
+          aria-label={tr('Показать рост дерева')}
           onClick={() => controls.current?.grow()}
         >
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M4 2.5 13 8 4 13.5Z" stroke="currentColor" fill="none" strokeLinejoin="round" />
           </svg>
         </button>
-        <button aria-label="Уменьшить" onClick={() => controls.current?.zoomBy(1 / 1.3)}>
+        <button aria-label={tr('Уменьшить')} onClick={() => controls.current?.zoomBy(1 / 1.3)}>
           −
         </button>
-        <button title="Сбросить вид" onClick={() => controls.current?.reset()}>
+        <button title={tr('Сбросить вид')} onClick={() => controls.current?.reset()}>
           {zoom}%
         </button>
-        <button aria-label="Увеличить" onClick={() => controls.current?.zoomBy(1.3)}>
+        <button aria-label={tr('Увеличить')} onClick={() => controls.current?.zoomBy(1.3)}>
           +
         </button>
-        <button aria-label="Сбросить вид" title="Сбросить вид" onClick={() => controls.current?.reset()}>
+        <button
+          aria-label={tr('Сбросить вид')}
+          title={tr('Сбросить вид')}
+          onClick={() => controls.current?.reset()}
+        >
           ↺
         </button>
       </div>
       <span className="tree-hint">
         {active.step.topic
-          ? 'Ветка — тема · Точка — вопрос'
+          ? tr('Ветка — тема · Точка — вопрос')
           : hasIdeas
-            ? '● Мысль · ■ Заметка · ○ Тезис'
-            : renderer.legend}
-        {hasInsights && <span className="insight-key">★ Инсайт</span>}
+            ? tr('● Мысль · ■ Заметка · ○ Тезис')
+            : uiText(renderer.legend)}
+        {hasInsights && <span className="insight-key">{tr('★ Инсайт')}</span>}
         {hasActions && (
           <span className="tree-action-key">
-            <ActionGlyph /> Агент
+            <ActionGlyph />
+            {' ' + tr('Агент')}
           </span>
         )}
       </span>

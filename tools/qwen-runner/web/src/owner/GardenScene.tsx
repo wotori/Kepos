@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import { gardenSpace, dayLabel, type Plant } from './gardenSpace'
@@ -181,7 +182,7 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
     <svg
       ref={svg}
       className="garden-space"
-      aria-label="Трёхмерный сад по дням"
+      aria-label={tr('Трёхмерный сад по дням')}
       onPointerDown={(e) => {
         down.current = e.isPrimary ? { x: e.clientX, y: e.clientY } : null
       }}
@@ -236,7 +237,9 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
             >
               <title>
                 {chat.label} · {chat.estimatedDate ? '≈ ' : ''}
-                {dayLabel(chat)} · вопросов {chat.questions}
+                {dayLabel(chat)}
+                {' ' + tr('· вопросов') + ' '}
+                {chat.questions}
                 {insightLabel(chat.insights)}
               </title>
               <rect fill="transparent" />

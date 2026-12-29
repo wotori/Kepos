@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { prepareAttachment, withAttachment, type DraftAttachment, type Attachment } from './attachment'
 import type { TaskRequest } from '../api/tasks'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
@@ -171,10 +172,11 @@ function missingFile(job: Job, file?: WorkingFile) {
 
 export function thinkingLimit(replyLength: ReplyLength, power: PowerMode) {
   const cap = ceiling(power, false)
-  if (cap != null && cap < minThinkingTokens) return 'Лимит профиля питания — ' + cap + ' ток.'
+  if (cap != null && cap < minThinkingTokens)
+    return tr('Лимит профиля питания —') + ' ' + cap + ' ' + tr('ток.')
   const tokens = typeof replyLength === 'string' ? replyLengths[replyLength].tokens : replyLength.tokens
   return tokens != null && tokens < minThinkingTokens
-    ? 'Для размышлений нужно от ' + minThinkingTokens + ' ток.'
+    ? tr('Для размышлений нужно от') + ' ' + minThinkingTokens + ' ' + tr('ток.')
     : ''
 }
 
@@ -260,7 +262,7 @@ export class Threads {
   }
   setMode = (mode: Mode) => {
     const { file } = this.state
-    if (this.state.attachment && mode !== 'chat') return this.notice('Сначала уберите вложение.')
+    if (this.state.attachment && mode !== 'chat') return this.notice(tr('Сначала уберите вложение.'))
     if (!this.agent || (file && !file.managed)) return
     this.update({ mode, focus: this.state.focus + 1 })
   }
@@ -268,7 +270,7 @@ export class Threads {
   setAttachment = (attachment?: DraftAttachment) => this.update({ attachment, notice: '' })
   async pickAttachment(file: File, pdf: boolean) {
     if (this.state.busy || this.state.mode !== 'chat' || (this.state.file && !this.state.file.managed)) return
-    const name = file.name.replace(/[^\p{L}\p{N}_. ()-]/gu, '_').slice(-100) || 'Файл'
+    const name = file.name.replace(/[^\p{L}\p{N}_. ()-]/gu, '_').slice(-100) || tr('Файл')
     const loading = { name }
     this.setAttachment(loading)
     try {
@@ -279,7 +281,7 @@ export class Threads {
     }
   }
   attach = (file?: WorkingFile) => {
-    if (file && this.state.attachment) return this.notice('Сначала уберите вложение.')
+    if (file && this.state.attachment) return this.notice(tr('Сначала уберите вложение.'))
     fileTurn(this.target(), null)
     this.update({
       file,
@@ -401,7 +403,7 @@ export class Threads {
       if (!this.jobs.length && active.id && !keys.has(key(active))) {
         this.fresh()
         this.discardBranch(key(active))
-        this.notice('Эта беседа или ветка удалена.')
+        this.notice(tr('Эта беседа или ветка удалена.'))
       }
       const current = this.state.chat
       const project = current.id
@@ -412,7 +414,7 @@ export class Threads {
         projects,
         chat: current.project === project ? current : { ...current, project },
       })
-      if (projectError) this.notice('Не удалось прочитать проекты. Все беседы доступны в общей истории.')
+      if (projectError) this.notice(tr('Не удалось прочитать проекты. Все беседы доступны в общей истории.'))
     } catch (error) {
       if (version === this.listing) this.notice(describe(error))
     }
@@ -429,8 +431,8 @@ export class Threads {
     await this.refresh()
   }
   async remove(target: Target, cut?: BranchCut) {
-    if (this.jobs.length) throw Error('Дождитесь завершения ответа.')
-    if (cut && (!target.branch || target.branch === 'root')) throw Error('Выберите ветку.')
+    if (this.jobs.length) throw Error(tr('Дождитесь завершения ответа.'))
+    if (cut && (!target.branch || target.branch === 'root')) throw Error(tr('Выберите ветку.'))
     const result = await this.api.call('/delete', { ...target, confirm: true, cut })
     this.writes++
     fileTurn(target, null)
@@ -475,16 +477,16 @@ export class Threads {
     this.syncNotes(target, result.notes)
   }
   async deleteNote(note: string) {
-    if (!note) throw Error('Не найдена запись для удаления.')
+    if (!note) throw Error(tr('Не найдена запись для удаления.'))
     const target = this.target()
     const result = await this.api.call('/delete', { ...target, note, confirm: true })
     if (!('deleted' in result)) this.syncNotes(target, result.notes)
   }
 
   async deleteTurn(target: Target, turn: string, notes: string[], last: boolean) {
-    if (this.jobs.length) throw Error('Дождитесь завершения ответа.')
+    if (this.jobs.length) throw Error(tr('Дождитесь завершения ответа.'))
     if (this.deletingTurn || key(target) !== key(this.state.chat) || !turn)
-      throw Error('Откройте нужную беседу и повторите попытку.')
+      throw Error(tr('Откройте нужную беседу и повторите попытку.'))
     this.deletingTurn = true
     this.analysis?.abort()
     try {
@@ -518,7 +520,9 @@ export class Threads {
         (error instanceof RequestError && error.status === 409) ||
         (error instanceof Error && ['stale', 'branch', 'anchored'].includes(error.message))
       )
-        throw Error('Беседа или заметки изменились. Откройте беседу заново и проверьте, что нужно удалить.')
+        throw Error(
+          tr('Беседа или заметки изменились. Откройте беседу заново и проверьте, что нужно удалить.'),
+        )
       throw error
     } finally {
       this.deletingTurn = false
@@ -536,7 +540,7 @@ export class Threads {
       if (pending) {
         const saved = await pending
         if (at === 'pending') {
-          if (!saved) throw Error('Ответ не сохранён. Скопируйте текст перед закрытием.')
+          if (!saved) throw Error(tr('Ответ не сохранён. Скопируйте текст перед закрытием.'))
           return { ...anchor, at: saved.turn }
         }
       }
@@ -564,10 +568,10 @@ export class Threads {
         const source = await resolve()
         if (signal.aborted) return
         if (variant) {
-          if (!atHead()) throw Error('Ветка изменилась. Выберите последний ответ ещё раз.')
-          if (!options.model) throw Error('Сначала выберите модель.')
+          if (!atHead()) throw Error(tr('Ветка изменилась. Выберите последний ответ ещё раз.'))
+          if (!options.model) throw Error(tr('Сначала выберите модель.'))
           if (this.state.draft.trim() && this.state.draft.trim() !== question)
-            throw Error('В исходной ветке есть другой черновик. Сохраните его перед сравнением.')
+            throw Error(tr('В исходной ветке есть другой черновик. Сохраните его перед сравнением.'))
         }
         const data = await this.api.call('/branch', {
           ...(forkTarget ?? target),
@@ -581,15 +585,15 @@ export class Threads {
         }
         if (variant) {
           if (!data.branches.some((b) => b.id === data.branch && b.variant))
-            throw Error('Сервер не поддерживает сравнение. Обновите Kepos.')
+            throw Error(tr('Сервер не поддерживает сравнение. Обновите Kepos.'))
           if (!atHead() || (this.state.draft.trim() && this.state.draft.trim() !== question)) {
             await this.refresh()
-            throw Error('Создана пустая ветка. Черновик изменился, вопрос не отправлен.')
+            throw Error(tr('Создана пустая ветка. Черновик изменился, вопрос не отправлен.'))
           }
           // show() parks this draft in the parent only. Never submit the second request implicitly.
           this.update({
             draft: question,
-            notice: 'Для сравнения выберите другой режим или модель и отправьте вопрос.',
+            notice: tr('Для сравнения выберите другой режим или модель и отправьте вопрос.'),
           })
         }
         this.show(data)
@@ -657,7 +661,7 @@ export class Threads {
           continue
         } catch {
           this.patch(target, {
-            notice: 'Не удалось сохранить заметку. Откройте «Заметки» и скопируйте текст.',
+            notice: tr('Не удалось сохранить заметку. Откройте «Заметки» и скопируйте текст.'),
           })
         }
       }
@@ -736,13 +740,13 @@ export class Threads {
     const job = this.state.paused?.[0]
     if (!job || this.state.busy) return
     if (this.state.draft) {
-      this.notice('Сохраните текущий черновик перед уточнением вопроса.')
+      this.notice(tr('Сохраните текущий черновик перед уточнением вопроса.'))
       return
     }
     this.removeWaiting(job.id)
     if (job.request.selection) this.setMode(job.request.selection.mode)
     this.prefill(job.question)
-    this.notice('Проверьте имя файла и отправьте вопрос заново.')
+    this.notice(tr('Проверьте имя файла и отправьте вопрос заново.'))
   }
   firstNeedsFile = () => {
     const job = this.state.paused?.[0]
@@ -767,7 +771,7 @@ export class Threads {
       question: withAttachment(job.question, job.attachment),
       mode: job.request.selection?.mode,
       model: job.options.model,
-      answer: 'В очереди…',
+      answer: tr('В очереди…'),
     }
   }
   stop = () => {
@@ -779,10 +783,11 @@ export class Threads {
     const { draft, pending } = this.state
     // Leave the cancelled text available to copy if the input is already in use.
     this.update({
-      pending: draft && pending ? { ...pending, answer: 'Снято с очереди. Вопрос не отправлен.' } : undefined,
+      pending:
+        draft && pending ? { ...pending, answer: tr('Снято с очереди. Вопрос не отправлен.') } : undefined,
       draft: draft || job.question,
       ...(!draft && !this.state.attachment && job.attachment ? { attachment: job.attachment } : {}),
-      notice: 'Вопрос снят с очереди.',
+      notice: tr('Вопрос снят с очереди.'),
     })
     job.resolve()
   }
@@ -791,13 +796,13 @@ export class Threads {
   taskRequest(model: string, allowMultiple: boolean, files = false): TaskRequest {
     const { chat, draft, mode, file, power, replyLength, uncertain } = this.state
     const question = draft.trim()
-    if (this.state.attachment) throw Error('Вложения можно отправить только в чате.')
-    if (!model || !question) throw Error('Выберите модель и напишите задачу.')
+    if (this.state.attachment) throw Error(tr('Вложения можно отправить только в чате.'))
+    if (!model || !question) throw Error(tr('Выберите модель и напишите задачу.'))
     if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
-      throw Error('Перед продолжением проверьте состояние файла в беседе.')
-    if (files && mode !== 'agent') throw Error('Выберите режим «Агент».')
+      throw Error(tr('Перед продолжением проверьте состояние файла в беседе.'))
+    if (files && mode !== 'agent') throw Error(tr('Выберите режим «Агент».'))
     const { request } = snapshotRequest(this.state, question, this.agent(mode), [])
-    if (!request.protocol) throw Error('Локальные задачи недоступны.')
+    if (!request.protocol) throw Error(tr('Локальные задачи недоступны.'))
     if (files && request.selection.mode === 'agent') delete request.selection.target
     return {
       ...request,
@@ -813,22 +818,22 @@ export class Threads {
   send(options: SendOptions, delivery: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return
     const { attachment } = this.state
-    if (attachment && !attachment.content) return this.notice('Дождитесь подготовки файла.')
+    if (attachment && !attachment.content) return this.notice(tr('Дождитесь подготовки файла.'))
     if (attachment && (!options.model.startsWith('ollama:') || this.state.mode !== 'chat'))
-      return this.notice('Выберите модель Ollama и режим «Чат».')
+      return this.notice(tr('Выберите модель Ollama и режим «Чат».'))
     if (attachment?.content?.kind === 'pdf' && !attachment.content.first)
-      return this.notice('Укажите начальную страницу.')
-    const question = this.state.draft.trim() || (attachment ? 'Прочитай вложение и извлеки текст.' : '')
+      return this.notice(tr('Укажите начальную страницу.'))
+    const question = this.state.draft.trim() || (attachment ? tr('Прочитай вложение и извлеки текст.') : '')
     if (withAttachment(question, attachment).length > 8000)
-      return this.notice('Сократите вопрос, чтобы поместилось название файла.')
+      return this.notice(tr('Сократите вопрос, чтобы поместилось название файла.'))
     const active = this.activeJob()
     if (!question || (active && delivery !== 'queue')) return
     if (this.state.mode === 'agent' && this.state.uncertain) {
-      this.notice('Сверьте историю и файл перед новым действием.')
+      this.notice(tr('Сверьте историю и файл перед новым действием.'))
       return
     }
     if (!options.model) {
-      this.notice('Сначала выберите локальную модель.')
+      this.notice(tr('Сначала выберите локальную модель.'))
       return
     }
     this.reading++
@@ -878,7 +883,7 @@ export class Threads {
       this.update({
         draft: '',
         attachment: undefined,
-        notice: 'Вопрос в очереди. Модель ответит после предыдущего запроса.',
+        notice: tr('Вопрос в очереди. Модель ответит после предыдущего запроса.'),
         pending: this.placeholder(job),
       })
     return done
@@ -903,15 +908,16 @@ export class Threads {
       this.pause(target)
       this.patch(target, {
         pending: undefined,
-        notice:
+        notice: tr(
           'Файл из предыдущей задачи недоступен или изменился. Уточните цель первого вопроса или удалите его из очереди.',
+        ),
       })
       this.advance()
       return
     }
     this.patch(target, {
-      notice: 'Проверяю модель…',
-      pending: queued ? { ...this.placeholder(job), answer: 'Отправляю…' } : undefined,
+      notice: tr('Проверяю модель…'),
+      pending: queued ? { ...this.placeholder(job), answer: tr('Отправляю…') } : undefined,
     })
     try {
       const response = await this.api.send(
@@ -948,7 +954,7 @@ export class Threads {
           ? { requestId: job.request.requestId, branch: target.branch, mode: job.request.selection.mode }
           : undefined,
       )
-      if (!result.saved.turn) throw Error('Ответ прерван.')
+      if (!result.saved.turn) throw Error(tr('Ответ прерван.'))
       if (job.request.protocol && target.id && result.saved.id !== target.id) throw new InterruptedTurnError()
       saved = { id: result.saved.id, turn: result.saved.turn }
       completed = !job.request.protocol || result.saved.execution?.outcome === 'completed'
@@ -983,9 +989,9 @@ export class Threads {
           file: { ...base, proposal: proposal?.trim() && proposal !== base.source ? proposal : undefined },
           notice:
             blocks.length > 1
-              ? 'Выберите нужный блок кнопкой «В файл».'
+              ? tr('Выберите нужный блок кнопкой «В файл».')
               : base.version === null && !proposal?.trim()
-                ? 'Файл ещё не создан. Попросите модель вернуть весь код одним блоком.'
+                ? tr('Файл ещё не создан. Попросите модель вернуть весь код одним блоком.')
                 : '',
         })
       }
@@ -1008,9 +1014,9 @@ export class Threads {
       this.patch(target, {
         uncertain: unknown || local?.uncertain,
         notice: unknown
-          ? 'Результат действия неизвестен.'
+          ? tr('Результат действия неизвестен.')
           : signal.aborted
-            ? 'Генерация остановлена.'
+            ? tr('Генерация остановлена.')
             : describe(error),
         draft: local?.draft || job.question,
         ...(!local?.draft && !local?.attachment && local?.mode === 'chat' && job.attachment
@@ -1023,8 +1029,8 @@ export class Threads {
               stream: undefined,
               trace: stream.trace(),
               answer: unknown
-                ? 'Результат неизвестен. Проверьте историю и файл.'
-                : (stream.snapshot() || 'Ответ не получен.') + ' [не сохранено]',
+                ? tr('Результат неизвестен. Проверьте историю и файл.')
+                : (stream.snapshot() || tr('Ответ не получен.')) + ' ' + tr('[не сохранено]'),
             }
           : undefined,
       })
@@ -1045,7 +1051,7 @@ export class Threads {
       }
       const waitingHere = this.jobs.find((j) => key(j.target) === key(target))
       if (waitingHere && waitingHere !== this.jobs[0])
-        this.patch(target, { pending: this.placeholder(waitingHere), notice: 'Вопрос в очереди.' })
+        this.patch(target, { pending: this.placeholder(waitingHere), notice: tr('Вопрос в очереди.') })
       job.resolve(saved)
       this.advance()
       if (!this.jobs.length && completed && saved) void this.afterReply(saved, job)

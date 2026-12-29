@@ -2,6 +2,7 @@
 from datetime import datetime
 
 from . import crown
+from .i18n import tr
 from .text import cells
 from .ui import ACCENT, BASE, GOLD, MUTE, SELECT, TITLE, fit, window
 
@@ -58,8 +59,8 @@ def sidebar(app, put, h, width):
         ink = SELECT if selected else ACCENT if current else BASE
         put(y, x, fit(heading[2:], right - x), ink)
     if not app.entries:
-        put(4, 2, "Нет бесед" if not app.chats else "Нет совпадений", MUTE, width - 3)
-        put(5, 2, "n  Начать беседу" if not app.chats else "t  Сменить фильтр", ACCENT, width - 3)
+        put(4, 2, tr("Нет бесед") if not app.chats else tr("Нет совпадений"), MUTE, width - 3)
+        put(5, 2, tr("n  Начать беседу") if not app.chats else tr("t  Сменить фильтр"), ACCENT, width - 3)
 
 
 def overview(app, put, h, x, width):
@@ -70,14 +71,14 @@ def overview(app, put, h, x, width):
     tags = [p["name"] for p in app.projects if p["id"] == chat.get("project")]
     tags.extend("#" + a for a in chat.get("directions", {}).get("areas", []))
     put(3, x, fit("  ·  ".join(tags), width), MUTE)
-    summary = f"Вопросы {chat.get('questions', '—')}   Ветки {len(branches)+1}"
+    summary = tr("Вопросы {}   Ветки {}", chat.get('questions', '—'), len(branches)+1)
     put(5, x, summary, BASE)
     if chat.get("insights"):
         put(5, x + cells(summary) + 3, f"★ {chat['insights']}", GOLD)
     height = h - 12
     if height > 0:
         names = {b["id"]: b["title"] for b in branches}
-        names["root"] = "Основная линия"
+        names["root"] = tr("Основная линия")
         rows = crown.lines(chat, min(38, width // 2))
         selected = next((i for i, (bid, _) in enumerate(rows) if bid == entry["branch"]), 0)
         first = window(selected, height, len(rows))
@@ -88,6 +89,6 @@ def overview(app, put, h, x, width):
             put(y, x, rail, ACCENT if chosen else BASE, inset - 2)
             put(y, x + inset, fit(names[bid], width - inset), TITLE if chosen else MUTE)
         if len(rows) > height:
-            put(h - 5, x, f"Ещё веток · {len(rows) - height}", MUTE)
+            put(h - 5, x, tr("Ещё веток · {}", len(rows) - height), MUTE)
     if height > 0 and branches:
-        put(h - 4, x, "○ Вопрос   ● Развилка   ◇ Пустая ветка", MUTE, width)
+        put(h - 4, x, tr("○ Вопрос   ● Развилка   ◇ Пустая ветка"), MUTE, width)

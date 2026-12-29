@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useState } from 'react'
 import './analysis-progress.css'
 
@@ -20,7 +21,7 @@ export function AnalysisProgress({ name, label, total, completed, description }:
     <div className="analysis-progress">
       <div className="analysis-caption">
         <span role="status">{label}</span>
-        <span className="analysis-time" title="Прошло с начала запуска">
+        <span className="analysis-time" title={tr('Прошло с начала запуска')}>
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
       </div>

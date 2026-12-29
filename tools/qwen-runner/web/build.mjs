@@ -115,6 +115,8 @@ for (const app of apps) {
       rolldownOptions: {
         input: join(root, app === 'owner' ? 'index.html' : app + '.html'),
         output: {
+          // Keep the catalog cacheable independently of the React entry point.
+          codeSplitting: { groups: [{ name: 'zh-CN', test: /\/i18n\/zh-CN\.json$/ }] },
           postBanner: (chunk) =>
             chunk.moduleIds.some((id) => id.includes('/@xyflow/react/')) ? '/*!\n' + flowLicense + '*/' : '',
         },

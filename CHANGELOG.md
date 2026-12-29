@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.109.0 — 2026-12-29
+
+- Kepos now has Russian and Simplified Chinese interfaces. Change the language in Settings → Appearance or on the welcome, pairing and guest screens. The browser remembers the choice locally when storage is available. Switching languages preserves the current branch, drafts, model and message text.
+- The terminal supports the Y shortcut, `--lang zh-CN` and `KEPOS_LANG=zh-CN`. Chinese text uses double-width cells. The language can change during a session without writing a preferences file.
+- Android and iOS connection screens use localized resources. The Ekza picker shares its preference with the web client. Android requests on-device dictation in the current interface language when supported. Third-party login screens, model replies and unknown host diagnostics keep their original language.
+
 ## 0.108.0 — 2026-12-29
 
 - Local `make kepos-rust` and `make kepos-cli-rust` use Kepos Core 0.19.0 for SQLite writes to conversations, projects and the task journal. A saved answer and its task receipt commit together. Node still initializes and migrates the database, then switches its connection to query-only mode. The database format and the default launch commands are unchanged.

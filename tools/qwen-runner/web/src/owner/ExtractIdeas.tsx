@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { AnalysisProgress } from './AnalysisProgress'
 import { useEffect, useRef, useState } from 'react'
 import type { GraphData, Idea, OwnerApi } from '../api/owner'
@@ -72,9 +73,9 @@ export function ExtractIdeas({
     } catch (error) {
       if (!task.current) return
       const message = controller.signal.aborted
-        ? 'Остановлено.'
+        ? tr('Остановлено.')
         : error instanceof RequestError && error.status === 409
-          ? 'Модель занята. Повторите после завершения ответа или гостевого сеанса.'
+          ? tr('Модель занята. Повторите после завершения ответа или гостевого сеанса.')
           : describe(error)
       report(message)
     } finally {
@@ -90,19 +91,19 @@ export function ExtractIdeas({
       <button className="idea-toggle" aria-expanded={open} onClick={() => show(!open)}>
         <span>
           {batch
-            ? 'Извлекаю тезисы'
+            ? tr('Извлекаю тезисы')
             : totalDone === graph.turns.length
-              ? 'Тезисы · готово ✓'
+              ? tr('Тезисы · готово ✓')
               : totalDone
-                ? 'Тезисы · ' + totalDone + ' из ' + graph.turns.length
-                : 'Извлечь тезисы'}
+                ? tr('Тезисы ·') + ' ' + totalDone + ' ' + tr('из') + ' ' + graph.turns.length
+                : tr('Извлечь тезисы')}
         </span>
-        <span>{!batch && occupied ? 'Занято' : open ? '−' : '＋'}</span>
+        <span>{!batch && occupied ? tr('Занято') : open ? '−' : '＋'}</span>
       </button>
       {batch && (
         <AnalysisProgress
-          name="Извлечение тезисов"
-          label={'Обработано ' + done + ' из ' + answers.length}
+          name={tr('Извлечение тезисов')}
+          label={tr('Обработано') + ' ' + done + ' ' + tr('из') + ' ' + answers.length}
           completed={done}
           total={answers.length}
         />
@@ -111,17 +112,20 @@ export function ExtractIdeas({
         <div className="idea-settings">
           <div className="idea-run">
             <select
-              aria-label="Из каких ответов извлечь тезисы"
+              aria-label={tr('Из каких ответов извлечь тезисы')}
               value={scope}
               disabled={!!batch}
               onChange={(e) => choose(e.target.value)}
             >
-              <option value="one">Этот ответ</option>
-              <option value="branch">Ветка · {batch?.title ?? selected.title}</option>
-              <option value="all">Вся беседа</option>
+              <option value="one">{tr('Этот ответ')}</option>
+              <option value="branch">
+                {tr('Ветка ·') + ' '}
+                {batch?.title ?? selected.title}
+              </option>
+              <option value="all">{tr('Вся беседа')}</option>
             </select>
             {batch ? (
-              <button onClick={() => task.current?.abort()}>Стоп</button>
+              <button onClick={() => task.current?.abort()}>{tr('Стоп')}</button>
             ) : (
               <button
                 className="primary"
@@ -129,39 +133,47 @@ export function ExtractIdeas({
                 onClick={() => void run()}
               >
                 {!answers.length
-                  ? 'Нет ответов'
+                  ? tr('Нет ответов')
                   : !pending.length
-                    ? 'Готово ✓'
-                    : (done ? 'Продолжить · ' : 'Начать · ') + pending.length}
+                    ? tr('Готово ✓')
+                    : (done ? tr('Продолжить ·') + ' ' : tr('Начать ·') + ' ') + pending.length}
               </button>
             )}
           </div>
           <p role={batch ? undefined : 'status'}>
             {batch ? (
-              'Закрытие карты остановит разбор. Готовые тезисы сохранятся.'
+              tr('Закрытие карты остановит разбор. Готовые тезисы сохранятся.')
             ) : !answers.length ? (
-              'В этой ветке пока нет ответов.'
+              tr('В этой ветке пока нет ответов.')
             ) : (
               <>
                 {done > 0 && (
                   <>
-                    Обработано {done} из {answers.length}. Тезисов {saved}.{' '}
+                    {tr('Обработано') + ' '}
+                    {done}
+                    {' ' + tr('из') + ' '}
+                    {answers.length}
+                    {tr('. Тезисов') + ' '}
+                    {saved}.{' '}
                   </>
                 )}
                 {!pending.length
-                  ? 'Повторный разбор не нужен.'
+                  ? tr('Повторный разбор не нужен.')
                   : message ||
                     (!model
-                      ? 'Выберите модель в чате.'
+                      ? tr('Выберите модель в чате.')
                       : model +
-                        ' получит до 8 000 знаков только из необработанных ответов. Заметки останутся у вас.')}
+                        ' ' +
+                        tr(
+                          'получит до 8 000 знаков только из необработанных ответов. Заметки останутся у вас.',
+                        ))}
               </>
             )}
           </p>
           {auto !== undefined && (
             <label>
               <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />{' '}
-              Автоматически разбирать новые ответы в этой вкладке, когда модель свободна
+              {tr('Автоматически разбирать новые ответы в этой вкладке, когда модель свободна')}
             </label>
           )}
         </div>

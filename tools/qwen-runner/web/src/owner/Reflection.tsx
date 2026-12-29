@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { AnalysisProgress } from './AnalysisProgress'
 import { useEffect, useRef, useState } from 'react'
 import type { OwnerApi, ReflectionProgress, Topic } from '../api/owner'
@@ -40,18 +41,20 @@ export function ReflectionMeter({
   const phase = progress?.phase ?? 'waiting'
   const total = progress?.total ?? remaining
   const count = progress?.phase === 'grouping' && progress.assigned ? progress.assigned : undefined
-  const label = count ? 'Распределено ' + count + ' из ' + total : phases[phase]
+  const label = count
+    ? tr('Распределено') + ' ' + count + ' ' + tr('из') + ' ' + total
+    : uiText(phases[phase])
   return (
     <>
       <AnalysisProgress
-        name="Рефлексия"
+        name={tr('Рефлексия')}
         label={label}
         completed={count}
         total={total}
-        description={count ? label : label + '. Вопросов: ' + total}
+        description={count ? label : label + tr('. Вопросов:') + ' ' + total}
       />
       <button disabled={phase === 'refreshing'} onClick={stop}>
-        Стоп
+        {tr('Стоп')}
       </button>
     </>
   )
@@ -135,18 +138,18 @@ export function Reflection({
   return (
     <div className="reflection">
       {topics && (
-        <div className="map-mode" role="group" aria-label="Структура беседы">
+        <div className="map-mode" role="group" aria-label={tr('Структура беседы')}>
           <button aria-pressed={lane === undefined} onClick={() => show(false)}>
-            Оригинал
+            {tr('Оригинал')}
           </button>
           <button aria-pressed={lane !== undefined} onClick={() => show(true)}>
-            После рефлексии
+            {tr('После рефлексии')}
           </button>
         </div>
       )}
       {topics && lane !== undefined && (
         <select
-          aria-label="Перейти к теме"
+          aria-label={tr('Перейти к теме')}
           value={lane}
           onChange={(e) => jump(topics[Number(e.target.value)].turns[0])}
         >
@@ -167,10 +170,16 @@ export function Reflection({
             report('')
           }}
         >
-          {complete ? 'Всё разобрано' : setup ? 'Отмена' : topics ? 'Дополнить · +' + remaining : 'Рефлексия'}
+          {complete
+            ? tr('Всё разобрано')
+            : setup
+              ? tr('Отмена')
+              : topics
+                ? tr('Дополнить · +') + remaining
+                : tr('Рефлексия')}
         </button>
       )}
-      {!topics && !setup && <span>Сгруппировать вопросы и добавить категории и теги в историю</span>}
+      {!topics && !setup && <span>{tr('Сгруппировать вопросы и добавить категории и теги в историю')}</span>}
       {setup && !complete && (
         <div className="reflect-setup">
           {running ? (
@@ -180,18 +189,27 @@ export function Reflection({
               <span role="status">
                 {error ||
                   (busy
-                    ? 'Дождитесь, пока модель освободится.'
+                    ? tr('Дождитесь, пока модель освободится.')
                     : !model
-                      ? 'Выберите модель в чате.'
+                      ? tr('Выберите модель в чате.')
                       : topics
                         ? model +
-                          ' получит только новые вопросы и названия прежних тем. Сохранённые темы и метки останутся на месте.'
+                          ' ' +
+                          tr(
+                            'получит только новые вопросы и названия прежних тем. Сохранённые темы и метки останутся на месте.',
+                          )
                         : model +
-                          ' получит только текст вопросов из всех веток. Длинные вопросы будут сокращены. ' +
-                          'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.')}
+                          ' ' +
+                          tr(
+                            'получит только текст вопросов из всех веток. Длинные вопросы будут сокращены.',
+                          ) +
+                          ' ' +
+                          tr(
+                            'Категории, типы задач и теги появятся в истории и саду. Исходное дерево сохранится.',
+                          ))}
               </span>
               <button className="primary" disabled={!model || busy} onClick={() => void run()}>
-                {topics ? 'Разобрать новые' : 'Разобрать по темам'}
+                {topics ? tr('Разобрать новые') : tr('Разобрать по темам')}
               </button>
             </>
           )}

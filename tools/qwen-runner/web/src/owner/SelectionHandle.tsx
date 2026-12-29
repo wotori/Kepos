@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useRef } from 'react'
 
 type Point = { x: number; y: number }
@@ -127,8 +128,8 @@ export function SelectionHandle({ rect }: { rect: DOMRect }) {
       ref={grip}
       type="button"
       className="selection-handle"
-      aria-label="Переместить панель"
-      title="Перетащите панель. Двойное нажатие вернёт её на место."
+      aria-label={tr('Переместить панель')}
+      title={tr('Перетащите панель. Двойное нажатие вернёт её на место.')}
     >
       <svg
         width="20"

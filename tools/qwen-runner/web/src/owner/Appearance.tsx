@@ -1,3 +1,5 @@
+import { LanguagePicker } from '../i18n/LanguagePicker'
+import { tr, uiText } from '../i18n'
 import { useState, type ReactNode } from 'react'
 import { themes, type Theme } from '../api/owner'
 import { Modal } from '../components/Modal'
@@ -16,42 +18,43 @@ function AppearancePanel({ theme, choose, style, hex, saturation, change, tempor
     style.saturation !== undefined
   return (
     <div className="appearance">
-      <div id="swatches" role="group" aria-label="Тема">
+      <LanguagePicker />
+      <div id="swatches" role="group" aria-label={tr('Тема')}>
         {(Object.keys(themes) as Theme[]).map((key) => (
           <button
             key={key}
             type="button"
             data-theme={key}
-            aria-label={themes[key]}
+            aria-label={uiText(themes[key])}
             aria-pressed={theme === key}
             onClick={() => choose(key)}
           >
-            <span aria-hidden="true">Аа</span>
-            {labels[key]}
+            <span aria-hidden="true">{tr('Аа')}</span>
+            {uiText(labels[key])}
           </button>
         ))}
       </div>
-      <div className="text-preview" aria-label="Пример оформления">
-        <div>Почему небо голубое?</div>
-        Солнечный свет рассеивается в атмосфере. Голубой свет рассеивается сильнее красного.
+      <div className="text-preview" aria-label={tr('Пример оформления')}>
+        <div>{tr('Почему небо голубое?')}</div>
+        {tr('Солнечный свет рассеивается в атмосфере. Голубой свет рассеивается сильнее красного.')}
       </div>
       <div className="text-options">
         <label className="color-option">
-          Цвет текста
+          {tr('Цвет текста')}
           <code>{hex.toUpperCase()}</code>
           <input
             type="color"
-            aria-label="Цвет текста"
+            aria-label={tr('Цвет текста')}
             value={hex}
             onChange={(e) => change({ color: e.currentTarget.value, saturation: undefined })}
           />
         </label>
         <label>
-          Насыщенность цвета
+          {tr('Насыщенность цвета')}
           <output>{saturation}%</output>
           <input
             type="range"
-            aria-label="Насыщенность цвета"
+            aria-label={tr('Насыщенность цвета')}
             min={0}
             max={100}
             value={saturation}
@@ -59,11 +62,11 @@ function AppearancePanel({ theme, choose, style, hex, saturation, change, tempor
           />
         </label>
         <label>
-          Толщина шрифта
+          {tr('Толщина шрифта')}
           <output>{style.weight}</output>
           <input
             type="range"
-            aria-label="Толщина шрифта"
+            aria-label={tr('Толщина шрифта')}
             min={300}
             max={700}
             step={50}
@@ -73,11 +76,11 @@ function AppearancePanel({ theme, choose, style, hex, saturation, change, tempor
         </label>
         {theme !== 'light' && (
           <div className="brightness-option">
-            <label htmlFor="textLevel">Яркость текста</label>
+            <label htmlFor="textLevel">{tr('Яркость текста')}</label>
             <output htmlFor="textLevel">{style.brightness}%</output>
             <button
               type="button"
-              aria-label="Сбросить яркость текста"
+              aria-label={tr('Сбросить яркость текста')}
               onClick={() => change({ brightness: original.brightness })}
               disabled={style.brightness === original.brightness}
             >
@@ -98,15 +101,15 @@ function AppearancePanel({ theme, choose, style, hex, saturation, change, tempor
       <div className="appearance-actions">
         <span>
           {temporary
-            ? 'Изменения действуют до перезагрузки вкладки.'
-            : 'Параметры текста сохраняются в браузере для каждой темы.'}
+            ? tr('Изменения действуют до перезагрузки вкладки.')
+            : tr('Параметры текста сохраняются в браузере для каждой темы.')}
         </span>
         <button
           type="button"
           disabled={!changed}
           onClick={() => change({ ...original, saturation: undefined })}
         >
-          Сбросить тему
+          {tr('Сбросить тему')}
         </button>
       </div>
     </div>
@@ -137,22 +140,22 @@ export function SettingsDialog({
   )
   const [visited, visit] = useState(section === 'models')
   return (
-    <Modal id={site ? 'serverSettings' : 'preferences'} title="Настройки" close={close}>
-      <div className="settings-sections" role="group" aria-label="Раздел настроек">
+    <Modal id={site ? 'serverSettings' : 'preferences'} title={tr('Настройки')} close={close}>
+      <div className="settings-sections" role="group" aria-label={tr('Раздел настроек')}>
         <button type="button" aria-pressed={section === 'appearance'} onClick={() => select('appearance')}>
-          Оформление
+          {tr('Оформление')}
         </button>
         <button
           type="button"
           aria-pressed={section === 'models'}
           disabled={working}
-          title={working ? 'Дождитесь завершения ответа' : undefined}
+          title={working ? tr('Дождитесь завершения ответа') : undefined}
           onClick={() => {
             visit(true)
             select('models')
           }}
         >
-          {site ? 'Сервер' : 'Модели'}
+          {site ? tr('Сервер') : tr('Модели')}
         </button>
         {agent && (
           <button
@@ -161,7 +164,7 @@ export function SettingsDialog({
             aria-pressed={section === 'agent'}
             onClick={() => select('agent')}
           >
-            Агент
+            {tr('Агент')}
           </button>
         )}
       </div>

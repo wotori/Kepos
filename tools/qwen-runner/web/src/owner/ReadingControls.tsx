@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { shortcut, useShortcut } from './shortcuts'
 import './reading.css'
@@ -60,17 +61,23 @@ export function ReadingControls({
   useShortcut('F', toggle)
   useShortcut('Escape', focused ? toggle : undefined)
   useShortcut('T', openTree)
-  const label = phone ? (focused ? 'К чату' : 'Режим чтения') : focused ? 'Выйти из фокуса' : 'Фокус'
+  const label = phone
+    ? focused
+      ? tr('К чату')
+      : tr('Режим чтения')
+    : focused
+      ? tr('Выйти из фокуса')
+      : tr('Фокус')
   return (
     <div className="reading-tools">
-      {phone && focused && stop && <button onClick={stop}>Стоп</button>}
+      {phone && focused && stop && <button onClick={stop}>{tr('Стоп')}</button>}
       {focused && openTree && (
         <button
           onClick={openTree}
-          title={'Дерево беседы · ' + shortcut('T')}
+          title={tr('Дерево беседы ·') + ' ' + shortcut('T')}
           aria-keyshortcuts={shortcut('T')}
         >
-          Дерево
+          {tr('Дерево')}
         </button>
       )}
       <button

@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useState, useEffect, useMemo } from 'react'
 import type { OwnerApi, SearchHit, Summary } from '../api/owner'
 import { Modal } from '../components/Modal'
@@ -23,14 +24,18 @@ export function MessageSearch({
     setHits([])
     if (!opened || !query.trim()) return
     let active = true
-    report('Ищу…')
+    report(tr('Ищу…'))
     const timer = window.setTimeout(async () => {
       try {
         const result = await api.call('/search', { query })
         if (!active) return
         setHits(result.hits)
         report(
-          result.hits.length === 100 ? 'Первые 100 совпадений' : result.hits.length ? '' : 'Нет совпадений.',
+          result.hits.length === 100
+            ? tr('Первые 100 совпадений')
+            : result.hits.length
+              ? ''
+              : tr('Нет совпадений.'),
         )
       } catch (error) {
         if (active) report(describe(error))
@@ -50,8 +55,8 @@ export function MessageSearch({
       <button
         className="minor"
         id="openSearch"
-        aria-label="Поиск по сообщениям"
-        title="Поиск по сообщениям"
+        aria-label={tr('Поиск по сообщениям')}
+        title={tr('Поиск по сообщениям')}
         aria-haspopup="dialog"
         onClick={() => show(true)}
       >
@@ -70,20 +75,20 @@ export function MessageSearch({
         </svg>
       </button>
       {opened && (
-        <Modal id="messageSearch" title="Поиск по сообщениям" close={close}>
+        <Modal id="messageSearch" title={tr('Поиск по сообщениям')} close={close}>
           <input
             data-focus
             type="search"
             value={query}
             maxLength={200}
-            aria-label="Текст сообщения"
-            placeholder="Искать во всех вопросах и ответах"
+            aria-label={tr('Текст сообщения')}
+            placeholder={tr('Искать во всех вопросах и ответах')}
             onChange={(e) => setQuery(e.target.value)}
           />
           <p role="status">
             {query.trim()
               ? status
-              : 'Поиск по всей истории на этом компьютере. Заметки остаются за пределами поиска.'}
+              : tr('Поиск по всей истории на этом компьютере. Заметки остаются за пределами поиска.')}
           </p>
           {hits.map((hit) => {
             const chat = byId.get(hit.id)
@@ -100,7 +105,7 @@ export function MessageSearch({
               >
                 <small>
                   {chat?.label}
-                  {title ? ' › ' + title : ''} · {hit.side === 'answer' ? 'Ответ' : 'Вопрос'}
+                  {title ? ' › ' + title : ''} · {hit.side === 'answer' ? tr('Ответ') : tr('Вопрос')}
                 </small>
                 {hit.snippet}
               </button>

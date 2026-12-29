@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { conversationRepository } from '../../../kepos/repository.mjs'
 import { browserStorage } from './storage'
 import { reflectionLimit, reflectionProgress, reflectionTokens } from '../../../kepos/reflection.mjs'
@@ -43,14 +44,14 @@ export function siteClient() {
         case '/delete-turn':
           return store.edit(path, data)
         default:
-          throw Error('Операция доступна только в настольной версии Kepos.')
+          throw Error(tr('Операция доступна только в настольной версии Kepos.'))
       }
     },
     async reflect(data, signal, report) {
       const { id, model } = data
       const job = store.reflectionRequest(data)
       if (job.topics) return { topics: job.topics }
-      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
+      if (!local || !local.models.some((m) => m.id === model)) throw Error(tr('Сначала подключите модель.'))
       const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
       const progress = report ? reflectionProgress(job.pending, report) : undefined
       const response = await complete(local.config, model, job.messages!, abort, () => ({ id, turn: '' }), {
@@ -64,10 +65,10 @@ export function siteClient() {
     },
     async ideas(data, signal) {
       const { id, turn, model } = data
-      if (data.auto) throw Error('В браузере доступно только ручное извлечение тезисов.')
+      if (data.auto) throw Error(tr('В браузере доступно только ручное извлечение тезисов.'))
       const job = store.ideaRequest(data)
       if (job.ideas) return { ideas: job.ideas }
-      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
+      if (!local || !local.models.some((m) => m.id === model)) throw Error(tr('Сначала подключите модель.'))
       const abort = AbortSignal.any([signal, AbortSignal.timeout(120000)])
       const response = await complete(local.config, model, job.messages!, abort, () => ({ id, turn }), {
         tokens: ideaTokens,
@@ -78,7 +79,7 @@ export function siteClient() {
       return job.apply!(answer)
     },
     async send({ model, power, ...target }, signal) {
-      if (!local || !local.models.some((m) => m.id === model)) throw Error('Сначала подключите модель.')
+      if (!local || !local.models.some((m) => m.id === model)) throw Error(tr('Сначала подключите модель.'))
       const task = store.begin({ ...target, model })
       return complete(local.config, model, task.messages, signal, task.finish, {
         power,

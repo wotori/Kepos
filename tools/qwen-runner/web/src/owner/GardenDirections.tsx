@@ -1,16 +1,17 @@
+import { tr } from '../i18n'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { purposes, subjects } from '../../../kepos/directions.mjs'
 import { Modal } from '../components/Modal'
 import { describe } from '../api/transport'
 import type { Directions, OwnerApi, Summary } from '../api/owner'
-import { assigned, fold } from './directions'
+import { assigned, fold, directionLabel } from './directions'
 import { counts, type Library } from './LibraryFilter'
 import './garden-directions.css'
 
 export function directionTitle(chat: Summary) {
   const { goals, areas } = assigned(chat)
-  return [...goals, ...areas].join(' · ') || 'Без направлений'
+  return [...goals, ...areas].map(directionLabel).join(' · ') || tr('Без направлений')
 }
 
 export function DirectionOverview({
@@ -23,12 +24,12 @@ export function DirectionOverview({
   changed: () => void
 }) {
   return (
-    <aside className="directions" aria-label="Направления сада">
+    <aside className="directions" aria-label={tr('Направления сада')}>
       {library.axes.map(({ title, items }) => (
         <section key={title}>
           <h3>
             {title}
-            <small>Деревья / Вопросы</small>
+            <small>{tr('Деревья / Вопросы')}</small>
           </h3>
           {items.map((item) => {
             const { trees, questions } = counts(item, library.selected, scope)
@@ -38,7 +39,17 @@ export function DirectionOverview({
                 key={item.key}
                 aria-pressed={active}
                 disabled={!active && !trees}
-                title={item.label + ' · деревьев ' + trees + ' · вопросов в них ' + questions}
+                title={
+                  item.label +
+                  ' ' +
+                  tr('· деревьев') +
+                  ' ' +
+                  trees +
+                  ' ' +
+                  tr('· вопросов в них') +
+                  ' ' +
+                  questions
+                }
                 onClick={() => {
                   changed()
                   if (active) library.remove(item.key)
@@ -54,7 +65,7 @@ export function DirectionOverview({
           })}
         </section>
       ))}
-      <p>Одно дерево может входить в несколько групп. Считаются все вопросы дерева.</p>
+      <p>{tr('Одно дерево может входить в несколько групп. Считаются все вопросы дерева.')}</p>
     </aside>
   )
 }
@@ -98,10 +109,11 @@ export function DirectionEditor({
   }
   function submit() {
     const area = custom.trim().replace(/\s+/gu, ' ')
-    if (fold(area) === 'без области') return report('Выберите другое название области.')
+    if (fold(area) === 'без области' || area === '未分类')
+      return report(tr('Выберите другое название области.'))
     const areas = new Set(values.areas)
     if (area) areas.add(names.get(fold(area)) ?? area)
-    if (areas.size > 32) return report('Выберите до 32 областей.')
+    if (areas.size > 32) return report(tr('Выберите до 32 областей.'))
     void save({ ...values, areas: [...areas] })
   }
   function choices(title: string, field: keyof Directions, options: string[]) {
@@ -111,11 +123,11 @@ export function DirectionEditor({
         {options.map((label) => (
           <button
             type="button"
-            key={label}
+            key={directionLabel(label)}
             aria-pressed={values[field].includes(label)}
             onClick={() => set({ ...values, [field]: toggle(values[field], label) })}
           >
-            {label}
+            {directionLabel(label)}
           </button>
         ))}
       </section>
@@ -124,15 +136,15 @@ export function DirectionEditor({
   return createPortal(
     <Modal
       id="editDirections"
-      title="Направления дерева"
+      title={tr('Направления дерева')}
       close={() => {
         if (!busy) close()
       }}
     >
       <p>{chat.label}</p>
       <small>
-        {manual ? 'Размечено вручную.' : 'Автоподбор по вопросам, названиям и темам.'} После сохранения выбор
-        закрепится за этим деревом.
+        {manual ? tr('Размечено вручную.') : tr('Автоподбор по вопросам, названиям и темам.')}
+        {' ' + tr('После сохранения выбор закрепится за этим деревом.')}
       </small>
       <form
         onSubmit={(e) => {
@@ -140,11 +152,11 @@ export function DirectionEditor({
           if (!busy) submit()
         }}
       >
-        {choices('Занятия', 'goals', purposes)}
-        {choices('Области', 'areas', [...names.values()])}
+        {choices(tr('Занятия'), 'goals', purposes)}
+        {choices(tr('Области'), 'areas', [...names.values()])}
         <input
-          aria-label="Своя область"
-          placeholder="Своя область"
+          aria-label={tr('Своя область')}
+          placeholder={tr('Своя область')}
           value={custom}
           onChange={(e) => type(e.target.value)}
           maxLength={48}
@@ -153,11 +165,11 @@ export function DirectionEditor({
         <div className="row">
           {manual && (
             <button type="button" disabled={busy} onClick={() => void save(null)}>
-              Вернуть автоопределение
+              {tr('Вернуть автоопределение')}
             </button>
           )}
           <button className="primary" disabled={busy}>
-            Сохранить
+            {tr('Сохранить')}
           </button>
         </div>
       </form>

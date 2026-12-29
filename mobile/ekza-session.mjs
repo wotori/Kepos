@@ -1,6 +1,30 @@
 // Mobile remembers only a selector for an owner's computer. A match never
 // grants access. Hub still checks the account and issues each socket ticket.
 const last = 'kepos.ekza.computer.v1'
+const languageKey = 'kepos.language'
+
+export function pickerLanguage() {
+  try {
+    const stored = localStorage.getItem(languageKey)
+    if (stored === 'ru' || stored === 'zh-CN') return stored
+  } catch {
+    // Private mode still supports an in-page choice.
+  }
+  return /^zh(?:-|$)/i.test(globalThis.navigator?.language ?? '') ? 'zh-CN' : 'ru'
+}
+
+export function selectLanguage(language) {
+  if (language !== 'ru' && language !== 'zh-CN') return
+  document.documentElement.lang = language
+  try {
+    localStorage.setItem(languageKey, language)
+  } catch {
+    // Sessions and device selection never depend on language storage.
+  }
+}
+
+export const label = (ru, zh) => (globalThis.document?.documentElement?.lang === 'zh-CN' ? zh : ru)
+
 export function remembered() {
   try {
     return localStorage.getItem(last)
@@ -53,9 +77,9 @@ export function mobileConnection({ device, key, account, session, onStatus, onEx
       const target = key ? await matchOwner(owner, key) : undefined
       if (!target || closed) {
         leave()
-        throw Error('Компьютер больше недоступен.')
+        throw Error(label('Компьютер больше недоступен.', '无法再访问这台电脑。'))
       }
-      if (!target.online) throw Error('Компьютер не в сети.')
+      if (!target.online) throw Error(label('Компьютер не в сети.', '电脑已离线。'))
     }
     const next = await session(device, () => {
       if (closed || peer !== next) return
@@ -67,7 +91,7 @@ export function mobileConnection({ device, key, account, session, onStatus, onEx
     if (!started) {
       const response = await peer.request('/catalog', {}, AbortSignal.timeout(15000))
       if (!response.ok || !(await response.json()).models.length || peer !== next) {
-        throw Error('Нет доступных моделей.')
+        throw Error(label('Нет доступных моделей.', '没有可用模型。'))
       }
       started = true
       remember(key)
@@ -77,7 +101,7 @@ export function mobileConnection({ device, key, account, session, onStatus, onEx
   }
 
   function ensure() {
-    if (closed) return Promise.reject(Error('Соединение закрыто.'))
+    if (closed) return Promise.reject(Error(label('Соединение закрыто.', '连接已关闭。')))
     if (connecting) return connecting
     if (peer) return Promise.resolve(peer)
     connecting = connect()
@@ -108,7 +132,7 @@ export function mobileConnection({ device, key, account, session, onStatus, onEx
       signal?.throwIfAborted()
       const current = await ensure()
       signal?.throwIfAborted()
-      if (closed || !current) throw Error('Соединение закрыто.')
+      if (closed || !current) throw Error(label('Соединение закрыто.', '连接已关闭。'))
       return current.request(path, data, signal)
     },
   }

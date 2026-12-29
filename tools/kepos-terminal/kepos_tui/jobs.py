@@ -3,6 +3,7 @@ from datetime import datetime
 from itertools import islice
 
 from .client import Problem
+from .i18n import tr
 from .text import safe, wrap
 from .ui import ACCENT, BASE, GOLD, MUTE, SELECT, TITLE, WARN, fit, hints, window
 
@@ -17,15 +18,15 @@ STATES = {
 def rows(data):
     items = data.get("jobs")
     if not isinstance(items, list):
-        raise Problem("Не удалось прочитать журнал заданий.")
+        raise Problem(tr("Не удалось прочитать журнал заданий."))
     result = []
     for job in items:
         if (not isinstance(job, dict) or job.get("state") not in STATES
                 or not isinstance(job.get("question"), str) or type(job.get("updatedAt")) is not int):
-            raise Problem("Неверный формат задания. Обновите журнал.")
+            raise Problem(tr("Неверный формат задания. Обновите журнал."))
         result.append((" ".join(safe(job["question"]).split()), job))
     # Keep the host's queue order. A later update need not change FIFO priority.
-    return result or [("В журнале пока нет заданий.", None)]
+    return result or [(tr("В журнале пока нет заданий."), None)]
 
 
 def target(job):
@@ -48,9 +49,9 @@ def draw(app, put, h, w):
     width = min(w - 4, 86)
     x = (w - width) // 2
     put(2, x, title, ACCENT)
-    put(3, x, "Снимок · веб-хост мог остановиться", GOLD)
-    open_hint = "Enter Ответ  " if target(current) else ""
-    hints(put, h - 1, w, "u Обновить  " + open_hint + "Esc Назад")
+    put(3, x, tr("Снимок · веб-хост мог остановиться"), GOLD)
+    open_hint = tr("Enter Ответ  ") if target(current) else ""
+    hints(put, h - 1, w, tr("u Обновить  ") + open_hint + tr("Esc Назад"))
     if not current:
         put(5, x, question, BASE)
         return
@@ -65,14 +66,14 @@ def draw(app, put, h, w):
         y = 4 + i - start
         label, style = STATES[job["state"]]
         put(y, x, "› " if i == selected else "  ", ACCENT)
-        put(y, x + 2, label, style)
+        put(y, x + 2, tr(label), style)
         put(y, x + 14, fit(text, width - (27 if show_time else 14)), SELECT if i == selected else BASE)
         if show_time:
             put(y, x + width - 11, timestamp(job), MUTE)
 
     y = 4 + app.page
     put(y, x, "─" * width, MUTE)
-    mode = "Агент" if current.get("mode") == "agent" else "Чат"
+    mode = tr("Агент") if current.get("mode") == "agent" else tr("Чат")
     detail = f"{timestamp(current)}  ·  {mode}  ·  {current.get('model', '')}"
     put(y + 1, x, fit(detail, width), MUTE)
     lines = list(islice(wrap(question, width), preview + 1))

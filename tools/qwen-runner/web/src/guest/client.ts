@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { transport } from '../api/transport'
 
@@ -22,7 +23,7 @@ export function guestClient() {
   return {
     invited: !!invitation,
     async connect(): Promise<Session> {
-      if (!invitation && !token) throw Error('Откройте полную ссылку из приглашения.')
+      if (!invitation && !token) throw Error(tr('Откройте полную ссылку из приглашения.'))
       const state = await (await post(token ? '/state' : '/join', token || invitation)).json()
       if (state.session) {
         token = state.session

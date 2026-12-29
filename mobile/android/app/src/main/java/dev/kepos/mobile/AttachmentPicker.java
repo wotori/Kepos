@@ -48,7 +48,7 @@ final class AttachmentPicker {
         } catch (ActivityNotFoundException | SecurityException error) {
             choosing = false;
             cancel();
-            Toast.makeText(activity, "Не удалось открыть выбор файла.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, R.string.picker_failed, Toast.LENGTH_SHORT).show();
         }
         return true;
     }

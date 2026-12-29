@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { powerMode } from '../state/energy'
 import {
   lazy,
@@ -39,6 +40,7 @@ const ConversationMap = lazy(() => import('../owner/ConversationMap'))
 const narrow = matchMedia('(max-width:920px)')
 
 function Site() {
+  useLanguage()
   const [client] = useState(siteClient)
   const [threads] = useState(() => new Threads(client.api))
   const {
@@ -137,7 +139,7 @@ function Site() {
     <Visuals.Provider value={visuals}>
       <button
         id="shade"
-        aria-label="Закрыть историю"
+        aria-label={tr('Закрыть историю')}
         hidden={!visible || !narrow.matches}
         onClick={() => show(false)}
       />
@@ -148,7 +150,7 @@ function Site() {
           const data = await open({ id, branch })
           if (!data) return
           if (!data.turns.some((t) => t.id === turn))
-            return threads.notice('Этого сообщения нет в выбранной ветке.')
+            return threads.notice(tr('Этого сообщения нет в выбранной ветке.'))
           const opened = threads.snapshot().revision
           requestAnimationFrame(() => {
             if (threads.snapshot().revision === opened) navigation.current?.goTo(turn)
@@ -163,13 +165,18 @@ function Site() {
       />
       <main>
         <header>
-          <button id="showHistory" className="icon" aria-label="Открыть историю" onClick={() => show(true)}>
+          <button
+            id="showHistory"
+            className="icon"
+            aria-label={tr('Открыть историю')}
+            onClick={() => show(true)}
+          >
             ☰<span className="kepos-mark" aria-hidden />
           </button>
           {provider && (
             <select
               id="model"
-              aria-label="Локальная модель"
+              aria-label={tr('Локальная модель')}
               value={model}
               disabled={busy}
               onChange={(e) => select(e.target.value)}
@@ -182,7 +189,7 @@ function Site() {
             </select>
           )}
           <button aria-haspopup="dialog" id="connection" onClick={() => setPanel('connect')}>
-            Настройки
+            {tr('Настройки')}
           </button>
           <div className="spacer" />
           {chat.id && (
@@ -190,15 +197,18 @@ function Site() {
               id="openMap"
               disabled={busy}
               title={
-                busy ? 'Карта будет доступна после ответа' : 'Карта беседы · Дерево 3D — ' + shortcut('T')
+                busy
+                  ? tr('Карта будет доступна после ответа')
+                  : tr('Карта беседы · Дерево 3D —') + ' ' + shortcut('T')
               }
               onClick={() => setPanel('map')}
             >
-              Карта
+              {tr('Карта')}
             </button>
           )}
           <button id="notes" aria-expanded={notes} onClick={() => notebook(!notes)}>
-            Заметки · {chat.notes.length + temporary.length}
+            {tr('Заметки ·') + ' '}
+            {chat.notes.length + temporary.length}
           </button>
           <ReadingControls openTree={chat.id && !busy ? () => setPanel('tree') : undefined} />
         </header>
@@ -218,9 +228,9 @@ function Site() {
             notice ||
             (provider
               ? persistent
-                ? 'История сохраняется в этом браузере.'
-                : 'История исчезнет при перезагрузке вкладки.'
-              : 'Для продолжения подключите модель в «Настройки → Сервер».')
+                ? tr('История сохраняется в этом браузере.')
+                : tr('История исчезнет при перезагрузке вкладки.')
+              : tr('Для продолжения подключите модель в «Настройки → Сервер».'))
           }
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
@@ -254,8 +264,9 @@ function Site() {
           startWithModels={!provider}
         >
           <p>
-            При смене сервера следующий вопрос отправит ему до 12 предыдущих пар сообщений. Для отдельного
-            диалога начните новую беседу.
+            {tr(
+              'При смене сервера следующий вопрос отправит ему до 12 предыдущих пар сообщений. Для отдельного диалога начните новую беседу.',
+            )}
           </p>
           <Connect initial={provider} connected={connected} />
           {provider && (
@@ -270,13 +281,15 @@ function Site() {
                 close()
               }}
             >
-              Отключить сервер
+              {tr('Отключить сервер')}
             </button>
           )}
           <p>
             {persistent
-              ? 'Отключение забывает ключ. История останется в этом браузере. Удалить отдельную беседу можно через её меню.'
-              : 'Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.'}
+              ? tr(
+                  'Отключение забывает ключ. История останется в этом браузере. Удалить отдельную беседу можно через её меню.',
+                )
+              : tr('Отключение забывает ключ. Чтобы очистить историю, перезагрузите вкладку.')}
           </p>
         </SettingsDialog>
       )}
@@ -296,5 +309,5 @@ function Site() {
   )
 }
 const root = document.getElementById('root')!
-if (window.top !== window.self) root.textContent = 'Откройте Kepos в отдельной вкладке.'
+if (window.top !== window.self) root.textContent = tr('Откройте Kepos в отдельной вкладке.')
 else createRoot(root).render(<Site />)

@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { Conversation, Project } from '../api/owner'
 
 type Chat = Omit<Conversation, 'branch'>
@@ -39,7 +40,8 @@ function persist(db: IDBDatabase, changes: Change[], revision: number) {
     const tx = db.transaction(['chats', 'meta'], 'readwrite')
     const meta = tx.objectStore('meta')
     const check = meta.get('revision')
-    tx.onabort = () => reject(tx.error ?? Error('История изменилась в другой вкладке. Откройте её заново.'))
+    tx.onabort = () =>
+      reject(tx.error ?? Error(tr('История изменилась в другой вкладке. Откройте её заново.')))
     tx.oncomplete = () => resolve()
     check.onsuccess = () => {
       if ((check.result ?? 0) !== revision) return tx.abort()
@@ -67,7 +69,7 @@ export function browserStorage() {
     },
     load(id: string) {
       const row = rows.get(id)
-      if (!row) throw Error('Беседа удалена.')
+      if (!row) throw Error(tr('Беседа удалена.'))
       return structuredClone(row)
     },
     list<T>(summary: (row: Chat) => T) {
@@ -113,11 +115,11 @@ export function browserStorage() {
   }
   async function enable() {
     if (db) return
-    if (revision) throw Error('Сначала экспортируйте временные беседы и перезагрузите страницу.')
+    if (revision) throw Error(tr('Сначала экспортируйте временные беседы и перезагрузите страницу.'))
     const connection = await open()
     try {
       const snapshot = await read(connection)
-      if (revision) throw Error('Откройте историю в новой вкладке.')
+      if (revision) throw Error(tr('Откройте историю в новой вкладке.'))
       for (const { chat } of snapshot.entries) rows.set(chat.id, chat)
       projects = snapshot.projects
       revision = snapshot.revision

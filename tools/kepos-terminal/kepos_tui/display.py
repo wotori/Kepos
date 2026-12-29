@@ -5,6 +5,7 @@ import curses
 from . import jobs, library_view, map_view, mathtext
 from .guide import PAGES
 from .highlights import MARKERS, marker_of, message_rows
+from .i18n import tr
 from .library import LENGTHS
 from .library_view import header_row
 from .text import cells, clip, safe, size, wrap
@@ -37,7 +38,7 @@ def note_label(note):
     if note.get("insight"):
         prefix += "★ "
     if marker != "note":
-        return prefix + "● " + MARKERS[marker] + " · " + note["text"]
+        return prefix + "● " + tr(MARKERS[marker]) + " · " + note["text"]
     quote = note.get("quote", "")
     excerpt = clip(safe(quote), 32)
     if excerpt != safe(quote):
@@ -70,22 +71,22 @@ def transcript(view, width, formulas=True, highlights=None):
         starts.append(len(lines))
         if turn["branch"] != previous:
             previous = turn["branch"]
-            lines.append((GOLD, fit("╰─  " + branches.get(previous, "Ветка"), width)))
+            lines.append((GOLD, fit("╰─  " + branches.get(previous, tr("Ветка")), width)))
         mark = " ★" if any(n.get("insight") for n in notes[turn["id"]]) else ""
-        label = f"ВЫ  /  {index:02}{mark}  "
+        label = tr("ВЫ  /  {:02}{}  ", index, mark)
         lines.append((ACCENT, label + "─" * max(0, width - cells(label))))
         message(turn, "question", TITLE)
         energy = turn.get("energy")
         duration = energy.get("seconds") if isinstance(energy, dict) else None
-        model = (turn.get("model") or "Ответ").split(":", 1)[-1]
+        model = (turn.get("model") or tr("Ответ")).split(":", 1)[-1]
         if "replyThinking" in turn:
-            model += "  ·  Обдумать" if turn["replyThinking"] else "  ·  Сразу"
-        timing = f"  ·  {duration:.1f} с" if isinstance(duration, (float, int)) else ""
+            model += tr("  ·  Обдумать") if turn["replyThinking"] else tr("  ·  Сразу")
+        timing = tr("  ·  {:.1f} с", duration) if isinstance(duration, (float, int)) else ""
         lines.append((MUTE, f"↳ {model}{timing}"))
         message(turn, "answer", BASE)
         if forks[turn["id"]]:
             names = " · ".join(forks[turn["id"]])
-            lines.append((GOLD, fit("├─ b Ветки · " + names, width)))
+            lines.append((GOLD, fit(tr("├─ b Ветки · ") + names, width)))
         for note in notes[turn["id"]]:
             style = GOLD if note.get("insight") else marker_of(note)
             lines.extend((style, s) for s in render(note_label(note), width))
@@ -96,23 +97,23 @@ def transcript(view, width, formulas=True, highlights=None):
 def help_screen(guide, h, w, put):
     width = min(w - 4, 86)
     x = (w - width) // 2
-    title = PAGES[guide.topic][0]
-    put(0, x, f"СПРАВКА   {guide.topic+1}/{len(PAGES)}   {title}", ACCENT)
+    title = tr(PAGES[guide.topic][0])
+    put(0, x, tr("СПРАВКА   {}/{}   {}", guide.topic+1, len(PAGES), title), ACCENT)
     put(1, x, "─" * width, MUTE)
-    labels = "   ".join(f"{i} {name}" for i, (name, _) in enumerate(PAGES, 1))
-    put(2, x, labels if cells(labels) <= width else "← → Разделы   1–5 Выбрать раздел", TITLE)
+    labels = "   ".join(f"{i} {tr(name)}" for i, (name, _) in enumerate(PAGES, 1))
+    put(2, x, labels if cells(labels) <= width else tr("← → Разделы   1–5 Выбрать раздел"), TITLE)
     for y, (heading, line) in enumerate(guide.lines(width, h - 6), 4):
         put(y, x, line, GOLD if heading else BASE)
     put(h - 2, x, "─" * width, MUTE)
-    put(h - 1, x, "Esc Назад   ↑↓ Прокрутка   ← → Разделы" if width < 60 else
-        "← → Разделы    ↑↓ Прокрутка    PgUp / PgDn    Esc Назад", ACCENT)
+    put(h - 1, x, tr("Esc Назад   ↑↓ Прокрутка   ← → Разделы") if width < 60 else
+        tr("← → Разделы    ↑↓ Прокрутка    PgUp / PgDn    Esc Назад"), ACCENT)
 
 
 def selection_screen(app, x, width, put, first):
     selection = app.selection
-    current = "Ответ" if selection.side == "answer" else "Вопрос"
-    other = "вопрос" if selection.side == "answer" else "ответ"
-    put(first - 2, x, f"{current} {app.selected()+1:02} · Tab → {other} · Исходник", GOLD, width)
+    current = tr("Ответ") if selection.side == "answer" else tr("Вопрос")
+    other = tr("вопрос") if selection.side == "answer" else tr("ответ")
+    put(first - 2, x, tr("{} {:02} · Tab → {} · Исходник", current, app.selected()+1, other), GOLD, width)
     app.selection_width, app.selection_height = width, app.page
     cursor = None
     for y, (line, start, end, col) in enumerate(selection.viewport(width, app.page), first):
@@ -134,8 +135,8 @@ def reading(app, put, h, w):
     put(0, x, fit(app.title(), width - len(counter) - 3), TITLE)
     put(0, x + width - len(counter), counter, MUTE)
     messages(app, put, 2, x, width)
-    mode = "x Исходник" if app.formulas else "x Оформить"
-    hints(put, h - 1, w, f"d Интерфейс  {mode}  b Карта  ↑↓ Читать  Enter Написать  ? Справка")
+    mode = tr("x Исходник") if app.formulas else tr("x Оформить")
+    hints(put, h - 1, w, tr("d Интерфейс  {}  b Карта  ↑↓ Читать  Enter Написать  ? Справка", mode))
 
 
 def messages(app, put, y, x, width):
@@ -180,21 +181,21 @@ def conversation(app, put, h, x, width, compact):
         messages(app, put, first_line, x, width)
         if not app.lines:
             for i, (line, style) in enumerate([
-                ("Начните с вопроса", TITLE), ("Enter  Написать     m  Модель", ACCENT),
-                ("?  Справка    Tab  История    /  Поиск", MUTE)
+                (tr("Начните с вопроса"), TITLE), (tr("Enter  Написать     m  Модель"), ACCENT),
+                (tr("?  Справка    Tab  История    /  Поиск"), MUTE)
             ][:app.page]):
                 put(first_line + i, x, line, style, width)
-    label = app.edit[0] if app.edit else app.model_label() + "  ·  " + LENGTHS[app.length]
+    label = app.edit[0] if app.edit else app.model_label() + "  ·  " + tr(LENGTHS[app.length])
     put(bottom + 1, x, "─" * width, MUTE)
     put(bottom + 1, x + 2, " " + fit(label, width - 5) + " ", ACCENT if app.edit else MUTE)
     if not app.edit:
         if app.selection:
             marked = app.selection.selecting
-            prompt = "Пробел · сбросить начало" if marked else "Пробел · начало   Enter · слово"
+            prompt = tr("Пробел · сбросить начало") if marked else tr("Пробел · начало   Enter · слово")
         elif app.pending:
-            prompt = "↑↓ Читать    End Вернуться к ответу"
+            prompt = tr("↑↓ Читать    End Вернуться к ответу")
         else:
-            prompt = app.draft() or "Enter  Написать сообщение"
+            prompt = app.draft() or tr("Enter  Написать сообщение")
         put(h - 4, x, "›", ACCENT)
         put(h - 4, x + 2, fit(prompt, width - 2), TITLE if app.draft() else BASE)
     return cursor
@@ -213,8 +214,12 @@ def workspace(app, put, h, w):
         battery = app.battery.summary()
         put(0, 2, "K E P O S", ACCENT)
         put(0, 13, "╱", MUTE)
-        put(0, 16, fit(app.client.name, w - len(battery) - 20), BASE)
-        put(0, w - len(battery) - 2, battery, GOLD)
+        right = w - cells(battery) - 2
+        if right >= 45 and not (app.edit or app.menu or app.selection or app.busy):
+            right -= 10
+            put(0, right, "y RU/ZH", MUTE)
+        put(0, 16, fit(app.client.name, right - 18), BASE)
+        put(0, w - cells(battery) - 2, battery, GOLD)
     bar(put, 1, w, split)
     if app.menu:
         if app.menu[4] == "jobs":
@@ -243,7 +248,7 @@ def workspace(app, put, h, w):
     if app.busy or app.message:
         put(h - 2, 2, fit(app.status(), w - 4), WARN if app.error else ACCENT)
     elif sidebar and w < 50:
-        hints(put, h - 2, w, "↑↓ Выбор  Enter Открыть  b Карта")
+        hints(put, h - 2, w, tr("↑↓ Выбор  Enter Открыть  b Карта"))
     else:
         hints(put, h - 2, w, app.status())
     hints(put, h - 1, w, app.hint())
@@ -272,8 +277,8 @@ def menu(state, put, h, w):
             put(y, mx + 8, line, SELECT if i == selected else BASE, mw - 10)
         else:
             put(y, mx + 2, prefix + fit(line, mw - 6), SELECT if i == selected else BASE)
-    footer = {"notes": "Enter К тексту  → Ответить  Esc Назад",
-              "color": "1–9 или Enter · выбрать  Esc Назад"}.get(kind, "↑↓ Выбор  Enter Открыть  Esc Назад")
+    footer = {"notes": tr("Enter К тексту  → Ответить  Esc Назад"),
+              "color": tr("1–9 или Enter · выбрать  Esc Назад")}.get(kind, tr("↑↓ Выбор  Enter Открыть  Esc Назад"))
     put(my + count + 2, mx + 2, footer, MUTE, mw - 4)
     put(my + count + 3, mx, "╰" + "─" * (mw - 2) + "╯", MUTE)
 
@@ -293,7 +298,7 @@ def draw(app, screen, colors):
                 pass
 
     if w < 40 or h < 12:
-        put(0, 0, "Kepos · нужно окно от 40 × 12", WARN)
+        put(0, 0, tr("Kepos · нужно окно от 40 × 12"), WARN)
         screen.refresh()
         return
     cursor = None

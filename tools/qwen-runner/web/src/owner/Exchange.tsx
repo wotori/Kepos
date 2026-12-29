@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { Usage, LiveUsage } from '../components/Energy'
 import { memo, useRef, useState } from 'react'
 import type { Anchor } from '../api/owner'
@@ -17,8 +18,9 @@ function ProgramPicker({ program }: { program: NonNullable<Actions['program']> }
   return (
     <div className="program-picker">
       <span>
-        Выберите <code>{program.name}</code> на компьютере. Агент сможет читать и менять этот файл в этой
-        ветке до перезапуска Kepos.
+        {tr('Выберите') + ' '}
+        <code>{program.name}</code>
+        {' ' + tr('на компьютере. Агент сможет читать и менять этот файл в этой ветке до перезапуска Kepos.')}
       </span>
       <button
         type="button"
@@ -28,7 +30,7 @@ function ProgramPicker({ program }: { program: NonNullable<Actions['program']> }
           void program.open().finally(() => setWaiting(false))
         }}
       >
-        {waiting ? 'Выберите файл…' : 'Подключить файл'}
+        {waiting ? tr('Выберите файл…') : tr('Подключить файл')}
       </button>
     </div>
   )
@@ -41,7 +43,7 @@ function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
   if (execution.mode === 'chat' && actionIntent(question))
     return (
       <button type="button" className="minor" onClick={() => onTransfer(question, 'agent')}>
-        Перенести в Агент
+        {tr('Перенести в Агент')}
       </button>
     )
   if (execution.outcome === 'needs_input')
@@ -49,17 +51,17 @@ function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
       <div className="execution-actions">
         {actions.program?.turn === turn.id && <ProgramPicker program={actions.program} />}
         <button type="button" className="minor" onClick={() => onTransfer(question, 'agent')}>
-          Уточнить
+          {tr('Уточнить')}
         </button>
         <button type="button" className="minor" onClick={() => onTransfer(question, 'chat')}>
-          Обсудить в чате
+          {tr('Обсудить в чате')}
         </button>
       </div>
     )
   if (execution.outcome !== 'failed') return null
   return (
     <button type="button" className="minor" onClick={() => onTransfer(question, execution.mode)}>
-      Вернуть запрос в поле ввода
+      {tr('Вернуть запрос в поле ввода')}
     </button>
   )
 }
@@ -69,11 +71,11 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
   const user = side === 'question'
   const stars = insights?.filter((n) => n.side === side)
   const label = user
-    ? (turn.model === '' ? 'ИМПОРТ  ' : 'ВОПРОС  ') + String(index + 1).padStart(2, '0')
+    ? (turn.model === '' ? tr('ИМПОРТ') + '  ' : tr('ВОПРОС') + '  ') + String(index + 1).padStart(2, '0')
     : turn.model === 'llama'
       ? 'LLAMA.CPP'
       : turn.model?.replace(/^llama:[a-f0-9]{24}:/, 'LLAMA.CPP · ').replace('ollama:', 'OLLAMA · ') ||
-        'ОТВЕТ ИЗ ФАЙЛА'
+        tr('ОТВЕТ ИЗ ФАЙЛА')
   function anchor(): Anchor {
     const text = host.current!.textContent
     return {
@@ -89,7 +91,11 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
         <div className="meta">
           <small title={label}>
             {stars?.length ? (
-              <span className="insight-star" title={'Инсайтов · ' + stars.length} aria-label="Инсайт">
+              <span
+                className="insight-star"
+                title={tr('Инсайтов ·') + ' ' + stars.length}
+                aria-label={tr('Инсайт')}
+              >
                 ★
               </span>
             ) : null}
@@ -97,7 +103,7 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
               label
             ) : (
               <>
-                <b>ОТВЕТ</b>
+                <b>{tr('ОТВЕТ')}</b>
                 <ExecutionBadge
                   execution={turn.execution}
                   mode={turn.id === 'pending' || turn.id === 'unsaved' ? turn.mode : undefined}
@@ -112,17 +118,17 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
             disabled={turn.id === 'unsaved'}
             onClick={() => actions.annotate(anchor())}
           >
-            ＋ Заметка
+            {tr('＋ Заметка')}
           </button>
           <button className="minor" disabled={turn.id === 'unsaved'} onClick={() => actions.fork(anchor())}>
-            ⑂ Ветка
+            {tr('⑂ Ветка')}
           </button>
           {user && turn.id !== 'pending' && turn.id !== 'unsaved' && (
             <button
               type="button"
               className="minor delete-turn"
-              aria-label="Удалить вопрос и ответ"
-              title="Удалить вопрос и ответ"
+              aria-label={tr('Удалить вопрос и ответ')}
+              title={tr('Удалить вопрос и ответ')}
               onClick={() => actions.removeTurn(turn.id)}
             >
               <svg
@@ -160,6 +166,7 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
 }
 
 export const Exchange = memo(function Exchange(props: Props) {
+  useLanguage()
   return (
     <>
       <Message {...props} side="question" />

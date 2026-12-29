@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 type Props = { id: string; title: string; close: () => void; children: ReactNode; tools?: ReactNode }
@@ -24,7 +25,7 @@ export function Modal({ id, title, close, children, tools }: Props) {
       <div className="row">
         <h2 id={id + 'Title'}>{title}</h2>
         {tools}
-        <button className="close icon" aria-label="Закрыть" onClick={close}>
+        <button className="close icon" aria-label={tr('Закрыть')} onClick={close}>
           ✕
         </button>
       </div>

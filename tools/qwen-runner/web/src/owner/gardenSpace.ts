@@ -1,15 +1,16 @@
+import { tr, dateFormatter } from '../i18n'
 import type { Point3, Spline } from '../../../tree/visualizers'
 import type { Summary } from '../api/owner'
 import { newestFirst } from './chronology'
 import { gardenCrown, seed } from './gardenLayout'
 
 export type Plant = { chat: Summary; branch: string }
-const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
-const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })
+const shortDate = dateFormatter({ day: 'numeric', month: 'short' })
+const dateFormat = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' })
 
 export function dayLabel(chat: Summary) {
   const ms = chat.createdAt
-  return ms !== undefined && Number.isFinite(new Date(ms).getTime()) ? dateFormat.format(ms) : 'Без даты'
+  return ms !== undefined && Number.isFinite(new Date(ms).getTime()) ? dateFormat(ms) : tr('Без даты')
 }
 
 export function calendar(plants: Plant[]) {
@@ -64,7 +65,7 @@ export function gardenSpace(days: Map<string, Plant[]>, aspect: number, reflecte
     const ms = group[0].chat.createdAt
     const date = ms !== undefined && Number.isFinite(new Date(ms).getTime()) ? new Date(ms) : undefined
     return {
-      label: first ? (date ? shortDate.format(date) : day) : '',
+      label: first ? (date ? shortDate(date) : day) : '',
       year: first && date ? date.getFullYear() : undefined,
       z,
       trees: group.map(({ chat, branch }, j) => ({

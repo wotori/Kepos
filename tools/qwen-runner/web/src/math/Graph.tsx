@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { createElement as math, useState, useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { Modal } from '../components/Modal'
 import { drawChart, type Chart } from './chart'
@@ -53,29 +54,29 @@ export function Graph({ initial, close, ask }: Props) {
   function discuss() {
     const topic =
       mode === 'yang'
-        ? 'Нелинейное слагаемое Янга — Миллса для SU(2), единичные векторы'
+        ? tr('Нелинейное слагаемое Янга — Миллса для SU(2), единичные векторы')
         : mode === 'field'
           ? 'F(x,y)=(-y+kx,x+ky)'
           : 'f(x) = ' + expression
-    ask('Объясни эту визуализацию простыми словами. ' + topic + '. ' + label)
+    ask(tr('Объясни эту визуализацию простыми словами.') + ' ' + topic + '. ' + label)
     close()
   }
   const tools = (
     <select
       id="mode"
-      aria-label="Визуализация"
+      aria-label={tr('Визуализация')}
       value={mode}
       onChange={(event) => update({ mode: event.target.value as Chart['mode'] })}
     >
       {Object.entries(modes).map(([id, title]) => (
         <option value={id} key={id}>
-          {title}
+          {uiText(title)}
         </option>
       ))}
     </select>
   )
   return (
-    <Modal id="math" title="Математика" close={close} tools={tools}>
+    <Modal id="math" title={tr('Математика')} close={close} tools={tools}>
       <div id="functionRow" className="row" hidden={mode === 'field' || mode === 'yang'}>
         <label>
           f(x) ={' '}
@@ -101,7 +102,7 @@ export function Graph({ initial, close, ask }: Props) {
         width={840}
         height={400}
         id="chart"
-        aria-label="График"
+        aria-label={tr('График')}
         style={{ cursor: mode === 'slope' ? 'crosshair' : 'default' }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -113,22 +114,22 @@ export function Graph({ initial, close, ask }: Props) {
       />
       <div id="readout">{label}</div>
       <div className="row" id="pointRow" hidden={mode !== 'slope'}>
-        {range('point', 'Точка x')}
+        {range('point', tr('Точка x'))}
       </div>
       <div className="row" id="areaRow" hidden={mode !== 'integral'}>
         {range('low', 'a')}
         {range('high', 'b')}
       </div>
       <div className="row" id="fieldRow" hidden={mode !== 'field'}>
-        {range('flow', 'Параметр k', -2, 2, 0.05)}
+        {range('flow', tr('Параметр k'), -2, 2, 0.05)}
       </div>
       <div className="row" id="yangRow" hidden={mode !== 'yang'}>
-        {range('angle', 'Угол θ', 0, 180, 1)}
-        {range('coupling', 'Связь g', 0, 2, 0.05)}
+        {range('angle', tr('Угол θ'), 0, 180, 1)}
+        {range('coupling', tr('Связь g'), 0, 2, 0.05)}
       </div>
       <p id="guide">{info}</p>
       <button id="askGraph" onClick={discuss}>
-        Обсудить с моделью
+        {tr('Обсудить с моделью')}
       </button>
     </Modal>
   )

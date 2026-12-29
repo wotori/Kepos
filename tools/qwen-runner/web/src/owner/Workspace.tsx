@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { requestedFile } from '../../../kepos/file-request.mjs'
 import { useEffect, useState } from 'react'
 import { CopyCommand } from '../components/CopyAnswer'
@@ -47,8 +48,8 @@ export function FileTool({
       <button
         type="button"
         className="file-open"
-        aria-label="Файл"
-        title="Ручная правка файла с подтверждением"
+        aria-label={tr('Файл')}
+        title={tr('Ручная правка файла с подтверждением')}
         disabled={busy}
         onClick={open}
       >
@@ -63,7 +64,7 @@ export function FileTool({
           strokeLinejoin="round"
           aria-hidden
         >
-          <path d={editIcon ? "M4 16l12-12 4 4L8 20H4zM13 7l4 4" : "M4 12h16M12 4v16"} />
+          <path d={editIcon ? 'M4 16l12-12 4 4L8 20H4zM13 7l4 4' : 'M4 12h16M12 4v16'} />
         </svg>
       </button>
     )
@@ -72,8 +73,8 @@ export function FileTool({
       {(!file.managed || chatOnly) && (
         <div className="file-use">
           {file.managed
-            ? 'Файл не передаётся в чат'
-            : 'Ручная правка · файл получит модель, запись после подтверждения'}
+            ? tr('Файл не передаётся в чат')
+            : tr('Ручная правка · файл получит модель, запись после подтверждения')}
         </div>
       )}
       <div className="file-chip">
@@ -81,18 +82,18 @@ export function FileTool({
           <strong>{file.name}</strong>
           <span>
             {file.proposal
-              ? 'Проверить изменения'
+              ? tr('Проверить изменения')
               : file.managed
-                ? 'Открыть файл'
+                ? tr('Открыть файл')
                 : file.version
-                  ? 'Файл подключён'
-                  : 'Новый файл'}
+                  ? tr('Файл подключён')
+                  : tr('Новый файл')}
           </span>
         </button>
         <button
           type="button"
-          aria-label="Отключить файл"
-          title="Отключить файл"
+          aria-label={tr('Отключить файл')}
+          title={tr('Отключить файл')}
           onClick={detach}
           disabled={busy}
         >
@@ -101,7 +102,7 @@ export function FileTool({
       </div>
       {file.managed && file.command && (
         <div className="file-command">
-          <span>Запуск в терминале</span>
+          <span>{tr('Запуск в терминале')}</span>
           <code dir="ltr">{file.command}</code>
           <CopyCommand key={file.command} text={file.command} />
         </div>
@@ -196,7 +197,7 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
         : existing
           ? { file: current }
           : await api.call('/files', { id, branch, action: 'open', name: filename, version: null })
-      if (!result.file) throw Error('Не удалось открыть файл.')
+      if (!result.file) throw Error(tr('Не удалось открыть файл.'))
       const active = threads.snapshot().chat
       if (active.id !== id || active.branch !== branch) return
       threads.attach(result.file)
@@ -215,12 +216,12 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
       id="workFile"
       title={
         saved
-          ? 'Файл сохранён'
+          ? tr('Файл сохранён')
           : changed
-            ? 'Проверьте перед сохранением'
+            ? tr('Проверьте перед сохранением')
             : existing
-              ? 'Файл этой ветки'
-              : 'Создать файл с моделью'
+              ? tr('Файл этой ветки')
+              : tr('Создать файл с моделью')
       }
       close={close}
     >
@@ -229,34 +230,46 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
           <p className="file-intro">
             {changed
               ? existing
-                ? 'После сохранения этот вариант заменит содержимое файла. Сравните обе версии ниже.'
+                ? tr('После сохранения этот вариант заменит содержимое файла. Сравните обе версии ниже.')
                 : home
-                  ? 'Проверьте код перед записью в домашнюю папку. Если такое имя уже занято, Kepos ничего не заменит.'
-                  : 'Проверьте код и имя. Для домашней папки укажите ~/имя.py, для папки ветки — только имя.'
+                  ? tr(
+                      'Проверьте код перед записью в домашнюю папку. Если такое имя уже занято, Kepos ничего не заменит.',
+                    )
+                  : tr(
+                      'Проверьте код и имя. Для домашней папки укажите ~/имя.py, для папки ветки — только имя.',
+                    )
               : file?.managed
-                ? 'Файл создан агентом в этой ветке. Можно попросить исправить его или проверить запуск прямо в чате.'
+                ? tr(
+                    'Файл создан агентом в этой ветке. Можно попросить исправить его или проверить запуск прямо в чате.',
+                  )
                 : existing
-                  ? 'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.'
-                  : 'Здесь можно подключить файл для ручной проверки изменений. Чтобы Kepos сам создал и проверил программу, просто опишите задачу в чате.'}
+                  ? tr(
+                      'Опишите в чате, что исправить. Пока файл подключён, модель получает его текст с каждым запросом и может предложить новую версию.',
+                    )
+                  : tr(
+                      'Здесь можно подключить файл для ручной проверки изменений. Чтобы Kepos сам создал и проверил программу, просто опишите задачу в чате.',
+                    )}
           </p>
           {!changed && !existing && (
             <div className="file-example">
-              <span>Пример для index.html</span>
-              «Сделай страницу с таймером на 25 минут». После сохранения можно попросить «Добавь кнопку
-              паузы».
+              <span>{tr('Пример для index.html')}</span>
+              {tr(
+                '«Сделай страницу с таймером на 25 минут». После сохранения можно попросить «Добавь кнопку паузы».',
+              )}
             </div>
           )}
           {!file?.managed && (
             <details className="file-info">
-              <summary>Что видит модель и где хранится файл?</summary>
+              <summary>{tr('Что видит модель и где хранится файл?')}</summary>
               <p>
-                Пока файл подключён, с каждым запросом в этой ветке модель получает его текущий текст. Можно
-                подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.
+                {tr(
+                  'Пока файл подключён, с каждым запросом в этой ветке модель получает его текущий текст. Можно подключить один файл до 16 384 символов. Крестик рядом с именем отключит его.',
+                )}
               </p>
               <p>
-                Без пути файл хранится в папке ветки. Для записи по своему пути укажите существующую папку,
-                например ~/Desktop/example.py. Такой файл можно редактировать до перезапуска сервера. Файлы
-                остаются на диске после удаления чата. В ручном режиме Kepos не запускает код.
+                {tr(
+                  'Без пути файл хранится в папке ветки. Для записи по своему пути укажите существующую папку, например ~/Desktop/example.py. Такой файл можно редактировать до перезапуска сервера. Файлы остаются на диске после удаления чата. В ручном режиме Kepos не запускает код.',
+                )}
               </p>
             </details>
           )}
@@ -264,12 +277,12 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
       )}
       {!file?.managed && !saved && !current?.proposal && names.length > 0 && (
         <select
-          aria-label="Файлы ветки"
+          aria-label={tr('Файлы ветки')}
           disabled={busy}
           value={current?.version ? current.name : ''}
           onChange={(e) => choose(e.target.value)}
         >
-          <option value="">Новый файл</option>
+          <option value="">{tr('Новый файл')}</option>
           {names.map((n) => (
             <option key={n}>{n}</option>
           ))}
@@ -279,10 +292,10 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
         <strong className="file-name">{current.name}</strong>
       ) : (
         <label>
-          Имя нового файла
+          {tr('Имя нового файла')}
           <input
             data-focus
-            aria-label="Имя нового файла"
+            aria-label={tr('Имя нового файла')}
             value={name}
             onFocus={(e) => e.currentTarget.select()}
             maxLength={512}
@@ -294,25 +307,25 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
       {changed && existing && (
         <div className="file-tabs">
           <button aria-pressed={original} onClick={() => compare(true)}>
-            Было
+            {tr('Было')}
           </button>
           <button aria-pressed={!original} onClick={() => compare(false)}>
-            Предложение
+            {tr('Предложение')}
           </button>
         </div>
       )}
       {(changed || existing) && <pre>{original || !changed ? current?.source : source}</pre>}
       {path && !home && (
         <details>
-          <summary>Папка ветки</summary>
+          <summary>{tr('Папка ветки')}</summary>
           <small>{path}</small>
         </details>
       )}
       {saved && (
         <p role="status">
           {home
-            ? 'Файл в домашней папке. До перезапуска сервера можно продолжать правки в этой ветке.'
-            : 'Можно вернуться в чат и описать, что исправить. Модель получит свежую версию.'}
+            ? tr('Файл в домашней папке. До перезапуска сервера можно продолжать правки в этой ветке.')
+            : tr('Можно вернуться в чат и описать, что исправить. Модель получит свежую версию.')}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -326,28 +339,28 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
               })
             }
           >
-            Показать папку
+            {tr('Показать папку')}
           </button>
         )}
         {!file?.managed && existing && current && !snippet && !saved && (!changed || error) && (
           <button disabled={busy} onClick={() => choose(current.name)}>
-            Перечитать с диска
+            {tr('Перечитать с диска')}
           </button>
         )}
         {error && current?.proposal && !threads.snapshot().draft && (
           <button
             disabled={busy}
             onClick={() => {
-              threads.prefill('Исправь предыдущий вариант файла ' + current.name + '. ' + error)
+              threads.prefill(tr('Исправь предыдущий вариант файла') + ' ' + current.name + '. ' + error)
               close()
             }}
           >
-            Уточнить в чате
+            {tr('Уточнить в чате')}
           </button>
         )}
         {saved || (file?.managed && !snippet) ? (
           <button className="primary" onClick={close}>
-            Продолжить в чате
+            {tr('Продолжить в чате')}
           </button>
         ) : (
           <button
@@ -357,13 +370,13 @@ export function FileDialog({ target, threads, file, snippet, close }: Props) {
           >
             {changed
               ? existing
-                ? 'Сохранить изменения'
+                ? tr('Сохранить изменения')
                 : home
-                  ? 'Создать в домашней папке'
-                  : 'Создать файл'
+                  ? tr('Создать в домашней папке')
+                  : tr('Создать файл')
               : existing
-                ? 'Подключить файл'
-                : 'Продолжить в чате'}
+                ? tr('Подключить файл')
+                : tr('Продолжить в чате')}
           </button>
         )}
       </div>

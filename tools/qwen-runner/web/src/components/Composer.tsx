@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { ComposerOptions, type ModelControl } from './ComposerOptions'
 import { PowerSelector, type PowerControl } from './Energy'
 import { ceiling } from '../state/energy'
@@ -57,7 +58,7 @@ export function Composer({
   enqueue,
 }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
-  const queueHint = 'В очередь · Ctrl+Tab или Ctrl+Enter (⌘Enter на Mac)'
+  const queueHint = tr('В очередь · Ctrl+Tab или Ctrl+Enter (⌘Enter на Mac)')
   useLayoutEffect(() => {
     const field = input.current!
     field.style.height = 'auto'
@@ -72,7 +73,13 @@ export function Composer({
     autoTokens,
     tokenCeiling: power ? ceiling(power.mode, power.engine === 'airllm') : tokenCeiling,
   }
-  const action = queued ? 'Снять с очереди' : busy ? 'Стоп' : enqueue ? 'В очередь' : 'Отправить'
+  const action = queued
+    ? tr('Снять с очереди')
+    : busy
+      ? tr('Стоп')
+      : enqueue
+        ? tr('В очередь')
+        : tr('Отправить')
   return (
     <form
       onSubmit={(event) => {
@@ -107,7 +114,7 @@ export function Composer({
             }}
             ref={input}
             id="input"
-            aria-label="Сообщение"
+            aria-label={tr('Сообщение')}
             value={value}
             disabled={disabled}
             onChange={(event) => change(event.target.value)}
@@ -116,13 +123,13 @@ export function Composer({
             placeholder={
               agentMode
                 ? busy
-                  ? 'Следующая задача · Ctrl+Enter'
-                  : 'Что создать, изменить или проверить?'
+                  ? tr('Следующая задача · Ctrl+Enter')
+                  : tr('Что создать, изменить или проверить?')
                 : busy && addToQueue
-                  ? 'Следующий вопрос · Ctrl+Enter'
+                  ? tr('Следующий вопрос · Ctrl+Enter')
                   : label
-                    ? 'Задайте вопрос…'
-                    : 'Напишите сообщение…'
+                    ? tr('Задайте вопрос…')
+                    : tr('Напишите сообщение…')
             }
             aria-keyshortcuts={addToQueue ? 'Control+Tab Control+Enter Meta+Enter' : undefined}
             onKeyDown={(event) => {
@@ -154,7 +161,7 @@ export function Composer({
                 {power ? (
                   <PowerSelector {...power} />
                 ) : (
-                  <span id="label">{label ?? 'Enter отправляет · Shift + Enter переносит строку'}</span>
+                  <span id="label">{label ?? tr('Enter отправляет · Shift + Enter переносит строку')}</span>
                 )}
                 <ReplyControl {...reply} disabled={disabled} />
               </>
@@ -164,7 +171,7 @@ export function Composer({
               <button
                 className="queue-add"
                 type="button"
-                aria-label="Добавить в очередь"
+                aria-label={tr('Добавить в очередь')}
                 title={queueHint}
                 disabled={disabled || sendDisabled || !value.trim()}
                 onClick={() => {

@@ -1,4 +1,5 @@
 import type { Energy } from './energy'
+import { stageLabel } from '../i18n/stage'
 import { maxThinkingChars } from '../../../kepos/strategy-settings.mjs'
 
 export type ContextUsage = {
@@ -94,7 +95,7 @@ export class Answer {
     }
     this.publish()
   }
-  snapshot = () => this.text || this.status
+  snapshot = () => this.text || stageLabel(this.status)
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {

@@ -1,3 +1,4 @@
+import { tr } from '../../i18n'
 import { useLayoutEffect, useRef } from 'react'
 import type { GraphData } from '../../api/owner'
 
@@ -68,7 +69,7 @@ export function WalkReader({ turn, branch, motion, blocked, open }: Props) {
     <div className="walk-reader">
       <div className="walk-passage">
         <div className="walk-eyebrow">
-          {turn.insights ? <span>✦ Инсайт · </span> : null}
+          {turn.insights ? <span>{tr('✦ Инсайт ·') + ' '}</span> : null}
           {branch}
         </div>
         <h3>
@@ -82,10 +83,11 @@ export function WalkReader({ turn, branch, motion, blocked, open }: Props) {
         {insight && <blockquote>{excerpt(insight.text, 110)}</blockquote>}
       </div>
       {blocked ? (
-        <small>Дождитесь завершения ответа в открытой беседе.</small>
+        <small>{tr('Дождитесь завершения ответа в открытой беседе.')}</small>
       ) : (
-        <button className="walk-open" aria-label="Открыть в чате" onClick={open}>
-          Открыть в чате <span>↗</span>
+        <button className="walk-open" aria-label={tr('Открыть в чате')} onClick={open}>
+          {tr('Открыть в чате') + ' '}
+          <span>↗</span>
         </button>
       )}
     </div>

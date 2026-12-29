@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { Attach, AttachmentPreview } from './Attachment'
 import { useHostQueue } from './HostQueue'
 import { TaskCenter } from './TaskCenter'
@@ -87,7 +88,7 @@ function useAppearance(threads: Threads) {
         .then(async () => {
           await api.call('/theme', { theme })
         })
-        .catch(() => threads.notice('Тема изменена в этой вкладке. Не удалось сохранить выбор на диске.'))
+        .catch(() => threads.notice(tr('Тема изменена в этой вкладке. Не удалось сохранить выбор на диске.')))
     },
     [threads],
   )
@@ -105,6 +106,7 @@ type Panel =
   | 'tasks'
   | GraphRequest
 function Kepos({ credential }: { credential: string }) {
+  useLanguage()
   const [api] = useState(() => ownerApi(credential, remote))
   const [panel, setPanel] = useState<Panel | undefined>(
     start === 'guest' && !remote
@@ -187,11 +189,11 @@ function Kepos({ credential }: { credential: string }) {
     (question: string, next: 'chat' | 'agent') => {
       const state = threads.snapshot()
       if (state.file && !state.file.managed) {
-        threads.notice('Отключите файл ручной правки перед сменой режима.')
+        threads.notice(tr('Отключите файл ручной правки перед сменой режима.'))
         return
       }
       if (state.draft.trim() && state.draft !== question) {
-        threads.notice('В поле ввода уже есть черновик. Сохраните или очистите его перед переносом.')
+        threads.notice(tr('В поле ввода уже есть черновик. Сохраните или очистите его перед переносом.'))
         return
       }
       threads.setMode(next)
@@ -273,19 +275,24 @@ function Kepos({ credential }: { credential: string }) {
   const incompatible = localFiles && !manual && hub.capabilities && !hub.capabilities.protocol
   const unavailable = mode === 'agent' && !canAct && !manual
   const missing = incompatible
-    ? 'Перезапустите локальный сервер через make kepos и откройте новую вкладку.'
+    ? tr('Перезапустите локальный сервер через make kepos и откройте новую вкладку.')
     : unavailable
-      ? 'Агент недоступен. Выберите «Чат», чтобы отправить текст.'
+      ? tr('Агент недоступен. Выберите «Чат», чтобы отправить текст.')
       : model
         ? ''
         : privateGpu
-          ? 'Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.'
+          ? tr('Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.')
           : models.length
-            ? 'Выберите модель под полем ввода.'
-            : 'Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'
+            ? tr('Выберите модель под полем ввода.')
+            : tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.')
   return (
     <Visuals.Provider value={visuals}>
-      <button id="shade" aria-label="Закрыть историю" hidden={!visible || !mobile.matches} onClick={hide} />
+      <button
+        id="shade"
+        aria-label={tr('Закрыть историю')}
+        hidden={!visible || !mobile.matches}
+        onClick={hide}
+      />
       <History
         visitTurn={links.visit}
         bookmark={
@@ -305,8 +312,8 @@ function Kepos({ credential }: { credential: string }) {
           <button
             id="showHistory"
             className="icon"
-            aria-label="Открыть историю Kepos"
-            title="Открыть историю Kepos"
+            aria-label={tr('Открыть историю Kepos')}
+            title={tr('Открыть историю Kepos')}
             onClick={() => show(true)}
           >
             ☰<span className="kepos-mark" aria-hidden />
@@ -315,8 +322,8 @@ function Kepos({ credential }: { credential: string }) {
           {hasTasks && (
             <button
               id="openTasks"
-              aria-label="Задачи"
-              title="Фоновая очередь и несколько файлов"
+              aria-label={tr('Задачи')}
+              title={tr('Фоновая очередь и несколько файлов')}
               aria-haspopup="dialog"
               onClick={() => setPanel('tasks')}
             >
@@ -333,17 +340,18 @@ function Kepos({ credential }: { credential: string }) {
               >
                 <path d="M2 5l1.5 1.5 3-3M10 5h8M2 11l1.5 1.5 3-3M10 11h8M3 16h3m4 0h8" />
               </svg>
-              <span>Задачи</span>
+              <span>{tr('Задачи')}</span>
               {!!(queue.pending || queue.attention) && <b>{queue.pending || '!'}</b>}
             </button>
           )}
           <button hidden={privateGpu} id="memory" onClick={() => memory()}>
-            Память <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
+            {tr('Память') + ' '}
+            <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
           <button
             id="settings"
-            aria-label="Настройки"
-            title="Настройки"
+            aria-label={tr('Настройки')}
+            title={tr('Настройки')}
             aria-haspopup="dialog"
             onClick={() => setPanel('preferences')}
           >
@@ -361,14 +369,16 @@ function Kepos({ credential }: { credential: string }) {
               <circle cx="13" cy="6" r="2.2" />
               <circle cx="7" cy="14" r="2.2" />
             </svg>
-            <span>Настройки</span>
+            <span>{tr('Настройки')}</span>
           </button>
           {chat.id && (
             <button
               id="openMap"
-              aria-label="Карта беседы"
+              aria-label={tr('Карта беседы')}
               title={
-                busy ? 'Карта будет доступна после ответа' : 'Карта беседы · Дерево 3D — ' + shortcut('T')
+                busy
+                  ? tr('Карта будет доступна после ответа')
+                  : tr('Карта беседы · Дерево 3D —') + ' ' + shortcut('T')
               }
               disabled={busy}
               onClick={() => setPanel('map')}
@@ -387,12 +397,13 @@ function Kepos({ credential }: { credential: string }) {
                 <circle cx="15" cy="16" r="2.2" />
                 <path d="M5 6v8M5 7c0 5 10 0 10 7" />
               </svg>
-              Карта
+              {tr('Карта')}
             </button>
           )}
           {chat.id && <CopyLink action={links.copy} branch={chat.branch !== 'root'} />}
           <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
-            Заметки <span id="count">{chat.notes.length + temporary.length}</span>
+            {tr('Заметки') + ' '}
+            <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
           <ReadingControls
             resume={resumeReading}
@@ -402,8 +413,8 @@ function Kepos({ credential }: { credential: string }) {
           <button
             id="openTemporary"
             className="icon"
-            aria-label="Чат без истории"
-            title="Чат без истории"
+            aria-label={tr('Чат без истории')}
+            title={tr('Чат без истории')}
             disabled={working}
             aria-haspopup="dialog"
             onClick={() => setPanel('temporary')}
@@ -448,25 +459,25 @@ function Kepos({ credential }: { credential: string }) {
                 : undefined,
             name:
               models.find((m) => m.id === hub.selection)?.name.replace(/^(?:Ollama|llama\.cpp) · /, '') ||
-              'Выберите модель',
+              tr('Выберите модель'),
             picker: (
               <>
                 <select
                   id="model"
-                  aria-label="Локальная модель"
+                  aria-label={tr('Локальная модель')}
                   value={hub.selection}
                   disabled={busy || !!hub.loading}
                   onChange={(e) => void hub.choose(e.target.value)}
                 >
                   {!hub.selection && (
                     <option value="" disabled>
-                      Выберите модель
+                      {tr('Выберите модель')}
                     </option>
                   )}
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
-                      {m.load && (hub.selection === m.id ? ' · загрузка…' : ' · загрузить')}
+                      {m.load && (hub.selection === m.id ? ' ' + tr('· загрузка…') : ' ' + tr('· загрузить'))}
                     </option>
                   ))}
                 </select>
@@ -474,8 +485,8 @@ function Kepos({ credential }: { credential: string }) {
                   type="button"
                   id="refresh"
                   className="icon"
-                  title="Обновить список моделей"
-                  aria-label="Обновить список моделей"
+                  title={tr('Обновить список моделей')}
+                  aria-label={tr('Обновить список моделей')}
                   disabled={busy || !!hub.loading}
                   onClick={refresh}
                 >
@@ -502,7 +513,7 @@ function Kepos({ credential }: { credential: string }) {
           modeControl={
             attachment ? null : unavailable && !incompatible ? (
               <button type="button" className="minor" onClick={() => threads.setMode('chat')}>
-                Выбрать «Чат»
+                {tr('Выбрать «Чат»')}
               </button>
             ) : canAct && !manual ? (
               <ModePicker
@@ -511,7 +522,7 @@ function Kepos({ credential }: { credential: string }) {
                 change={threads.setMode}
                 draft={draft}
                 file={file?.name}
-                computer={ekza ? ekza.computer || 'Личный компьютер' : undefined}
+                computer={ekza ? ekza.computer || tr('Личный компьютер') : undefined}
                 detach={ekza && file && !busy ? () => threads.attach() : undefined}
               />
             ) : null
@@ -528,7 +539,7 @@ function Kepos({ credential }: { credential: string }) {
                   if (state.revision !== revision || state.busy) return
                   const combined = [state.draft.trimEnd(), text].filter(Boolean).join(' ')
                   if (combined.length > 8000) {
-                    threads.notice('Недостаточно места для диктовки. Сократите сообщение.')
+                    threads.notice(tr('Недостаточно места для диктовки. Сократите сообщение.'))
                     return
                   }
                   if (send && model && mode === 'chat' && state.mode === 'chat' && !manual && !incompatible) {
@@ -552,7 +563,7 @@ function Kepos({ credential }: { credential: string }) {
           send={sendMessage}
           addToQueue={() => void threads.send({ model, allowMultiple }, 'queue')}
           stop={threads.stop}
-          notice={hub.loading ? 'Загрузка · ' + hub.loading + '…' : notice || missing}
+          notice={hub.loading ? tr('Загрузка ·') + ' ' + hub.loading + '…' : notice || missing}
           sendDisabled={!model || !!incompatible || unavailable || (!!attachment && !attachment.content)}
           busy={busy}
           queued={activity.indexOf(chat.branch) > 0}
@@ -663,11 +674,15 @@ function Kepos({ credential }: { credential: string }) {
         >
           {privateGpu ? (
             <p>
-              Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения
-              откройте «Чат без истории».
+              {tr(
+                'Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения откройте «Чат без истории».',
+              )}
               {ekza &&
                 canAct &&
-                ' В режиме «Агент» файлы создаются в папке ветки на выбранном компьютере. Изменять можно только созданные агентом файлы текущего запуска сервиса. Доступа к терминалу и другим папкам нет.'}
+                ' ' +
+                  tr(
+                    'В режиме «Агент» файлы создаются в папке ветки на выбранном компьютере. Изменять можно только созданные агентом файлы текущего запуска сервиса. Доступа к терминалу и другим папкам нет.',
+                  )}
             </p>
           ) : (
             <Preferences {...{ api, hub, close, memory }} />
@@ -691,13 +706,13 @@ function Kepos({ credential }: { credential: string }) {
         </div>
       )}
       {links.manual && (
-        <Modal id="manualLink" title="Ссылка на переписку" close={links.clear}>
-          <p>Скопируйте адрес. Ссылка работает только с доступом к вашей истории Kepos.</p>
+        <Modal id="manualLink" title={tr('Ссылка на переписку')} close={links.clear}>
+          <p>{tr('Скопируйте адрес. Ссылка работает только с доступом к вашей истории Kepos.')}</p>
           <input
             data-focus
             readOnly
             type="text"
-            aria-label="Ссылка"
+            aria-label={tr('Ссылка')}
             value={links.manual}
             onFocus={(e) => e.currentTarget.select()}
           />

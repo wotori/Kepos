@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Modal } from './Modal'
@@ -40,9 +41,10 @@ function CopyButton({ text, kind }: { text: string; kind: keyof typeof labels })
   }
 
   const copied = status?.mode === 'copied' && status.text === text
-  const { label, selection } = labels[kind]
+  const label = uiText(labels[kind].label)
+  const selection = uiText(labels[kind].selection)
   const code = kind === 'code'
-  const caption = copied ? 'Скопировано' : 'Копировать'
+  const caption = copied ? tr('Скопировано') : tr('Копировать')
   return (
     <>
       <button
@@ -50,8 +52,8 @@ function CopyButton({ text, kind }: { text: string; kind: keyof typeof labels })
         className={'copy-' + kind}
         data-caption={code ? caption : undefined}
         data-copied={copied || undefined}
-        title={kind === 'answer' ? 'Скопировать весь ответ в Markdown' : label}
-        aria-label={code && copied ? 'Код скопирован' : label}
+        title={kind === 'answer' ? tr('Скопировать весь ответ в Markdown') : label}
+        aria-label={code && copied ? tr('Код скопирован') : label}
         onClick={copy}
       >
         <svg
@@ -80,12 +82,13 @@ function CopyButton({ text, kind }: { text: string; kind: keyof typeof labels })
         createPortal(
           <Modal
             id="manualAnswer"
-            title={kind === 'answer' ? 'Скопировать ответ' : label}
+            title={kind === 'answer' ? tr('Скопировать ответ') : label}
             close={() => setStatus(undefined)}
           >
             <p>
-              Браузер не разрешил автоматическое копирование. Нажмите ⌘C или Ctrl+C либо выберите «Копировать»
-              в меню выделения.
+              {tr(
+                'Браузер не разрешил автоматическое копирование. Нажмите ⌘C или Ctrl+C либо выберите «Копировать» в меню выделения.',
+              )}
             </p>
             <textarea
               aria-label={selection}

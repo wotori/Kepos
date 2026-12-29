@@ -1,0 +1,31 @@
+<resources>
+    <string name="quick_mode">CLOUDFLARE  /  ВХОД ПО ПОЧТЕ</string>
+    <string name="open_kepos">Открыть Kepos</string>
+    <string name="reconnect">Подключиться снова</string>
+    <string name="expired_link">Ссылка устарела. Начните вход в Kepos снова.</string>
+    <string name="google_cancelled">Вход через Google отменён.</string>
+    <string name="google_sign_in">Завершаем вход через Google…</string>
+    <string name="google_failed">Не удалось завершить вход через Google. Проверьте интернет и начните вход снова.</string>
+    <string name="quick_address">Сверьте временную ссылку с командой make kepos-quick на Mac. После перезапуска вставьте новую.</string>
+    <string name="quick_address_error">Нужна HTTPS-ссылка из make kepos-quick без пути и параметров</string>
+    <string name="connecting_ekza">Подключаемся к Ekza…</string>
+    <string name="connecting_home">Подключаемся к домашнему Mac…</string>
+    <string name="google_browser">Для входа через Google нужен браузер.</string>
+    <string name="quick_unavailable">Не удалось открыть ссылку. Проверьте интернет и адрес на Mac. Временный доступ действует два часа.</string>
+    <string name="ekza_unavailable">Не удалось открыть Ekza. Проверьте интернет и повторите подключение.</string>
+    <string name="mac_unavailable">Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac.</string>
+    <string name="picker_failed">Не удалось открыть выбор файла.</string>
+    <string name="voice_timeout">Время записи истекло. Повторите вопрос.</string>
+    <string name="voice_permission">Разрешите микрофон для Kepos в настройках Android.</string>
+    <string name="voice_question">Голосовой вопрос</string>
+    <string name="voice_start">Включаю микрофон…</string>
+    <string name="voice_cancel">Отмена</string>
+    <string name="voice_done">Готово</string>
+    <string name="voice_listening">Говорите. Текст появится в черновике.</string>
+    <string name="voice_draft_changed">Черновик изменился. Повторите запись.</string>
+    <string name="voice_missing">Установите русский язык для офлайн-распознавания на телефоне.</string>
+    <string name="voice_error">Не удалось разобрать речь. Повторите запись.</string>
+    <string name="voice_reading">Распознаю на телефоне…</string>
+    <string name="voice_unavailable">На этом телефоне недоступно локальное распознавание.</string>
+    <string name="voice_locale">ru-RU</string>
+</resources>

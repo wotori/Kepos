@@ -71,7 +71,7 @@ private final class HomeController: UIViewController, WKNavigationDelegate {
         host.font = .preferredFont(forTextStyle: .footnote)
         host.textColor = .secondaryLabel
         host.adjustsFontSizeToFitWidth = true
-        retry.setTitle("Подключиться снова", for: .normal)
+        retry.setTitle(NSLocalizedString("reconnect", comment: "Retry the connection"), for: .normal)
         retry.tintColor = .systemMint
         retry.addTarget(self, action: #selector(connect), for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [title, status, host, retry])
@@ -93,7 +93,7 @@ private final class HomeController: UIViewController, WKNavigationDelegate {
         attempt += 1
         let token = attempt
         retry.isHidden = true
-        status.text = "Подключаемся к домашнему Mac…"
+        status.text = NSLocalizedString("connecting_home", comment: "Connecting to Mac")
         let host = server.host!
         Task {
             let available = await Task.detached { resolvesToTailnet(host) }.value
@@ -133,7 +133,7 @@ private final class HomeController: UIViewController, WKNavigationDelegate {
         web?.stopLoading()
         web?.removeFromSuperview()
         web = nil
-        status.text = "Нет связи с Mac. Проверьте Tailscale на обоих устройствах и запустите make kepos-remote на Mac."
+        status.text = NSLocalizedString("mac_unavailable", comment: "Connection failed")
         retry.isHidden = false
     }
 

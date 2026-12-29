@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { viaCloudflare, ekzaTransport } from '../api/access'
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
 import type { Branch, Project, Summary, Target } from '../api/owner'
@@ -36,6 +37,7 @@ const Tree = memo(function Tree({
   open,
   transfer,
 }: TreeProps) {
+  useLanguage()
   const [collapsed, set] = useState(new Set<string>())
   const { id, branches, label } = summary
   const { children, byId } = useMemo(() => navigationTree(branches), [branches])
@@ -62,14 +64,15 @@ const Tree = memo(function Tree({
     const target = { id, branch },
       items = children.get(branch)
     const expanded = !collapsed.has(branch)
-    const menu = (depth === 0 ? 'Настройки беседы · ' : 'Переименовать или удалить · ') + title
+    const menu =
+      (depth === 0 ? tr('Настройки беседы ·') + ' ' : tr('Переименовать или удалить ·') + ' ') + title
     return (
       <div key={branch}>
         <div className={'tree' + (active === branch ? ' active' : '')}>
           {items ? (
             <button
               className="toggle"
-              aria-label="Свернуть или раскрыть ветки"
+              aria-label={tr('Свернуть или раскрыть ветки')}
               aria-expanded={expanded}
               onClick={() => toggle(branch)}
             >
@@ -83,7 +86,7 @@ const Tree = memo(function Tree({
               className="chat-open"
               aria-label={title}
               aria-description={
-                [depth === 0 ? date.title : '', insights ? 'Инсайтов · ' + insights : '']
+                [depth === 0 ? date.title : '', insights ? tr('Инсайтов ·') + ' ' + insights : '']
                   .filter(Boolean)
                   .join(' · ') || undefined
               }
@@ -96,7 +99,7 @@ const Tree = memo(function Tree({
             >
               <span className="title">
                 {insights ? (
-                  <span className="insight-star" aria-hidden title={'Инсайтов · ' + insights}>
+                  <span className="insight-star" aria-hidden title={tr('Инсайтов ·') + ' ' + insights}>
                     ★
                   </span>
                 ) : null}
@@ -113,7 +116,7 @@ const Tree = memo(function Tree({
             {depth === 0 && project && (
               <button
                 className="chat-project"
-                title={'Только проект «' + project + '»'}
+                title={tr('Только проект «') + project + '»'}
                 onClick={() => choose(summary.project!)}
               >
                 {project}
@@ -169,6 +172,7 @@ export const History = memo(function History({
   invite,
   ...tree
 }: Props) {
+  useLanguage()
   const [garden, setGarden] = useState(false)
   function toggleGarden() {
     if (!garden) void threads.refresh()
@@ -197,8 +201,8 @@ export const History = memo(function History({
         <button
           className="icon"
           id="hideHistory"
-          aria-label="Скрыть историю"
-          title="Скрыть историю"
+          aria-label={tr('Скрыть историю')}
+          title={tr('Скрыть историю')}
           onClick={hide}
         >
           <svg
@@ -215,12 +219,12 @@ export const History = memo(function History({
           </svg>
         </button>
         <button id="fresh" disabled={tree.busy} onClick={() => fresh()}>
-          ＋ Новая беседа
+          {tr('＋ Новая беседа')}
         </button>
         <button
           id="openGarden"
           aria-haspopup="dialog"
-          title={'Все беседы в саду · ' + shortcut('G')}
+          title={tr('Все беседы в саду ·') + ' ' + shortcut('G')}
           aria-keyshortcuts={shortcut('G')}
           onClick={toggleGarden}
         >
@@ -238,7 +242,7 @@ export const History = memo(function History({
             <circle cx="9" cy="3" r="1.5" />
             <circle cx="15" cy="4" r="1.5" />
           </svg>
-          Сад
+          {tr('Сад')}
         </button>
       </div>
       {garden && (
@@ -268,8 +272,8 @@ export const History = memo(function History({
         <div className="history-tools">
           <input
             id="search"
-            aria-label="Поиск по названиям"
-            placeholder="Поиск по названию"
+            aria-label={tr('Поиск по названиям')}
+            placeholder={tr('Поиск по названию')}
             type="search"
             value={query}
             onChange={(e) => search(e.target.value)}
@@ -285,7 +289,7 @@ export const History = memo(function History({
           disabled={tree.busy}
           onClick={() => setTransfer('')}
         >
-          Импортировать дерево
+          {tr('Импортировать дерево')}
         </button>
       )}
       {transfer !== undefined && (
@@ -315,34 +319,34 @@ export const History = memo(function History({
           />
         )}
       />
-      <footer title="В контексте до 12 последних пар сообщений">
+      <footer title={tr('В контексте до 12 последних пар сообщений')}>
         <div className="brand">
           <span className="kepos-mark" aria-hidden />
           <span className="wordmark">Kepos</span>
         </div>
         {lock ? (
           <button id="remoteLock" onClick={lock}>
-            {ekzaTransport() ? 'К моим компьютерам' : 'Заблокировать вкладку'}
+            {ekzaTransport() ? tr('К моим компьютерам') : tr('Заблокировать вкладку')}
           </button>
         ) : (
           invite && (
             <button id="invite" className={guest ? 'active' : ''} aria-haspopup="dialog" onClick={invite}>
-              {guest ? 'Гостевой чат активен' : 'Гостевой доступ'}
+              {guest ? tr('Гостевой чат активен') : tr('Гостевой доступ')}
             </button>
           )
         )}
         <p className="history-location">
           {lock
             ? ekzaTransport()
-              ? 'Личный GPU · Ekza'
+              ? tr('Личный GPU · Ekza')
               : viaCloudflare()
-                ? 'Домашний Mac · Cloudflare Access'
-                : 'Домашний Mac · Tailscale'
+                ? tr('Домашний Mac · Cloudflare Access')
+                : tr('Домашний Mac · Tailscale')
             : invite
-              ? 'На этом компьютере'
+              ? tr('На этом компьютере')
               : persistent
-                ? 'В этом браузере'
-                : 'До перезагрузки вкладки'}
+                ? tr('В этом браузере')
+                : tr('До перезагрузки вкладки')}
         </p>
       </footer>
     </aside>

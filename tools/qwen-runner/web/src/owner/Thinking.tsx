@@ -1,9 +1,11 @@
+import { tr, locale } from '../i18n'
+import { stageLabel } from '../i18n/stage'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { Answer, Trace, ContextUsage, TaskUsage } from '../state/answer'
 import './thinking.css'
 
 const idle = () => () => {}
-const count = new Intl.NumberFormat('ru-RU')
+const count = (n: number) => n.toLocaleString(locale())
 const recallHint = 'В контекст вернулись отдельные вопросы из ранней части ветки без ответов модели.'
 
 function contextPercent({ capacity, input, output, estimated }: ContextUsage) {
@@ -18,12 +20,13 @@ function ContextGauge({ usage }: { usage: ContextUsage }) {
     <span
       className="context-gauge"
       data-full={ratio >= 0.85}
-      title="Контекст текущего запроса. Раскройте для подробностей"
+      title={tr('Контекст текущего запроса. Раскройте для подробностей')}
     >
       <span className="context-track" aria-hidden>
         <span style={{ width: Math.min(100, ratio * 100) + '%' }} />
       </span>
-      Контекст {contextPercent(usage)}
+      {tr('Контекст') + ' '}
+      {contextPercent(usage)}
     </span>
   )
 }
@@ -33,15 +36,26 @@ function ContextDetails({ usage }: { usage: ContextUsage }) {
   return (
     <div className="context-details">
       <div>
-        Контекст · {estimated ? '≈' : ''}
-        {count.format(input + output)} / {count.format(capacity)} ток.
+        {tr('Контекст ·') + ' '}
+        {estimated ? '≈' : ''}
+        {count(input + output)} / {count(capacity)}
+        {' ' + tr('ток.')}
       </div>
       <div>
-        Вход {count.format(input)} · Вывод {count.format(output)} / {count.format(limit)} ток.
+        {tr('Вход') + ' '}
+        {count(input)}
+        {' ' + tr('· Вывод') + ' '}
+        {count(output)} / {count(limit)}
+        {' ' + tr('ток.')}
       </div>
-      {estimated && <div>Приблизительно · нет полных счётчиков модели</div>}
-      {omitted > 0 && <div>Пропущено ранних пар сообщений · {omitted}</div>}
-      {usage.recalled && <div>{recallHint}</div>}
+      {estimated && <div>{tr('Приблизительно · нет полных счётчиков модели')}</div>}
+      {omitted > 0 && (
+        <div>
+          {tr('Пропущено ранних пар сообщений ·') + ' '}
+          {omitted}
+        </div>
+      )}
+      {usage.recalled && <div>{tr(recallHint)}</div>}
     </div>
   )
 }
@@ -52,21 +66,35 @@ function TaskDetails({ usage }: { usage: TaskUsage }) {
   return (
     <div className="task-details">
       <div>
-        <span>Задание · {(elapsedMs / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</span>
         <span>
-          Вызовы {calls} / {maxCalls}
+          {tr('Задание ·') + ' '}
+          {(elapsedMs / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })}
+          {' ' + tr('с')}
         </span>
-        <span>Части {parts}</span>
-        <span>Исправления {repairs}</span>
+        <span>
+          {tr('Вызовы') + ' '}
+          {calls} / {maxCalls}
+        </span>
+        <span>
+          {tr('Части') + ' '}
+          {parts}
+        </span>
+        <span>
+          {tr('Исправления') + ' '}
+          {repairs}
+        </span>
       </div>
       <div>
         <span>
-          Вход {mark}
-          {count.format(input)}
+          {tr('Вход') + ' '}
+          {mark}
+          {count(input)}
         </span>
         <span>
-          Вывод {mark}
-          {count.format(output)} / {count.format(maxOutput)} ток.
+          {tr('Вывод') + ' '}
+          {mark}
+          {count(output)} / {count(maxOutput)}
+          {' ' + tr('ток.')}
         </span>
       </div>
     </div>
@@ -90,7 +118,13 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
 
   if (!data) return null
   const { steps, thinking, truncated, plan, context, budget } = data
-  const label = thinking ? (live ? 'Thinking…' : 'Размышления модели') : live ? 'Ход работы…' : 'Ход работы'
+  const label = thinking
+    ? live
+      ? tr('Размышляю…')
+      : tr('Размышления модели')
+    : live
+      ? tr('Ход работы…')
+      : tr('Ход работы')
   return (
     <details
       className="thinking"
@@ -100,7 +134,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         if (event.currentTarget.open && live && pinned.current && view) view.scrollTop = view.scrollHeight
       }}
     >
-      <summary aria-description={context?.recalled ? recallHint : undefined}>
+      <summary aria-description={context?.recalled ? tr(recallHint) : undefined}>
         <svg
           width="13"
           height="13"
@@ -116,8 +150,9 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         {label}
         {context && <ContextGauge usage={context} />}
         {context?.recalled && (
-          <span className="context-recall" title={recallHint}>
-            Ранние вопросы · {context.recalled}
+          <span className="context-recall" title={tr(recallHint)}>
+            {tr('Ранние вопросы ·') + ' '}
+            {context.recalled}
           </span>
         )}
         <svg
@@ -144,7 +179,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         {context && <ContextDetails usage={context} />}
         {plan && (
           <>
-            <div className="thinking-source">План модели</div>
+            <div className="thinking-source">{tr('План модели')}</div>
             <div className="thinking-text" dir="auto">
               {plan}
             </div>
@@ -152,22 +187,37 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         )}
         {steps.length > 0 && (
           <>
-            <div className="thinking-source">Действия Kepos</div>
+            <div className="thinking-source">{tr('Действия Kepos')}</div>
             <ol>
               {steps.map(({ label, characters, context: usage }, i) => (
                 <li key={i}>
-                  {label}
+                  {stageLabel(label)}
                   {usage ? (
                     <span className="step-usage">
-                      <span>Контекст {contextPercent(usage)}</span>
                       <span>
-                        Вывод {usage.estimated ? '≈' : ''}
-                        {count.format(usage.output)}/{count.format(usage.limit)}
+                        {tr('Контекст') + ' '}
+                        {contextPercent(usage)}
                       </span>
-                      {characters != null && <span>{count.format(characters)} симв.</span>}
+                      <span>
+                        {tr('Вывод') + ' '}
+                        {usage.estimated ? '≈' : ''}
+                        {count(usage.output)}/{count(usage.limit)}
+                      </span>
+                      {characters != null && (
+                        <span>
+                          {count(characters)}
+                          {' ' + tr('симв.')}
+                        </span>
+                      )}
                     </span>
                   ) : (
-                    characters != null && <span> · {count.format(characters)} симв.</span>
+                    characters != null && (
+                      <span>
+                        {' '}
+                        · {count(characters)}
+                        {' ' + tr('симв.')}
+                      </span>
+                    )
                   )}
                 </li>
               ))}
@@ -176,11 +226,11 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         )}
         {thinking && (
           <>
-            {steps.length > 0 && <div className="thinking-source">Размышления модели</div>}
+            {steps.length > 0 && <div className="thinking-source">{tr('Размышления модели')}</div>}
             <div className="thinking-text" dir="auto">
               {thinking}
             </div>
-            {truncated && <div className="thinking-source">Показано начало размышлений</div>}
+            {truncated && <div className="thinking-source">{tr('Показано начало размышлений')}</div>}
           </>
         )}
       </div>

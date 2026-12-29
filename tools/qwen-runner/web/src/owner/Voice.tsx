@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VoiceRequest } from '../api/owner'
 import { RequestError } from '../api/transport'
@@ -69,7 +70,7 @@ export function Voice({
   }
   useLayoutEffect(() => {
     const interrupt = () => {
-      if (current.current) cancel('Запись отменена. Ничего не отправлено.')
+      if (current.current) cancel(tr('Запись отменена. Ничего не отправлено.'))
     }
     const visibility = () => {
       if (document.hidden) interrupt()
@@ -99,9 +100,9 @@ export function Voice({
   async function recognize(active: Recording, clip: Int16Array) {
     if (current.current !== active) return
     release(active)
-    if (clip.length < 8000) return cancel('Слишком короткая запись. Повторите ещё раз.')
+    if (clip.length < 8000) return cancel(tr('Слишком короткая запись. Повторите ещё раз.'))
     set('recognizing')
-    active.timer = window.setTimeout(() => cancel('Whisper не ответил вовремя.'), 190000)
+    active.timer = window.setTimeout(() => cancel(tr('Whisper не ответил вовремя.')), 190000)
     try {
       const response = await request('/voice', { pcm: encode(clip) }, active.control.signal)
       if (current.current !== active) return
@@ -116,16 +117,16 @@ export function Voice({
     } catch (error) {
       if (current.current !== active) return
       if (error instanceof RequestError && error.status === 422)
-        return cancel('Не удалось разобрать речь. Попробуйте ещё раз.')
+        return cancel(tr('Не удалось разобрать речь. Попробуйте ещё раз.'))
       if (error instanceof RequestError && error.status === 429)
-        return cancel('Whisper занят. Попробуйте чуть позже.')
-      cancel('Ошибка распознавания. Проверьте подключение к компьютеру.')
+        return cancel(tr('Whisper занят. Попробуйте чуть позже.'))
+      cancel(tr('Ошибка распознавания. Проверьте подключение к компьютеру.'))
     }
   }
   async function start() {
     if (current.current) return
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode)
-      return warn('Запись недоступна в этом браузере.')
+      return warn(tr('Запись недоступна в этом браузере.'))
     warn('')
     time(0)
     meter(0)
@@ -148,10 +149,10 @@ export function Voice({
       }
       rec.stream = stream
       stream.getAudioTracks()[0].onended = () => {
-        if (current.current === rec) cancel('Микрофон отключён.')
+        if (current.current === rec) cancel(tr('Микрофон отключён.'))
       }
       rec.timer = window.setTimeout(() => {
-        if (current.current === rec) cancel('Не удалось запустить запись.')
+        if (current.current === rec) cancel(tr('Не удалось запустить запись.'))
       }, 12000)
       if (!(await ready)) throw Error()
       if (current.current !== rec) return
@@ -162,7 +163,7 @@ export function Voice({
         channelCountMode: 'explicit',
       }))
       node.onprocessorerror = () => {
-        if (current.current === rec) cancel('Не удалось записать звук.')
+        if (current.current === rec) cancel(tr('Не удалось записать звук.'))
       }
       node.port.onmessage = ({ data }) => {
         if (current.current !== rec) return
@@ -175,14 +176,14 @@ export function Voice({
       clearTimeout(rec.timer)
       set('recording')
       rec.timer = window.setTimeout(() => {
-        if (current.current === rec) cancel('Запись прервана.')
+        if (current.current === rec) cancel(tr('Запись прервана.'))
       }, 95000)
     } catch (e) {
       if (!active || current.current === active)
         cancel(
           e instanceof DOMException && e.name === 'NotAllowedError'
-            ? 'Разрешите доступ к микрофону в браузере.'
-            : 'Не удалось включить микрофон.',
+            ? tr('Разрешите доступ к микрофону в браузере.')
+            : tr('Не удалось включить микрофон.'),
         )
     }
   }
@@ -204,8 +205,8 @@ export function Voice({
           className="voice-mic"
           type="button"
           onClick={() => void start()}
-          aria-label="Записать голосовое сообщение"
-          title="Записать голосовое сообщение"
+          aria-label={tr('Записать голосовое сообщение')}
+          title={tr('Записать голосовое сообщение')}
         >
           <svg
             width="20"
@@ -232,21 +233,23 @@ export function Voice({
             {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} / 1:30
           </div>
           <button type="button" onClick={() => finish('review')}>
-            В черновик
+            {tr('В черновик')}
           </button>
           {!reviewOnly && (
             <button type="button" className="primary" onClick={() => finish('send')}>
-              Отправить
+              {tr('Отправить')}
             </button>
           )}
         </>
       ) : (
-        <span role="status">{phase === 'asking' ? 'Подключаю микрофон…' : 'Whisper распознаёт речь…'}</span>
+        <span role="status">
+          {phase === 'asking' ? tr('Подключаю микрофон…') : tr('Whisper распознаёт речь…')}
+        </span>
       )}
       <button
         type="button"
         className="voice-cancel"
-        aria-label="Отменить голосовое сообщение"
+        aria-label={tr('Отменить голосовое сообщение')}
         onClick={() => cancel()}
       >
         ×

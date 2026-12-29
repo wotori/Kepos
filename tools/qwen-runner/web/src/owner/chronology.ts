@@ -1,3 +1,4 @@
+import { tr, language } from '../i18n'
 import type { Summary } from '../api/owner'
 
 function start(chat: Summary) {
@@ -16,11 +17,14 @@ export function newestFirst(a: Summary, b: Summary) {
 const two = (n: number) => String(n).padStart(2, '0')
 export function chatDate(chat: Summary) {
   const ms = start(chat)
-  if (ms === undefined) return { day: 'Без даты' }
+  if (ms === undefined) return { day: tr('Без даты') }
   const date = new Date(ms)
-  const day = [two(date.getDate()), two(date.getMonth() + 1), date.getFullYear()].join('-')
+  const parts = [two(date.getDate()), two(date.getMonth() + 1), date.getFullYear()]
+  const day = (language() === 'zh-CN' ? parts.reverse() : parts).join('-')
   const time = two(date.getHours()) + ':' + two(date.getMinutes())
-  const source = chat.estimatedDate ? 'Приблизительно по дате изменения старого файла' : 'Дата начала в Kepos'
+  const source = chat.estimatedDate
+    ? tr('Приблизительно по дате изменения старого файла')
+    : tr('Дата начала в Kepos')
   return {
     day,
     iso: date.toISOString(),

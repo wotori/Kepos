@@ -3,8 +3,10 @@ package dev.kepos.mobile;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +21,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 // No network recognizer, JavaScript interface or persistent audio. This
@@ -30,14 +33,17 @@ final class DeviceDictation {
     private SpeechRecognizer speech;
     private AlertDialog prompt;
     private boolean requesting;
+    private Context language;
+    private int attempt;
     private final Runnable timeout = () -> {
         cancel();
-        notice("Время записи истекло. Повторите вопрос.");
+        notice(R.string.voice_timeout);
     };
 
     DeviceDictation(Activity owner, WebView view) {
         this.owner = owner;
         this.view = view;
+        this.language = owner;
     }
 
     private boolean current() {
@@ -62,9 +68,25 @@ final class DeviceDictation {
         if (!request.isForMainFrame() || !request.hasGesture() || !current() || requesting || speech != null
                 || Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(owner)) return true;
         requesting = true;
-        if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            permissionResult(true);
-        else owner.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQUEST_CODE);
+        // The user may have switched Kepos to a language other than Android's.
+        // Only accept our two page locales, never a request-supplied locale.
+        int token = ++attempt;
+        view.evaluateJavascript("document.documentElement.lang", value -> {
+            if (!requesting || token != attempt) return;
+            if (!current()) {
+                cancel();
+                return;
+            }
+            language = owner;
+            if ("\"ru\"".equals(value) || "\"zh-CN\"".equals(value)) {
+                Configuration config = new Configuration(owner.getResources().getConfiguration());
+                config.setLocale("\"zh-CN\"".equals(value) ? Locale.SIMPLIFIED_CHINESE : Locale.forLanguageTag("ru-RU"));
+                language = owner.createConfigurationContext(config);
+            }
+            if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                permissionResult(true);
+            else owner.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQUEST_CODE);
+        });
         return true;
     }
 
@@ -73,25 +95,25 @@ final class DeviceDictation {
         requesting = false;
         if (!current() || Build.VERSION.SDK_INT < 31) return;
         if (!granted) {
-            notice("Разрешите микрофон для Kepos в настройках Android.");
+            notice(R.string.voice_permission);
             return;
         }
         try {
             SpeechRecognizer active = SpeechRecognizer.createOnDeviceSpeechRecognizer(owner);
             speech = active;
             prompt = new AlertDialog.Builder(owner)
-                    .setTitle("Голосовой вопрос")
-                    .setMessage("Включаю микрофон…")
-                    .setNegativeButton("Отмена", (d, which) -> cancel())
+                    .setTitle(language.getString(R.string.voice_question))
+                    .setMessage(language.getString(R.string.voice_start))
+                    .setNegativeButton(language.getString(R.string.voice_cancel), (d, which) -> cancel())
                     .setOnCancelListener(d -> cancel())
-                    .setPositiveButton("Готово", null)
+                    .setPositiveButton(language.getString(R.string.voice_done), null)
                     .show();
             prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 if (speech == active) active.stopListening();
             });
             active.setRecognitionListener(new RecognitionListener() {
                 public void onReadyForSpeech(Bundle p) {
-                    if (active == speech) prompt.setMessage("Говорите. Текст появится в черновике.");
+                    if (active == speech) prompt.setMessage(language.getString(R.string.voice_listening));
                 }
                 public void onResults(Bundle results) {
                     if (active != speech) return;
@@ -105,7 +127,7 @@ final class DeviceDictation {
                     String text = JSONObject.quote(words.get(0).trim());
                     view.evaluateJavascript("location.origin === 'https://kepos.ekza.io' && window.keposPhoneDraft?.("
                             + text + ")", value -> {
-                        if (!"true".equals(value)) notice("Черновик изменился. Повторите запись.");
+                        if (!"true".equals(value)) notice(R.string.voice_draft_changed);
                     });
                 }
                 public void onError(int code) {
@@ -113,11 +135,11 @@ final class DeviceDictation {
                     cancel();
                     notice(code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
                             || code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                            ? "Установите русский язык для офлайн-распознавания на телефоне."
-                            : "Не удалось разобрать речь. Повторите запись.");
+                            ? R.string.voice_missing
+                            : R.string.voice_error);
                 }
                 public void onEndOfSpeech() {
-                    if (active == speech) prompt.setMessage("Распознаю на телефоне…");
+                    if (active == speech) prompt.setMessage(language.getString(R.string.voice_reading));
                 }
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float rms) {}
@@ -127,21 +149,22 @@ final class DeviceDictation {
             });
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.getString(R.string.voice_locale))
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             active.startListening(intent);
             view.postDelayed(timeout, 90000);
         } catch (RuntimeException unavailable) {
             cancel();
-            notice("На этом телефоне недоступно локальное распознавание.");
+            notice(R.string.voice_unavailable);
         }
     }
 
-    private void notice(String message) {
-        Toast.makeText(owner, message, Toast.LENGTH_LONG).show();
+    private void notice(int message) {
+        Toast.makeText(owner, language.getString(message), Toast.LENGTH_LONG).show();
     }
 
     void cancel() {
+        attempt++;
         view.removeCallbacks(timeout);
         requesting = false;
         SpeechRecognizer active = speech;

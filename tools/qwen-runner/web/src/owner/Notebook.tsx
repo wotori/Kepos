@@ -1,3 +1,4 @@
+import { tr, useLanguage, uiText, dateFormatter } from '../i18n'
 import { markerOf, markerLabels } from '../../../kepos/markers.mjs'
 import { memo, useLayoutEffect, useRef } from 'react'
 import type { Anchor, Note } from '../api/owner'
@@ -6,7 +7,7 @@ import { byParent } from '../state/tree'
 import type { Actions } from './Editor'
 import { InsightToggle } from './selection'
 
-const markedAt = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+const markedAt = dateFormatter({ dateStyle: 'short', timeStyle: 'short' })
 
 type Props = {
   notes: Note[]
@@ -18,6 +19,7 @@ type Props = {
 }
 
 export const Notebook = memo(function Notebook({ notes, temporary, discard, close, actions, jump }: Props) {
+  useLanguage()
   const tree = byParent(notes)
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -30,14 +32,22 @@ export const Notebook = memo(function Notebook({ notes, temporary, discard, clos
       n.insight && n.insightAt && Number.isFinite(new Date(n.insightAt).getTime())
         ? new Date(n.insightAt)
         : undefined
-    const kind = n.parent ? 'Ответ' : marker === 'note' ? 'Заметка' : 'Мысль'
-    const remove = n.parent ? 'Удалить ответ' : marker === 'note' ? 'Удалить заметку' : 'Удалить мысль'
+    const kind = n.parent ? tr('Ответ') : marker === 'note' ? tr('Заметка') : tr('Мысль')
+    const remove = n.parent
+      ? tr('Удалить ответ')
+      : marker === 'note'
+        ? tr('Удалить заметку')
+        : tr('Удалить мысль')
     return (
       <div className="note" data-marker={marker} data-insight={n.insight || undefined} key={n.id}>
         <div className="note-heading">
           <small>
-            {n.insight ? 'Инсайт · ' + kind : kind === 'Мысль' ? 'Мысль · ' + markerLabels[marker] : kind}
-            {date && <time dateTime={date.toISOString()}>{markedAt.format(date)}</time>}
+            {n.insight
+              ? tr('Инсайт ·') + ' ' + kind
+              : !n.parent && marker !== 'note'
+                ? tr('Мысль ·') + ' ' + uiText(markerLabels[marker])
+                : kind}
+            {date && <time dateTime={date.toISOString()}>{markedAt(date)}</time>}
           </small>
           <InsightToggle active={n.insight} toggle={() => actions.toggleInsight(n)} />
           <button
@@ -69,9 +79,9 @@ export const Notebook = memo(function Notebook({ notes, temporary, discard, clos
         )}
         {(n.parent || n.text !== n.quote || marker === 'note') && <div className="body">{n.text}</div>}
         <div className="actions">
-          <button onClick={() => actions.annotate(n, 'reply')}>Ответить</button>
-          <button onClick={() => actions.fork(n)}>Ветка</button>
-          <button onClick={() => actions.annotate(n, 'edit')}>Править</button>
+          <button onClick={() => actions.annotate(n, 'reply')}>{tr('Ответить')}</button>
+          <button onClick={() => actions.fork(n)}>{tr('Ветка')}</button>
+          <button onClick={() => actions.annotate(n, 'edit')}>{tr('Править')}</button>
         </div>
         {children && (
           <div className={depth < 5 ? 'children' : ''}>{children.map((child) => note(child, depth + 1))}</div>
@@ -82,24 +92,24 @@ export const Notebook = memo(function Notebook({ notes, temporary, discard, clos
   return (
     <section id="notebook">
       <div className="row">
-        <h2>Заметки</h2>
-        <button className="close icon" id="hideNotes" aria-label="Закрыть заметки" onClick={close}>
+        <h2>{tr('Заметки')}</h2>
+        <button className="close icon" id="hideNotes" aria-label={tr('Закрыть заметки')} onClick={close}>
           ✕
         </button>
       </div>
-      <p>Звёздочкой отмечайте инсайты в мыслях и заметках. Эти пометки видны только вам.</p>
+      <p>{tr('Звёздочкой отмечайте инсайты в мыслях и заметках. Эти пометки видны только вам.')}</p>
       <div id="threads" ref={list}>
         {tree.get('')?.map((n) => note(n, 0))}
         {temporary.map((n, i) => (
           <div key={i} className="note draft" data-insight={n.insight || undefined}>
             <small>
-              {n.insight && '★ Инсайт · '}
-              {n.waiting ? 'ПОСЛЕ ОТВЕТА' : 'НЕ СОХРАНЕНО'}
+              {n.insight && tr('★ Инсайт ·') + ' '}
+              {n.waiting ? tr('ПОСЛЕ ОТВЕТА') : tr('НЕ СОХРАНЕНО')}
             </small>
             <p className="quote">{n.quote}</p>
             {(n.text !== n.quote || !n.marker) && <div className="body">{n.text}</div>}
-            {!n.waiting && <p>Скопируйте текст до выхода из беседы.</p>}
-            <button onClick={() => discard(n)}>Убрать</button>
+            {!n.waiting && <p>{tr('Скопируйте текст до выхода из беседы.')}</p>}
+            <button onClick={() => discard(n)}>{tr('Убрать')}</button>
           </div>
         ))}
       </div>

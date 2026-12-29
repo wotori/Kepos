@@ -1,3 +1,5 @@
+import { LanguagePicker } from '../i18n/LanguagePicker'
+import { tr, useLanguage, locale } from '../i18n'
 import { useFollowStream } from '../components/useFollowStream'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
@@ -21,6 +23,7 @@ const Exchange = memo(function Exchange({
   live?: Answer
   pending?: boolean
 }) {
+  useLanguage()
   return (
     <>
       <article className="user">
@@ -41,6 +44,7 @@ const Exchange = memo(function Exchange({
 })
 
 function Guest() {
+  useLanguage()
   const [session, setSession] = useState<Session>()
   const [pending, setPending] = useState<{ pair: Pair; answer?: Answer }>()
   const [replyLength, setReplyLength] = useState<ReplyLength>('auto')
@@ -93,7 +97,7 @@ function Guest() {
     const control = (controller.current = new AbortController())
     const live = new Answer()
     setWorking(true)
-    notify('Отправляю…')
+    notify(tr('Отправляю…'))
     try {
       const response = await client.send(question, replyLength, control.signal)
       change((value) => (value.trim() === question ? '' : value))
@@ -104,10 +108,10 @@ function Guest() {
       setPending(undefined)
     } catch (error) {
       const text = live.snapshot()
-      if (text) setPending({ pair: { question, answer: text + ' [прервано]' } })
+      if (text) setPending({ pair: { question, answer: text + ' ' + tr('[прервано]') } })
       else setPending(undefined)
       change((value) => value || question)
-      notify(control.signal.aborted ? 'Ответ остановлен.' : describe(error))
+      notify(control.signal.aborted ? tr('Ответ остановлен.') : describe(error))
     } finally {
       live.finish()
       controller.current = null
@@ -115,7 +119,7 @@ function Guest() {
     }
   }
   async function reset() {
-    if (!session || !confirm('Очистить гостевую беседу?')) return
+    if (!session || !confirm(tr('Очистить гостевую беседу?'))) return
     setWorking(true)
     try {
       await client.clear()
@@ -129,8 +133,10 @@ function Guest() {
     }
   }
   const until = session
-    ? 'До ' + new Date(session.expires).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
-    : 'ГОСТЬ'
+    ? tr('До') +
+      ' ' +
+      new Date(session.expires).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+    : tr('ГОСТЬ')
   return (
     <main>
       <header>
@@ -138,27 +144,32 @@ function Guest() {
           <span className="kepos-mark" aria-hidden />
           <span className="wordmark">Kepos</span>
         </div>
-        <small id="until">{expired ? 'СЕАНС ЗАВЕРШЁН' : until}</small>
+        <LanguagePicker compact />
+        <small id="until">{expired ? tr('СЕАНС ЗАВЕРШЁН') : until}</small>
         {session && (
           <button id="reset" disabled={working || expired} onClick={reset}>
-            Очистить
+            {tr('Очистить')}
           </button>
         )}
       </header>
-      <section id="feed" ref={feed} tabIndex={0} aria-label="Беседа">
+      <section id="feed" ref={feed} tabIndex={0} aria-label={tr('Беседа')}>
         {!session?.turns.length && !pending && (
           <div id="empty">
             <span className="kepos-mark" aria-hidden />
-            <h1>{session ? 'Что обсудим?' : 'Гостевой чат'}</h1>
+            <h1>{session ? tr('Что обсудим?') : tr('Гостевой чат')}</h1>
             <p id="intro">
               {session
-                ? 'Модель работает на Mac в этой сети. Память беседы ограничена 12 последними парами сообщений.'
+                ? tr(
+                    'Модель работает на Mac в этой сети. Память беседы ограничена 12 последними парами сообщений.',
+                  )
                 : notice ||
-                  'Это временная беседа с локальной моделью на другом Mac. Сообщения передаются по Wi-Fi без шифрования. Не вводите личные данные.'}
+                  tr(
+                    'Это временная беседа с локальной моделью на другом Mac. Сообщения передаются по Wi-Fi без шифрования. Не вводите личные данные.',
+                  )}
             </p>
             {!session && (
               <button id="join" className="primary" disabled={working} onClick={connect}>
-                Начать беседу
+                {tr('Начать беседу')}
               </button>
             )}
           </div>
@@ -183,7 +194,7 @@ function Guest() {
           disabled={expired || (working && !controller.current)}
           busy={!!controller.current}
           label={session.label}
-          notice={expired ? 'Время вышло. Попросите новую ссылку.' : notice}
+          notice={expired ? tr('Время вышло. Попросите новую ссылку.') : notice}
         />
       )}
     </main>

@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { ownerCredentials, ekzaTransport } from './access'
 import { isExecution, type Execution } from '../../../kepos/turn-protocol.mjs'
 import type { ContextUsage, TaskUsage } from '../state/answer'
@@ -7,15 +8,15 @@ export class RequestError extends Error {
     readonly status: number,
     message: string,
   ) {
-    super(message)
+    super(uiText(message))
   }
 }
 export const describe = (error: unknown) =>
-  error instanceof Error ? error.message : 'Операция не выполнена.'
+  error instanceof Error ? uiText(error.message) : tr('Операция не выполнена.')
 
 export class InterruptedTurnError extends Error {
   constructor() {
-    super('Не удалось подтвердить результат. Проверьте историю перед повтором.')
+    super(tr('Не удалось подтвердить результат. Проверьте историю перед повтором.'))
   }
 }
 
@@ -52,7 +53,7 @@ export function transport(header: string, errors: Record<number, string>, offlin
         if ((detailed || info?.code === 'storage') && typeof info?.error === 'string' && info.error)
           throw new RequestError(response.status, info.error)
       }
-      throw new RequestError(response.status, errors[response.status] ?? 'Не удалось выполнить запрос.')
+      throw new RequestError(response.status, errors[response.status] ?? tr('Не удалось выполнить запрос.'))
     }
     return response
   }
@@ -68,7 +69,7 @@ export type Receipt = {
 }
 const interrupted = 'Ответ прерван.'
 export async function* readEvents(response: Response, allowSingleJSON = false) {
-  if (!response.body) throw Error(interrupted)
+  if (!response.body) throw Error(tr(interrupted))
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let rest = ''
   try {
@@ -80,7 +81,7 @@ export async function* readEvents(response: Response, allowSingleJSON = false) {
       for (const line of lines) yield JSON.parse(line)
     }
     // Older hosts and cached reflections return a single JSON document.
-    if (rest && !allowSingleJSON) throw Error(interrupted)
+    if (rest && !allowSingleJSON) throw Error(tr(interrupted))
     if (rest) yield JSON.parse(rest)
   } finally {
     void reader.cancel().catch(() => {})
@@ -160,7 +161,7 @@ export async function readAnswer(
   let answer = '',
     saved: Receipt | undefined
   for await (const event of expected ? turnEvents(response, expected) : readEvents(response)) {
-    if (event.error) throw Error(event.error)
+    if (event.error) throw Error(uiText(event.error))
     if (typeof event.stage === 'string') progress?.stage(event.stage)
     const cost = event.budget
     if (
@@ -214,6 +215,6 @@ export async function readAnswer(
       onChunk(event.text)
     }
   }
-  if (!saved) throw Error(interrupted)
+  if (!saved) throw Error(tr(interrupted))
   return { answer, saved }
 }

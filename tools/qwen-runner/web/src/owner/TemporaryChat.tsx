@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import type { Models } from './useModels'
 import { Voice } from './Voice'
 import { useFollowStream } from '../components/useFollowStream'
@@ -72,7 +73,7 @@ export function TemporaryChat({
       // If navigation fails after the commit, retry opening the same copy.
       const target = savedTarget ?? (await save(turns))
       setSavedTarget(target)
-      if (!(await visit(target, draft, model))) report('Беседа сохранена. Попробуйте открыть её ещё раз.')
+      if (!(await visit(target, draft, model))) report(tr('Беседа сохранена. Попробуйте открыть её ещё раз.'))
     } catch (e) {
       report(describe(e))
     } finally {
@@ -104,7 +105,7 @@ export function TemporaryChat({
     } catch (e) {
       if (!controller.signal.aborted && guard && e instanceof RequestError && e.status === 412)
         guard(e.message)
-      else report(controller.signal.aborted ? 'Ответ остановлен.' : describe(e))
+      else report(controller.signal.aborted ? tr('Ответ остановлен.') : describe(e))
       change(question)
     } finally {
       live.finish()
@@ -115,38 +116,38 @@ export function TemporaryChat({
   return (
     <Modal
       id="temporaryChat"
-      title="Чат без истории"
+      title={tr('Чат без истории')}
       close={() => {
         if (!saving) close()
       }}
     >
       <div className="temporary-controls">
         <select
-          aria-label="Модель временного чата"
+          aria-label={tr('Модель временного чата')}
           value={current?.id ?? ''}
           disabled={!models.length || !!pending || locked || !!loading}
           onChange={(e) => void choose(e.target.value, { select, notice: report, guard })}
         >
           {!current && (
             <option value="" disabled>
-              {models.length ? 'Выберите модель' : 'Нет доступных моделей'}
+              {models.length ? tr('Выберите модель') : tr('Нет доступных моделей')}
             </option>
           )}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
-              {m.load && ' · загрузить'}
+              {m.load && ' ' + tr('· загрузить')}
             </option>
           ))}
         </select>
         <button disabled={saving || !!loading || !!pending || !turns.length} onClick={() => void keep()}>
-          {saving ? 'Сохраняю…' : savedTarget ? 'Открыть беседу' : 'Сохранить в историю'}
+          {saving ? tr('Сохраняю…') : savedTarget ? tr('Открыть беседу') : tr('Сохранить в историю')}
         </button>
       </div>
       <p>
         {savedTarget
-          ? 'Беседа сохранена в истории.'
-          : 'Без сохранения чат исчезнет при закрытии. Модель видит до 12 последних пар сообщений.'}
+          ? tr('Беседа сохранена в истории.')
+          : tr('Без сохранения чат исчезнет при закрытии. Модель видит до 12 последних пар сообщений.')}
       </p>
       <Visuals.Provider value={null}>
         <div ref={log} className="temporary-log" tabIndex={0}>
@@ -165,17 +166,17 @@ export function TemporaryChat({
           ))}
         </div>
       </Visuals.Provider>
-      <p role="status">{loading ? 'Загрузка · ' + loading + '…' : notice}</p>
+      <p role="status">{loading ? tr('Загрузка ·') + ' ' + loading + '…' : notice}</p>
       <div className="temporary-input">
         {voice && model && !pending && !draft && !locked && (
           <Voice request={voice} result={(text, submit) => (submit ? void send(text) : change(text))} />
         )}
         <textarea
-          aria-label="Временное сообщение"
+          aria-label={tr('Временное сообщение')}
           data-focus
           rows={2}
           value={draft}
-          placeholder="Сообщение без сохранения"
+          placeholder={tr('Сообщение без сохранения')}
           maxLength={8000}
           autoComplete="off"
           spellCheck={false}
@@ -189,12 +190,12 @@ export function TemporaryChat({
           }}
         />
         {pending ? (
-          <button onClick={() => task.current?.abort()}>Стоп</button>
+          <button onClick={() => task.current?.abort()}>{tr('Стоп')}</button>
         ) : (
           <button
             className="primary"
             disabled={!draft.trim() || !model || locked}
-            aria-label="Отправить без сохранения"
+            aria-label={tr('Отправить без сохранения')}
             onClick={() => void send()}
           >
             ↑

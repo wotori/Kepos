@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useState } from 'react'
 import type { OwnerApi, Settings } from '../api/owner'
 import type { Models } from './useModels'
@@ -10,7 +11,7 @@ export function Preferences({ api, hub, close, memory }: Props) {
   const [busy, wait] = useState(false)
   async function inspect(paths?: string[]) {
     wait(true)
-    report('Проверяю папки…')
+    report(tr('Проверяю папки…'))
     try {
       const data = await api.call('/settings', { roots: paths })
       set(data)
@@ -18,13 +19,13 @@ export function Preferences({ api, hub, close, memory }: Props) {
       update(data.roots.join('\n'))
       report(
         [
-          paths ? 'Настройки сохранены.' : '',
-          data.missing.length ? 'Пропущено недоступных папок — ' + data.missing.length + '.' : '',
-          data.limited ? 'Достигнут лимит сканирования.' : '',
+          paths ? tr('Настройки сохранены.') : '',
+          data.missing.length ? tr('Пропущено недоступных папок —') + ' ' + data.missing.length + '.' : '',
+          data.limited ? tr('Достигнут лимит сканирования.') : '',
         ].join(' '),
       )
     } catch {
-      report('Проверьте пути. До 16 папок, по одной на строке.')
+      report(tr('Проверьте пути. До 16 папок, по одной на строке.'))
     } finally {
       wait(false)
     }
@@ -36,13 +37,13 @@ export function Preferences({ api, hub, close, memory }: Props) {
     <>
       <strong>Ollama</strong>
       <p>
-        Модели берутся из запущенной Ollama на порту 11434. Стандартный каталог весов —{' '}
+        {tr('Модели берутся из запущенной Ollama на порту 11434. Стандартный каталог весов —')}{' '}
         <code id="ollamaRoot">{settings?.ollama}</code>.
       </p>
       <label htmlFor="roots">
-        <strong>Папки llama.cpp · GGUF</strong>
+        <strong>{tr('Папки llama.cpp · GGUF')}</strong>
       </label>
-      <p>Укажите по одному пути на строке. Принимаются также пути, начинающиеся с ~/.</p>
+      <p>{tr('Укажите по одному пути на строке. Принимаются также пути, начинающиеся с ~/.')}</p>
       <textarea
         rows={4}
         id="roots"
@@ -64,23 +65,26 @@ export function Preferences({ api, hub, close, memory }: Props) {
             )
           }
         >
-          Сохранить и обновить
+          {tr('Сохранить и обновить')}
         </button>
         <button
           id="defaults"
           disabled={!settings || busy}
           onClick={() => update(settings!.defaults.join('\n'))}
         >
-          По умолчанию
+          {tr('По умолчанию')}
         </button>
       </div>
       <p id="folderStatus" role="status">
         {status}
       </p>
       <div className="row">
-        <strong id="fileCount">Найдено моделей GGUF · {settings?.models.length ?? 0}</strong>
+        <strong id="fileCount">
+          {tr('Найдено моделей GGUF ·') + ' '}
+          {settings?.models.length ?? 0}
+        </strong>
         <button id="inspectRam" onClick={memory}>
-          Модели в памяти
+          {tr('Модели в памяти')}
         </button>
       </div>
       <div id="files">
@@ -98,15 +102,16 @@ export function Preferences({ api, hub, close, memory }: Props) {
               }}
             >
               {file.name}
-              {entry && !entry.load && '  •  загружена'}
+              {entry && !entry.load && '  ' + tr('•  загружена')}
               <small>{file.path}</small>
             </button>
           )
         })}
       </div>
       <p>
-        Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Выгрузить работающую модель можно в
-        панели «Память». Для Qwen с настроенным профилем запуска сохранится адаптер LoRA.
+        {tr(
+          'Нажмите на файл, чтобы загрузить его в llama.cpp на порту 8080. Выгрузить работающую модель можно в панели «Память». Для Qwen с настроенным профилем запуска сохранится адаптер LoRA.',
+        )}
       </p>
     </>
   )

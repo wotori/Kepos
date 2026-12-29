@@ -1,3 +1,4 @@
+import { tr, uiText, locale } from '../i18n'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { profiles, powerMode, type PowerMode, type Energy } from '../state/energy'
 import type { Answer } from '../state/answer'
@@ -13,30 +14,30 @@ export function PowerSelector({ mode, change, engine }: PowerControl) {
   const cpu = engine !== 'llama'
   const hint =
     engine === 'ollama'
-      ? 'Потоки относятся к CPU. Нагрузка на GPU зависит от модели.'
+      ? tr('Потоки относятся к CPU. Нагрузка на GPU зависит от модели.')
       : cpu
-        ? 'Лимиты CPU и длины ответа.'
-        : 'Потоки задаются при запуске llama.cpp. Здесь меняется лимит ответа.'
+        ? tr('Лимиты CPU и длины ответа.')
+        : tr('Потоки задаются при запуске llama.cpp. Здесь меняется лимит ответа.')
   return (
     <label className="power-picker" data-active={mode !== 'standard'} title={hint}>
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
         <path d="M9 1 3 9h4l-1 6 7-9H9z" fill="none" stroke="currentColor" strokeLinejoin="round" />
       </svg>
-      <span>{profiles[mode].name} ▾</span>
+      <span>{uiText(profiles[mode].name)} ▾</span>
       <select
-        aria-label="Режим энергопотребления"
+        aria-label={tr('Режим энергопотребления')}
         value={mode}
         onChange={(event) => change(powerMode(event.target.value))}
       >
         {Object.entries(profiles).map(([id, p]) => (
           <option value={id} key={id}>
-            {p.name}
+            {uiText(p.name)}
             {cpu && p.threads
               ? p.threads === 'all'
-                ? ' · все потоки CPU'
-                : ' · до ' + p.threads + ' потоков CPU'
+                ? ' ' + tr('· все потоки CPU')
+                : ' ' + tr('· до') + ' ' + p.threads + ' ' + tr('потоков CPU')
               : ''}
-            {p.tokens ? ' · до ' + p.tokens + ' ток.' : ''}
+            {p.tokens ? ' ' + tr('· до') + ' ' + p.tokens + ' ' + tr('ток.') : ''}
           </option>
         ))}
       </select>
@@ -45,7 +46,7 @@ export function PowerSelector({ mode, change, engine }: PowerControl) {
 }
 
 function fixed(value: number, digits = 1) {
-  return value.toLocaleString('ru-RU', { maximumFractionDigits: digits })
+  return value.toLocaleString(locale(), { maximumFractionDigits: digits })
 }
 
 const plurals = new Intl.PluralRules('ru')
@@ -62,7 +63,7 @@ const gauges = {
 }
 function Gauge({ name }: { name: keyof typeof gauges }) {
   return (
-    <dt title={name}>
+    <dt title={tr(name)}>
       <svg
         width="14"
         height="14"
@@ -73,7 +74,7 @@ function Gauge({ name }: { name: keyof typeof gauges }) {
         strokeLinecap="round"
         strokeLinejoin="round"
         role="img"
-        aria-label={name}
+        aria-label={tr(name)}
       >
         <path d={gauges[name]} />
       </svg>
@@ -92,24 +93,24 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
   const { cpuPct, wh, seconds, tokens, watts, batteryPct, tempC, samples, threads } = data
   const consumption =
     wh == null
-      ? 'Нет данных о расходе'
+      ? tr('Нет данных о расходе')
       : wh < 0.00001
-        ? '< 0,01 мВт·ч'
-        : '≈' + (wh < 1 ? fixed(wh * 1000, 2) + ' мВт·ч' : fixed(wh, 3) + ' Вт·ч')
-  const speed = tokens && seconds > 0 ? fixed(tokens / seconds, 2) + ' ток/с' : undefined
+        ? tr('< 0,01 мВт·ч')
+        : '≈' + (wh < 1 ? fixed(wh * 1000, 2) + ' ' + tr('мВт·ч') : fixed(wh, 3) + ' ' + tr('Вт·ч'))
+  const speed = tokens && seconds > 0 ? fixed(tokens / seconds, 2) + ' ' + tr('ток/с') : undefined
   const time =
     seconds < 60
-      ? (seconds > 0 && seconds < 0.1 ? '< 0,1' : fixed(seconds)) + ' с'
-      : Math.floor(seconds / 60) + ' мин ' + Math.floor(seconds % 60) + ' с'
-  const scope = data.source === 'package' ? 'Только CPU' : 'Весь компьютер'
+      ? (seconds > 0 && seconds < 0.1 ? '< 0,1' : fixed(seconds)) + ' ' + tr('с')
+      : Math.floor(seconds / 60) + ' ' + tr('мин') + ' ' + Math.floor(seconds % 60) + ' ' + tr('с')
+  const scope = data.source === 'package' ? tr('Только CPU') : tr('Весь компьютер')
   return (
     <div className="answer-energy" ref={meter}>
       <button
         type="button"
         className="minor"
         aria-expanded={open}
-        title="Время ответа и расход энергии"
-        aria-label={'Время ответа и расход энергии · ' + time}
+        title={tr('Время ответа и расход энергии')}
+        aria-label={tr('Время ответа и расход энергии ·') + ' ' + time}
         onClick={() => setOpen(!open)}
       >
         {live ? (
@@ -149,16 +150,29 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
               <Gauge name="Генерация" />
               <dd>
                 {speed && <b>{speed}</b>}
-                {tokens != null && <span>{count(tokens, 'токен', 'токена', 'токенов')}</span>}
-                <span title="Режим энергопотребления">{profiles[powerMode(data.mode)].name}</span>
+                {tokens != null && <span>{count(tokens, tr('токен'), tr('токена'), tr('токенов'))}</span>}
+                <span title={tr('Режим энергопотребления')}>
+                  {uiText(profiles[powerMode(data.mode)].name)}
+                </span>
               </dd>
             </div>
             <div>
               <Gauge name="Энергия" />
               <dd>
                 {wh == null ? <span>{consumption}</span> : <b>{consumption}</b>}
-                {watts != null && <span>ср. {fixed(watts, 2)} Вт</span>}
-                {batteryPct != null && <span>≈{fixed(batteryPct, 4)} % заряда</span>}
+                {watts != null && (
+                  <span>
+                    {tr('ср.') + ' '}
+                    {fixed(watts, 2)}
+                    {' ' + tr('Вт')}
+                  </span>
+                )}
+                {batteryPct != null && (
+                  <span>
+                    ≈{fixed(batteryPct, 4)}
+                    {' ' + tr('% заряда')}
+                  </span>
+                )}
               </dd>
             </div>
             {(cpuPct != null || tempC != null || threads != null) && (
@@ -166,7 +180,7 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
                 <Gauge name="Процессор" />
                 <dd>
                   {cpuPct != null && (
-                    <b className="cpu-load" title="Общая загрузка CPU">
+                    <b className="cpu-load" title={tr('Общая загрузка CPU')}>
                       CPU{' '}
                       <span aria-hidden="true">
                         <span style={{ width: Math.max(0, Math.min(100, cpuPct)) + '%' }} />
@@ -174,8 +188,13 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
                       {fixed(cpuPct)} %
                     </b>
                   )}
-                  {tempC != null && <span>пик {fixed(tempC)} °C</span>}
-                  {threads != null && <span>{count(threads, 'поток', 'потока', 'потоков')}</span>}
+                  {tempC != null && (
+                    <span>
+                      {tr('пик') + ' '}
+                      {fixed(tempC)} °C
+                    </span>
+                  )}
+                  {threads != null && <span>{count(threads, tr('поток'), tr('потока'), tr('потоков'))}</span>}
                 </dd>
               </div>
             )}
@@ -185,7 +204,7 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
               if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' })
             }}
           >
-            <summary title="Как рассчитаны показатели">
+            <summary title={tr('Как рассчитаны показатели')}>
               <svg
                 width="12"
                 height="12"
@@ -197,21 +216,24 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
               >
                 <path d="M4 2l4 4-4 4" />
               </svg>
-              {wh == null ? 'О замерах' : scope + ' · ' + count(samples, 'замер', 'замера', 'замеров')}
-              {wh != null && !live && seconds < 3 && ' · короткий ответ'}
+              {wh == null
+                ? tr('О замерах')
+                : scope + ' · ' + count(samples, tr('замер'), tr('замера'), tr('замеров'))}
+              {wh != null && !live && seconds < 3 && ' ' + tr('· короткий ответ')}
             </summary>
             <p>
               {wh == null
-                ? 'Нет надёжных показаний мощности. Попробуйте отключить зарядку.'
+                ? tr('Нет надёжных показаний мощности. Попробуйте отключить зарядку.')
                 : data.source === 'package'
-                  ? 'Счётчик Intel RAPL измеряет энергию процессорного пакета без экрана и SSD.'
+                  ? tr('Счётчик Intel RAPL измеряет энергию процессорного пакета без экрана и SSD.')
                   : (data.source === 'battery'
-                      ? 'Оценка по скорости разряда батареи'
-                      : 'Оценка по датчику мощности системы') +
-                    ' за время ответа. Включает экран и фоновые процессы.'}
-              {batteryPct != null && ' Процент рассчитан от полной ёмкости батареи.'}
-              {wh != null && seconds < 3 && ' Для коротких ответов погрешность выше.'}
-              {speed && ' Скорость учитывает время обработки запроса.'}
+                      ? tr('Оценка по скорости разряда батареи')
+                      : tr('Оценка по датчику мощности системы')) +
+                    ' ' +
+                    tr('за время ответа. Включает экран и фоновые процессы.')}
+              {batteryPct != null && ' ' + tr('Процент рассчитан от полной ёмкости батареи.')}
+              {wh != null && seconds < 3 && ' ' + tr('Для коротких ответов погрешность выше.')}
+              {speed && ' ' + tr('Скорость учитывает время обработки запроса.')}
             </p>
           </details>
         </div>

@@ -1,5 +1,7 @@
 """One map, two panes. Reading previews never changes the open conversation."""
 from .highlights import caption
+from .i18n import tr
+from .text import cells
 from .ui import ACCENT, BASE, GOLD, MUTE, SELECT, TITLE, bar, fit, hints, window
 
 
@@ -8,7 +10,7 @@ INK = {"base": BASE, "muted": MUTE, "title": TITLE, "accent": ACCENT, "gold": GO
 
 def tree_panel(tree, put, width):
     count = f"{tree.index + 1}/{len(tree.rows)}"
-    name = "Развилки" if tree.overview else tree.graph["title"]
+    name = tr("Развилки") if tree.overview else tree.graph["title"]
     put(2, 2, fit(name, width - len(count) - 6), TITLE)
     put(2, width - len(count) - 2, count, MUTE)
     start = window(tree.index, tree.page, len(tree.rows))
@@ -31,7 +33,7 @@ def tree_panel(tree, put, width):
                 icon = "▸" if branch in tree.folded else "▾"
             put(y, x, icon, ACCENT)
             x += 2
-            label = "Основная линия" if branch == "root" else node.title
+            label = tr("Основная линия") if branch == "root" else node.title
             if branch == tree.branch:
                 put(y, right - 1, "●", ACCENT)
             total = str(node.number)
@@ -52,7 +54,7 @@ def tree_panel(tree, put, width):
 def detail_panel(tree, put, x, width):
     node = tree.node
     branch = node.key[0]
-    name = "Основная линия" if branch == "root" else tree.nodes[branch, None].title
+    name = tr("Основная линия") if branch == "root" else tree.nodes[branch, None].title
     rows = tree.details(width)
     tail = "" if node.is_branch else f"  /  {node.number:02}"
     if tree.detail and tree.limit:
@@ -62,17 +64,17 @@ def detail_panel(tree, put, x, width):
         put(4 + i, x, text, INK.get(style, style), width)
     if tree.limit and not tree.detail:
         put(4 + tree.page - 1, x, " " * width, BASE, width)
-        put(4 + tree.page - 1, x, "↓  Tab  Читать дальше", MUTE, width)
+        put(4 + tree.page - 1, x, tr("↓  Tab  Читать дальше"), MUTE, width)
 
 
 def draw(tree, h, w, put):
     put(0, 2, "K E P O S", ACCENT)
     put(0, 13, "╱", MUTE)
-    put(0, 16, "Карта беседы", TITLE)
-    stats = f"Вопросы {len(tree.graph['turns'])}   Ветки {len(tree.graph['branches'])+1}"
+    put(0, 16, tr("Карта беседы"), TITLE)
+    stats = tr("Вопросы {}   Ветки {}", len(tree.graph['turns']), len(tree.graph['branches'])+1)
     star = f"★ {sum(n.insights for n in tree.nodes.values())}"
     if w >= 66:
-        put(0, w - len(stats) - len(star) - 5, stats, MUTE)
+        put(0, w - cells(stats) - len(star) - 5, stats, MUTE)
     if tree.stars:
         put(0, w - len(star) - 2, star, GOLD)
     split = int(w * .54) if w >= 76 and not tree.detail else None
@@ -91,14 +93,14 @@ def draw(tree, h, w, put):
     if split:
         put(h - 3, split, "┴", MUTE)
     if tree.detail:
-        hints(put, h - 2, w, "↑↓ Читать  ←→ Листать  PgUp/PgDn Страница")
-        hints(put, h - 1, w, "Tab Карта  Enter Открыть  Esc Назад")
+        hints(put, h - 2, w, tr("↑↓ Читать  ←→ Листать  PgUp/PgDn Страница"))
+        hints(put, h - 1, w, tr("Tab Карта  Enter Открыть  Esc Назад"))
     else:
-        row = "↑↓ Выбор  ←→ Ветки"
+        row = tr("↑↓ Выбор  ←→ Ветки")
         if tree.graph["branches"]:
-            row += "  Пробел " + ("Все вопросы" if tree.overview else "Развилки")
+            row += tr("  Пробел ") + (tr("Все вопросы") if tree.overview else tr("Развилки"))
         if tree.stars:
-            row += "  * Инсайты"
-        hints(put, h - 2, w, row + "  g К текущему")
-        hints(put, h - 1, w, "Enter Открыть  Tab Превью  Esc Назад  ? Справка" if w >= 52 else
-              "Enter В чат  Tab Превью  Esc Назад  ?")
+            row += tr("  * Инсайты")
+        hints(put, h - 2, w, row + tr("  g К текущему"))
+        hints(put, h - 1, w, tr("Enter Открыть  Tab Превью  Esc Назад  ? Справка") if w >= 52 else
+              tr("Enter В чат  Tab Превью  Esc Назад  ?"))

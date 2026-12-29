@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { type Model } from '../api/owner'
 import { describe } from '../api/transport'
@@ -47,7 +48,7 @@ export function Connect({
     >
       <fieldset disabled={busy}>
         <label>
-          Сервер
+          {tr('Сервер')}
           <select
             value={provider}
             onChange={(e) => {
@@ -68,7 +69,7 @@ export function Connect({
           </select>
         </label>
         <label>
-          Порт
+          {tr('Порт')}
           <input
             type="number"
             readOnly={air}
@@ -81,63 +82,79 @@ export function Connect({
         </label>
         {!ollama && !air && (
           <label className="local-key">
-            Ключ локального сервера, если нужен
+            {tr('Ключ локального сервера, если нужен')}
             <input
               type="password"
               autoComplete="off"
               value={key}
-              placeholder="Только для 127.0.0.1"
+              placeholder={tr('Только для 127.0.0.1')}
               onChange={(e) => setKey(e.target.value)}
             />
           </label>
         )}
         <button className="primary" type="submit">
-          {busy ? 'Ищу модели…' : 'Подключить модели →'}
+          {busy ? tr('Ищу модели…') : tr('Подключить модели →')}
         </button>
       </fieldset>
       <div role="status">{error}</div>
       <details open={error ? true : undefined}>
-        <summary>Как настроить {providers[provider].name}</summary>
+        <summary>
+          {tr('Как настроить') + ' '}
+          {providers[provider].name}
+        </summary>
         {air ? (
           <p>
-            Gemma 4 работает на CPU в этом окне Kepos. Дождитесь ответа перед отправкой следующего вопроса.
-            Для остановки нажмите Ctrl+C в терминале запуска.
+            {tr(
+              'Gemma 4 работает на CPU в этом окне Kepos. Дождитесь ответа перед отправкой следующего вопроса. Для остановки нажмите Ctrl+C в терминале запуска.',
+            )}
           </p>
         ) : ollama ? (
           <>
             <p>
-              Установите{' '}
+              {tr('Установите')}{' '}
               <a href="https://ollama.com/download" target="_blank" rel="noreferrer">
                 Ollama
               </a>{' '}
-              и скачайте модель, например <code>ollama pull gemma3:1b</code>.
+              {tr('и скачайте модель, например') + ' '}
+              <code>ollama pull gemma3:1b</code>.
             </p>
             {!local && (
               <>
                 <p>
-                  Если доверяете всем страницам на <code>{location.origin}</code>, разрешите этот источник для
-                  Ollama. Закройте уже запущенную Ollama и запустите сервер в терминале.
+                  {tr('Если доверяете всем страницам на') + ' '}
+                  <code>{location.origin}</code>
+                  {tr(
+                    ', разрешите этот источник для Ollama. Закройте уже запущенную Ollama и запустите сервер в терминале.',
+                  )}
                 </p>
                 <pre>{'OLLAMA_ORIGINS=' + location.origin + ' ollama serve'}</pre>
-                <p>В PowerShell</p>
+                <p>{tr('В PowerShell')}</p>
                 <pre>{'$env:OLLAMA_ORIGINS="' + location.origin + '"\nollama serve'}</pre>
                 <a href="https://docs.ollama.com/faq" target="_blank" rel="noreferrer">
-                  Настройка Ollama и CORS ↗
+                  {tr('Настройка Ollama и CORS ↗')}
                 </a>
               </>
             )}
           </>
         ) : (
           <p>
-            Запустите {provider === 'studio' ? 'локальный сервер LM Studio' : 'llama-server'} с моделью и API,
-            совместимым с OpenAI. Нужны <code>/v1/models</code> и <code>/v1/chat/completions</code>. Разрешите
-            CORS для <code>{location.origin}</code>. Если сервер разрешает все сайты, защитите его ключом
-            доступа.
+            {tr('Запустите') + ' '}
+            {provider === 'studio' ? tr('локальный сервер LM Studio') : 'llama-server'}
+            {' ' + tr('с моделью и API, совместимым с OpenAI. Нужны') + ' '}
+            <code>/v1/models</code>
+            {' ' + tr('и') + ' '}
+            <code>/v1/chat/completions</code>
+            {tr('. Разрешите CORS для') + ' '}
+            <code>{location.origin}</code>
+            {tr('. Если сервер разрешает все сайты, защитите его ключом доступа.')}
           </p>
         )}
         <p>
-          Оставьте адрес сервера <code>127.0.0.1</code>. Разрешите браузеру доступ к локальной сети, если он
-          спросит. Не вводите ключи облачных сервисов.
+          {tr('Оставьте адрес сервера') + ' '}
+          <code>127.0.0.1</code>
+          {tr(
+            '. Разрешите браузеру доступ к локальной сети, если он спросит. Не вводите ключи облачных сервисов.',
+          )}
         </p>
       </details>
     </form>

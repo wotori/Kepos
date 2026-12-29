@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useEffect, useState } from 'react'
 import type { Conversation, OwnerApi, Target } from '../api/owner'
 import { describe } from '../api/transport'
@@ -33,55 +34,68 @@ export function GardenPreview({ api, id, branch, title, close }: Props) {
   const insights = new Set(chat?.notes.filter((n) => n.insight).map((n) => n.at))
   const end = Math.min(turns.length, start + pageSize)
   return (
-    <section className="garden-preview" aria-label="Предпросмотр беседы">
+    <section className="garden-preview" aria-label={tr('Предпросмотр беседы')}>
       <div className="garden-preview-head">
         <div>
-          <small>{branch === 'root' ? 'Основная линия' : 'Ветка'}</small>
+          <small>{branch === 'root' ? tr('Основная линия') : tr('Ветка')}</small>
           <strong title={fork?.title ?? title}>{fork?.title ?? title}</strong>
         </div>
-        <button className="icon" aria-label="Закрыть предпросмотр" onClick={close}>
+        <button className="icon" aria-label={tr('Закрыть предпросмотр')} onClick={close}>
           ✕
         </button>
       </div>
       {turns.length > pageSize && (
         <div className="garden-pages">
-          <button aria-label="Предыдущие вопросы" disabled={!start} onClick={() => page(start - pageSize)}>
+          <button
+            aria-label={tr('Предыдущие вопросы')}
+            disabled={!start}
+            onClick={() => page(start - pageSize)}
+          >
             ←
           </button>
           <span aria-live="polite">
-            {start + 1}–{end} из {turns.length}
+            {start + 1}–{end}
+            {' ' + tr('из') + ' '}
+            {turns.length}
           </span>
-          <button aria-label="Следующие вопросы" disabled={end === turns.length} onClick={() => page(end)}>
+          <button
+            aria-label={tr('Следующие вопросы')}
+            disabled={end === turns.length}
+            onClick={() => page(end)}
+          >
             →
           </button>
         </div>
       )}
-      <div className="garden-reading" key={start} tabIndex={0} aria-label="Текст беседы">
+      <div className="garden-reading" key={start} tabIndex={0} aria-label={tr('Текст беседы')}>
         {error ? (
           <div role="alert">
-            <p>Не удалось прочитать беседу. {error}</p>
+            <p>
+              {tr('Не удалось прочитать беседу.') + ' '}
+              {error}
+            </p>
             <button
               onClick={() => {
                 setError('')
                 retry(attempt + 1)
               }}
             >
-              Повторить
+              {tr('Повторить')}
             </button>
           </div>
         ) : !chat ? (
-          <p role="status">Загружаю беседу…</p>
+          <p role="status">{tr('Загружаю беседу…')}</p>
         ) : (
           <Visuals.Provider value={null}>
             {fork && !start && <blockquote>{fork.quote}</blockquote>}
-            {!turns.length && <p>В этой ветке ещё нет сохранённых ответов.</p>}
+            {!turns.length && <p>{tr('В этой ветке ещё нет сохранённых ответов.')}</p>}
             {turns.slice(start, end).map((turn, i) => (
               <article key={turn.id}>
                 <div className="garden-question">
                   <small>{String(start + i + 1).padStart(2, '0')}</small>
                   <div>
                     {insights.has(turn.id) && (
-                      <span className="garden-star" role="img" aria-label="Инсайт" title="Инсайт">
+                      <span className="garden-star" role="img" aria-label={tr('Инсайт')} title={tr('Инсайт')}>
                         ★
                       </span>
                     )}

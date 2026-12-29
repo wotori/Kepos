@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import {
   createContext,
   useCallback,
@@ -34,8 +35,15 @@ export function CopyLink({
   const copy = action ?? contextualCopy
   if (!copy || turn === 'pending' || turn === 'unsaved') return null
   const label =
-    'Копировать ссылку на ' +
-    (side === 'answer' ? 'ответ' : side === 'question' ? 'вопрос' : branch ? 'ветку' : 'беседу')
+    tr('Копировать ссылку на') +
+    ' ' +
+    (side === 'answer'
+      ? tr('ответ')
+      : side === 'question'
+        ? tr('вопрос')
+        : branch
+          ? tr('ветку')
+          : tr('беседу'))
   return (
     <button
       type="button"
@@ -107,19 +115,19 @@ export function useBookmarks(
       history.replaceState(null, '', bookmarkPath(threads.snapshot().chat))
       threads.notice(message)
     }
-    if (search && !target) return restore('Некорректная ссылка на беседу.')
+    if (search && !target) return restore(tr('Некорректная ссылка на беседу.'))
     if (activity.length && target?.id !== current.id)
-      return restore('Дождитесь завершения ответа перед сменой беседы.')
+      return restore(tr('Дождитесь завершения ответа перед сменой беседы.'))
     if (!target) {
       if (current.id) threads.fresh()
       return
     }
     const data = await open({ id: target.id, branch: target.branch })
     if (location.search !== search) return
-    if (!data) return restore('Не удалось открыть беседу или ветку. Проверьте ссылку и доступ к истории.')
+    if (!data) return restore(tr('Не удалось открыть беседу или ветку. Проверьте ссылку и доступ к истории.'))
     const { turn, side } = target
     if (!turn) return
-    if (!data.turns.some((t) => t.id === turn)) return restore('Этого сообщения нет в выбранной ветке.')
+    if (!data.turns.some((t) => t.id === turn)) return restore(tr('Этого сообщения нет в выбранной ветке.'))
     requestAnimationFrame(() => {
       if (location.search === search) navigation.current?.goTo(turn, side)
     })
@@ -144,7 +152,7 @@ export function useBookmarks(
       history.replaceState(null, '', path)
       try {
         await navigator.clipboard.writeText(url)
-        setFeedback('Ссылка скопирована')
+        setFeedback(tr('Ссылка скопирована'))
       } catch {
         setManual(url)
       }
@@ -170,8 +178,8 @@ export function OpenBookmark({ visit, disabled }: { visit: (target: Bookmark) =>
     <>
       <button
         id="openBookmark"
-        aria-label="Открыть по ссылке"
-        title="Открыть по ссылке"
+        aria-label={tr('Открыть по ссылке')}
+        title={tr('Открыть по ссылке')}
         className="minor"
         aria-haspopup="dialog"
         disabled={disabled}
@@ -194,7 +202,7 @@ export function OpenBookmark({ visit, disabled }: { visit: (target: Bookmark) =>
         </svg>
       </button>
       {open && (
-        <Modal id="openLink" title="Открыть по ссылке" close={() => set(false)}>
+        <Modal id="openLink" title={tr('Открыть по ссылке')} close={() => set(false)}>
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -204,21 +212,23 @@ export function OpenBookmark({ visit, disabled }: { visit: (target: Bookmark) =>
             }}
           >
             <p>
-              Вставьте ссылку Kepos. Поиск идёт только в вашей истории, даже если адрес сервера изменился.
+              {tr(
+                'Вставьте ссылку Kepos. Поиск идёт только в вашей истории, даже если адрес сервера изменился.',
+              )}
             </p>
             <input
               data-focus
               type="text"
-              aria-label="Ссылка Kepos"
+              aria-label={tr('Ссылка Kepos')}
               value={input}
               placeholder="http://127.0.0.1:…/?chat=…"
               onChange={(e) => change(e.target.value.trim())}
             />
             {input && !target && (
-              <p role="alert">Нужна ссылка на беседу, ветку или сообщение без ключа входа.</p>
+              <p role="alert">{tr('Нужна ссылка на беседу, ветку или сообщение без ключа входа.')}</p>
             )}
             <button type="submit" className="primary" disabled={!target || disabled}>
-              Открыть
+              {tr('Открыть')}
             </button>
           </form>
         </Modal>

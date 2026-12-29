@@ -1,3 +1,5 @@
+import { LanguagePicker } from '../i18n/LanguagePicker'
+import { tr, useLanguage } from '../i18n'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ownerCredentials, viaCloudflare } from '../api/access'
 
@@ -19,6 +21,7 @@ export function OwnerSession({
   remote: boolean
   launch: string
 }) {
+  useLanguage()
   const storageKey = remote ? storage : 'token'
   const cloud = viaCloudflare()
 
@@ -41,7 +44,7 @@ export function OwnerSession({
         if (response.ok) unlock(prior)
         else sessionStorage.removeItem(storageKey)
       })
-      .catch(() => report('Проверьте подключение к Kepos и обновите страницу.'))
+      .catch(() => report(tr('Проверьте подключение к Kepos и обновите страницу.')))
       .finally(() => wait(false))
   }, [storageKey, launch])
   if (token) return children(token)
@@ -52,14 +55,18 @@ export function OwnerSession({
           <div className="brand">
             <span className="kepos-mark" aria-hidden />
             <span className="wordmark">Kepos</span>
+            <LanguagePicker compact />
           </div>
-          <h1>Откройте ссылку в своей вкладке</h1>
+          <h1>{tr('Откройте ссылку в своей вкладке')}</h1>
           <p>
-            Ссылка указывает место в переписке. Доступ к истории остаётся в той вкладке, которую открыл Kepos.
+            {tr(
+              'Ссылка указывает место в переписке. Доступ к истории остаётся в той вкладке, которую открыл Kepos.',
+            )}
           </p>
           <p>
-            Вставьте адрес в «Открыть по ссылке» в авторизованной вкладке или в терминал, где работает{' '}
-            <code>make kepos</code>, и нажмите Enter.
+            {tr('Вставьте адрес в «Открыть по ссылке» в авторизованной вкладке или в терминал, где работает')}{' '}
+            <code>make kepos</code>
+            {tr(', и нажмите Enter.')}
           </p>
           {error && <p role="status">{error}</p>}
         </div>
@@ -80,20 +87,29 @@ export function OwnerSession({
       })
       if (!response.ok) {
         if (response.status === 429) {
-          report(privateGpu ? 'Запросите новый код на компьютере.' : 'Слишком много попыток. Подождите минуту.')
+          report(
+            privateGpu
+              ? tr('Запросите новый код на компьютере.')
+              : tr('Слишком много попыток. Подождите минуту.'),
+          )
         } else if (privateGpu) {
-          report('Проверьте код Ekza GPU на домашнем компьютере.')
-        } else if (response.status === 403 && (await response.json().catch(() => null))?.error === 'invalid_code') {
+          report(tr('Проверьте код Ekza GPU на домашнем компьютере.'))
+        } else if (
+          response.status === 403 &&
+          (await response.json().catch(() => null))?.error === 'invalid_code'
+        ) {
           change('')
-          report('Проверьте код Kepos. Введите 12 цифр для этой ссылки из текущего запуска на компьютере.')
+          report(
+            tr('Проверьте код Kepos. Введите 12 цифр для этой ссылки из текущего запуска на компьютере.'),
+          )
         } else if (response.status === 403 || response.status === 401) {
           report(
             cloud
-              ? 'Не удалось подтвердить доступ. Обновите страницу и снова войдите через Cloudflare.'
-              : 'Проверьте подключение и учётную запись Tailscale.',
+              ? tr('Не удалось подтвердить доступ. Обновите страницу и снова войдите через Cloudflare.')
+              : tr('Проверьте подключение и учётную запись Tailscale.'),
           )
         } else {
-          report('Не удалось подключиться к Kepos. Проверьте, работает ли сервер на компьютере.')
+          report(tr('Не удалось подключиться к Kepos. Проверьте, работает ли сервер на компьютере.'))
         }
         return
       }
@@ -104,8 +120,8 @@ export function OwnerSession({
     } catch {
       report(
         viaCloudflare()
-          ? 'Обновите страницу для входа через Cloudflare Access.'
-          : 'Проверьте подключение к Tailscale и домашнему компьютеру.',
+          ? tr('Обновите страницу для входа через Cloudflare Access.')
+          : tr('Проверьте подключение к Tailscale и домашнему компьютеру.'),
       )
     } finally {
       wait(false)
@@ -122,23 +138,26 @@ export function OwnerSession({
         <div className="brand">
           <span className="kepos-mark" aria-hidden />
           <span className="wordmark">Kepos</span>
+          <LanguagePicker compact />
         </div>
-        <h1>Вход на домашний компьютер</h1>
-        {cloud && <p>Шаг 2 из 2 · Вход в Kepos</p>}
+        <h1>{tr('Вход на домашний компьютер')}</h1>
+        {cloud && <p>{tr('Шаг 2 из 2 · Вход в Kepos')}</p>}
         {privateGpu ? (
           <p>
-            Ekza GPU · На компьютере выполните <code>node ekza-gpu.mjs --code</code> в папке загрузки. Код
-            действует пять минут.
+            {tr('Ekza GPU · На компьютере выполните') + ' '}
+            <code>node ekza-gpu.mjs --code</code>
+            {' ' + tr('в папке загрузки. Код действует пять минут.')}
           </p>
         ) : cloud ? (
           <p>
-            Введите 12 цифр из терминала на компьютере, где запущена эта ссылка Kepos.
-            Код из письма нужен только для входа в Cloudflare Access.
+            {tr(
+              'Введите 12 цифр из терминала на компьютере, где запущена эта ссылка Kepos. Код из письма нужен только для входа в Cloudflare Access.',
+            )}
           </p>
         ) : (
-          <p>Введите 12 цифр из окна терминала, в котором запущен Kepos.</p>
+          <p>{tr('Введите 12 цифр из окна терминала, в котором запущен Kepos.')}</p>
         )}
-        <label htmlFor="pairCode">Код входа</label>
+        <label htmlFor="pairCode">{tr('Код входа')}</label>
         <input
           autoFocus
           id="pairCode"
@@ -149,12 +168,12 @@ export function OwnerSession({
           onChange={(e) => {
             const next = e.target.value.replace(/\s/g, '')
             change(next)
-            report(/^\d{0,12}$/.test(next) ? '' : 'Введите ровно 12 цифр. Можно с пробелами.')
+            report(/^\d{0,12}$/.test(next) ? '' : tr('Введите ровно 12 цифр. Можно с пробелами.'))
           }}
           placeholder="•••• •••• ••••"
         />
         <button className="primary" disabled={busy || !/^\d{12}$/.test(value)}>
-          Открыть Kepos
+          {tr('Открыть Kepos')}
         </button>
         <p role="status">{error}</p>
       </form>

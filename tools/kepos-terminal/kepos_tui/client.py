@@ -9,6 +9,8 @@ import subprocess
 import threading
 import zipimport
 
+from .i18n import tr
+
 MAX_BODY = 24 * 1024 * 1024
 ERRORS = {
     400: "Проверьте данные или обновите историю.",
@@ -27,18 +29,19 @@ class Problem(Exception):
 
 def checked(body, status=200):
     if not isinstance(body, dict):
-        raise Problem("Неизвестный ответ Kepos.")
+        raise Problem(tr("Неизвестный ответ Kepos."))
     status = body.get("status", status)
     if body.get("error") or status != 200:
-        raise Problem(ERRORS.get(status) or body.get("error") or "Нет ответа от Kepos.")
+        message = ERRORS.get(status) or body.get("error")
+        raise Problem(tr(message if isinstance(message, str) and message else "Нет ответа от Kepos."))
     return body
 
 
 def decode(raw):
     if len(raw) > MAX_BODY:
-        raise Problem("Слишком большой ответ сервера.")
+        raise Problem(tr("Слишком большой ответ сервера."))
     if not raw:
-        raise Problem("Связь прервана. Обновите историю перед повтором.")
+        raise Problem(tr("Связь прервана. Обновите историю перед повтором."))
     return json.loads(raw)
 
 
@@ -47,19 +50,22 @@ class Local:
         self.path = Path(__file__).resolve().parents[2] / "qwen-runner/kepos/terminal.mjs"
         if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
             if rust:
-                raise Problem("Для локального режима Rust запустите make kepos-cli-rust из репозитория.")
-            raise Problem("Укажите --server с адресом из make kepos-remote.")
-        self.name = "локально · Rust" if rust else "локально"
+                raise Problem(tr("Для локального режима Rust запустите make kepos-cli-rust из репозитория."))
+            raise Problem(tr("Укажите --server с адресом из make kepos-remote."))
         self.rust = rust
         self.job_monitor = False
         self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
 
+    @property
+    def name(self):
+        return tr("локально · Rust" if self.rust else "локально")
+
     def request(self, route, data, emit, stop):
         with self.lock:
             if stop.is_set():
-                raise Problem("Остановлено.")
+                raise Problem(tr("Остановлено."))
             if not self.child or self.child.poll() is not None:
                 self.child = subprocess.Popen(
                     self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -99,14 +105,14 @@ def peer_ip(host, status):
             for value in peer.get("TailscaleIPs", []):
                 if ipaddress.ip_address(value) in ipaddress.ip_network("100.64.0.0/10"):
                     return value
-    raise Problem("Сервер не найден среди устройств Tailscale.")
+    raise Problem(tr("Сервер не найден среди устройств Tailscale."))
 
 
 class Remote:
     def __init__(self, address):
         match = re.fullmatch(r"(https?)://([a-z0-9-]+\.[a-z0-9-]+\.ts\.net):8787/?", address)
         if not match:
-            raise Problem("Нужен адрес из make kepos-remote, например https://mac.example.ts.net:8787/")
+            raise Problem(tr("Нужен адрес из make kepos-remote, например https://mac.example.ts.net:8787/"))
         scheme, host = match.groups()
         self.name = host.split(".")[0]
         self.origin = address.rstrip("/")
@@ -119,7 +125,7 @@ class Remote:
                                               stderr=subprocess.DEVNULL)
                 self.host = peer_ip(host, json.loads(raw))
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                raise Problem("Включите Tailscale и проверьте tailscale status.") from exc
+                raise Problem(tr("Включите Tailscale и проверьте tailscale status.")) from exc
         self.token = None
         self.lock = threading.Lock()
         self.active = None
@@ -127,10 +133,10 @@ class Remote:
     def pair(self, code):
         code = code.replace(" ", "").replace("-", "")
         if not re.fullmatch(r"[0-9]{12}", code):
-            raise Problem("Код входа состоит из 12 цифр.")
+            raise Problem(tr("Код входа состоит из 12 цифр."))
         self.token = self.request("/pair", {"code": code}, None, threading.Event()).get("token")
         if not self.token:
-            raise Problem("Не удалось войти.")
+            raise Problem(tr("Не удалось войти."))
 
     def request(self, route, data, emit, stop):
         kind = http.client.HTTPSConnection if self.tls else http.client.HTTPConnection
@@ -142,13 +148,15 @@ class Remote:
             conn.connect()
             with self.lock:
                 if stop.is_set():
-                    raise Problem("Остановлено.")
+                    raise Problem(tr("Остановлено."))
                 self.active = conn.sock
                 conn.sock.settimeout(315 if route == "/send" else 25)
             conn.request("POST", route, json.dumps(data, ensure_ascii=False).encode(), headers)
             with conn.getresponse() as response:
                 if response.status != 200:
-                    raise Problem(ERRORS.get(response.status, f"Ошибка подключения · HTTP {response.status}"))
+                    if response.status in ERRORS:
+                        raise Problem(tr(ERRORS[response.status]))
+                    raise Problem(tr("Ошибка подключения · HTTP {}", response.status))
                 if response.headers.get_content_type() == "application/x-ndjson":
                     for line in iter(lambda: response.readline(MAX_BODY + 1), b""):
                         emit(checked(decode(line)))
@@ -175,7 +183,7 @@ def can_monitor(client):
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
     if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
-        raise Problem("Просмотр заданий недоступен.")
+        raise Problem(tr("Просмотр заданий недоступен."))
     discover_jobs = route == "/catalog" and isinstance(client, Local) and client.rust is True
     if discover_jobs:
         client.job_monitor = False
@@ -190,12 +198,12 @@ def call(client, route, data=None, emit=None, stop=None):
     try:
         body = client.request(route, data or {}, event, stop or threading.Event())
     except (ValueError, OSError, http.client.HTTPException) as exc:
-        raise Problem("Связь с Kepos прервана. Проверьте подключение и обновите историю.") from exc
+        raise Problem(tr("Связь с Kepos прервана. Проверьте подключение и обновите историю.")) from exc
     if discover_jobs:
         version = body.get("jobMonitor")
         client.job_monitor = type(version) is int and version == 1
     if route != "/send":
         return body
     if not receipt:
-        raise Problem("Нет подтверждения записи. Проверьте историю перед повтором.")
+        raise Problem(tr("Нет подтверждения записи. Проверьте историю перед повтором."))
     return receipt

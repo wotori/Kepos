@@ -1,6 +1,7 @@
 """Keyboard help lives in the terminal, available offline even during a reply."""
 import curses
 
+from .i18n import tr
 from .text import wrap
 
 PAGES = (
@@ -10,6 +11,7 @@ PAGES = (
         ("Чтение", "В чате d скрывает панели и возвращает их. Клавиши j и k выбирают следующий и предыдущий вопрос. Стрелки и PgUp / PgDn прокручивают текст. End возвращает к концу."),
         ("Новое сообщение", "Нажмите n для новой беседы или Enter в чате. Ещё раз Enter отправляет текст. Ctrl+J добавляет строку. Esc оставляет черновик сообщения до выхода."),
         ("Быстрые действия", "Нажмите : в режиме навигации. Выберите команду стрелками и нажмите Enter. Буквенные команды работают и в русской раскладке."),
+        ("Язык", "Нажмите y или н для смены языка. Для запуска на китайском используйте --lang zh-CN, на русском — --lang ru."),
         ("Выход", "Esc из чата возвращает к списку. q закрывает клиент. Во время ответа Esc прерывает генерацию."),
     )),
     ("Ветки", (
@@ -83,8 +85,8 @@ class Guide:
         for title, body in sections:
             if rows:
                 rows.append((False, ""))
-            rows.append((True, title))
-            rows.extend((False, line) for line in wrap(body, width))
+            rows.append((True, tr(title)))
+            rows.extend((False, line) for line in wrap(tr(body), width))
         self.height = max(1, height)
         self.limit = max(0, len(rows) - self.height)
         self.top = min(self.top, self.limit)

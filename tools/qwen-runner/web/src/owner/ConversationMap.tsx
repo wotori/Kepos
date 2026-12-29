@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { markerOf } from '../../../kepos/markers.mjs'
 import { PruneButton } from './PruneButton'
 import {
@@ -221,16 +222,20 @@ export default function ConversationMap({
   return (
     <Modal
       id="conversationMap"
-      title="Карта беседы"
+      title={tr('Карта беседы')}
       close={close}
       tools={
         graph && (
           <>
             <span className="map-summary">
-              {graph.title} · Вопросов {graph.turns.length} · Ответвлений {graph.branches.length} · Листьев{' '}
-              {graph.turns.reduce((n, t) => n + (t.ideas?.length ?? 0), 0)}
+              {graph.title}
+              {' ' + tr('· Вопросов') + ' '}
+              {graph.turns.length}
+              {' ' + tr('· Ответвлений') + ' '}
+              {graph.branches.length}
+              {' ' + tr('· Листьев')} {graph.turns.reduce((n, t) => n + (t.ideas?.length ?? 0), 0)}
             </span>
-            <div className="map-mode" role="group" aria-label="Вид карты">
+            <div className="map-mode" role="group" aria-label={tr('Вид карты')}>
               <button
                 aria-pressed={!tree}
                 onClick={() => {
@@ -238,15 +243,15 @@ export default function ConversationMap({
                   setHover(undefined)
                 }}
               >
-                Схема
+                {tr('Схема')}
               </button>
               <button
                 aria-pressed={tree}
                 onClick={() => showTree(true)}
-                title={'Дерево 3D · ' + shortcut('T')}
+                title={tr('Дерево 3D ·') + ' ' + shortcut('T')}
                 aria-keyshortcuts={shortcut('T')}
               >
-                Дерево 3D
+                {tr('Дерево 3D')}
               </button>
             </div>
           </>
@@ -281,7 +286,7 @@ export default function ConversationMap({
           )}
           <div className={tree ? 'map-layout map-tree' : 'map-layout'}>
             {tree ? (
-              <Suspense fallback={<span role="status">Загружаю дерево…</span>}>
+              <Suspense fallback={<span role="status">{tr('Загружаю дерево…')}</span>}>
                 <TreeCanvas
                   key={String(!!thematic) + jump}
                   {...view}
@@ -294,7 +299,7 @@ export default function ConversationMap({
             ) : (
               <MapCanvas key={String(!!thematic) + jump} {...view} />
             )}
-            <section className="map-detail" aria-label="Выбранный вопрос">
+            <section className="map-detail" aria-label={tr('Выбранный вопрос')}>
               <ExtractIdeas
                 {...{ id, api, graph, model, allowMultiple, save }}
                 selected={pinned}
@@ -316,10 +321,13 @@ export default function ConversationMap({
                   {step.title}
                 </div>
                 <ExecutionBadge execution={step.execution} />
-                <h3>{step.empty ? 'Ветка без вопросов' : inline(step.question)}</h3>
+                <h3>{step.empty ? tr('Ветка без вопросов') : inline(step.question)}</h3>
                 {!!step.ideas?.length && (
                   <div className="idea-list">
-                    <small>Листья · {step.ideas.length}</small>
+                    <small>
+                      {tr('Листья ·') + ' '}
+                      {step.ideas.length}
+                    </small>
                     {step.ideas.map((idea, i) => (
                       <div key={i} ref={i === index ? ideaRow : undefined}>
                         <button
@@ -332,12 +340,12 @@ export default function ConversationMap({
                         >
                           <span className="idea-kind">
                             {idea.insight
-                              ? '★ Инсайт'
+                              ? tr('★ Инсайт')
                               : idea.kind === 'model'
-                                ? 'Тезис модели'
+                                ? tr('Тезис модели')
                                 : markerOf(idea) === 'note'
-                                  ? 'Заметка'
-                                  : 'Мысль'}{' '}
+                                  ? tr('Заметка')
+                                  : tr('Мысль')}{' '}
                           </span>
                           {inline(idea.text)}
                         </button>
@@ -353,7 +361,8 @@ export default function ConversationMap({
                 {step.fork && (
                   <>
                     <small>
-                      Из {step.fork.side === 'answer' ? 'ответа' : 'вопроса'} ·{' '}
+                      {tr('Из') + ' '}
+                      {step.fork.side === 'answer' ? tr('ответа') : tr('вопроса')} ·{' '}
                       {data?.nodes.get(step.id)?.depth}
                     </small>
                     <blockquote>
@@ -363,7 +372,7 @@ export default function ConversationMap({
                 )}
                 {step.preview && (
                   <>
-                    <small>Начало ответа</small>
+                    <small>{tr('Начало ответа')}</small>
                     <div className="map-answer">
                       <Visuals.Provider value={null}>
                         <Markdown text={step.preview} />
@@ -371,15 +380,20 @@ export default function ConversationMap({
                     </div>
                   </>
                 )}
-                {step.notes > 0 && <small>Заметок · {step.notes}</small>}
+                {step.notes > 0 && (
+                  <small>
+                    {tr('Заметок ·') + ' '}
+                    {step.notes}
+                  </small>
+                )}
               </div>
               <div className="map-actions">
                 <button className="primary" onClick={() => visit(step, index)}>
-                  {step.empty ? 'Перейти в ветку' : thought ? 'К источнику' : 'Открыть в чате'} ↗
+                  {step.empty ? tr('Перейти в ветку') : thought ? tr('К источнику') : tr('Открыть в чате')} ↗
                 </button>
                 {!step.empty && (
                   <button onClick={() => fork(step, thought)}>
-                    {thought ? 'Углубиться' : 'Создать ветку'}
+                    {thought ? tr('Углубиться') : tr('Создать ветку')}
                   </button>
                 )}
                 {!thematic && !hovered && (
@@ -399,7 +413,7 @@ export default function ConversationMap({
           </div>
         </>
       ) : (
-        <p role="status">{error || (graph ? 'Нет сохранённых вопросов.' : 'Загружаю вопросы…')}</p>
+        <p role="status">{error || (graph ? tr('Нет сохранённых вопросов.') : tr('Загружаю вопросы…'))}</p>
       )}
     </Modal>
   )

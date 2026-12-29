@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { inlineText } from '../markdown/Inline'
 import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mjs'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -21,9 +22,9 @@ export function InsightToggle({
     <button
       type="button"
       className="insight-toggle"
-      aria-label="Инсайт"
+      aria-label={tr('Инсайт')}
       aria-pressed={!!active}
-      title={active ? 'Снять отметку «Инсайт»' : 'Отметить как инсайт'}
+      title={active ? tr('Снять отметку «Инсайт»') : tr('Отметить как инсайт')}
       disabled={disabled}
       onClick={toggle}
     >
@@ -39,7 +40,7 @@ export function InsightToggle({
       >
         <path d="m12 2 3 6.4 7 .95-5.1 4.95 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.35l7-.95Z" />
       </svg>
-      {label && 'Инсайт'}
+      {label && tr('Инсайт')}
     </button>
   )
 }
@@ -238,7 +239,7 @@ export function SelectionMenu({
         <div className="marker-palette">
           <div className="marker-swatches">
             <button
-              aria-label={selection.clicked ? 'Закрыть' : 'Назад'}
+              aria-label={selection.clicked ? tr('Закрыть') : tr('Назад')}
               onClick={() => set(selection.clicked ? undefined : { ...selection, palette: false })}
             >
               {selection.clicked ? '×' : '‹'}
@@ -248,9 +249,10 @@ export function SelectionMenu({
                 key={marker}
                 data-marker={marker}
                 aria-pressed={thought ? markerOf(thought) === marker : undefined}
-                aria-label={markerLabels[marker]}
+                aria-label={uiText(markerLabels[marker])}
                 title={
-                  (thought ? 'Изменить цвет · ' : 'Выделить и добавить на дерево · ') + markerLabels[marker]
+                  (thought ? tr('Изменить цвет ·') + ' ' : tr('Выделить и добавить на дерево ·') + ' ') +
+                  uiText(markerLabels[marker])
                 }
                 onClick={() => apply((anchor) => actions.remember(anchor, marker))}
               >
@@ -274,7 +276,7 @@ export function SelectionMenu({
                   actions.toggleUnderline(thought)
                 }}
               >
-                {thought.underline === false ? 'Подчеркнуть' : 'Убрать линию'}
+                {thought.underline === false ? tr('Подчеркнуть') : tr('Убрать линию')}
               </button>
               <button
                 onClick={() => {
@@ -282,7 +284,7 @@ export function SelectionMenu({
                   actions.removeThought(thought)
                 }}
               >
-                Удалить мысль
+                {tr('Удалить мысль')}
               </button>
             </div>
           )}
@@ -292,15 +294,16 @@ export function SelectionMenu({
           <button
             id="remember"
             data-marker="blue"
-            title="Выделить цитату и добавить её на дерево без комментария"
+            title={tr('Выделить цитату и добавить её на дерево без комментария')}
             onClick={() => apply(actions.remember)}
           >
-            <i aria-hidden /> Мысль
+            <i aria-hidden />
+            {' ' + tr('Мысль')}
           </button>
           <button
             className="pick-marker"
-            aria-label="Выбрать цвет мысли"
-            title="Выбрать цвет мысли"
+            aria-label={tr('Выбрать цвет мысли')}
+            title={tr('Выбрать цвет мысли')}
             onClick={() => set({ ...selection, palette: true })}
           >
             ⌄
@@ -308,13 +311,14 @@ export function SelectionMenu({
           <button
             id="annotate"
             data-marker="note"
-            title="Написать комментарий к цитате"
+            title={tr('Написать комментарий к цитате')}
             onClick={() => apply(actions.annotate)}
           >
-            <i aria-hidden /> Заметка
+            <i aria-hidden />
+            {' ' + tr('Заметка')}
           </button>
           <button id="forkHere" onClick={() => apply(actions.fork)}>
-            ⑂ Ветка
+            {tr('⑂ Ветка')}
           </button>
         </>
       )}

@@ -1,3 +1,4 @@
+import { tr } from '../../i18n'
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { GraphData, OwnerApi, Target } from '../../api/owner'
@@ -120,7 +121,7 @@ export default function GardenWalk({
           const start = data.turns.find((t) => t.branch === branch) ?? data.turns[0]
           load(data)
           if (start) read(start.id)
-          else fail('В этой беседе пока нет вопросов.')
+          else fail(tr('В этой беседе пока нет вопросов.'))
         },
         (reason) => {
           if (seq === request.current) fail(describe(reason))
@@ -181,12 +182,12 @@ export default function GardenWalk({
   const count = zoomed ? turns.length : plants.length
   const ordinal = zoomed ? pos : index
   const branch = graph?.branches.find((b) => b.id === turn?.branch)
-  const label = zoomed ? 'лист' : 'дерево'
+  const label = zoomed ? tr('лист') : tr('дерево')
   return createPortal(
     <dialog
       className="garden-walk"
       ref={dialog}
-      aria-label="Прогулка по саду"
+      aria-label={tr('Прогулка по саду')}
       onCancel={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -268,15 +269,15 @@ export default function GardenWalk({
         <div className="walk-bar">
           <button className="walk-back" onClick={back}>
             <Arrow />
-            {zoomed ? 'К деревьям' : 'В сад'}
+            {zoomed ? tr('К деревьям') : tr('В сад')}
           </button>
           <span className="walk-wordmark">Kepos</span>
           <div className="walk-switches">
             {motion && (
               <button
                 className="walk-full"
-                title={paused ? 'Продолжить движение' : 'Остановить движение и показать текст сразу'}
-                aria-label={paused ? 'Продолжить движение' : 'Остановить движение'}
+                title={paused ? tr('Продолжить движение') : tr('Остановить движение и показать текст сразу')}
+                aria-label={paused ? tr('Продолжить движение') : tr('Остановить движение')}
                 onClick={() => pause(!paused)}
               >
                 <svg
@@ -296,7 +297,7 @@ export default function GardenWalk({
               <button
                 className="walk-full"
                 title="F"
-                aria-label={full ? 'Выйти из полноэкранного режима' : 'На весь экран'}
+                aria-label={full ? tr('Выйти из полноэкранного режима') : tr('На весь экран')}
                 onClick={toggleFull}
               >
                 <svg
@@ -322,7 +323,7 @@ export default function GardenWalk({
               <WalkReader
                 key={turn.id}
                 turn={turn}
-                branch={branch?.title ?? 'Основная линия'}
+                branch={branch?.title ?? tr('Основная линия')}
                 motion={moving}
                 blocked={blocked}
                 open={open}
@@ -330,10 +331,10 @@ export default function GardenWalk({
             ) : error ? (
               <div role="alert">
                 {error}
-                <button onClick={() => approach(currentTree.id)}>Повторить</button>
+                <button onClick={() => approach(currentTree.id)}>{tr('Повторить')}</button>
               </div>
             ) : (
-              <span role="status">Приближаемся…</span>
+              <span role="status">{tr('Приближаемся…')}</span>
             )}
           </div>
         )}
@@ -341,7 +342,7 @@ export default function GardenWalk({
           {count > 1 && (
             <button
               className="walk-arrow"
-              aria-label={zoomed ? 'Предыдущий лист' : 'Предыдущее дерево'}
+              aria-label={zoomed ? tr('Предыдущий лист') : tr('Предыдущее дерево')}
               onClick={() => step(-1)}
             >
               <Arrow />
@@ -351,9 +352,14 @@ export default function GardenWalk({
             <div className="walk-eyebrow">
               {zoomed
                 ? count
-                  ? 'Лист ' + digits(pos + 1) + ' / ' + digits(count)
+                  ? tr('Лист') + ' ' + digits(pos + 1) + ' / ' + digits(count)
                   : ''
-                : (under.estimatedDate ? '≈ ' : '') + dayLabel(under) + '  ·  Вопросов ' + under.questions}
+                : (under.estimatedDate ? '≈ ' : '') +
+                  dayLabel(under) +
+                  '  ' +
+                  tr('·  Вопросов') +
+                  ' ' +
+                  under.questions}
             </div>
             {zoomed ? (
               <div className="walk-name">{currentTree.label}</div>
@@ -366,7 +372,7 @@ export default function GardenWalk({
           {count > 1 && (
             <button
               className="walk-arrow"
-              aria-label={zoomed ? 'Следующий лист' : 'Следующее дерево'}
+              aria-label={zoomed ? tr('Следующий лист') : tr('Следующее дерево')}
               onClick={() => step(1)}
             >
               <Arrow right />
@@ -382,12 +388,12 @@ export default function GardenWalk({
               min={0}
               max={count - 1}
               value={ordinal}
-              aria-label={'Выбрать ' + label}
+              aria-label={tr('Выбрать') + ' ' + label}
               onChange={(e) => step(Number(e.target.value) - ordinal)}
             />
           )}
           <span className="walk-hint">
-            {zoomed ? 'Наведите на лист' : 'Выберите дерево'}
+            {zoomed ? tr('Наведите на лист') : tr('Выберите дерево')}
             {count > 1 ? '   ·   ←  →' : ''}
           </span>
         </div>

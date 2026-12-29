@@ -8,6 +8,7 @@ import re
 from typing import NamedTuple
 
 from . import mathtext, plot
+from .i18n import tr
 from .text import breaks, cells, clip, safe, size
 
 
@@ -157,10 +158,10 @@ def code(text, fence, width, marks):
             for row in chart:
                 yield styled(row, ("curve" if "\u2801" <= c <= "\u28ff" else "rule" for c in row))
             return
-        lang = "plot · только текст"
+        lang = tr("plot · только текст")
     pad = "│ " if width >= 4 else ""
     if pad:
-        yield label(clip("╭─ " + (safe(lang) or "код"), width))
+        yield label(clip("╭─ " + (safe(lang) or tr("код")), width))
     offset = fence.start
     for line in content.split("\n"):
         for row in flow([Part(line.removesuffix("\r"), offset)], width - len(pad), marks):

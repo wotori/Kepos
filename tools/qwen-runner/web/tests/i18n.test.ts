@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { detectLanguage, language, setLanguage, tr, uiText } from '../src/i18n'
+import { stageLabel } from '../src/i18n/stage'
+import { Answer } from '../src/state/answer'
+import { directions } from '../src/owner/directions'
+import { replyLengths } from '../../kepos/prompt.mjs'
+import { subjects, purposes } from '../../kepos/directions.mjs'
+import { markerLabels } from '../../kepos/markers.mjs'
+import { profiles } from '../src/state/energy'
+import chinese from '../src/i18n/zh-CN.json' with { type: 'json' }
+
+test('a saved interface language takes precedence over the device, with Russian as fallback', () => {
+  assert.equal(detectLanguage('ru', 'zh-Hans'), 'ru')
+  assert.equal(detectLanguage('zh-CN', 'en'), 'zh-CN')
+  assert.equal(detectLanguage(null, 'zh-Hans-CN'), 'zh-CN')
+  assert.equal(detectLanguage('invalid', 'fr'), 'ru')
+})
+
+test('localized built-in categories keep their original filter keys and server labels', (t) => {
+  const prior = language()
+  t.after(() => setLanguage(prior))
+  setLanguage('ru')
+  const original = directions([])
+  setLanguage('zh-CN')
+  for (const [source, translated] of Object.entries(chinese)) {
+    assert.ok(source.trim() && translated.trim(), source)
+    assert.doesNotMatch(translated, /[а-яё]/i, source)
+  }
+  for (const name of [
+    ...purposes,
+    ...subjects.map(({ name }) => name),
+    ...Object.values(markerLabels),
+    ...Object.values(replyLengths).flatMap(({ label, hint }) => [label, hint]),
+    ...Object.values(profiles).map(({ name }) => name),
+  ]) {
+    if (/[а-яё]/i.test(name)) assert.notEqual(uiText(name), name)
+  }
+  assert.equal(tr('Настройки'), '设置')
+  assert.equal(uiText('Незнакомый сервер'), 'Незнакомый сервер')
+  assert.equal(uiText('__proto__'), '__proto__')
+  assert.deepEqual(
+    directions([]).map((a) => a.items.map((i) => i.key)),
+    original.map((a) => a.items.map((i) => i.key)),
+  )
+})
+
+test('only agent stages are localized, leaving filenames and model output untouched', (t) => {
+  const prior = language()
+  t.after(() => setLanguage(prior))
+  const answer = new Answer()
+  const status = 'Rust · Готовлю файл · Настройки.py'
+  answer.stage(status)
+  setLanguage('zh-CN')
+  assert.equal(answer.snapshot(), 'Rust · 正在准备文件 · Настройки.py')
+  assert.equal(
+    stageLabel('Rust · Исправляю · 1 из 2 · строки 1–3 из 8 · правок 1'),
+    'Rust · 正在修复 · 1/2 · 行号 1–3/8 · 修改次数 1',
+  )
+  assert.equal(stageLabel('Готовлю · 2 из 4 · имя.js'), '正在准备 · 2/4 · имя.js')
+  setLanguage('ru')
+  assert.equal(answer.snapshot(), status)
+  setLanguage('zh-CN')
+  const original = globalThis.requestAnimationFrame
+  t.after(() => {
+    if (original) globalThis.requestAnimationFrame = original
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame')
+  })
+  globalThis.requestAnimationFrame = () => 1
+  answer.append(status)
+  assert.equal(answer.snapshot(), status)
+})

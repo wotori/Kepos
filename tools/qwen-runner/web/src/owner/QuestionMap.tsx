@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../i18n'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { FeedSection } from './feedSections'
 import type { Turn, Note } from '../api/owner'
@@ -17,6 +18,7 @@ export const QuestionMap = memo(function QuestionMap({
   active: number
   jump: (index: number) => void
 }) {
+  useLanguage()
   const [preview, show] = useState<{ text: string; rect: DOMRect; highlight?: string }>()
   const cursor = useRef<{ notes: Note[]; next: number }>(undefined)
   const nav = useRef<HTMLElement>(null)
@@ -37,7 +39,7 @@ export const QuestionMap = memo(function QuestionMap({
   }, [preview])
   return (
     <>
-      <nav ref={nav} id="map" aria-label="Карта вопросов">
+      <nav ref={nav} id="map" aria-label={tr('Карта вопросов')}>
         {turns.map(({ question, id, branch }, i) => {
           const section = sections?.get(branch)
           const boundary = section?.fork && section.start === i
@@ -49,9 +51,10 @@ export const QuestionMap = memo(function QuestionMap({
           const reveal = (event: React.SyntheticEvent) => {
             const index = next()
             const item = stars?.[index]
-            const position = stars && stars.length > 1 ? ' ' + (index + 1) + ' из ' + stars.length : ''
+            const position =
+              stars && stars.length > 1 ? ' ' + (index + 1) + ' ' + tr('из') + ' ' + stars.length : ''
             const highlight = item
-              ? '★ Инсайт' +
+              ? tr('★ Инсайт') +
                 position +
                 ' · ' +
                 item.quote.slice(0, 150) +
@@ -66,12 +69,13 @@ export const QuestionMap = memo(function QuestionMap({
               data-fork={boundary || undefined}
               data-insight={stars?.length}
               aria-label={
-                'Вопрос ' +
+                tr('Вопрос') +
+                ' ' +
                 (i + 1) +
                 ' · ' +
                 question.slice(0, 160) +
                 (section ? ' · ' + section.title : '') +
-                (stars ? ' · Перейти к инсайту · ' + stars.length : '')
+                (stars ? ' ' + tr('· Перейти к инсайту ·') + ' ' + stars.length : '')
               }
               className={active === i ? 'active' : ''}
               onFocus={reveal}

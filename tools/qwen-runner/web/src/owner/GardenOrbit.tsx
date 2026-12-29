@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { useId } from 'react'
 import type { Point3 } from '../../../tree/visualizers'
 
@@ -47,5 +48,5 @@ export function orbitPainter(
 }
 
 export function insightLabel(count?: number) {
-  return count ? ' · Инсайтов ' + count : ''
+  return count ? ' ' + tr('· Инсайтов') + ' ' + count : ''
 }

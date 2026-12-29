@@ -8,6 +8,7 @@ import curses
 import re
 from typing import NamedTuple
 
+from .i18n import tr
 from .text import safe, size
 
 # Keep terms such as RS-485 and TCP/IP together, without trailing punctuation.
@@ -128,9 +129,9 @@ class Selection:
         raw = self._source[start:end]
         quote = raw.strip()
         if not quote:
-            raise ValueError("Выберите слово или фрагмент текста.")
+            raise ValueError(tr("Выберите слово или фрагмент текста."))
         if len(quote.encode("utf-16-le", "surrogatepass")) > 4000:
-            raise ValueError("Сократите выделение до 2 000 символов.")
+            raise ValueError(tr("Сократите выделение до 2 000 символов."))
         # The host trims the quote. Its start must still identify this occurrence.
         start += len(raw) - len(raw.lstrip())
         offset = len(self._source[:start].encode("utf-16-le", "surrogatepass")) // 2

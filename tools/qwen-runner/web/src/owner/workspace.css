@@ -84,7 +84,7 @@
   white-space: nowrap;
 }
 .write-code::after {
-  content: 'В файл';
+  content: attr(data-caption);
 }
 .code-tools .write-code:hover {
   color: var(--accent);

@@ -1,3 +1,4 @@
+import { tr, uiText } from '../i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { replyLengths } from '../../../kepos/prompt.mjs'
 import { profiles } from '../state/energy'
@@ -20,12 +21,17 @@ export function ComposerOptions({
   const group = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const length = reply.replyLength
-  const label = replyLengths[typeof length === 'string' ? length : length.mode].label
+  const label = uiText(replyLengths[typeof length === 'string' ? length : length.mode].label)
   const limit =
     typeof length === 'string' ? '' : ' · ' + Math.min(length.tokens, reply.tokenCeiling ?? Infinity)
-  const mode = power && power.mode !== 'standard' ? profiles[power.mode].name : ''
+  const mode = power && power.mode !== 'standard' ? uiText(profiles[power.mode].name) : ''
   const { thinking } = model
-  const summary = [model.name, label + limit, thinking && (thinking.enabled ? 'Обдумать' : 'Сразу'), mode]
+  const summary = [
+    model.name,
+    label + limit,
+    thinking && (thinking.enabled ? tr('Обдумать') : tr('Сразу')),
+    mode,
+  ]
     .filter(Boolean)
     .join(' · ')
   useEffect(() => {
@@ -58,7 +64,7 @@ export function ComposerOptions({
         aria-expanded={open}
         aria-controls="generationOptions"
         title={summary}
-        aria-label={'Модель и ответ · ' + summary}
+        aria-label={tr('Модель и ответ ·') + ' ' + summary}
         onClick={() => show(!open)}
       >
         <span className="model-title">{model.name}</span>
@@ -66,7 +72,7 @@ export function ComposerOptions({
           {label}
           {limit}
         </span>
-        {thinking?.enabled && <span className="thinking-on">Обдумать</span>}
+        {thinking?.enabled && <span className="thinking-on">{tr('Обдумать')}</span>}
         {mode && <span className="mode-title">{mode}</span>}
         <svg
           width="14"
@@ -81,16 +87,16 @@ export function ComposerOptions({
           <path d="m4 10 4-4 4 4" />
         </svg>
       </button>
-      <div hidden={!open} id="generationOptions" role="group" aria-label="Модель и ответ">
+      <div hidden={!open} id="generationOptions" role="group" aria-label={tr('Модель и ответ')}>
         <div className="model-row">{model.picker}</div>
         <ReplyControl {...reply} />
         {thinking && (
-          <div className="reasoning-option" role="group" aria-label="Размышления модели">
+          <div className="reasoning-option" role="group" aria-label={tr('Размышления модели')}>
             <div className="reasoning-row">
-              <span>Как ответить</span>
+              <span>{tr('Как ответить')}</span>
               <div>
                 <button type="button" aria-pressed={!thinking.enabled} onClick={() => thinking.change(false)}>
-                  Сразу
+                  {tr('Сразу')}
                 </button>
                 <button
                   type="button"
@@ -99,21 +105,21 @@ export function ComposerOptions({
                   aria-describedby="reasoning-hint"
                   onClick={() => thinking.change(true)}
                 >
-                  Обдумать
+                  {tr('Обдумать')}
                 </button>
               </div>
             </div>
             <small id="reasoning-hint">
               {thinking.reason ||
                 (thinking.enabled
-                  ? 'Общий лимит на размышления и ответ.'
-                  : 'По умолчанию без размышлений.')}
+                  ? tr('Общий лимит на размышления и ответ.')
+                  : tr('По умолчанию без размышлений.'))}
             </small>
           </div>
         )}
         {power && (
           <div className="power-row">
-            <span>Энергия</span>
+            <span>{tr('Энергия')}</span>
             <PowerSelector {...power} />
           </div>
         )}
