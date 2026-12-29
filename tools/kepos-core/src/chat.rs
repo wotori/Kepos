@@ -163,7 +163,7 @@ pub struct Preferences {
     pub thinking: Thinking,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Plan {
     pub system: String,
     /// None delegates the limit to the provider.

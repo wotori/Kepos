@@ -677,6 +677,7 @@ export async function harness({
   check = smoke,
   agent = defaultAgent,
   rust = false,
+  conversational = false,
   preview = false,
   deadline,
   budget = taskBudget({ model: data.model, generate, power, signal: ownerSignal, emit, deadline }),
@@ -695,6 +696,8 @@ export async function harness({
         ? await resolveIntent(request, data, previous, retry, agent, files, work.signal)
         : { intent: supplied ?? candidate(data, previous, retry) }
       work.check()
+      if (conversational && !scope.intent && (!scope.reason || scope.reason === 'action'))
+        return { conversation: true }
       const intent = authorizeAction(scope, data, files, rust)
       ctx.intent = intent
       ctx.actionText = intent.expected ? question.trim().split('\n')[0].trim() : question
@@ -712,6 +715,7 @@ export async function harness({
       if (decide) ctx.dispatch = await decide(intent, agent, selected)
       work.check()
       if (selected === 'chat') {
+        if (conversational) return { conversation: true }
         throw new NeedsInput(
           'Модель не подтвердила действие. Уточните поручение или выберите «Чат» для обсуждения.',
         )
@@ -729,6 +733,7 @@ export async function harness({
       if (intent.expected) ctx.question += '\nОжидаемый вывод: ' + intent.expected
       return tools[selected].prepare(ctx)
     })
+    if (prepared.conversation) return { conversation: true, energy: budget.energy() }
     publish = prepared.publish
     publication = prepared.publication
   } catch (error) {

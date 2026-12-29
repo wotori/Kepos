@@ -9,6 +9,7 @@ fn main() -> std::io::Result<()> {
     struct Request {
         question: String,
         prior: Option<Binding>,
+        context: Option<project::Context>,
     }
     let mut bytes = Vec::new();
     io::stdin().take(65537).read_to_end(&mut bytes)?;
@@ -19,7 +20,10 @@ fn main() -> std::io::Result<()> {
     let home = std::env::home_dir().ok_or(io::ErrorKind::NotFound)?;
     serde_json::to_writer(
         io::stdout(),
-        &project::inspect(&home, &input.question, input.prior.as_ref()),
+        &match input.context {
+            Some(context) => project::route(&home, &input.question, input.prior.as_ref(), context),
+            None => project::inspect(&home, &input.question, input.prior.as_ref()),
+        },
     )?;
     Ok(())
 }

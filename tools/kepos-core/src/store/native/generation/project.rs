@@ -2,7 +2,10 @@
 //! local web owner. It shares the chat model slot, path checks and SQLite commit.
 //! There is no tool loop over the resulting text and no automatic replay.
 use super::{Error, Failure, Host, Runner, Send};
-use crate::project::{self, Binding, Review};
+use crate::{
+    chat::{Message, Role, Thinking},
+    project::{self, Binding, Context, Review},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -10,7 +13,41 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const HELP: &str = "В автономном режиме доступен обзор проекта. Напишите «Изучи проект ~/git/my-app». Для создания и правки файлов откройте make kepos.";
+const HELP: &str =
+    "Для создания, правки и запуска файлов используйте полную локальную версию (make kepos).";
+
+fn choose(
+    input: &super::Input,
+    system: &str,
+    prompt: String,
+    schema: Value,
+    run: Runner,
+) -> Result<super::Output, Failure> {
+    let mut plan = input.plan.clone();
+    plan.system = system.into();
+    plan.limit = Some(plan.limit.unwrap_or(64).min(64));
+    plan.thinking = Thinking::Off;
+    let route = super::Input {
+        model: input.model.clone(),
+        plan,
+        schema: Some(schema),
+        start: 0,
+        context: super::Prepared {
+            memory: None,
+            messages: vec![Message {
+                role: Role::User,
+                content: prompt,
+                images: None,
+            }],
+        },
+    };
+    let mut vote = super::Output::default();
+    run(route, &mut vote, &mut |_| true)?;
+    if !vote.complete {
+        return Err(Failure::Disconnected);
+    }
+    Ok(vote)
+}
 
 #[derive(Default)]
 struct State {
@@ -87,6 +124,7 @@ impl Host {
         };
         let mut binding = None;
         let mut started = false;
+        let mut reset = false;
         let plan = input.plan()?;
         let _slot = self.acquire_slot()?;
         let result = self.generate(input, plan, None, &mut write, |mut input, output, write| {
@@ -107,8 +145,63 @@ impl Host {
                     .map(|(_, root)| root.clone())
             };
             let home = std::env::home_dir().ok_or(Error::Unavailable)?;
-            let review = project::inspect(&home, &question, prior.as_ref());
+            let mut recent = input
+                .context
+                .messages
+                .iter()
+                .rev()
+                .skip(1)
+                .filter(|m| m.role == Role::User)
+                .take(3)
+                .map(|m| m.content.chars().take(240).collect::<String>())
+                .collect::<Vec<_>>();
+            recent.reverse();
+            let route = |vote| {
+                project::route(
+                    &home,
+                    &question,
+                    prior.as_ref(),
+                    Context {
+                        recent: recent.clone(),
+                        vote,
+                        attached: false,
+                    },
+                )
+            };
+            let mut review = route(None);
+            let mut route_tokens = None;
+            if let Review::Choose {
+                system,
+                prompt,
+                schema,
+            } = review
+            {
+                if !write(json!({"stage":"Определяю действие…"})) {
+                    return Err(Failure::Disconnected);
+                }
+                started = true;
+                let raw = choose(&input, system, prompt, schema, run)?;
+                route_tokens = raw.tokens;
+                review = route(Some(raw.text));
+            }
             let text = match review {
+                Review::Answer => {
+                    if started && !write(json!({"stage":"Отвечаю…"})) {
+                        return Err(Failure::Disconnected);
+                    }
+                    started = true;
+                    run(input, output, write)?;
+                    if !output.complete {
+                        return Err(Failure::Disconnected);
+                    }
+                    if let (Some(a), Some(b)) = (output.tokens, route_tokens) {
+                        output.tokens = Some(a.saturating_add(b))
+                    }
+                    output.execution =
+                        Some(json!({"mode":"agent","operation":"answer","outcome":"completed"}));
+                    return Ok(());
+                }
+                Review::ReadFile | Review::Choose { .. } => return Err(Error::Invalid.into()),
                 Review::Ready {
                     binding: grant,
                     system,
@@ -131,18 +224,28 @@ impl Host {
                         }];
                         input.start = 0;
                         run(input, output, write)?;
+                        if let (Some(a), Some(b)) = (output.tokens, route_tokens) {
+                            output.tokens = Some(a.saturating_add(b))
+                        }
                         if !output.complete {
                             return Err(Failure::Disconnected);
                         }
-                        format!("\n\n{text}")
+                        if text.is_empty() {
+                            String::new()
+                        } else {
+                            format!("\n\n{text}")
+                        }
                     } else {
                         text
                     }
                 }
-                Review::Clarify { text } => text.to_owned(),
+                Review::Clarify { text } => {
+                    reset = true;
+                    text.to_owned()
+                }
                 Review::Other => HELP.to_owned(),
             };
-            if output.units + text.encode_utf16().count() <= 64000 {
+            if !text.is_empty() && output.units + text.encode_utf16().count() <= 64000 {
                 output.push(text, write)?;
             }
             output.complete = true;
@@ -160,9 +263,7 @@ impl Host {
             Ok(saved) => saved,
             Err(error) if !started || error == Failure::Disconnected => return Err(error),
             Err(_) => {
-                write(
-                    json!({"error":"Не удалось получить обзор проекта. Проверьте модель и историю перед повтором."}),
-                );
+                write(json!({"error":"Ответ прерван. Проверьте модель и историю перед повтором."}));
                 return Ok(json!({}));
             }
         };
@@ -182,7 +283,7 @@ impl Host {
                         grant,
                     ),
                 );
-            } else {
+            } else if reset {
                 state.roots.remove(&key);
             }
         }

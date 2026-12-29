@@ -201,15 +201,15 @@ test('same request in chat, legacy text, manual review and agent has distinct ef
   assert.equal(calls.length, 6)
 })
 
-test('an ambiguous task or model veto pauses the agent without a chat fallback', async (t) => {
+test('foreground agent answers questions and respects a tool veto without writing', async (t) => {
   const { fake, calls, send, path } = await owner(t)
   fake.veto = true
   for (const question of ['Как написать программу?', create]) {
     const { result } = await send(job({ question }))
-    assert.deepEqual(result.execution, { mode: 'agent', outcome: 'needs_input' })
+    assert.deepEqual(result.execution, { mode: 'agent', operation: 'answer', outcome: 'completed' })
     assert.equal(result.activeFile, undefined)
   }
-  assert.deepEqual(calls, ['router'])
+  assert.deepEqual(calls, ['chat', 'router', 'chat'])
   assert.equal(existsSync(path), false)
 })
 

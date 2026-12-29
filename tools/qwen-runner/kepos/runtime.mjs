@@ -5,6 +5,7 @@ import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {harness} from './harness.mjs'
 import {projectReviews} from './project-review.mjs'
+import {aggregate} from './task-budget.mjs'
 import {reserveNative} from './core-context.mjs'
 import {nativeProvider} from './core-provider.mjs'
 import {nativeReflection} from './core-reflection.mjs'
@@ -217,13 +218,14 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       return {status:400,error:'Обновите вкладку Kepos и выберите «Агент», чтобы поручить действие.'}
   }
 
-  async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline}){
+  async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline,conversational}){
     const {target,...agent}=selection
     const action={...data,activeFile:target}
     const last=fileTurns.get(previous?.id)
     const retry=last&&last.id===data.id&&last.branch===data.branch?last.retry:undefined
-    const task=await harness({data:action,files,previous,retry,messages,generate,signal,emit,power,agent,preview,deadline,rust})
+    const task=await harness({data:action,files,previous,retry,messages,generate,signal,emit,power,agent,preview,deadline,rust,conversational})
     signal.throwIfAborted()
+    if(task.conversation)return task
     const journal=task.publication&&chats.tasks
     journal?.prepare(data.requestId,destination,[task.publication])
     let result,saved,publishing
@@ -289,40 +291,49 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const quietThinking=prepared.reply?.quietThinking??(quietRequested&&(power.limit??Infinity)>=minThinkingTokens)
     if(quietRequested&&!quietThinking)return {status:400}
     const emit=openStream()
-    if(inspect&&projects&&selection?.mode==='agent'&&!selection.target){
-      const project=await projects.prepare(data,signal)
-      signal.throwIfAborted()
-      if(project){
-        const execution={mode:'agent',operation:'inspect',outcome:project.type==='ready'?'completed':'needs_input'}
-        let text=project.text,energy
-        if(project.prompt){
-          emit({stage:'Изучаю структуру и код проекта…'})
+    const conversational=inspect&&!!projectHome&&selection?.mode==='agent'
+    let routeEnergy,answerOnly=false
+    const total=energy=>routeEnergy?aggregate([routeEnergy,energy].filter(Boolean),2):energy
+    if(conversational&&projects){
+      const read=await projects.route({data,signal,messages,generate,power,emit,readSelected:files.readSelected})
+      routeEnergy=read?.routeEnergy
+      answerOnly=!!read&&!read.execution
+      if(read?.execution){
+        let text=read.text,energy=routeEnergy
+        if(read.messages){
+          emit({stage:read.stage})
           const result=await generateText({generate,model,signal,emit,power,preview:false,quietThinking:preview,
-            reportContext:true,messages:[
-              {role:'system',content:project.system},
-              {role:'user',content:project.prompt},
-            ]})
-          energy=result.energy
-          const footer='\n\n'+project.text
+            reportContext:true,messages:read.messages})
+          energy=total(result.energy)
           text=result.text
-          if(text.length+footer.length<=64000){text+=footer;emit({text:footer})}
+          if(read.text&&text.length+read.text.length+2<=64000){
+            const footer='\n\n'+read.text
+            text+=footer
+            emit({text:footer})
+          }
         }else emit({text})
         signal.throwIfAborted()
-        const saved=finish(text,energy,execution,data.requestId)
-        project.bind?.(saved)
+        read.assertCurrent?.()
+        const saved=finish(text,energy,read.execution,data.requestId)
+        read.bind?.(saved)
         recentTurn=saved.turn
-        emit({...saved,execution})
+        emit({...saved,execution:read.execution})
         return {streamed:true}
       }
     }
-    if(selection?.mode==='agent')
-      return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
-    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reserve,reportContext:!temporary&&!!files})
+    if(selection?.mode==='agent'&&!answerOnly){
+      const task=await agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline,conversational})
+      if(!task.conversation)return task
+      routeEnergy=task.energy
+    }
+    if(conversational)emit({stage:'Отвечаю…'})
+    const result=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reserve,reportContext:!temporary&&!!files})
+    const text=result.text,energy=total(result.energy)
     if(temporary){
       emit({id:'temporary',energy})
       return {streamed:true}
     }
-    const execution=selection?{mode:'chat',outcome:'completed'}:undefined
+    const execution=conversational?{mode:'agent',operation:'answer',outcome:'completed'}:selection?{mode:'chat',outcome:'completed'}:undefined
     const saved=finish(text,energy,execution,data.requestId)
     if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
     recentTurn=saved.turn

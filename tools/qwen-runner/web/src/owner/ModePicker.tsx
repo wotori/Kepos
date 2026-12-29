@@ -10,8 +10,7 @@ type Props = {
   file?: string
   computer?: string
   conditionalRepair?: boolean
-  projectReview?: boolean
-  reviewOnly?: boolean
+  showFileHints?: boolean
   outputCheck?: boolean
   detach?: () => void
 }
@@ -26,29 +25,26 @@ export function ModePicker({
   computer,
   detach,
   conditionalRepair,
-  projectReview,
-  reviewOnly,
+  showFileHints,
   outputCheck,
 }: Props) {
   // Preview only. A path is never submitted as authority based on this hint.
-  const intent = mode === 'agent' ? actionIntent(draft) : undefined
+  const intent = mode === 'agent' && showFileHints ? actionIntent(draft) : undefined
   const target = intent?.explicit ? intent.name : intent?.operation === 'create' ? undefined : file
   const destination =
     computer && target?.includes('/') ? tr('Укажите имя без пути') : target || tr('Папка ветки')
   const scope =
-    reviewOnly || (projectReview && !intent && /проект|репозитор|репу|папку|project|repo/iu.test(draft))
-      ? tr('Обзор проекта · только чтение')
-      : intent && 'expected' in intent && intent.expected
-        ? outputCheck
-          ? tr('Сверка вывода ·') + ' ' + destination
-          : tr('Сверка вывода недоступна')
-        : computer
-          ? computer + ' · ' + destination
-          : intent?.condition === 'on_failure'
-            ? conditionalRepair
-              ? tr('При сбое ·') + ' ' + (target || tr('Выберите файл'))
-              : tr('Условная правка недоступна')
-            : destination
+    intent && 'expected' in intent && intent.expected
+      ? outputCheck
+        ? tr('Сверка вывода ·') + ' ' + destination
+        : tr('Сверка вывода недоступна')
+      : computer
+        ? computer + ' · ' + destination
+        : intent?.condition === 'on_failure'
+          ? conditionalRepair
+            ? tr('При сбое ·') + ' ' + (target || tr('Выберите файл'))
+            : tr('Условная правка недоступна')
+          : destination
   return (
     <div className="turn-picker" data-mode={mode}>
       <div className="turn-modes" role="group" aria-label={tr(label)}>
@@ -63,7 +59,7 @@ export function ModePicker({
         <button
           type="button"
           aria-pressed={mode === 'agent'}
-          title={reviewOnly ? tr('Изучи проект ~/git/my-app') : tr('Создать, изменить или проверить файл')}
+          title={tr('Ответить или использовать доступные инструменты')}
           onClick={() => change('agent')}
         >
           {tr('Агент')}
@@ -77,7 +73,7 @@ export function ModePicker({
         <option value="chat">{tr('Чат')}</option>
         <option value="agent">{tr('Агент')}</option>
       </select>
-      {mode === 'agent' && (
+      {mode === 'agent' && (intent || file || computer) && (
         <span className="turn-scope" title={scope}>
           <span dir="auto">{scope}</span>
           {file && detach && (!target || target === file) && (

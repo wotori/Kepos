@@ -32,7 +32,7 @@ function consumption(response, latest, bytes, messages) {
 
 // A partial reading cannot describe the cost of the whole task. Keep the
 // inference time and sample count, omit any unavailable measurement.
-function aggregate(points, calls) {
+export function aggregate(points, calls) {
   if (!points.length || points.length !== calls) return
   const total = (key) => points.reduce((sum, p) => sum + p[key], 0)
   const energy = { mode: points[0].mode, seconds: total('seconds'), samples: total('samples') }

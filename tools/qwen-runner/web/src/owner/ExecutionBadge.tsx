@@ -5,7 +5,8 @@ import './execution.css'
 // Only completed actions have a symbol on the map. A mode preference alone
 // says nothing about whether a tool ran successfully.
 export function completedAction(execution?: Execution) {
-  if (execution?.mode === 'agent' && execution.outcome === 'completed') return execution.operation
+  if (execution?.mode === 'agent' && execution.outcome === 'completed' && execution.operation !== 'answer')
+    return execution.operation
 }
 
 export const boltPath = 'M1.3 -7.5 -5 .9 -.4 .9 -1.3 7.5 5 -.9 .4 -.9Z'
@@ -33,6 +34,7 @@ const operations = {
   run: 'Проверка запуска',
   list: 'Список файлов',
   inspect: 'Обзор проекта',
+  read_file: 'Файл прочитан',
 }
 const checks = {
   passed: 'Запуск проверен',
@@ -45,6 +47,7 @@ function outcome(execution?: Execution) {
   if (!execution || execution.mode === 'chat') return
   if (execution.outcome === 'needs_input') return tr('Нужно уточнение')
   const { operation, check } = execution
+  if (operation === 'answer') return
   if (execution.outcome === 'failed')
     return check === 'failed' || check === 'unavailable' ? uiText(checks[check]) : tr('Не выполнено')
   if (operation === 'run' && check) return uiText(checks[check])

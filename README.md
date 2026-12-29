@@ -401,6 +401,8 @@ The microphone appears in `make kepos` when `whisper-cli` is on PATH and `~/.cac
 
 Run `make kepos` and use the new tab. Pick **Чат** (Chat) or **Агент** (Agent) beside the model for the next message. Chat answers in text even if you ask it to create a file. **Перенести в Агент** copies a supported request into the composer for review. Send it when ready. Each branch remembers your choice in this tab. A new chat, fork or page reload starts in Chat.
 
+The local Agent also handles ordinary conversation. In a Rust-backed web session, ask “How does networking work here?” with `~/git/my-app` on a separate line. Follow up with “Where is the retry interval set?” or switch topics. The model can choose to inspect that project, explain an attached agent file on the full host, or just answer. A tool badge appears only for an actual operation. Use Chat to keep tools off.
+
 Queued questions keep the mode and settings selected when you added them. An edit can depend on the file created by a previous task. If the task fails or needs clarification, the remaining questions in that branch pause. If a connection drops during an action, check the file and history before proceeding. Keep this tab open. Completed actions have a lightning bolt on the map and 3D tree. See the [architecture and protocol](docs/evolution/kepos-modes.md).
 
 In **Agent**, ask “Write a Python countdown program” or “Create a timer in ~/Desktop/timer.py”. Kepos can act immediately. The model selects an action and generates the file privately. The chat shows progress and a short result. For a text example, switch to **Chat** and ask “Show me the code for a timer”. For a manual review use **＋** or **В файл** on an earlier code block.

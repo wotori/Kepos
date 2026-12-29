@@ -124,7 +124,7 @@ export function Composer({
               agentMode
                 ? busy
                   ? tr('Следующая задача · Ctrl+Enter')
-                  : tr('Что создать, изменить или проверить?')
+                  : tr('Задайте вопрос или поручите задачу…')
                 : busy && addToQueue
                   ? tr('Следующий вопрос · Ctrl+Enter')
                   : label

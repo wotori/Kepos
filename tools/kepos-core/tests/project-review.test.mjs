@@ -15,9 +15,25 @@ test('local inspection grants only the current branch, streams a sampled review 
   writeFileSync(join(root, 'Cargo.toml'), '[package]\nname="change_me"')
   writeFileSync(join(root, 'src', 'main.rs'), 'fn unique_demo() {}')
   const requests = []
-  const generate = async (_model, messages, _signal, emit) => {
+  let choice = 'answer'
+  const votes = []
+  const generate = async (_model, messages, _signal, emit, _limit, _meter, schema) => {
+    if (schema?.properties?.focus) {
+      votes.push(JSON.parse(messages.at(-1).content))
+      emit(JSON.stringify({ tool: choice, focus: choice === 'inspect' ? 'network' : '' }))
+      return { finishReason: 'stop', energy: { tokens: 8, mode: 'standard', seconds: 0.5, samples: 0 } }
+    }
+    if (schema?.properties?.tool) {
+      emit(JSON.stringify({ tool: 'create' }))
+      return { finishReason: 'stop' }
+    }
+    if (schema?.properties?.source) {
+      emit(JSON.stringify({ source: 'local_demo_content' }))
+      return { finishReason: 'stop' }
+    }
     requests.push(messages)
     emit('Краткий обзор.')
+    return { finishReason: 'stop', energy: { tokens: 10, mode: 'standard', seconds: 1, samples: 0 } }
   }
   const memory = { snapshot: async () => ({ rows: [{ id: 'llama' }] }) }
   const app = conversationServer(
@@ -106,4 +122,39 @@ test('local inspection grants only the current branch, streams a sampled review 
   await ask('Изучи проект ' + root, '', 'root', { mode: 'chat' })
   assert.equal(requests.length, 2)
   assert.ok(!JSON.stringify(requests[1]).includes('unique_demo'))
+  const theory = await ask('Почему небо голубое?', first.id)
+  assert.equal(theory.execution.operation, 'answer')
+  assert.equal(theory.energy.tokens, 18)
+  assert.equal(votes.length, 1)
+  assert.ok(votes[0].recent.includes('просто изучи проект'))
+  assert.ok(!JSON.stringify(requests.at(-1)).includes('unique_demo'))
+  assert.ok(requests.at(-1).some((m) => m.content === 'просто изучи проект'))
+  choice = 'inspect'
+  const follow = await ask('А как там устроена сеть?', first.id)
+  assert.equal(follow.execution.operation, 'inspect')
+  assert.equal(follow.answer, 'Краткий обзор.')
+  assert.match(requests.at(-1).at(-1).content, /unique_demo/)
+  assert.match(requests.at(-1).at(-1).content, /А как там устроена сеть/)
+  assert.ok(!JSON.stringify(votes).includes('unique_demo'))
+  const fresh = await ask('Помоги разобраться с архитектурой\n~/git/demo')
+  assert.equal(fresh.execution.operation, 'inspect')
+  const cross = await ask('А как там устроена сеть?', first.id, fork.branch)
+  assert.equal(cross.execution.operation, 'answer')
+  assert.equal(votes.length, 3)
+  assert.ok(!JSON.stringify(requests.at(-1)).includes('unique_demo'))
+  const made = await ask('Создай example.txt без запуска')
+  assert.equal(made.execution.operation, 'create')
+  const { name, version } = made.activeFile
+  choice = 'read_file'
+  const file = await ask('Объясни что делает этот файл', made.id, 'root', {
+    ...selection,
+    target: { name, version },
+  })
+  assert.equal(file.execution.operation, 'read_file')
+  assert.match(requests.at(-1).at(-1).content, /local_demo_content/)
+  assert.ok(!JSON.stringify(votes).includes('local_demo_content'))
+  choice = 'create'
+  const invalid = await ask('А как он устроен?', first.id)
+  assert.equal(invalid.execution.operation, 'answer')
+  assert.ok(!JSON.stringify(requests.at(-1)).includes('unique_demo'))
 })

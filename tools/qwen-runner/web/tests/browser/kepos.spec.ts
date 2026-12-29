@@ -292,7 +292,7 @@ test('a project overview follows a local read-only grant in the same agent branc
   await enter(page, app.url)
   await chooseMode(page)
   await page.fill('#input', 'а теперь видишь проект?\n~/example')
-  await expect(page.locator('.turn-scope')).toContainText('только чтение')
+  await expect(page.locator('.turn-scope')).toHaveCount(0)
   await page.press('#input', 'Enter')
   await expect(page.locator('.answer .execution-result')).toContainText('Обзор проекта')
   await expect(page.locator('.answer .content')).toContainText('src/main.rs')
@@ -4531,13 +4531,27 @@ TypeError: clear_lines() takes 0 positional arguments but 1 was given
   expect(app.read(id).turns).toHaveLength(2)
 })
 
-test('agent asks for clarification and can transfer a discussion without submitting or writing', async ({
+test('agent answers a question directly without a tool or mode change', async ({ page, app }) => {
+  await enter(page, app.url)
+  await chooseMode(page)
+  await ask(page, 'Почему небо голубое?')
+  await saved(page)
+  await expect(page.locator('.turn-picker')).toHaveAttribute('data-mode', 'agent')
+  await expect(page.locator('.answer .execution-badge[data-outcome=completed]')).toBeVisible()
+  await expect(page.locator('.answer .action-glyph, .execution-actions, .turn-scope')).toHaveCount(0)
+  await expect(page.locator('.answer .content')).not.toBeEmpty()
+  expect(app.calls).toHaveLength(1)
+  await page.reload()
+  await expect(page.locator('.answer .execution-badge[data-outcome=completed]')).toBeVisible()
+})
+
+test('agent asks for a missing program and can transfer the question without submitting or writing', async ({
   page,
   app,
 }) => {
   await enter(page, app.url)
   await chooseMode(page)
-  const prompt = 'Почему небо голубое?'
+  const prompt = 'Запусти'
   await ask(page, prompt)
   await saved(page)
   await expect(page.locator('.execution-badge[data-outcome=needs_input]')).toBeVisible()

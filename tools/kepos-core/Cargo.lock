@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "kepos-core"
-version = "0.55.0"
+version = "0.56.0"
 dependencies = [
  "http-body-util",
  "hyper",

@@ -422,7 +422,11 @@ export function workspace(dir, chats, home = homedir(), choose = chooseProgram) 
       },
       // Synchronous commit after the conversation checks for a stale/deleted turn.
       commit(target, value, interactive = false) {
-        if (intent.operation === 'run' || (id && target.id !== id) || target.branch !== branch)
+        if (
+          !['create', 'edit'].includes(intent.operation) ||
+          (id && target.id !== id) ||
+          target.branch !== branch
+        )
           throw new FileError(stale)
         if (!fresh && managed.get(id + '/' + branch + '/' + name) !== ref) throw new FileError(stale)
         const saved = store(
@@ -548,6 +552,13 @@ export function workspace(dir, chats, home = homedir(), choose = chooseProgram) 
   }
   return {
     action,
+    readSelected(data, activeFile) {
+      const { name, source, assertCurrent } = action(
+        { ...data, activeFile },
+        { operation: 'read', name: activeFile.name },
+      )
+      return { name, source, assertCurrent }
+    },
     sameHomeFile: (a, b) => homeName(a) && homeName(b) && homeAlias(a) === homeAlias(b),
     fileSet,
     recoveryVersion,

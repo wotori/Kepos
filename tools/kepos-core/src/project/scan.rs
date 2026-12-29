@@ -54,7 +54,7 @@ const MAX_ENTRIES: usize = 8000;
 const MAX_DIRS: usize = 600;
 const MAX_PROMPT: usize = 7200;
 
-fn safe(name: &str) -> bool {
+pub(super) fn safe(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 150
         && !name.starts_with(['.', ' '])
@@ -293,6 +293,7 @@ pub(super) fn read(
     path: &str,
     expected: Option<&Binding>,
     quick: bool,
+    focus: &str,
 ) -> io::Result<(Binding, String, Option<String>)> {
     let denied = io::ErrorKind::PermissionDenied;
     if !home.is_absolute() || path.len() > 700 || path.split('/').count() > 18 {
@@ -369,6 +370,11 @@ pub(super) fn read(
     });
     // Reserve room for entry points even when a workspace has many manifests.
     let mut candidates = files.iter().collect::<Vec<_>>();
+    // Keywords only reorder this authorized inventory. They are never paths.
+    let terms = focus
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
     candidates.sort_by_key(|(score, path)| {
         let leaf = path.rsplit('/').next().unwrap();
         let priority = match (path.contains('/'), leaf) {
@@ -385,7 +391,14 @@ pub(super) fn read(
             path.split('/').next(),
             Some("client" | "server" | "app" | "src" | "backend" | "frontend")
         );
-        (priority, !primary, path.matches('/').count())
+        let lower = path.to_lowercase();
+        let matches = terms.iter().filter(|term| lower.contains(*term)).count();
+        (
+            std::cmp::Reverse(matches),
+            priority,
+            !primary,
+            path.matches('/').count(),
+        )
     });
     for (_, path) in candidates.into_iter().take(14) {
         if let Some(sample) = excerpt(&root, path) {

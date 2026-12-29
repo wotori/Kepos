@@ -541,8 +541,7 @@ function Kepos({ credential }: { credential: string }) {
               </button>
             ) : canAct && !manual ? (
               <ModePicker
-                projectReview={hub.capabilities?.projectReview}
-                reviewOnly={nativeHost}
+                showFileHints={!nativeHost}
                 outputCheck={localFiles && hub.capabilities?.core?.outputCheck}
                 conditionalRepair={localFiles && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}

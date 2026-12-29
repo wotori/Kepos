@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.148.0 — 2026-12-29
+
+- The local web Agent answers discussion questions directly. It stays in Agent mode across the conversation. Ordinary replies have no tool icon or action prompt.
+- Kepos Core 0.56.0 offers the local model a choice of available reads. Ask about a module in the same project without repeating its path. The full local host can also explain a selected file after verifying its version. The composer no longer predicts a project scan from keywords.
+- The model can prioritize filenames with short search terms. It cannot grant access to new paths, change a file or run a command through the read selector. Explicit file operations keep their existing checks. Background and remote execution policies are unchanged.
+
 ## 0.147.0 — 2026-12-29
 
 - In local Agent mode, ask “Видишь проект? ~/git/my-app” to check the folder or “Изучи проект ~/git/my-app” for a model-assisted overview. A follow-up in the same branch can omit the path until the host restarts.

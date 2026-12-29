@@ -2,9 +2,12 @@
 //! current user's instruction and, optionally, a host-held branch grant.
 //! Model responses, transcripts and imported paths never grant access.
 //! Directory descriptors pin each hop. Only a bounded, ranked sample reaches
-//! the inference adapter. Neither the model nor repository files choose tools.
+//! the inference adapter. A model can select among authorized reads. Neither
+//! its output nor the files it reads may introduce an additional resource.
+mod routing;
 mod scan;
 use regex::Regex;
+pub use routing::{Context, route};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::LazyLock};
 
@@ -20,6 +23,13 @@ pub struct Binding {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Review {
     Other,
+    Answer,
+    ReadFile,
+    Choose {
+        system: &'static str,
+        prompt: String,
+        schema: serde_json::Value,
+    },
     Clarify {
         text: &'static str,
     },
@@ -73,7 +83,7 @@ pub fn inspect(home: &Path, question: &str, prior: Option<&Binding>) -> Review {
         captures["verb"].to_lowercase().as_str(),
         "видишь" | "виден" | "доступен" | "see"
     );
-    let Ok((binding, text, prompt)) = scan::read(home, path, expected, quick) else {
+    let Ok((binding, text, prompt)) = scan::read(home, path, expected, quick, "") else {
         return Review::Clarify { text: DENIED };
     };
     Review::Ready {

@@ -56,6 +56,7 @@ fn root() -> String {
 }
 
 pub(super) struct Input {
+    schema: Option<Value>,
     model: String,
     context: Prepared,
     start: usize,
@@ -121,6 +122,7 @@ pub(super) fn infer(
     emit: &mut dyn FnMut(Value) -> bool,
 ) -> Result<(), Failure> {
     let Input {
+        schema,
         model,
         context,
         start,
@@ -162,7 +164,7 @@ pub(super) fn infer(
     .ok_or(local_http::Error::Context)?;
     let ready = session.prepare(Options {
         limit: window.limit,
-        structured: false,
+        structured: schema.is_some(),
         preview: plan.thinking == Thinking::Quiet,
         threads: plan.threads,
     })?;
@@ -170,7 +172,7 @@ pub(super) fn infer(
     let result = ready.generate(
         Payload {
             messages: window.messages,
-            schema: None,
+            schema,
         },
         |response| {
             output.receive(response, emit).map_err(|e| {
@@ -332,6 +334,7 @@ impl Host {
         let mut output = Output::default();
         run(
             Input {
+                schema: None,
                 model: model.clone(),
                 plan,
                 context,
