@@ -410,6 +410,8 @@ class App:
             self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
         data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
+        if isinstance(self.client, Local) and self.client.standalone:
+            data["path"] = [turn["id"] for turn in self.view["turns"]]
         if self.can_think:
             data["replyThinking"] = self.thinking
         self.pending = dict(data, branch=self.view["branch"], answer="")

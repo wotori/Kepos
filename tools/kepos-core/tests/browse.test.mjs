@@ -151,3 +151,48 @@ test('same process sees committed updates but refuses a replaced database', asyn
   child.stdin.end()
   assert.equal((await done)[0], 0)
 })
+
+test('native terminal edits reopen with both host engines and reject stale sends before model access', (t) => {
+  const { dir, env } = fixture(t)
+  const chats = history(dir)
+  const { id, turn } = chats.begin({ model: 'fixture', question: 'Идея' }).finish('Точный ответ')
+  chats.close()
+  const host = fileURLToPath(new URL('../target/release/kepos-native', import.meta.url))
+  const run = (...requests) => {
+    const input = requests.map((r) => JSON.stringify(r) + '\n').join('')
+    const proc = spawnSync(host, ['stdio'], { env, input, encoding: 'utf8', timeout: 5000 })
+    assert.equal(proc.status, 0, proc.stderr)
+    return proc.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).body)
+  }
+  const ref = { id, branch: 'root' }
+  const source = { ...ref, at: turn, side: 'answer', start: 0, quote: 'Точный ответ' }
+  const [project, note, child, stale, denied] = run(
+    message('/projects', { action: 'create', name: 'Физика' }),
+    message('/note', { ...source, marker: 'yellow', text: 'Точный ответ', insight: true }),
+    message('/branch', { ...source, question: 'Почему?' }),
+    message('/send', { ...ref, model: 'ollama:fixture', path: [], question: 'устарело' }),
+    message('/delete', { ...ref, confirm: true }),
+  )
+  assert.equal(note.notes[0].insight, true)
+  assert.ok(child.branch && child.branch !== 'root')
+  assert.deepEqual(stale, { status: 409 })
+  assert.deepEqual(denied, { status: 400 })
+  const [, renamed] = run(
+    message('/projects', { action: 'move', chat: id, id: project.project.id }),
+    message('/rename', { id, branch: child.branch, title: 'Моя ветка' }),
+  )
+  for (const rust of [false, true]) {
+    const opened = history(dir, { rust })
+    try {
+      assert.equal(opened.sessions().chats[0].project, project.project.id)
+      const view = opened.edit('/read', { id, branch: child.branch })
+      assert.deepEqual(wire(view), renamed)
+      assert.equal(view.turns.length, 1)
+    } finally {
+      opened.close()
+    }
+  }
+})

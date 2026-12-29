@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.144.0 — 2026-12-29
+
+- Add `make kepos-native` on macOS and Linux. The Python terminal uses one Rust process for local model discovery, streaming text chat, history, branches, notes, labels and projects. The existing terminal, shared owner and offline reader commands remain available.
+- Kepos Core 0.52.0 exposes a private host API and a reusable context window. Native chat checks the visible path before generation and again at commit, coordinates model access with other owners and never saves an interrupted partial answer.
+- This opt-in mode works with installed Ollama models or a running llama.cpp server. It saves elapsed time and available token counts. Background tasks, file tools, model management, power sampling and remote access remain outside this mode.
+
 ## 0.143.0 — 2026-12-29
 
 - Kepos Core 0.51.0 compiles the last twelve visible pairs, fork quotes and the current question for saved conversations. Rust-enabled web and terminal hosts use the same private SQLite operation. Embedders can call `library::conversation::prepare` on an in-memory tree.

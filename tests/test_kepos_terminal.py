@@ -155,6 +155,39 @@ class TerminalFormulaTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_native_terminal_pins_the_visible_path_and_never_spawns_node(self):
+        with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
+            peer = client.Local(standalone=True)
+            self.addCleanup(peer.close)
+            self.assertFalse(client.can_live(peer) or client.can_monitor(peer))
+            ui = app.App(peer)
+            ui.view = dict(app.EMPTY, id="c", branch="fork", turns=[{"id": "parent"}, {"id": "leaf"}])
+            ui.model = "ollama:fixture"
+            ui.request = Mock()
+            ui.send("follow")
+            route, data = ui.request.call_args.args[:2]
+            self.assertEqual((route, data["path"]), ("/send", ["parent", "leaf"]))
+            popen.return_value.stdout.readline.side_effect = [
+                b'{"event":{"text":"ok"}}\n', b'{"event":{"id":"c","turn":"next"}}\n', b'{"body":{}}\n'
+            ]
+            chunks = []
+            self.assertEqual(client.call(peer, route, data, chunks.append)["turn"], "next")
+            self.assertEqual(chunks, ["ok"])
+            command = popen.call_args.args[0]
+            self.assertEqual([Path(command[0]).name, *command[1:]], ["kepos-native", "stdio"])
+            popen.assert_called_once()
+
+    def test_native_rejects_mixed_transports_before_creating_a_profile(self):
+        with tempfile.TemporaryDirectory() as home:
+            for flags, server in [(["--rust"], ""), (["--reader"], ""), ([], "https://home.example.ts.net")]:
+                result = subprocess.run(
+                    [sys.executable, "-B", str(SOURCE), "--native", "--check", *flags],
+                    env={"HOME": home, "KEPOS_SERVER": server, "PYTHONUTF8": "1"}, capture_output=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"KEPOS_SERVER", result.stderr)
+                self.assertEqual(list(Path(home).iterdir()), [])
+
     def test_reader_only_starts_store_for_an_explicit_read(self):
         with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
             peer = client.Local(reader=True)

@@ -1,0 +1,315 @@
+use super::{Failure, Host, now, uuid};
+use crate::{
+    chat::{self, Formats, Length, Power, Preferences, Thinking},
+    library::{
+        conversation::{self, Prepared},
+        window,
+    },
+    lineage::Selection,
+    local_http::{
+        self, Options, Payload, Session,
+        memory::{Decision, Manager, Purpose, Status},
+    },
+    provider::{Event, Outcome, Reason, Response},
+    store::{
+        Error, Query, Snapshot,
+        writer::{Change, NewChat, TurnTarget},
+    },
+};
+use rustix::fs::{FlockOperation, flock};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{fs::File, time::Instant};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Send {
+    #[serde(default)]
+    id: String,
+    #[serde(default = "root")]
+    branch: String,
+    path: Vec<String>,
+    question: String,
+    model: String,
+    #[serde(default)]
+    reply_length: Length,
+    #[serde(default)]
+    reply_thinking: bool,
+}
+
+fn root() -> String {
+    "root".into()
+}
+
+pub(super) struct Input {
+    model: String,
+    context: Prepared,
+    start: usize,
+    plan: chat::Plan,
+}
+
+#[derive(Default)]
+pub(super) struct Output {
+    text: String,
+    units: usize,
+    tokens: Option<u64>,
+    complete: bool,
+}
+
+impl Output {
+    fn push(&mut self, text: String, emit: &mut dyn FnMut(Value) -> bool) -> Result<(), Failure> {
+        self.units += text.encode_utf16().count();
+        if self.units > 64000 {
+            return Err(local_http::Error::Context.into());
+        }
+        self.text.push_str(&text);
+        if !emit(json!({"text":text})) {
+            return Err(Failure::Disconnected);
+        }
+        Ok(())
+    }
+
+    pub(super) fn receive(
+        &mut self,
+        response: Response,
+        emit: &mut dyn FnMut(Value) -> bool,
+    ) -> Result<(), Failure> {
+        if self.complete {
+            return Err(local_http::Error::Generation.into());
+        }
+        let Response::ProviderEvents { events, outcome } = response;
+        for event in events {
+            // Intermediate provider output is not part of the chat transcript.
+            if let Event::Text { text } = event {
+                self.push(text, emit)?;
+            }
+        }
+        match outcome {
+            None => Ok(()),
+            Some(Outcome::Done { reason, tokens, .. }) if !self.text.trim().is_empty() => {
+                let notice = "\n\n[Достигнут лимит ответа]";
+                if reason == Reason::Length && self.units + notice.encode_utf16().count() <= 64000 {
+                    self.push(notice.into(), emit)?;
+                }
+                self.tokens = tokens;
+                self.complete = true;
+                Ok(())
+            }
+            _ => Err(local_http::Error::Generation.into()),
+        }
+    }
+}
+
+pub(super) fn infer(
+    input: Input,
+    output: &mut Output,
+    emit: &mut dyn FnMut(Value) -> bool,
+) -> Result<(), Failure> {
+    let Input {
+        model,
+        context,
+        start,
+        plan,
+    } = input;
+    let snapshot = Manager::local()?.snapshot(None);
+    if snapshot.admit(&model, Purpose::Use, false) != Decision::Allow {
+        return Err(Failure::AnotherModel);
+    }
+    let ollama = model.starts_with("ollama:");
+    if ollama && (snapshot.ollama != Status::Online || snapshot.llama == Status::Unknown) {
+        return Err(local_http::Error::NotInstalled.into());
+    }
+    let session = Session::open_selected(&model, false)?;
+    let capacity = session.identity().capacity;
+    let requested = plan.limit.unwrap_or(if ollama { 2048 } else { 3000 });
+    let window = window::fit(
+        context,
+        plan.system,
+        start,
+        capacity,
+        requested.into(),
+        |messages| {
+            if ollama {
+                Some(window::estimate(messages))
+            } else {
+                session
+                    .count(
+                        &messages
+                            .iter()
+                            .map(|m| m.content.clone())
+                            .collect::<Vec<_>>(),
+                    )
+                    .ok()
+                    .map(|n| n as u64)
+            }
+        },
+    )
+    .ok_or(local_http::Error::Context)?;
+    let ready = session.prepare(Options {
+        limit: window.limit,
+        structured: false,
+        preview: plan.thinking == Thinking::Quiet,
+        threads: plan.threads,
+    })?;
+    let mut failure = None;
+    let result = ready.generate(
+        Payload {
+            messages: window.messages,
+            schema: None,
+        },
+        |response| {
+            output.receive(response, emit).map_err(|e| {
+                failure = Some(e);
+                local_http::Error::Interrupted
+            })
+        },
+    );
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    Ok(result?)
+}
+
+impl Host {
+    pub(super) fn send(
+        &self,
+        request: Send,
+        emit: &mut dyn FnMut(Value) -> bool,
+        run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
+    ) -> Result<Value, Failure> {
+        let Send {
+            id,
+            branch,
+            path,
+            model,
+            question,
+            reply_length,
+            reply_thinking,
+        } = request;
+        if question.trim().is_empty()
+            || question.encode_utf16().count() > 8000
+            || path.len() > 200
+            || branch.is_empty()
+            || model.len() > 512
+            || !(model.starts_with("ollama:") || model.starts_with("llama:") || model == "llama")
+        {
+            return Err(Error::Invalid.into());
+        }
+        let plan = chat::plan(Preferences {
+            formats: Formats::detect(&question),
+            length: reply_length,
+            tokens: None,
+            power: Power::Standard,
+            cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
+            thinking: if reply_thinking {
+                Thinking::Quiet
+            } else {
+                Thinking::Off
+            },
+        })
+        .ok_or(Error::Invalid)?;
+        if reply_thinking && plan.thinking == Thinking::Off {
+            return Err(Error::Invalid.into());
+        }
+        // Same directory lock as the web and terminal owners. Dropping this
+        // descriptor releases it on failure, cancellation or process death.
+        self.reader.check()?;
+        let slot = File::open(&self.reader.directory).map_err(|_| Error::Unavailable)?;
+        flock(&slot, FlockOperation::NonBlockingLockExclusive).map_err(|e| {
+            if e == rustix::io::Errno::WOULDBLOCK {
+                Failure::Busy
+            } else {
+                Failure::Store(Error::Unavailable)
+            }
+        })?;
+        let (id, create, context, start) = if id.is_empty() {
+            if branch != "root" || !path.is_empty() {
+                return Err(Error::Stale.into());
+            }
+            let context =
+                conversation::prepare(&json!({"turns":[],"branches":[]}), "root", &question, false)
+                    .map_err(|_| Error::Invalid)?;
+            (
+                uuid()?,
+                Some(NewChat {
+                    created_at: now()?,
+                    project: None,
+                }),
+                context,
+                0,
+            )
+        } else {
+            let Snapshot::Composed {
+                chat,
+                prepared,
+                selection: Selection::Selected { start, .. },
+                ..
+            } = self.reader.snapshot(Query::Compose {
+                id: id.clone(),
+                branch: branch.clone(),
+                question: question.clone(),
+                recall: true,
+                expected: Some(path.clone()),
+            })?
+            else {
+                return Err(Error::Invalid.into());
+            };
+            if chat["turns"]
+                .as_array()
+                .is_none_or(|rows| rows.len() >= 200)
+            {
+                return Err(Error::Limit.into());
+            }
+            (id, None, *prepared, start)
+        };
+        let begin = Instant::now();
+        let mut output = Output::default();
+        run(
+            Input {
+                model: model.clone(),
+                plan,
+                context,
+                start,
+            },
+            &mut output,
+            emit,
+        )?;
+        if !output.complete {
+            return Err(local_http::Error::Interrupted.into());
+        }
+        let mut energy =
+            json!({"mode":"standard","seconds":begin.elapsed().as_secs_f64(),"samples":0});
+        if let Some(tokens) = output.tokens {
+            energy["tokens"] = json!(tokens)
+        }
+        let turn = uuid()?;
+        let data = json!({
+            "id":turn, "branch":branch, "model":model, "question":question,
+            "answer":output.text, "energy":energy, "replyThinking":reply_thinking
+        })
+        .to_string();
+        let mut pending = self.writer.begin()?;
+        pending
+            .prepare_turn(TurnTarget {
+                id: id.clone(),
+                branch,
+                path,
+                turn: turn.clone(),
+                create,
+            })
+            .map_err(|e| match e {
+                // The low-level reservation treats path mismatches as invalid
+                // targets. This target was already checked before inference.
+                Error::Invalid => Error::Stale,
+                other => other,
+            })?;
+        pending.commit(
+            Some(Change::Append {
+                data,
+                updated: now()?,
+            }),
+            None,
+        )?;
+        Ok(json!({"id":id,"turn":turn,"energy":energy}))
+    }
+}

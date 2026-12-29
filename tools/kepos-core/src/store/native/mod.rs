@@ -1,0 +1,175 @@
+//! Synchronous private owner for local text clients. No listener, arbitrary
+//! paths, command execution or job recovery. A send holds the cooperating
+//! hosts' model slot, never a SQLite transaction, while awaiting inference.
+mod edits;
+mod generation;
+
+use super::{Error, Reader, bootstrap::Bootstrap, browse, writer::Writer};
+use crate::local_http::{self, catalog, memory};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::Read,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub struct Host {
+    reader: Reader,
+    writer: Writer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    Store(Error),
+    Model(local_http::Error),
+    Busy,
+    AnotherModel,
+    Disconnected,
+}
+impl Failure {
+    pub fn status(self) -> u16 {
+        match self {
+            Self::Store(Error::Invalid) => 400,
+            Self::Store(Error::Unavailable) => 503,
+            Self::Store(Error::Limit) => 413,
+            Self::Store(Error::Incompatible) => 415,
+            Self::Store(_) | Self::Busy => 409,
+            Self::AnotherModel => 412,
+            Self::Model(local_http::Error::Context) => 422,
+            Self::Model(local_http::Error::NotInstalled | local_http::Error::ModelChanged) => 424,
+            Self::Model(_) => 502,
+            Self::Disconnected => 504,
+        }
+    }
+}
+impl From<Error> for Failure {
+    fn from(e: Error) -> Self {
+        Self::Store(e)
+    }
+}
+impl From<local_http::Error> for Failure {
+    fn from(e: local_http::Error) -> Self {
+        Self::Model(e)
+    }
+}
+
+fn now() -> Result<i64, Error> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .map_err(|_| Error::Unavailable)
+}
+
+fn uuid() -> Result<String, Error> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|_| Error::Unavailable)?;
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    let hex = format!("{:032x}", u128::from_be_bytes(bytes));
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    route: String,
+    data: Value,
+}
+
+impl Host {
+    /// Initialize only the local user's fixed profile. Reject linked databases
+    /// and do not replace a failed migration with a blank library.
+    pub fn local() -> Result<Self, Error> {
+        let profile = crate::owner::local_profile().map_err(|_| Error::Unavailable)?;
+        let dir = profile.join("conversations");
+        for path in [&profile, &dir] {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(path)
+                .map_err(|_| Error::Unavailable)?;
+            let info = fs::symlink_metadata(path).map_err(|_| Error::Unavailable)?;
+            if !info.is_dir()
+                || info.uid() != rustix::process::getuid().as_raw()
+                || info.mode() & 0o022 != 0
+            {
+                return Err(Error::Unavailable);
+            }
+        }
+        let file = dir.join("kepos.sqlite");
+        if let Err(e) = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(file)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(Error::Unavailable);
+        }
+        let reader = Reader::local()?;
+        Bootstrap::open(&reader.directory, reader.expected.clone())?.initialize()?;
+        Self::open(reader)
+    }
+
+    /// The embedding application authorizes the profile. No client command
+    /// can switch it after opening or replace its pinned database.
+    pub fn open(reader: Reader) -> Result<Self, Error> {
+        let writer = Writer::open(&reader.directory, reader.expected.clone())?;
+        Ok(Self { reader, writer })
+    }
+
+    /// Events carry text deltas, then a single receipt after commit. Returning
+    /// false from the callback aborts generation. Never retry a lost receipt.
+    pub fn request(
+        &self,
+        frame: &[u8],
+        mut emit: impl FnMut(Value) -> bool,
+    ) -> Result<Value, Failure> {
+        if frame.len() > 256 * 1024 {
+            return Err(Error::Limit.into());
+        }
+        let Envelope { route, data } = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
+        if !data.is_object() {
+            return Err(Error::Invalid.into());
+        }
+        match route.as_str() {
+            "/sessions" | "/read" | "/search" | "/graph" => {
+                let request: browse::Request =
+                    serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
+                Ok(self.reader.browse(request)?)
+            }
+            "/catalog" if data == json!({}) => {
+                Ok(json!({"models":catalog::discover()?,"replyThinking":true}))
+            }
+            "/memory" if data == json!({}) => {
+                let snapshot = memory::Manager::local()?.snapshot(None);
+                Ok(
+                    json!({"rows":snapshot.rows.iter().map(|r|json!({"id":r.id})).collect::<Vec<_>>()}),
+                )
+            }
+            "/send" => {
+                let input = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+                let saved = self.send(input, &mut emit, generation::infer)?;
+                if !emit(saved) {
+                    return Err(Failure::Disconnected);
+                }
+                Ok(json!({}))
+            }
+            _ => Ok(self.edit(&route, data)?),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

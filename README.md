@@ -268,6 +268,17 @@ for protocol and host integration tests with fixture models. Run
 
 ## Kepos in the terminal
 
+**Local chat without Node.js.** On macOS or Linux, start Ollama with an installed text model or a local llama.cpp server. In the repository root run
+
+```sh
+unset KEPOS_SERVER
+make kepos-native
+```
+
+Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The target builds offline. On a new machine run `make kepos-core` once with network access to fetch the locked dependencies. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
+
+This mode streams foreground replies only. It reports elapsed time and provider token counts when available. It does not host a network service, launch a GGUF server, manage files, run the web queue or measure model energy. Use `make kepos-cli-rust` to connect to a running web owner.
+
 **Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
 
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI

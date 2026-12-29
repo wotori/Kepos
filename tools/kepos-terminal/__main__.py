@@ -36,8 +36,12 @@ def main():
                          help=tr("локальное ядро Rust и просмотр очереди веб-версии (только из репозитория)"))
     options.add_argument("--reader", action="store_true",
                          help=tr("только чтение локальной истории без сети и модели"))
+    options.add_argument("--native", action="store_true",
+                         help=tr("автономный чат на Rust без Node.js"))
     options.add_argument("--check", action="store_true", help=tr("проверить связь без генерации"))
     args = parser.parse_args()
+    if args.native and (args.rust or args.reader or args.server is not None):
+        parser.error(tr("Для --native уберите --rust, --reader, --server и сбросьте KEPOS_SERVER."))
     if args.reader and (args.rust or args.server is not None):
         parser.error(tr("Для чтения уберите --rust, --server и сбросьте KEPOS_SERVER."))
     if args.rust and args.server is not None:
@@ -45,7 +49,7 @@ def main():
     locale.setlocale(locale.LC_ALL, "")
     if not args.check and not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise Problem(tr("Нужен интерактивный терминал."))
-    client = Remote(args.server) if args.server else Local(rust=args.rust, reader=args.reader)
+    client = Remote(args.server) if args.server else Local(rust=args.rust, reader=args.reader, standalone=args.native)
     try:
         if args.server:
             with warnings.catch_warnings():

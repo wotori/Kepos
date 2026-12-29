@@ -21,6 +21,7 @@ help:
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
+	  '  make kepos-native  Локальный чат и история на Rust без Node.js' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
@@ -128,7 +129,11 @@ kepos-lite:
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
 
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader kepos-native
+kepos-native:
+	@cd tools/kepos-core && cargo build --frozen --release --features sqlite,local-http --bin kepos-native --target-dir target
+	@python3 -B tools/kepos-terminal --native
+
 kepos-reader:
 	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
 	@python3 -B tools/kepos-terminal --reader

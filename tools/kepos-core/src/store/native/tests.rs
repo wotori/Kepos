@@ -1,0 +1,216 @@
+//! Isolated profiles with synthetic providers.
+use super::*;
+use crate::{
+    provider::{Event, Outcome, Reason, Response},
+    store::writer::{Change, TurnTarget},
+};
+
+fn fixture(test: impl FnOnce(&Host)) {
+    let path = std::env::temp_dir().join(format!("kepos-native-{}", uuid().unwrap()));
+    fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+    File::create_new(path.join("kepos.sqlite")).unwrap();
+    let identity = super::super::identity(&path).unwrap();
+    Bootstrap::open(&path, identity.clone())
+        .unwrap()
+        .initialize()
+        .unwrap();
+    let host = Host::open(Reader::open(&path, identity).unwrap()).unwrap();
+    test(&host);
+    drop(host);
+    fs::remove_dir_all(path).unwrap();
+}
+fn call(host: &Host, route: &str, data: Value) -> Result<Value, Failure> {
+    host.request(
+        json!({"route":route,"data":data}).to_string().as_bytes(),
+        |_| panic!("unexpected stream"),
+    )
+}
+fn input(id: &str, path: &[&str]) -> generation::Send {
+    serde_json::from_value(json!({"question":"Тест","model":"ollama:fixture","id":id,"path":path}))
+        .unwrap()
+}
+fn reply() -> Response {
+    Response::ProviderEvents {
+        events: vec![
+            Event::Hidden { bytes: 42 },
+            Event::Preview {
+                text: "excluded".into(),
+            },
+            Event::Text {
+                text: "答案".into(),
+            },
+        ],
+        outcome: Some(Outcome::Done {
+            reason: Reason::Stop,
+            prompt: Some(50),
+            tokens: Some(2),
+        }),
+    }
+}
+fn first(host: &Host) -> Value {
+    let mut events = vec![];
+    let result = host
+        .send(
+            input("", &[]),
+            &mut |v| {
+                events.push(v);
+                true
+            },
+            |_, out, emit| out.receive(reply(), emit),
+        )
+        .unwrap();
+    assert_eq!(events, [json!({"text":"答案"})]);
+    assert_eq!(result["energy"]["tokens"], 2);
+    result
+}
+
+#[test]
+fn cancel_or_interruption_does_not_save_partial_output() {
+    fixture(|host| {
+        assert_eq!(
+            host.send(input("", &[]), &mut |_| false, |_, out, emit| out
+                .receive(reply(), emit)),
+            Err(Failure::Disconnected)
+        );
+        assert_eq!(
+            host.send(input("", &[]), &mut |_| true, |_, out, emit| out.receive(
+                Response::ProviderEvents {
+                    events: vec![Event::Text {
+                        text: "partial".into()
+                    }],
+                    outcome: None
+                },
+                emit
+            )),
+            Err(Failure::Model(local_http::Error::Interrupted))
+        );
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+        first(host);
+    })
+}
+
+#[test]
+fn checks_path_before_inference_and_again_after_a_concurrent_write() {
+    fixture(|host| {
+        let saved = first(host);
+        let id = saved["id"].as_str().unwrap();
+        let turn = saved["turn"].as_str().unwrap();
+        assert_eq!(
+            host.send(input(id, &[]), &mut |_| true, |_, _, _| panic!()),
+            Err(Failure::Store(Error::Branch))
+        );
+        let result=host.send(input(id,&[turn]),&mut |_|true,|_,out,emit|{
+            // A second host may edit history but may not acquire the model.
+            assert_eq!(host.send(input("",&[]),&mut |_|true,|_,_,_|panic!()),Err(Failure::Busy));
+            let mut other=host.writer.begin().unwrap();
+            other.prepare_turn(TurnTarget{id:id.into(),branch:"root".into(),path:vec![turn.into()],turn:"next".into(),create:None}).unwrap();
+            other.commit(Some(Change::Append{updated:now().unwrap(),data:json!({"id":"next","branch":"root","question":"other","answer":"other","model":"fixture"}).to_string()}),None).unwrap();
+            out.receive(reply(),emit)
+        });
+        assert_eq!(result, Err(Failure::Store(Error::Stale)));
+        let view = call(host, "/read", json!({"id":id})).unwrap();
+        assert_eq!(view["turns"].as_array().unwrap().len(), 2);
+        assert_eq!(view["turns"][1]["id"], "next");
+    });
+}
+
+#[test]
+fn library_edits_use_existing_rules_and_return_a_visible_branch() {
+    fixture(|host| {
+        let saved = first(host);
+        let id = &saved["id"];
+        let at = &saved["turn"];
+        let project = call(
+            host,
+            "/projects",
+            json!({"action":"create","name":"  My   project "}),
+        )
+        .unwrap();
+        assert_eq!(project["project"]["name"], "My project");
+        assert!(
+            call(
+                host,
+                "/projects",
+                json!({"action":"create","name":"MY project"})
+            )
+            .is_err()
+        );
+        call(
+            host,
+            "/projects",
+            json!({"action":"move","chat":id,"id":project["project"]["id"]}),
+        )
+        .unwrap();
+        call(
+            host,
+            "/directions",
+            json!({"id":id,"branch":"root","value":{"areas":["Электроника"],"goals":[]}}),
+        )
+        .unwrap();
+        let fork=call(host,"/branch",json!({"id":id,"branch":"root","at":at,"side":"answer","start":0,"quote":"答案","question":"Что это?","variant":true})).unwrap();
+        let branch = &fork["branch"];
+        assert_ne!(branch, "root");
+        assert_eq!(fork["turns"][0]["answer"], "答案");
+        assert!(!fork.to_string().contains("excluded"));
+        call(
+            host,
+            "/rename",
+            json!({"id":id,"branch":branch,"title":"Вариант"}),
+        )
+        .unwrap();
+        let note=call(host,"/note",json!({"id":id,"branch":branch,"at":at,"side":"answer","start":0,"quote":"答案","text":"Тезис","marker":"note","insight":true})).unwrap();
+        assert_eq!(note["notes"][0]["insight"], true);
+        let edited = call(
+            host,
+            "/note",
+            json!({"id":id,"branch":branch,"note":note["notes"][0]["id"],"insight":false}),
+        )
+        .unwrap();
+        assert_ne!(edited["notes"][0]["insight"], true);
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"][0]["project"],
+            project["project"]["id"]
+        );
+    })
+}
+
+#[test]
+fn terminal_cannot_invoke_tools_or_mutate_jobs() {
+    fixture(|host| {
+        for route in [
+            "/delete",
+            "/jobs",
+            "/file",
+            "/unload",
+            "/queue-chat",
+            "/shell",
+        ] {
+            assert_eq!(
+                call(host, route, json!({})),
+                Err(Failure::Store(Error::Invalid))
+            );
+        }
+        for data in [
+            json!({"model":"ollama:fixture","question":"q","selection":{"mode":"agent"},"path":[]}),
+            json!({"question":"q","model":"llama"}),
+            json!({"question":"q","model":"http://example.test","path":[]}),
+        ] {
+            assert_eq!(
+                call(host, "/send", data),
+                Err(Failure::Store(Error::Invalid))
+            );
+        }
+        fs::rename(
+            host.reader.directory.join("kepos.sqlite"),
+            host.reader.directory.join("replaced"),
+        )
+        .unwrap();
+        assert_eq!(
+            host.send(input("", &[]), &mut |_| true, |_, _, _| panic!()),
+            Err(Failure::Store(Error::Unavailable))
+        );
+    })
+}

@@ -47,11 +47,18 @@ def decode(raw):
 
 
 class Local:
-    def __init__(self, *, rust=False, reader=False):
+    def __init__(self, *, rust=False, reader=False, standalone=False):
         tools = Path(__file__).resolve().parents[2]
+        self.standalone = standalone
+        if standalone and (rust or reader):
+            raise Problem(tr("Для --native уберите --rust, --reader, --server и сбросьте KEPOS_SERVER."))
         self.read_only = reader
         self.path = tools / ("kepos-core/target/release/kepos-store" if reader else "qwen-runner/kepos/terminal.mjs")
+        if standalone:
+            self.path = tools / "kepos-core/target/release/kepos-native"
         if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
+            if standalone:
+                raise Problem(tr("Для автономного чата запустите make kepos-native из репозитория."))
             if reader:
                 raise Problem(tr("Для чтения истории запустите make kepos-reader из репозитория."))
             if rust:
@@ -64,12 +71,15 @@ class Local:
         self.native = False
         self.binary = tools / "kepos-core/target/release/kepos-core"
         self.command = ([str(self.path), "browse"] if reader else
+                        [str(self.path), "stdio"] if standalone else
                         ["node", str(self.path)] + (["--rust"] if rust else []))
         self.child = None
         self.lock = threading.Lock()
 
     @property
     def name(self):
+        if self.standalone:
+            return tr("автономно · Rust")
         if self.read_only:
             return tr("только чтение · Rust")
         if can_live(self):
@@ -125,7 +135,14 @@ class Local:
         while True:
             result = decode(child.stdout.readline(MAX_BODY + 1))
             if "body" in result:
-                if self.read_only and isinstance(result["body"], dict):
+                if self.standalone and isinstance(result["body"], dict):
+                    if result["body"].get("status") == 424:
+                        raise Problem(tr("Модель недоступна. Обновите список (u) и выберите модель (m)."))
+                    if result["body"].get("status") == 502:
+                        raise Problem(tr("Модель не завершила ответ. Проверьте локальный сервер."))
+                    if result["body"].get("status") == 503:
+                        raise Problem(tr("Не удалось открыть хранилище Kepos. Проверьте профиль и права доступа."))
+                if (self.read_only or self.standalone) and isinstance(result["body"], dict):
                     if result["body"].get("status") == 503:
                         raise Problem(tr("Не удалось открыть локальную базу. Проверьте профиль и перезапустите чтение."))
                     if result["body"].get("status") == 415:

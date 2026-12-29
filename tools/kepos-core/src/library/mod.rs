@@ -11,6 +11,7 @@ pub mod topics;
 pub mod transfer;
 pub mod tree;
 pub mod view;
+pub mod window;
 pub use title::short_title;
 
 use regex::{Regex, RegexSet};

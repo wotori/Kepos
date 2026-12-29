@@ -11,6 +11,8 @@ mod compact;
 mod document;
 mod edit;
 mod journal;
+#[cfg(all(feature = "local-http", any(target_os = "linux", target_os = "macos")))]
+pub mod native;
 mod prompt;
 mod records;
 mod title;
@@ -59,7 +61,7 @@ impl From<serde_json::Error> for Error {
     }
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
     // Decimal strings preserve large inode numbers across JavaScript.
