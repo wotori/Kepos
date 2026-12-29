@@ -159,9 +159,16 @@ pub struct Service {
     queue: Option<Queue>,
     projects: generation::Projects,
     analysis: generation::Analysis,
+    models: super::models::Models,
 }
 
 impl Service {
+    /// The supervisor closes its private pipe before exiting. Shut down only
+    /// the provider we spawned. Never signal other desktop applications.
+    pub fn stop_models(&self) {
+        self.models.stop()
+    }
+
     pub fn web(&self) -> Result<Host, Error> {
         let mut host = self.terminal()?;
         host.terminal = false;
@@ -173,6 +180,7 @@ impl Service {
         let mut host = Host::attach(self.profile.clone())?;
         host.queue = self.queue.clone();
         host.analysis = self.analysis.clone();
+        host.models = self.models.clone();
         Ok(host)
     }
 }
@@ -225,6 +233,7 @@ pub fn listen() -> io::Result<Service> {
         queue,
         projects: generation::Projects::default(),
         analysis: generation::Analysis::default(),
+        models: super::models::Models::default(),
     };
     let clients = service.clone();
     thread::Builder::new()

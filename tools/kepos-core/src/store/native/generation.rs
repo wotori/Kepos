@@ -75,7 +75,7 @@ pub(super) struct Send {
     #[serde(default)]
     power: Power,
     #[serde(default)]
-    allow_multiple: bool,
+    pub(super) allow_multiple: bool,
     #[serde(default)]
     reply_thinking: bool,
     auto_continue: Option<bool>,
@@ -88,6 +88,7 @@ fn root() -> String {
 }
 
 pub(super) struct Input {
+    multiple: bool,
     budget: Budget,
     checkpoint: Option<super::requests::parts::Checkpoint>,
     history: Option<memory::Source>,
@@ -184,7 +185,7 @@ pub(super) fn infer_for(
 ) -> Result<(), Failure> {
     let model = &input.model;
     let snapshot = Manager::local()?.snapshot(None);
-    if snapshot.admit(model, purpose, false) != Decision::Allow {
+    if snapshot.admit(model, purpose, input.multiple) != Decision::Allow {
         return Err(Failure::AnotherModel);
     }
     let ollama = model.starts_with("ollama:");
@@ -268,12 +269,8 @@ impl Send {
             project,
             ..
         } = self;
-        let (power, allow_multiple, reply_length, reply_thinking) = (
-            self.power,
-            self.allow_multiple,
-            self.reply_length,
-            self.reply_thinking,
-        );
+        let (power, reply_length, reply_thinking) =
+            (self.power, self.reply_length, self.reply_thinking);
         if question.trim().is_empty()
             || question.encode_utf16().count() > 8000
             || path.len() > 200
@@ -283,7 +280,7 @@ impl Send {
         {
             return Err(Error::Invalid.into());
         }
-        if allow_multiple || !self.budget.valid() || (project.is_some() && !id.is_empty()) {
+        if !self.budget.valid() || (project.is_some() && !id.is_empty()) {
             return Err(Error::Invalid.into());
         }
         let (length, tokens) = match reply_length {
@@ -320,7 +317,7 @@ impl Host {
         self.try_slot()
     }
 
-    fn try_slot(&self) -> Result<File, Failure> {
+    pub(super) fn try_slot(&self) -> Result<File, Failure> {
         // Same directory lock as the web and terminal owners. Dropping this
         // descriptor releases it on failure, cancellation or process death.
         self.reader.check()?;
@@ -432,6 +429,7 @@ impl Host {
         };
         let result = run(
             Input {
+                multiple: request.allow_multiple,
                 budget,
                 checkpoint: identity
                     .as_ref()

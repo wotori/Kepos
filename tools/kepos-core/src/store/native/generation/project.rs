@@ -28,6 +28,7 @@ fn choose(
     plan.limit = Some(plan.limit.unwrap_or(64).min(64));
     plan.thinking = Thinking::Off;
     let route = super::Input {
+        multiple: input.multiple,
         budget: input.budget,
         checkpoint: None,
         history: None,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.154.0 — 2026-12-29
+
+- The standalone owner reads the existing GGUF folder list, supports a configured Qwen launcher with LoRA, checks model identity and offers resident memory controls. The terminal does not receive folder paths or launch rights.
+- The web owner can release verified Ollama runners and its own idle llama.cpp child after explicit confirmation. Externally started llama.cpp processes remain read-only. Multiple models require an explicit foreground choice. Background requests keep the single-model limit.
+- Tested the local HTTP switch with two lightweight provider fixtures on macOS. Real weights and the Linux launch profile still need hardware verification.
+
 ## 0.153.0 — 2026-12-29
 
 - The standalone web host now names conversations and branches, extracts cited ideas and reflects on unassigned questions. Saved results are reusable across sessions. Progress sends counts without model JSON.

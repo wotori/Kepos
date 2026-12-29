@@ -151,7 +151,7 @@ function Kepos({ credential }: { credential: string }) {
       new Threads(
         api,
         (error) => {
-          if (!nativeHost && error instanceof RequestError && error.status === 412) memory(error.message)
+          if (error instanceof RequestError && error.status === 412) memory(error.message)
         },
         // Keep ordinary Ekza chat on /send, including older personal hosts.
         agent && ((mode) => (localFiles || mode === 'agent' ? agent.read() : undefined)),
@@ -369,7 +369,7 @@ function Kepos({ credential }: { credential: string }) {
               {!!(queue.pending || queue.attention) && <b>{queue.pending || '!'}</b>}
             </button>
           )}
-          <button hidden={privateGpu || nativeHost} id="memory" onClick={() => memory()}>
+          <button hidden={privateGpu} id="memory" onClick={() => memory()}>
             {tr('Память') + ' '}
             <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
@@ -652,7 +652,7 @@ function Kepos({ credential }: { credential: string }) {
           voice={voice}
           request={api.temporary}
           guard={
-            privateGpu || nativeHost
+            privateGpu
               ? undefined
               : (message) => {
                   warn(message)
@@ -708,9 +708,7 @@ function Kepos({ credential }: { credential: string }) {
             !nativeHost && agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />
           }
         >
-          {nativeHost ? (
-            <p>{tr('На этом компьютере')} · Rust</p>
-          ) : privateGpu ? (
+          {privateGpu ? (
             <p>
               {tr(
                 'Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения откройте «Чат без истории».',

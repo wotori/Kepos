@@ -20,7 +20,7 @@ pub struct Model {
     pub file: Option<String>,
 }
 
-pub(super) fn key(raw: &str) -> String {
+pub(crate) fn key(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))[..24].to_owned()
 }
 
@@ -112,6 +112,19 @@ pub(super) fn installed(row: &Value) -> Option<&str> {
 /// A stopped provider must not hide models from the other provider.
 pub fn discover() -> Result<Vec<Model>, Error> {
     ready(8080, 11434)
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) fn active_llama() -> Option<String> {
+    let data = metadata_with_timeout(
+        http_client().ok()?.get("http://127.0.0.1:8080/v1/models"),
+        Duration::from_millis(1500),
+    )
+    .ok()?;
+    if data["data"].as_array()?.len() != 1 {
+        return None;
+    }
+    llama_name(&data).map(str::to_owned)
 }
 
 pub(super) fn ready(llama: u16, ollama: u16) -> Result<Vec<Model>, Error> {

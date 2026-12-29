@@ -100,8 +100,10 @@ pub(super) fn run() -> Result<(), &'static str> {
         writeln!(out, "{}", json!({"url":url}))
             .and_then(|_| out.flush())
             .map_err(|_| "Нет соединения с клиентом.")?;
-        std::thread::spawn(|| {
+        let supervisor = service.clone();
+        std::thread::spawn(move || {
             let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            supervisor.stop_models();
             std::process::exit(0);
         });
     } else {
@@ -213,6 +215,10 @@ impl Server {
                 | "/continue"
                 | "/send"
                 | "/temporary"
+                | "/settings"
+                | "/release"
+                | "/load"
+                | "/start"
                 | "/title"
                 | "/ideas"
                 | "/reflect"

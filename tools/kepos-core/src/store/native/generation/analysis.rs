@@ -124,6 +124,7 @@ impl Task {
             thinking: Thinking::Off,
         };
         Input {
+            multiple: false,
             budget: Budget {
                 max_seconds: Some(time),
                 ..Budget::default()
@@ -215,6 +216,17 @@ impl Host {
         ) -> Result<(), Failure>,
     ) -> Result<Value, Failure> {
         let request: Request = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
+        let multiple = matches!(
+            request,
+            Request::Ideas {
+                allow_multiple: true,
+                auto: false,
+                ..
+            } | Request::Reflect {
+                allow_multiple: true,
+                ..
+            }
+        );
         let execute = |task: Task| -> Result<String, Failure> {
             if task.model.is_empty() || task.model.len() > 512 {
                 return Err(Error::Invalid.into());
@@ -239,8 +251,10 @@ impl Host {
                     json!({"progress":{"phase":"waiting","total":total,"assigned":0}}),
                 )?;
             }
+            let mut input = task.input();
+            input.multiple = multiple;
             run(
-                task.input(),
+                input,
                 &mut out,
                 &mut |e| {
                     if slot.cancelled() {
@@ -313,7 +327,7 @@ impl Host {
                 turn,
                 model,
                 auto,
-                allow_multiple: false,
+                ..
             } => {
                 let (answer,cached):(String,Option<String>)=self.reader.connect(false)?.query_row(
                     "SELECT answer, CASE WHEN json_type(data,'$.ideas')='array' THEN data->'$.ideas' END
@@ -333,7 +347,7 @@ impl Host {
                 id,
                 model,
                 progress,
-                allow_multiple: false,
+                ..
             } => {
                 let Snapshot::Reflection { guard, plan, .. } =
                     self.reader.snapshot(Query::Reflection { id: id.clone() })?
@@ -365,7 +379,6 @@ impl Host {
                     Ok(result)
                 }
             }
-            _ => Err(Error::Invalid.into()),
         }
     }
 }

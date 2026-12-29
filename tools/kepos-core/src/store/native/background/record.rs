@@ -127,6 +127,9 @@ impl Record {
                 .is_some_and(|l| !l.is_string() && !l["mode"].is_string())
             || fields.values().any(Value::is_null)
             || fields.contains_key("replyThinking")
+            || fields
+                .get("allowMultiple")
+                .is_some_and(|value| value != false)
             || fields.contains_key("path")
             || self.extra.contains_key("dependsOn")
         {

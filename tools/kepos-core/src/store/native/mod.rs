@@ -5,11 +5,12 @@ mod background;
 mod edits;
 mod generation;
 mod library;
+mod models;
 mod requests;
 pub mod transport;
 
 use super::{Error, Reader, bootstrap::Bootstrap, browse, writer::Writer};
-use crate::local_http::{self, catalog, memory};
+use crate::local_http::{self, catalog};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -26,6 +27,7 @@ pub struct Host {
     terminal: bool,
     projects: Option<generation::Projects>,
     analysis: generation::Analysis,
+    models: models::Models,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +209,7 @@ impl Host {
             terminal: true,
             projects: None,
             analysis: generation::Analysis::default(),
+            models: models::Models::default(),
         })
     }
 
@@ -276,7 +279,13 @@ impl Host {
                 Ok(self.reader.browse(request)?)
             }
             "/catalog" if data == json!({}) => {
-                let mut catalog = json!({"models":catalog::discover()?,"replyThinking":true});
+                let ready = catalog::discover()?;
+                let models = if self.terminal {
+                    json!(ready)
+                } else {
+                    self.model_choices(ready)
+                };
+                let mut catalog = json!({"models":models,"replyThinking":true});
                 if self.projects.is_some() && !self.terminal {
                     catalog["turnProtocol"] = json!(1);
                     catalog["projectReview"] = json!(1);
@@ -294,11 +303,10 @@ impl Host {
                 }
                 Ok(catalog)
             }
-            "/memory" if data == json!({}) => {
-                let snapshot = memory::Manager::local()?.snapshot(None);
-                Ok(
-                    json!({"rows":snapshot.rows.iter().map(|r|json!({"id":r.id})).collect::<Vec<_>>()}),
-                )
+            "/settings" if !self.terminal => self.settings(data),
+            "/memory" if data == json!({}) => self.model_memory(),
+            "/release" | "/load" | "/start" if !self.terminal => {
+                self.control_model(frame, connected)
             }
             "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
             "/continue" | "/temporary" if !self.terminal => {
@@ -324,6 +332,9 @@ impl Host {
                 let mut input: generation::Send =
                     serde_json::from_value(data).map_err(|_| Error::Invalid)?;
                 input.identity = identity;
+                if self.terminal && input.allow_multiple {
+                    return Err(Error::Invalid.into());
+                }
                 let saved = self.send(input, &mut emit, generation::infer)?;
                 if !emit(saved) {
                     return Err(Failure::Disconnected);

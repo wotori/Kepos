@@ -161,6 +161,7 @@ impl Host {
         let begin = Instant::now();
         run(
             Input {
+                multiple: false,
                 budget,
                 checkpoint: None,
                 history: Some(memory::Source {
