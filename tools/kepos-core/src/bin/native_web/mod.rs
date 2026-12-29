@@ -1,5 +1,5 @@
 //! HTTP is a transport for the same fixed-profile host as the local terminal.
-//! No upstream address, general SQL, agent or file capabilities on this port.
+//! The local session exposes only explicit routes on the fixed owner profile.
 mod assets;
 mod response;
 
@@ -20,7 +20,6 @@ use std::{
     fs::File,
     io::{self, BufRead, Read, Write},
     net::TcpListener,
-    path::Path,
     process::{Command, Stdio},
     sync::Arc,
     time::Duration,
@@ -83,8 +82,8 @@ pub(super) fn run() -> Result<(), &'static str> {
         .map_err(|_| "Не удалось определить адрес.")?
         .to_string();
     let origin = format!("http://{authority}");
-    let assets = Assets::load(Path::new("tools/qwen-runner/web/dist/owner"))
-        .map_err(|_| "Выполните make kepos-build из корня репозитория.")?;
+    let assets = Assets::installed()
+        .map_err(|_| "Не найден интерфейс Kepos. Восстановите папку libexec или выполните make kepos-build в репозитории.")?;
     let service = transport::listen().map_err(|err| match err.kind() {
         io::ErrorKind::AddrInUse => {
             "Профиль занят. Завершите текущую операцию или используйте уже запущенный сервер Kepos."

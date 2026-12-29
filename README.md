@@ -280,7 +280,11 @@ make kepos-native-web
 
 This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
 
-Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection and idea extraction. The native web Agent supports read-only project inspection and single-file tasks. Use `make kepos` for multi-file review, voice and attachments. The native host offers no remote or guest access.
+Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection, idea extraction, model management, background tasks, project inspection and single or multi-file review. Local dictation uses Whisper. Ollama vision models accept photos and selected PDF pages with Poppler. Remote and guest modes remain separate.
+
+### Portable local build
+
+Run `make kepos-pack` on macOS or Linux with Rust 1.88+, Cargo, Python 3.9+ and the web build tools. It tests a fresh profile and produces a platform-specific archive in `build/`. Extract it into an empty directory on a compatible system. From the extracted Kepos directory, run `./kepos` for the web app, `./kepos-cli` for the terminal or `./kepos-lite` for low-memory Linux. Keep `libexec` beside the executable. The client needs Python with curses, sensor readings require system Python and checking JavaScript requires Node.js. The server and bundled web interface run without Node.js. Install model providers separately. The archive excludes weights and personal data. Stop the previous owner before switching versions on the same profile.
 
 **One-file agent.** Choose **Агент** and try the following in a new branch.
 
@@ -308,7 +312,7 @@ make kepos-native
 
 Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The target builds offline. On a new machine run `make kepos-core` once with network access to fetch the locked dependencies. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
 
-When running independently this mode streams foreground replies only. It reports elapsed time and provider token counts when available. It does not host a network service, launch a GGUF server, manage files, run the web queue or measure model energy. It connects to a running `make kepos-native-web` on startup, otherwise it runs independently. Use `make kepos-cli-rust` with the full web owner.
+When running independently this mode streams foreground replies only. The core records elapsed time, available sensor readings and provider token counts. It connects to a running `make kepos-native-web` on startup. Launch GGUF models and manage files in the browser.
 
 **Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
 
@@ -379,7 +383,8 @@ Click the model name below the message field and choose a GGUF. Keep the termina
 **First install on Fedora** with [Node.js](https://developer.fedoraproject.org/tech/languages/nodejs/nodejs.html) 22.13+ and npm, on x86_64 or ARM64 Linux with glibc. Use equivalent packages on other distributions.
 
 ```sh
-sudo dnf install git make bash zsh nodejs npm python3 xdg-utils curl tar gzip coreutils libgomp openssl-libs
+sudo dnf install git make bash rust cargo gcc nodejs npm python3 xdg-utils curl tar gzip coreutils libgomp openssl-libs procps-ng
+rustc --version  # 1.88+
 node -v
 npm -v
 mkdir -p ~/git

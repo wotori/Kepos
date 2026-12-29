@@ -22,7 +22,8 @@ help:
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
 	  '  make kepos-native  Локальный чат и история на Rust без Node.js' \
-	  '  make kepos-native-web  Сервер Rust для браузера и терминала · без правки файлов и удалённого входа' \
+	  '  make kepos-native-web  Локальный Rust-сервер для браузера и терминала с агентом' \
+	  '  make kepos-pack    Собрать и проверить архив Kepos для этой системы без Node.js при запуске' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
@@ -129,6 +130,11 @@ kepos-lite:
 
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
+
+.PHONY: kepos-pack
+kepos-pack: kepos-build
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --bin kepos-native --target-dir target
+	@python3 -B tools/kepos-core/package.py
 
 .PHONY: kepos-native-web
 kepos-native-web: kepos-build

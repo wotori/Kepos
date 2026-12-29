@@ -16,6 +16,28 @@ fn read(path: &Path) -> io::Result<Bytes> {
 }
 
 impl Assets {
+    /// Never pick the UI from the directory in which a user opens a terminal.
+    /// A release carries a private asset tree next to the executable.
+    pub fn installed() -> io::Result<Self> {
+        let exe = std::env::current_exe()?;
+        let bin = exe.parent().ok_or(io::ErrorKind::NotFound)?;
+        let bundled = bin.join("libexec/web");
+        if bundled.try_exists()? {
+            return Self::load(&bundled.join("dist/owner"));
+        }
+        let target = bin.parent().ok_or(io::ErrorKind::NotFound)?;
+        let core = target.parent().ok_or(io::ErrorKind::NotFound)?;
+        if !target.ends_with("target") || !core.ends_with("kepos-core") {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Self::load(
+            &core
+                .parent()
+                .ok_or(io::ErrorKind::NotFound)?
+                .join("qwen-runner/web/dist/owner"),
+        )
+    }
+
     pub fn load(dir: &Path) -> io::Result<Self> {
         let index = read(&dir.join("index.html"))?;
         let html = std::str::from_utf8(&index).map_err(|_| io::ErrorKind::InvalidData)?;

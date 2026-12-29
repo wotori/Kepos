@@ -56,7 +56,8 @@ class Local:
         self.read_only = reader
         self.path = tools / ("kepos-core/target/release/kepos-store" if reader else "qwen-runner/kepos/terminal.mjs")
         if standalone:
-            self.path = tools / "kepos-core/target/release/kepos-native"
+            self.path = (tools / "kepos-native" if tools.name == "libexec"
+                         else tools / "kepos-core/target/release/kepos-native")
         if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
             if standalone:
                 raise Problem(tr("Для автономного чата запустите make kepos-native из репозитория."))

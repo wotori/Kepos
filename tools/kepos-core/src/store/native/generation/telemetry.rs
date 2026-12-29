@@ -78,6 +78,10 @@ fn adapter() -> Option<PathBuf> {
     if bundled.is_file() {
         return Some(bundled);
     }
+    if bin.ends_with("libexec") {
+        let path = bin.join("power/sensors.py");
+        return path.is_file().then_some(path);
+    }
     let core = bin.parent()?.parent()?;
     if core.file_name()? != "kepos-core" || bin.parent()?.file_name()? != "target" {
         return None;

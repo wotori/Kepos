@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.157.0 — 2026-12-29
+
+- Add make kepos-pack for a tested macOS or Linux archive with the React client, native host, local TUI and optional sensor adapter. Locate the UI beside the executable. Launch Linux Lite on Rust with the existing CPU preset.
+
 ## 0.156.1 — 2026-12-29
 
 - Connect Rust generation to the optional laptop sensor adapter. Stream available readings, combine active intervals across continuations and file reviews, and keep timing when measurements are missing.

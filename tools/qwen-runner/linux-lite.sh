@@ -13,19 +13,13 @@ cd "$(dirname "$0")/../.."
 case ${1:-} in
   run)
     [[ -x /usr/bin/xdg-open ]] || fail 'Нужен /usr/bin/xdg-open из пакета xdg-utils.'
-    [[ -x /bin/zsh ]] || fail 'Установите zsh, нужен /bin/zsh.'
-    for tool in node npm; do
-      command -v "$tool" >/dev/null || fail "Нет $tool. Проверьте пакеты по инструкции в README.ru.md."
-    done
-    node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||a===22&&b>=13?0:1)' ||
-      fail 'Обновите Node.js до 22.13+ или 24 LTS.'
     if [[ ! -x $engine/llama-server && ! -x $HOME/.local/bin/llama-server &&
           ! -x /usr/local/bin/llama-server && ! -x /usr/bin/llama-server ]]; then
       echo 'Для GGUF выполните make kepos-lite-setup. Для Ollama можно продолжить.'
     fi
     echo 'Kepos · GGUF на CPU · 2 потока · контекст 2048. Выберите модель вверху чата.'
     export KEPOS_LITE=1
-    exec ./Kepos.command
+    exec make kepos-native-web
     ;;
   setup) ;;
   *) fail 'Используйте make kepos-lite или make kepos-lite-setup.' ;;
