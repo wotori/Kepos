@@ -1,10 +1,30 @@
 // An owner opens only its validated conversation directory, independently for
 // each child. No paths travel in events. The parent's copy must be closed even
 // on spawn failure so OS cleanup on child death can always release the lock.
-import { spawn } from 'node:child_process'
-import { constants, closeSync, fstatSync, mkdirSync, openSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { constants, closeSync, existsSync, fstatSync, mkdirSync, openSync } from 'node:fs'
+import { join } from 'node:path'
 import { createCoreHost } from './core-host.mjs'
-import { CoreTransportError } from './core-wire.mjs'
+import { binary, CoreTransportError } from './core-wire.mjs'
+
+// Keep the inherited open file description until HTTP has stopped serving.
+// Never unlink it. A replacement inode would let a second scheduler start.
+export function leaseProfile(directory, required) {
+  if (!required && !existsSync(binary)) return () => {}
+  const { O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants
+  const fd = openSync(join(directory, '.owner.lock'), O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
+  try {
+    const { status } = spawnSync(binary, ['lease'], {
+      env: {}, timeout: 5000, stdio: [fd, 'ignore', 'ignore'],
+    })
+    if (status === 2) throw Error('Профиль занят. Откройте уже запущенный Kepos.')
+    if (status !== 0) throw new CoreTransportError()
+    return () => closeSync(fd)
+  } catch (error) {
+    closeSync(fd)
+    throw error
+  }
+}
 
 export function createOwnerCore(directory, launch = spawn) {
   const host = createCoreHost((binary, args, options) => {

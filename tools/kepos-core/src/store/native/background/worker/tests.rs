@@ -65,8 +65,11 @@ fn series_survives_client_exit_and_duplicate_admission_without_rebasing() {
             assert_eq!(count(host), 3);
             assert!(!w.step().unwrap());
             assert!(rows(host).iter().all(|r| r.state == State::Completed));
-            let list = q
-                .handle(host, "/jobs", json!({"action":"list"}), true)
+            let list = host
+                .request(
+                    br#"{"route":"/jobs","data":{"action":"list"}}"#,
+                    |_| unreachable!(),
+                )
                 .unwrap();
             assert!(list["jobs"][0]["turn"].is_string());
             assert!(!list.to_string().contains("requestId"));

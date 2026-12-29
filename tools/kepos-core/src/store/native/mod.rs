@@ -107,7 +107,7 @@ impl Host {
 
     /// Initialize only the local user's fixed profile. Reject linked databases
     /// and do not replace a failed migration with a blank library.
-    pub fn local() -> Result<Self, Error> {
+    fn directory() -> Result<std::path::PathBuf, Error> {
         let profile = crate::owner::local_profile().map_err(|_| Error::Unavailable)?;
         let dir = profile.join("conversations");
         for path in [&profile, &dir] {
@@ -124,6 +124,48 @@ impl Host {
                 return Err(Error::Unavailable);
             }
         }
+        Ok(dir)
+    }
+
+    fn acquire() -> Result<File, Failure> {
+        let directory = Self::directory()?;
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(
+                (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+            )
+            .open(directory.join(".owner.lock"))
+            .map_err(|_| Error::Unavailable)?;
+        crate::owner::lock_profile(&file).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::WouldBlock {
+                Failure::Busy
+            } else {
+                Error::Unavailable.into()
+            }
+        })?;
+        // An older owner may predate the lease. A live or ambiguous socket
+        // must never turn a failed negotiation into a second writer.
+        let profile = directory.parent().ok_or(Error::Unavailable)?;
+        for socket in ["owner.sock", transport::SOCKET] {
+            let path = profile.join("launcher").join(socket);
+            if path.try_exists().map_err(|_| Error::Unavailable)? {
+                crate::owner::socket_stamp_at(profile, socket).map_err(|_| Error::Unavailable)?;
+                match std::os::unix::net::UnixStream::connect(path) {
+                    Ok(_) => return Err(Failure::Busy),
+                    Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => (),
+                    Err(_) => return Err(Error::Unavailable.into()),
+                }
+            }
+        }
+        Ok(file)
+    }
+
+    pub fn local() -> Result<Self, Error> {
+        let dir = Self::directory()?;
         let file = dir.join("kepos.sqlite");
         if let Err(e) = File::options()
             .write(true)
@@ -167,6 +209,9 @@ impl Host {
             return Err(Error::Invalid.into());
         }
         match route.as_str() {
+            "/jobs" if self.terminal && data == json!({"action":"list"}) => {
+                Ok(background::monitor::list(self)?)
+            }
             "/queue-chat" | "/jobs" => {
                 self.queue
                     .as_ref()
@@ -185,9 +230,11 @@ impl Host {
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
                 }
+                if self.terminal {
+                    catalog["jobMonitor"] = json!(1);
+                }
                 if self.queue.is_some() {
                     if self.terminal {
-                        catalog["jobMonitor"] = json!(1);
                         catalog["queueChat"] = json!(1);
                     } else {
                         catalog["ownerTasks"] = json!(1);

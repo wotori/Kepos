@@ -2,6 +2,7 @@
 //! or confirmed resume can schedule work. A worker never holds a database
 //! transaction while waiting for the model. The same transaction commits
 //! answer, receipt, completed state and all dependent branch cursors.
+pub(super) mod monitor;
 mod record;
 mod worker;
 
@@ -24,6 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, mpsc};
 pub(super) use worker::Ticket;
+const LIFETIME: i64 = 7 * 86400000;
 
 #[derive(Clone)]
 pub(super) struct Queue {
@@ -209,7 +211,6 @@ impl Queue {
     ) -> Result<Value, Failure> {
         let action = match (route, terminal) {
             ("/queue-chat", true) => terminal_request(data)?,
-            ("/jobs", true) if data == json!({"action":"list"}) => Request::List {},
             ("/jobs", false) => serde_json::from_value(data).map_err(|_| Error::Invalid)?,
             _ => return Err(Error::Invalid.into()),
         };
@@ -219,15 +220,7 @@ impl Queue {
         let mut rows = read(db)?;
         let result = match action {
             Request::List {} => {
-                // Active jobs first in a terminal. The browser sorts its own cards.
-                if terminal {
-                    rows.sort_by_key(|r| match r.state {
-                        State::Running => (0, 0),
-                        State::Queued => (1, 0),
-                        _ => (2, r.updated_at.saturating_neg()),
-                    });
-                }
-                json!({"jobs":rows.iter().map(|r|r.summary(terminal)).collect::<Vec<_>>()})
+                json!({"jobs":rows.iter().map(|r|r.summary(false)).collect::<Vec<_>>()})
             }
             Request::Submit {
                 request,

@@ -305,6 +305,37 @@ class TransportTests(unittest.TestCase):
             finally:
                 peer.close()
 
+    def test_rust_terminal_changes_owner_only_after_explicit_refresh(self):
+        peer = client.Local(rust=True)
+        peer.binary = Path(sys.executable)
+        idle, linked, lost, unknown = (Mock() for _ in range(4))
+        for child, version in ((idle, 0), (linked, 1), (lost, 0), (unknown, 1)):
+            child.poll.return_value = None
+            child.stdout.readline.side_effect = [
+                json.dumps({"owner": version, "transport": "other" if child is unknown else "native"}).encode(),
+                b'{"body":{"chats":[]}}', b'{"body":{"status":423}}',
+            ]
+        with patch.object(peer, "_spawn", side_effect=[idle, linked, lost, unknown]) as spawn:
+            try:
+                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
+                self.assertTrue(peer.standalone and not peer.native)
+                with self.assertRaisesRegex(client.Problem, "Профиль занят"):
+                    client.call(peer, "/sessions")
+                peer.rediscover()
+                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
+                self.assertTrue(peer.native and peer.standalone)
+                peer.close()
+                with self.assertRaises(client.Problem):
+                    client.call(peer, "/rename", {"title": "Never replay"})
+                lost.stdin.write.assert_not_called()
+                peer.rediscover()
+                with self.assertRaises(client.Problem):
+                    client.call(peer, "/sessions")
+                unknown.stdin.write.assert_not_called()
+                self.assertEqual(spawn.call_count, 4)
+            finally:
+                peer.close()
+
     def test_malformed_owner_greeting_never_falls_back_to_another_host(self):
         for value in (False, True, 2, "0", None):
             with self.subTest(value=value):

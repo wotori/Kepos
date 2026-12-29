@@ -14,6 +14,12 @@ pub fn run() -> io::Result<()> {
     let profile = kepos_core::owner::local_profile()?;
     let mut out = io::stdout().lock();
     let Some(client) = Client::discover(&profile)? else {
+        #[cfg(all(feature = "sqlite", feature = "local-http"))]
+        {
+            drop(out);
+            return kepos_core::store::native::transport::bridge();
+        }
+        #[cfg(not(all(feature = "sqlite", feature = "local-http")))]
         return write(&mut out, json!({"owner":0}));
     };
     write(&mut out, json!({"owner":1}))?;

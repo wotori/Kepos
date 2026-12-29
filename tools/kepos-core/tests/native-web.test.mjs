@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { history } from '../../qwen-runner/history.mjs'
+import { conversationServer } from '../../qwen-runner/talk.mjs'
+import { boot } from './fixtures/boot.mjs'
 
 const cwd = fileURLToPath(new URL('../../../', import.meta.url))
 const bin = join(cwd, 'tools/kepos-core/target/release')
@@ -31,6 +33,81 @@ function launch(t, name, args, home) {
   }
   return { child, next, closed }
 }
+
+test('one profile lease across both servers, terminal-first startup and crashes', { timeout: 20000 }, async (t) => {
+  const home = mkdtempSync('/tmp/kp-')
+  const profile = join(home, 'Library/Application Support/QwenRunner')
+  const dir = join(profile, 'conversations')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  t.after(() => rmSync(home, { force: true, recursive: true }))
+  const terminal = () => launch(t, 'kepos-core', ['terminal'], home)
+  async function sessions(peer) {
+    peer.child.stdin.write('{"route":"/sessions","data":{}}\n')
+    return (await peer.next()).body
+  }
+  const idle = terminal()
+  assert.deepEqual(await idle.next(), { owner: 0, transport: 'native' })
+  assert.deepEqual((await sessions(idle)).chats, [])
+  const calls = []
+  const hybrid = await boot(profile, 'hybrid', calls)
+  t.after(() => hybrid.stop())
+  assert.equal((await sessions(idle)).status, 423)
+  const rejected = launch(t, 'kepos-web-host', ['--pipe'], home)
+  assert.equal((await rejected.closed)[0], 1)
+  const { id } = await hybrid.submit('', 'root', 'once')
+  await hybrid.stop(true)
+  const native = launch(t, 'kepos-web-host', ['--pipe'], home)
+  await native.next()
+  assert.throws(() => conversationServer(dir), /Профиль занят/)
+  const linked = terminal()
+  assert.deepEqual(await linked.next(), { owner: 1, transport: 'native' })
+  assert.equal((await sessions(linked)).chats[0].id, id)
+  native.child.kill('SIGKILL')
+  await native.closed
+  await linked.closed
+  assert.equal((await sessions(idle)).chats[0].id, id)
+  assert.deepEqual(calls, ['once'])
+})
+
+test('a standalone terminal observes mixed jobs without replaying or exposing tool authority', async (t) => {
+  const home = mkdtempSync('/tmp/kp-')
+  const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  t.after(() => rmSync(home, { force: true, recursive: true }))
+  const library = history(dir)
+  const updatedAt = Date.now()
+  for (const [order, mode] of ['agent', 'chat'].entries()) {
+    const requestId = randomUUID()
+    library.tasks.save({
+      requestId, id: '', branch: 'root', seq: 0, order, createdAt: updatedAt, updatedAt,
+      request: { requestId, id: '', branch: 'root', model: 'llama', question: mode,
+        selection: { mode }, file: 'private' },
+      path: [], log: [{ message: 'private' }], state: order ? 'queued' : 'completed',
+    })
+  }
+  library.close()
+  const cli = launch(t, 'kepos-core', ['terminal'], home)
+  assert.equal((await cli.next()).owner, 0)
+  cli.child.stdin.write('{"route":"/jobs","data":{"action":"list"}}\n')
+  assert.deepEqual((await cli.next()).body.jobs, [
+    { question: 'chat', model: 'llama', mode: 'chat', state: 'queued', updatedAt },
+    { question: 'agent', model: 'llama', mode: 'agent', state: 'unknown', updatedAt },
+  ])
+})
+
+test('a linked lease cannot bootstrap either server', async (t) => {
+  const home = mkdtempSync('/tmp/kp-')
+  const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  t.after(() => rmSync(home, { force: true, recursive: true }))
+  const target = join(home, 'empty')
+  writeFileSync(target, '', { mode: 0o600 })
+  symlinkSync(target, join(dir, '.owner.lock'))
+  assert.throws(() => conversationServer(dir))
+  const native = launch(t, 'kepos-web-host', ['--pipe'], home)
+  assert.equal((await native.closed)[0], 1)
+  assert.equal(existsSync(join(dir, 'kepos.sqlite')), false)
+})
 
 test(
   'loopback host enforces tab access and shares the pinned owner with the terminal',

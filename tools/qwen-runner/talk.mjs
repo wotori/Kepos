@@ -22,7 +22,7 @@ import {checkMemoryBinary,localMemory} from './kepos/local-memory.mjs'
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
-import {createOwnerCore} from './kepos/core-slot.mjs'
+import {createOwnerCore,leaseProfile} from './kepos/core-slot.mjs'
 import {withEditorPack} from './kepos/editor-pack.mjs'
 import {libraryAPI,libraryRoute,terminalLibrary} from './kepos/library-api.mjs'
 import {checkHistoryBinary,createHistoryReader} from './kepos/core-store.mjs'
@@ -47,6 +47,18 @@ import {themePreference} from './kepos/preferences.mjs'
 export function conversationServer(dir,generate,launcher='',memory,invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
+  const release=primary&&!remote?leaseProfile(dir,rust):null
+  try{
+    const app=openServer(dir,generate,launcher,memory,invite,discover,remote,home,primary,rust,ownerCore)
+    if(release)app.server.once('close',release)
+    return app
+  }catch(error){
+    release?.()
+    throw error
+  }
+}
+
+function openServer(dir,generate,launcher,memory,invite,discover,remote,home,primary,rust,ownerCore) {
   const token=randomBytes(32).toString('hex')
   // Engine selection is independent of transport privileges. The owner
   // socket, file editor, job scheduler and guest sharing stay local.

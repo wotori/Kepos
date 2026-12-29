@@ -19,6 +19,7 @@ ERRORS = {
     412: "В памяти другая модель. Выберите её или выгрузите на сервере.",
     413: "Слишком большой запрос.",
     422: "Контекст заполнен. Сократите запрос или начните новую беседу.",
+    423: "Профиль занят. Нажмите u для подключения к серверу или запустите make kepos-cli.",
     429: "Много попыток. Повторите вход через минуту.",
     504: "Связь с Kepos прервана. Проверьте подключение и обновите историю.",
 }
@@ -78,6 +79,8 @@ class Local:
 
     @property
     def name(self):
+        if self.native:
+            return tr("общий сервер · Rust")
         if self.standalone:
             return tr("автономно · Rust")
         if self.read_only:
@@ -88,7 +91,7 @@ class Local:
 
     def rediscover(self):
         """Only explicit refresh may detach a client from its current owner."""
-        if self.rust:
+        if self.rust or self.standalone:
             self.close()
             self.native = self.live_chat = False
 
@@ -108,11 +111,18 @@ class Local:
             try:
                 greeting = decode(peer.stdout.readline(128))
                 version = greeting.get("owner") if isinstance(greeting, dict) else None
+                if isinstance(greeting, dict) and "transport" in greeting and greeting["transport"] != "native":
+                    raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
                 if type(version) is int and version == 1:
+                    self.standalone = greeting.get("transport") == "native"
                     self.native = keep = True
                     return peer
                 if self.native or type(version) is not int or version != 0:
                     raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
+                if greeting.get("transport") == "native":
+                    self.standalone = keep = True
+                    return peer
+                self.standalone = False
             finally:
                 if not keep:
                     self._stop(peer)

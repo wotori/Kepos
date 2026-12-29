@@ -12,7 +12,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
-use kepos_core::store::native::{Failure, Host, transport};
+use kepos_core::store::native::{Failure, transport};
 use response::{Body, Reply, answer, problem};
 use serde_json::{Value, json};
 use std::{
@@ -85,11 +85,13 @@ pub(super) fn run() -> Result<(), &'static str> {
     let origin = format!("http://{authority}");
     let assets = Assets::load(Path::new("tools/qwen-runner/web/dist/owner"))
         .map_err(|_| "Выполните make kepos-build из корня репозитория.")?;
-    let profile = Host::local()
-        .map_err(|_| "Не удалось открыть хранилище Kepos.")?
-        .profile();
-    let service =
-        transport::listen(profile).map_err(|_| "Не удалось открыть локальный канал терминала.")?;
+    let service = transport::listen().map_err(|err| match err.kind() {
+        io::ErrorKind::AddrInUse => {
+            "Профиль занят. Завершите текущую операцию или используйте уже запущенный сервер Kepos."
+        }
+        io::ErrorKind::InvalidData => "Не удалось открыть хранилище Kepos.",
+        _ => "Проверьте права на профиль и локальный канал терминала.",
+    })?;
     let session = session().map_err(|_| "Не удалось создать сеанс.")?;
     let url = format!("{origin}/#{session}");
     if pipe {

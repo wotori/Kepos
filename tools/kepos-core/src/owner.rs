@@ -18,6 +18,24 @@ const INPUT: usize = 64 * 1024;
 const REPLY: u64 = 24 * 1024 * 1024 - 256;
 const LINE: u64 = 512 * 1024;
 
+/// Exclusive scheduler lease. Separate from the short model-slot lock on the
+/// conversations directory. The kernel drops it on close, including crashes.
+/// The compatibility host passes its open descriptor on stdin and keeps the
+/// same open file description alive after the helper exits.
+pub fn lock_profile(fd: impl std::os::fd::AsFd) -> io::Result<()> {
+    use rustix::fs::{FileType, FlockOperation, flock, fstat};
+    let st = fstat(&fd)?;
+    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile
+        || st.st_nlink != 1
+        || st.st_uid != rustix::process::getuid().as_raw()
+        || st.st_mode & 0o077 != 0
+        || st.st_size != 0
+    {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(flock(fd, FlockOperation::NonBlockingLockExclusive)?)
+}
+
 /// Keep existing histories in place on Linux installations predating XDG.
 /// All local clients resolve the same profile before processing any input.
 pub fn local_profile() -> io::Result<PathBuf> {

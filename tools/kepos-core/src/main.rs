@@ -77,6 +77,12 @@ fn main() -> ExitCode {
         && args.next_if(|arg| arg == "--model-slot").is_some();
     match (mode.as_deref().and_then(|s| s.to_str()), args.next()) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
+        (Some("lease"), None) => match kepos_core::owner::lock_profile(io::stdin()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => ExitCode::from(2),
+            Err(_) => ExitCode::FAILURE,
+        },
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         (Some("terminal"), None) => {
             if terminal::run().is_ok() {
                 ExitCode::SUCCESS

@@ -108,7 +108,7 @@ impl Ticket {
 fn recover(host: &Host) -> Result<(), Error> {
     let pending = host.writer.begin()?;
     let db = pending.journal();
-    let before = now()? - 7 * 86400000;
+    let before = now()? - super::LIFETIME;
     db.execute(
         "DELETE FROM owner_jobs WHERE json_extract(data,'$.request.selection.mode')='chat'
          AND json_extract(data,'$.updatedAt')<=?",

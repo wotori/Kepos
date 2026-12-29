@@ -17,11 +17,15 @@ use std::{
     time::Duration,
 };
 
-const SOCKET: &str = "native.sock";
+pub(super) const SOCKET: &str = "native.sock";
 const HELLO: &[u8] = b"kepos-native 1\n";
 
-pub fn serve(
-    host: Result<Host, Error>,
+pub fn serve(host: Result<Host, Error>, input: impl BufRead, output: impl Write) -> io::Result<()> {
+    process(Some(host), input, output)
+}
+
+fn process(
+    owner: Option<Result<Host, Error>>,
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> io::Result<()> {
@@ -36,6 +40,7 @@ pub fn serve(
         output.flush()
     }
 
+    let mut local = None;
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
@@ -50,7 +55,28 @@ pub fn serve(
         if bytes.pop() != Some(b'\n') {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let result = match &host {
+        // A terminal opened first must not prevent a later web launch while
+        // idle. Recheck ownership before every standalone command and keep
+        // the pinned reader. Never transfer an in-flight command.
+        let _lease;
+        let host = if let Some(host) = &owner {
+            host
+        } else {
+            match Host::acquire() {
+                Ok(file) => _lease = file,
+                Err(error) => {
+                    let code = if error == Failure::Busy {
+                        423
+                    } else {
+                        error.status()
+                    };
+                    send(&mut output, json!({"body":{"status":code}}))?;
+                    continue;
+                }
+            }
+            local.get_or_insert_with(Host::local)
+        };
+        let result = match host {
             Ok(host) => host.request(&bytes, |event| {
                 send(&mut output, json!({"event":event})).is_ok()
             }),
@@ -101,8 +127,22 @@ fn relay(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
 }
 
 pub fn terminal() -> io::Result<()> {
-    let Some(mut peer) = discover(&local_profile()?)? else {
-        return serve(Host::local(), io::stdin().lock(), io::stdout().lock());
+    connect(discover(&local_profile()?)?)
+}
+
+/// Negotiate before the first command. A missing owner permits an isolated
+/// terminal only if the caller was not already bound to a shared session.
+pub fn bridge() -> io::Result<()> {
+    let peer = discover(&local_profile()?)?;
+    let greeting = json!({"owner":u8::from(peer.is_some()),"transport":"native"});
+    writeln!(io::stdout(), "{greeting}")?;
+    io::stdout().flush()?;
+    connect(peer)
+}
+
+fn connect(peer: Option<UnixStream>) -> io::Result<()> {
+    let Some(mut peer) = peer else {
+        return process(None, io::stdin().lock(), io::stdout().lock());
     };
     let mut outgoing = peer.try_clone()?;
     thread::spawn(move || {
@@ -114,6 +154,7 @@ pub fn terminal() -> io::Result<()> {
 
 #[derive(Clone)]
 pub struct Service {
+    _lease: Arc<fs::File>,
     profile: Reader,
     queue: Option<Queue>,
     projects: generation::Projects,
@@ -136,7 +177,17 @@ impl Service {
 
 /// Call once after acquiring the fixed HTTP port. The owner directory is
 /// private and shared with the older launcher, which uses a separate socket.
-pub fn listen(reader: Reader) -> io::Result<Service> {
+pub fn listen() -> io::Result<Service> {
+    let lease = Host::acquire().map_err(|err| {
+        if err == Failure::Busy {
+            io::ErrorKind::AddrInUse
+        } else {
+            io::ErrorKind::PermissionDenied
+        }
+    })?;
+    let reader = Host::local()
+        .map_err(|_| io::ErrorKind::InvalidData)?
+        .profile();
     let profile = reader
         .directory
         .parent()
@@ -167,6 +218,7 @@ pub fn listen(reader: Reader) -> io::Result<Service> {
         eprintln!("Фоновая очередь недоступна. Проверьте журнал заданий. Чат продолжает работать.");
     }
     let service = Service {
+        _lease: Arc::new(lease),
         profile: reader,
         queue,
         projects: generation::Projects::default(),

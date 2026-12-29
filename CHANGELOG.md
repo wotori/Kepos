@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.149.0 — 2026-12-29
+
+- Local web servers with a built Rust core now share an exclusive profile lock before opening SQLite. A standalone Rust terminal holds it only during a command. After a server starts, press `u` to reconnect without resubmitting the last request.
+- The Rust terminal can attach to either local server and inspect both chat and agent jobs from SQLite. A missing receipt never links a job to an unverified answer. The native web scheduler still runs chat jobs only.
+- Added isolated process tests for both startup orders, a forced exit, mixed job visibility and rejection of linked lock files. Remote and JS-only processes remain outside this lock.
+
 ## 0.148.3 — 2026-12-29
 
 - Added a browser check that takes a temporary profile from the full server to the standalone Rust binary and back. It covers a fork, an insight, a lost response after saving, and an interrupted job without automatic replay.
