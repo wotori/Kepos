@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { history } from '../../qwen-runner/history.mjs'
@@ -22,17 +22,39 @@ function fixture(t) {
     close()
     rmSync(dir, { recursive: true, force: true })
   })
-  function open({ allowFallback = false } = {}) {
+  function open({ allowFallback = false, rust = false } = {}) {
     close()
-    const chats = history(dir)
+    const chats = history(dir, { rust })
     const guarded = { ...chats }
-    for (const method of ['sessions', 'list', 'graph', 'edit', 'search'])
+    for (const method of ['sessions', 'list', 'graph', 'edit', 'search', 'exportTree'])
       guarded[method] = () => assert.fail('Unexpected Node fallback: ' + method)
     current = { chats, reader: createHistoryReader(dir, allowFallback ? chats : guarded) }
     return current
   }
   return { dir, open }
 }
+
+test('both @kepos/tree examples survive engine switches, reopen, search and removal', async (t) => {
+  const { open } = fixture(t)
+  for (const name of ['example.tree.json', 'example-v2.tree.json']) {
+    const url = new URL('../../qwen-runner/tree/' + name, import.meta.url)
+    const doc = JSON.parse(readFileSync(url, 'utf8'))
+    const { id } = open({ rust: true }).chats.importTree(doc)
+    const legacy = open()
+    assert.deepEqual(legacy.chats.exportTree(id, doc.view), doc)
+    const copy = legacy.chats.importTree(doc)
+    const { reader, chats } = open({ rust: true })
+    assert.deepEqual(await reader.exportTree(copy.id, doc.view), doc)
+    assert.deepEqual(await reader.exportTree(id, doc.view), doc)
+    const ids = (hits) => new Set(hits.map((hit) => hit.id))
+    assert.deepEqual(ids(await reader.search('фототропизм')), new Set([id, copy.id]))
+    chats.edit('/delete', { id, confirm: true })
+    await assert.rejects(reader.exportTree(id), { code: 'ENOENT' })
+    assert.deepEqual(ids(await reader.search('фототропизм')), new Set([copy.id]))
+    chats.edit('/delete', { id: copy.id, confirm: true })
+    assert.deepEqual(open().chats.list(), [])
+  }
+})
 
 async function compare({ chats, reader }, queries) {
   const same = (actual, expected, label) => assert.deepEqual(wire(actual), wire(expected), label)
@@ -130,6 +152,10 @@ test('interleaved forks, annotations, topic details and FTS stay consistent afte
   const compact = await db.reader.graph(id)
   assert.doesNotMatch(JSON.stringify(compact), /private-|topics|ideas/)
   const shared = db.chats.exportTree(id, { layout: 'lines', structure: 'topics' })
+  for (const view of [undefined, shared.view, { layout: 'crown', structure: 'original' }])
+    assert.deepEqual(await db.reader.exportTree(id, view), db.chats.exportTree(id, view))
+  await assert.rejects(db.reader.exportTree(id, { layout: 'bad', structure: 'original' }))
+  assert.deepEqual(await db.reader.exportTree(id), db.chats.exportTree(id))
   assert.equal(shared.turns[0].ideas[0].text, 'Передача')
   assert.doesNotMatch(JSON.stringify(shared), /private-|execution|energy|replyThinking|treeShape|insightAt/)
   assert.equal((await db.reader.search('устар фраг'))[0].turn, remove)

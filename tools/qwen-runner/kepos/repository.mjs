@@ -34,7 +34,9 @@ export function conversationRepository(storage, uuid) {
     sessions: wrap(service.sessions, false),
     graph: wrap(service.graph, false),
     exportTree: wrap(service.exportTree, false),
-    importTree: wrap(service.importTree, true),
+    importTree: storage.importTree
+      ? wrap((input) => storage.importTree(input, uuid, service.importTree), true)
+      : wrap(service.importTree, true),
     saveTemporary: wrap(service.saveTemporary, true),
     project: wrap(service.project, true),
     edit: (route, data) => run(route !== '/read', () => service.edit(route, data)),

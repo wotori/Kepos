@@ -65,9 +65,20 @@ pub struct Identity {
     pub ino: String,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShareView {
+    pub layout: String,
+    pub structure: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Export {
+        id: String,
+        view: Option<ShareView>,
+    },
     Index {},
     Title {
         id: String,
@@ -103,6 +114,10 @@ pub enum Query {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Snapshot {
+    Export {
+        id: String,
+        document: Value,
+    },
     Title {
         id: String,
         request: Option<crate::library::title::Request>,
@@ -243,6 +258,7 @@ impl Reader {
             Query::Title { id, branch, turn } => title::read(&tx, id, &branch, &turn)?,
             Query::View { id, branch } => records::conversation(&tx, &id, &branch)?,
             Query::Graph { id, detailed } => records::graph(&tx, id, detailed)?,
+            Query::Export { id, view } => records::export(&tx, id, view)?,
             Query::Reflection { id } => topics::read(&tx, id)?,
             Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall)?,
             Query::Index {} => {

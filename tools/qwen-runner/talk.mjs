@@ -149,7 +149,6 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       // Explicit owner import only. The streaming /temporary route never writes.
       if(req.url==='/tree/import'&&data.action==='saveTemporary')return send(200,chats.saveTemporary(data.turns))
       if(req.url==='/tree/import')return send(200,chats.importTree(data))
-      if(req.url==='/tree/export')return send(200,chats.exportTree(data.id,data.view))
       const {model,roots}=data
       if(req.url==='/theme')return send(200,{theme:theme(data.theme)})
       // A dedicated route fails closed against an older host whose /delete
@@ -169,6 +168,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(res.destroyed)return
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
+      if(req.url==='/tree/export')return send(200,reader?await reader.exportTree(data.id,data.view,controller.signal):chats.exportTree(data.id,data.view))
       if(req.url==='/read'){
         const view=reader?await reader.read(data,controller.signal):chats.edit(req.url,data)
         if(res.destroyed)return

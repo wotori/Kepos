@@ -321,3 +321,24 @@ for (const rust of [false, true]) {
     assert.equal(writer.edit('/read', { id: other.id }).turns.length, 1)
   })
 }
+
+test('duplicate imports are independent and isolated UTF-16 survives the compatibility path', (t) => {
+  const { open } = fixture(t)
+  const writer = open(true)
+  const reader = open()
+  for (const answer of ['🌿 文字', 'old \ud800 text']) {
+    const doc = {
+      format: 'kepos.tree/v2',
+      title: 'Сигнал',
+      turns: [{ id: 'q1', branch: 'root', question: 'Почему?', answer }],
+      branches: [],
+      view: { layout: 'lines', structure: 'original' },
+    }
+    const first = writer.importTree(doc)
+    const second = writer.importTree(doc)
+    assert.notEqual(first.id, second.id)
+    assert.notEqual(reader.graph(first.id).turns[0].id, reader.graph(second.id).turns[0].id)
+    assert.deepEqual(reader.exportTree(second.id, shared), doc)
+    assert.deepEqual(reader.exportTree(first.id, shared), doc)
+  }
+})

@@ -7,6 +7,7 @@ pub mod ideas;
 pub(crate) mod projection;
 pub mod title;
 pub mod topics;
+pub mod transfer;
 pub mod tree;
 pub mod view;
 pub use title::short_title;

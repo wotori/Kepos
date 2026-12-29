@@ -8,6 +8,7 @@ import { indexChat } from './conversations.mjs'
 import { ideaPrompt, ideaRequest } from './ideas.mjs'
 import { projectCatalog } from './projects.mjs'
 import { legacyChat, legacyProjects } from './storage.mjs'
+import { readTree } from '../tree/document.mjs'
 
 const application = 0x4b45504f
 const collections = ['turns', 'branches', 'notes', 'topics']
@@ -534,6 +535,17 @@ export function sqliteRepository(dir, { rust = false } = {}) {
         return write ? writer.transaction(read, fn) : read(fn)
       },
       projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },
+      importTree(input, uuid, legacy) {
+        const doc = readTree(input)
+        const data = JSON.stringify(doc)
+        // Decide before sending a write. Never replay a failed import.
+        if (escapedSurrogate.test(data)) return legacy(input)
+        const turns = doc.turns.map(() => uuid())
+        const branches = doc.branches.map(() => uuid())
+        const id = uuid()
+        writer.change({ type: 'import', data, ids: { id, turns, branches }, updated: Date.now() })
+        return { id, branch: 'root' }
+      },
       prepareAppend(target, question) {
         if (!question.isWellFormed() || escapedSurrogate.test(JSON.stringify(target))) return
         return writer.prepareAppend(target)

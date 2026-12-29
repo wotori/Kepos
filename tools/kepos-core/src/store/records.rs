@@ -87,6 +87,27 @@ enum Read {
     Document,
     Outline,
     Graph(bool),
+    Transfer(bool),
+}
+
+pub(super) fn export(
+    db: &Connection,
+    id: String,
+    view: Option<super::ShareView>,
+) -> Result<Snapshot, Error> {
+    use crate::library::transfer;
+    let chat = read(
+        db,
+        &id,
+        Read::Transfer(view.is_some()),
+        &mut Budget(MAX_BYTES),
+    )?;
+    let selection = view.map(serde_json::to_value).transpose()?;
+    let document = transfer::export(&chat, selection.as_ref()).map_err(|error| match error {
+        transfer::Error::Limit => Error::Limit,
+        _ => Error::Incompatible,
+    })?;
+    Ok(Snapshot::Export { id, document })
 }
 
 fn read(db: &Connection, id: &str, mode: Read, budget: &mut Budget) -> Result<Value, Error> {
@@ -98,6 +119,15 @@ fn read(db: &Connection, id: &str, mode: Read, budget: &mut Budget) -> Result<Va
     let metadata = chat.as_object_mut().ok_or(Error::Invalid)?;
     for (key, sql) in COLLECTIONS {
         let sql = match (&mode, key) {
+            (Read::Transfer(_), "notes") | (Read::Transfer(false), "topics") => continue,
+            (Read::Transfer(false), "turns") => {
+                "SELECT json_object('id',id,'branch',branch,'question',question,'answer',answer)
+                 FROM turns WHERE chat=?1 ORDER BY position"
+            }
+            (Read::Transfer(true), "turns") => {
+                "SELECT json_object('id',id,'branch',branch,'question',question,'answer',answer,
+                 'ideas',json_extract(data,'$.ideas')) FROM turns WHERE chat=?1 ORDER BY position"
+            }
             (Read::Outline, "turns") => {
                 "SELECT json_object('id',id,'branch',branch,'question',question)
              FROM turns WHERE chat=?1 ORDER BY position"

@@ -249,3 +249,23 @@ test('native ideas reject fabricated anchors, stale sources and overwriting a ca
   assert.equal(apply('answer', '[{"text":"private-text","quote":"answer"}]'), 'problem')
   assert.deepEqual(chats.ideaRequest({ id, turn }), { ideas: [] })
 })
+
+test('native imports validate the file again under lock and never overwrite an existing chat', (t) => {
+  const { cwd, id, run } = fixture(t)
+  const chats = history(cwd)
+  t.after(() => chats.close())
+  const doc = chats.exportTree(id)
+  const submit = (data, key) => {
+    const ids = { id: key, turns: ['added-turn'], branches: [] }
+    const change = { type: 'import', data: JSON.stringify(data), ids, updated: Date.now() }
+    return run(handshake + begin + line(3, { type: 'commit', change })).states.at(-1)
+  }
+  assert.equal(submit({ ...doc, notes: [] }, 'added'), 'problem')
+  assert.equal(submit({ ...doc, turns: [{ ...doc.turns[0], branch: 'unknown' }] }, 'added'), 'problem')
+  assert.equal(submit({ ...doc, title: 'replacement' }, id), 'problem')
+  assert.deepEqual(chats.exportTree(id), doc)
+  assert.equal(chats.list().length, 1)
+  assert.equal(submit(doc, 'added'), 'committed')
+  assert.deepEqual(chats.exportTree('added'), doc)
+  assert.equal(chats.search('private').length, 2)
+})

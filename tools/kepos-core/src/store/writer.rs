@@ -62,6 +62,11 @@ impl Project {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
+    Import {
+        data: String,
+        ids: crate::library::transfer::Ids,
+        updated: i64,
+    },
     /// Only accepted on the guard that prepared the target before publication.
     Append {
         data: String,
@@ -189,6 +194,15 @@ impl Pending<'_> {
             }
             Some(Change::Save { chat }) => self.save_chat(*chat, receipt)?,
             _ if receipt.is_some() => return Err(Error::Invalid),
+            Some(Change::Import { data, ids, updated }) => {
+                use crate::library::transfer;
+                let doc = transfer::import(&data, ids, updated).map_err(|error| match error {
+                    transfer::Error::Limit => Error::Limit,
+                    _ => Error::Invalid,
+                })?;
+                let chat = super::document::prepare(&self.tx, &doc.to_string(), true, updated)?;
+                self.save_chat(chat, None)?;
+            }
             Some(Change::Edit { id, updated, edit }) => {
                 super::edit::apply(&self.tx, &id, updated, edit)?;
             }

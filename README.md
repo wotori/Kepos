@@ -95,6 +95,11 @@ for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
 to existing topics. Model discovery and network access stay on the host.
 
+The local Rust web host also imports and exports [portable trees](tools/qwen-runner/tree/README.md).
+Each import creates a separate conversation. Both formats share full questions,
+answers and fork quotes. Version 2 also supports idea excerpts, topics and view
+settings. Review the text before sharing. Private notes and model settings stay local.
+
 Each local Rust host runs the engine and a private [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite).
 A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlite) starts when
 you browse, search or continue a saved conversation. For follow-ups the

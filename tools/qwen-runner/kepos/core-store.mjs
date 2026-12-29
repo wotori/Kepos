@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createChannelHost } from './core-host.mjs'
 import { CoreTransportError } from './core-wire.mjs'
 import { sessionIndex } from './conversations.mjs'
-import { path } from '../tree/document.mjs'
+import { format, path, readTree, sharedFormat } from '../tree/document.mjs'
 import { isExecution } from './turn-protocol.mjs'
 import { searchTerms } from './sqlite.mjs'
 import { reflectionMessages } from './reflection.mjs'
@@ -251,6 +251,28 @@ export function createHistoryReader(dir, chats, launch = spawn) {
         (entries) => entries.map(({ row }) => row),
         () => chats.list(),
       ),
+    async exportTree(id, view, signal) {
+      checkTarget(id)
+      if (
+        view &&
+        (!['lines', 'crown'].includes(view.layout) || !['original', 'topics'].includes(view.structure))
+      )
+        throw Error('Некорректные данные дерева Kepos.')
+      const selection = view ? { layout: view.layout, structure: view.structure } : undefined
+      return snapshot(
+        { type: 'export', id, view: selection },
+        signal,
+        (value) => {
+          ensure(
+            value.type === 'export' &&
+              value.id === id &&
+              value.document?.format === (selection ? sharedFormat : format),
+          )
+          return readTree(value.document)
+        },
+        () => chats.exportTree(id, selection),
+      )
+    },
     async graph(id, withThoughts = false, signal, layout) {
       checkTarget(id)
       const current = () => chats.graph(id, withThoughts)

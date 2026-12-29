@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.120.0 — 2026-12-29
+
+- Kepos Core 0.30.0 reads and writes `kepos.tree/v1` and `kepos.tree/v2` with the standalone `library` feature. Validation covers fork order, inherited folders, comparison branches, UTF-16 idea excerpts and topic membership.
+- In `make kepos-rust`, importing a tree inserts an independent conversation and its search entries in one transaction. Export skips notes and projects only shareable fields. The content of questions, answers and quotes is shared verbatim.
+- Both bundled example trees round-trip between the local Rust and Node hosts. Existing launchers, the SQLite schema, the file formats and the 4 MiB limit are unchanged.
+
 ## 0.119.0 — 2026-12-29
 
 - Kepos Core 0.29.0 projects a selected conversation and compact or detailed maps for local Rust web and terminal clients. Opening a fork reads full answers only for its visible path. Compact maps omit annotation text and model ideas. The local host checks the returned path against the ordered turn IDs and branch owners.
