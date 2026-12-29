@@ -49,7 +49,7 @@ async function fixture(t, run) {
   }
   async function boot(duringRecovery) {
     stop()
-    chats = history(dir)
+    chats = history(dir, { rust: true })
     queue = backgroundJobs({ runtime, chats, store: chats.tasks, rust: true })
     if (duringRecovery) {
       assert.equal(queue.request({ action: 'list' }).status, 503)
@@ -294,4 +294,30 @@ test('the first authenticated HTTP read waits for native reconciliation of a que
       app.server.closeAllConnections()
     })
   }
+})
+
+test('a full branch chain survives restart without replay or automatic access to a file', async (t) => {
+  const f = await fixture(t)
+  f.runtime.occupied = () => true
+  const group = randomUUID()
+  const requests = [f.add(create, group, agent)]
+  while (requests.length < 64) {
+    const next = f.add('Исправь demo.py без запуска', group, agent)
+    assert.equal(f.events(next).job.dependsOn, requests.at(-1).requestId)
+    requests.push(next)
+  }
+  const last = requests.at(-1)
+  const retry = { action: 'submit', request: last, group }
+  f.post({ ...retry, request: { ...last, requestId: randomUUID() } }, 429)
+  assert.equal(f.post(retry).job.requestId, last.requestId)
+  await f.boot()
+  const { jobs } = f.post({ action: 'list' })
+  assert.equal(jobs.length, 64)
+  assert.ok(jobs.every((job) => job.state === 'paused'))
+  for (const { requestId } of requests.reverse()) {
+    f.post({ action: 'cancel', requestId })
+    f.post({ action: 'remove', requestId })
+  }
+  assert.deepEqual(f.chats.tasks.list(), [])
+  assert.deepEqual(f.calls, [])
 })

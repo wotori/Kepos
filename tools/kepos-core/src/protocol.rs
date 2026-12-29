@@ -144,6 +144,7 @@ impl Engine {
                             "batch",
                             "compare_screen",
                             "recover",
+                            "queue_control",
                             "schedule",
                             "resolve",
                             "observe",

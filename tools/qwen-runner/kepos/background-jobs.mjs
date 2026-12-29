@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { actionIntent } from './action-intent.mjs'
+import { localControl, review, submission } from './queue-policy.mjs'
 import { recoverJobs, resolveJob, scheduleJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
 import { replySettings } from './prompt.mjs'
@@ -114,6 +115,8 @@ function localDecision({ receipt, pending, ambiguous, aborted, status, error }) 
  */
 export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = false }) {
   const jobs = new Map()
+  const controlJob = rust ? store.control : localControl
+  const branchRows = (job) => [...jobs.values()].filter((row) => sameBranch(row, job))
   const lifecycle = new AbortController()
   const restored = new WeakSet()
   const savedSeq = new WeakMap()
@@ -282,7 +285,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       (dependsOn !== undefined && (typeof dependsOn !== 'string' || !uuid.test(dependsOn)))
     )
       return invalid
-    const { requestId, branch, selection } = request
+    const { requestId, branch } = request
     group ??= request.id ? undefined : requestId
     const duplicate = jobs.get(requestId)
     if (duplicate) {
@@ -326,26 +329,10 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     } catch {
       return problem(409, changed)
     }
-    const prior = [...jobs.values()].filter((row) => sameBranch(row, job))
-    const intent = selection.mode === 'agent' && actionIntent(request.question)
-    const usesFile = ['edit', 'run'].includes(intent?.operation)
-    if (dependsOn && (!usesFile || selection.target)) return invalid
-    if (usesFile && !selection.target) {
-      const before = prior.reverse().find((row) => {
-        if (row.request.selection.mode !== 'agent') return false
-        if (dependsOn && row.requestId !== dependsOn) return false
-        if (!dependsOn && !active(row)) return false
-        const plan = actionIntent(row.request.question)
-        return (
-          ['create', 'edit'].includes(plan?.operation) &&
-          (!intent.name ||
-            intent.name === (row.output?.name || plan.name || row.request.selection.target?.name))
-        )
-      })
-      if (dependsOn && !before) return invalid
-      if (before) job.dependsOn = before.requestId
-    }
-    const blocked = prior.some((row) => row.state === 'paused' || row.state === 'unknown')
+    const plan = submission(controlJob, branchRows(job), job)
+    if (plan.action === 'reject') return invalid
+    if (plan.dependsOn) job.dependsOn = plan.dependsOn
+    const blocked = plan.action === 'hold'
     jobs.set(requestId, job)
     if (!status(job, blocked ? 'paused' : 'queued', blocked ? afterFailure : undefined, true))
       return problem(409, changed)
@@ -542,23 +529,22 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       case 'events':
         return replay(job, data.after ?? 0)
       case 'cancel': {
-        if (job === running?.job && job.state === 'running') {
+        const { action } = controlJob({ type: 'cancel', state: job.state })
+        if (action === 'abort' && job === running?.job) {
           running.control.abort()
-        } else if (active(job)) settle(job, 'cancelled', 'Задание отменено.')
+        } else if (action === 'cancel') settle(job, 'cancelled', 'Задание отменено.')
         break
       }
       case 'resume': {
-        if (data.confirm !== true) return invalid
-        if (job.state !== 'paused') return problem(409, 'Возобновить можно только приостановленное задание.')
-        if (
-          [...jobs.values()].some(
-            (row) =>
-              sameBranch(row, job) &&
-              (row.state === 'unknown' || (row.order < job.order && row.state === 'paused')),
-          )
-        )
-          return problem(409, 'Сначала проверьте предыдущие задания ветки.')
-        if (!requestFor(job)) return problem(409, dependency)
+        const decision = review(controlJob, branchRows(job), job, action, {
+          confirmed: data.confirm === true,
+          available: !!requestFor(job),
+        })
+        if (decision === 'reject') return invalid
+        if (decision === 'not_paused')
+          return problem(409, 'Возобновить можно только приостановленное задание.')
+        if (decision === 'blocked') return problem(409, 'Сначала проверьте предыдущие задания ветки.')
+        if (decision !== 'resume') return problem(409, dependency)
         try {
           job.path = read(job)
         } catch {
@@ -569,9 +555,9 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
         break
       }
       case 'remove': {
-        if (active(job)) return problem(409, 'Сначала отмените задание.')
-        if (waiting(job).some((row) => row.dependsOn === job.requestId))
-          return problem(409, 'Сначала снимите зависимые задания.')
+        const decision = review(controlJob, branchRows(job), job, action)
+        if (decision === 'active') return problem(409, 'Сначала отмените задание.')
+        if (decision !== 'remove') return problem(409, 'Сначала снимите зависимые задания.')
         store.remove(job.requestId)
         forget(job)
         return ok({})

@@ -45,6 +45,11 @@ child.stdout.on('data', (chunk) => {
   if (end !== partial.length - 1) return stop()
   try {
     const reply = JSON.parse(decoder.decode(partial))
+    const choice = Array.isArray(current.expected)
+      ? current.expected.indexOf(reply.status)
+      : reply.status === current.expected
+        ? 0
+        : -1
     if (
       reply.v !== 1 ||
       reply.seq !== current.seq ||
@@ -52,12 +57,13 @@ child.stdout.on('data', (chunk) => {
       !Number.isSafeInteger(reply.value) ||
       reply.value < 0 ||
       reply.value > 0x7fffffff ||
-      (reply.status !== current.expected && reply.status !== 'problem')
+      (choice < 0 && reply.status !== 'problem')
     )
       return stop()
     partial = Buffer.alloc(0)
     current = undefined
     Atomics.store(state, 1, reply.value)
+    Atomics.store(state, 3, choice)
     if (Atomics.compareExchange(state, 0, 0, reply.status === 'problem' ? 2 : 1) !== 0) return stop()
     Atomics.notify(state, 0)
   } catch {

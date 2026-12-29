@@ -5,6 +5,7 @@
 #[path = "../framing.rs"]
 mod framing;
 
+use kepos_core::queue;
 use kepos_core::store::Error;
 use kepos_core::store::bootstrap::{Bootstrap, Step};
 use kepos_core::store::writer::{Change, Job, TurnTarget, Writer};
@@ -27,6 +28,9 @@ struct Input<T> {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
     Describe {},
+    QueueControl {
+        input: queue::Command,
+    },
     CheckPath {
         id: String,
         branch: String,
@@ -82,6 +86,15 @@ fn run() -> io::Result<()> {
             let outcome = match (seq, command, pending.take()) {
                 (1, Command::Describe {}, None) => Ok(("ready", SCHEMA as usize)),
                 (1, _, _) => return Err(invalid()),
+                (_, Command::QueueControl { input }, None) => {
+                    // This synchronous transport lets the owner apply the
+                    // answer to the same snapshot. No transaction or write.
+                    let decision = queue::decide(input).ok_or_else(invalid)?;
+                    return Ok(serde_json::to_vec(&json!({
+                        "v":1, "seq":seq, "status":decision.action,
+                        "value":decision.previous.map_or(0, |index| index + 1)
+                    }))?);
+                }
                 (
                     _,
                     Command::CheckPath {

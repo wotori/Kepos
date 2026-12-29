@@ -76,6 +76,7 @@ export function taskStore(db, writer) {
   return {
     purge,
     matchesPath: writer?.matchesPath,
+    control: writer?.control,
     enqueue: writer
       ? (record) =>
           writer.job({ type: 'enqueue', request: record.requestId, data: JSON.stringify(record) }) === 1

@@ -39,6 +39,7 @@ pub mod owner;
 pub mod policy;
 pub mod protocol;
 pub mod provider;
+pub mod queue;
 pub mod recall;
 pub mod reflection;
 pub mod reservation;

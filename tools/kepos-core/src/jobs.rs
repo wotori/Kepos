@@ -11,6 +11,7 @@ const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    QueueControl { input: crate::queue::Command },
     Recover { rows: Vec<Row> },
     Resolve { facts: Facts },
     Observe { rows: Vec<Snapshot> },
@@ -96,6 +97,7 @@ pub struct Facts {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    Controlled { decision: crate::queue::Decision },
     Recovered { actions: Vec<Action> },
     Resolved { action: Action },
     Observed { entries: Vec<Entry> },
@@ -184,6 +186,9 @@ pub fn observe(rows: &[Snapshot]) -> Option<Vec<Entry>> {
 /// journal. Only recovery produces a per-row action list in original order.
 pub fn decide(event: Request) -> Option<Response> {
     match event {
+        Request::QueueControl { input } => {
+            crate::queue::decide(input).map(|decision| Response::Controlled { decision })
+        }
         Request::Recover { rows } if rows.len() <= CAPACITY => Some(Response::Recovered {
             actions: rows.into_iter().map(recover).collect(),
         }),

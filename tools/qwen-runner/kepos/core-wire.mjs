@@ -51,6 +51,7 @@ export function verifyFeatures(reply, sessions = false) {
     'batch',
     'compare_screen',
     'recover',
+    'queue_control',
     'schedule',
     'resolve',
     'observe',

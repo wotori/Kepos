@@ -12,8 +12,8 @@ export function checkWriterBinary() {
 }
 
 function connect(dir, { dev, ino }, bootstrap = false) {
-  // The only shared fields are acknowledgement, affected rows and exit flag.
-  const state = new Int32Array(new SharedArrayBuffer(12))
+  // Acknowledgement, numeric value, exit flag and allowlisted response index.
+  const state = new Int32Array(new SharedArrayBuffer(16))
   const worker = new Worker(new URL('./writer-worker.mjs', import.meta.url), {
     workerData: { dir, dev, ino, state, bootstrap },
     execArgv: [],
@@ -54,6 +54,13 @@ function connect(dir, { dev, ino }, bootstrap = false) {
       throw Object.assign(new CoreTransportError(), { code: stale ? 'stale' : 'storage' })
     }
     if (outcome !== 1) fail(writes)
+    if (Array.isArray(expected)) {
+      const action = expected[Atomics.load(state, 3)]
+      const value = Atomics.load(state, 1)
+      if (!action || (value && (!['enqueue', 'hold'].includes(action) || value > command.input.rows.length)))
+        fail()
+      return { action, previous: value ? value - 1 : null }
+    }
     return Atomics.load(state, 1)
   }
   try {
@@ -186,5 +193,26 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     if (active) throw Error('nested path check')
     return start().call({ type: 'check_path', id, branch, expected }, 'matched') === 1
   }
-  return { transaction, change, prepareAppend, receipt, job, matchesPath, stop, snapshot: () => snapshot }
+  function control(input) {
+    if (active) throw Error('nested queue control')
+    const actions = {
+      submit: ['enqueue', 'hold', 'reject'],
+      cancel: ['abort', 'cancel', 'keep'],
+      resume: ['resume', 'not_paused', 'blocked', 'reselect', 'reject'],
+      remove: ['remove', 'active', 'dependent'],
+    }
+    if (!Object.hasOwn(actions, input.type)) throw new CoreTransportError()
+    return start().call({ type: 'queue_control', input }, actions[input.type])
+  }
+  return {
+    transaction,
+    change,
+    prepareAppend,
+    receipt,
+    job,
+    control,
+    matchesPath,
+    stop,
+    snapshot: () => snapshot,
+  }
 }

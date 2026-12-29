@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.127.0 — 2026-12-29
+
+- In `make kepos-rust`, Kepos Core 0.37.0 now decides when to hold a submission, which earlier task can supply its file and whether a paused task may resume. It also distinguishes stopping active generation from cancelling queued work and protects results needed by later tasks.
+- Native clients can call `queue::decide` directly or send `queue_control` over stdio. Rebuild the core and writer together. These decisions use positions within a single branch and convey no file permissions.
+- The default host keeps its standalone queue policy. Tests compare both modes and exercise two branches with identically named files, interrupted writes, missing acknowledgements and lost access after restart.
+
 ## 0.126.0 — 2026-12-29
 
 - When a compatible local `make kepos-rust` host is running, `make kepos-cli-rust` connects through Kepos Core 0.36.0 before starting any local storage workers. Search, notes, projects, forks, the chat map and job status now share the web host alongside live and queued chat.
