@@ -8,6 +8,7 @@ export function history(dir) {
   return {
     ...conversationRepository(storage, randomUUID),
     search: storage.search,
+    readStamp: storage.readStamp,
     tasks: storage.tasks,
     close: storage.close,
   }

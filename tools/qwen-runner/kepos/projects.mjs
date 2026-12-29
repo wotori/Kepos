@@ -1,5 +1,23 @@
 export class ProjectError extends Error {}
 
+export function validateProjects(rows) {
+  if (
+    !Array.isArray(rows) ||
+    rows.some(
+      (r) =>
+        !r ||
+        typeof r.id !== 'string' ||
+        !r.id ||
+        typeof r.name !== 'string' ||
+        !r.name.trim() ||
+        r.name.length > 80,
+    ) ||
+    new Set(rows.map((r) => r.id)).size !== rows.length
+  )
+    throw Error('projects')
+  return rows
+}
+
 // Projects are private filing information, never part of the model context or tree document.
 // A missing project ID means the conversation belongs in the general history.
 export function projectCatalog(storage, uuid, load, save) {
@@ -9,24 +27,7 @@ export function projectCatalog(storage, uuid, load, save) {
     if (storage) storage.write(rows)
     else memory = rows
   }
-  function list() {
-    const rows = read()
-    if (
-      !Array.isArray(rows) ||
-      rows.some(
-        (r) =>
-          !r ||
-          typeof r.id !== 'string' ||
-          !r.id ||
-          typeof r.name !== 'string' ||
-          !r.name.trim() ||
-          r.name.length > 80,
-      ) ||
-      new Set(rows.map((r) => r.id)).size !== rows.length
-    )
-      throw Error('projects')
-    return rows
-  }
+  const list = () => validateProjects(read())
   function requireProject(id, rows = list()) {
     if (!rows.some((row) => row.id === id)) throw new ProjectError('Проект не найден. Обновите историю.')
   }
@@ -59,5 +60,5 @@ export function projectCatalog(storage, uuid, load, save) {
     write(action === 'create' ? [project, ...rows] : rows.map((r) => (r.id === id ? project : r)))
     return { project }
   }
-  return { list, change, requireProject }
+  return { read, list, change, requireProject }
 }

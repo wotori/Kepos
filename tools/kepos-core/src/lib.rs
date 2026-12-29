@@ -1,4 +1,4 @@
-//! Kepos decision engine. No network, filesystem or subprocess authority.
+//! Kepos decision engine. Only the opt-in SQLite adapter reads the filesystem.
 //!
 //! A native client can select the path and reserve the reply directly.
 //! Keep messages, model-specific tokenization and file permissions in the host.
@@ -43,4 +43,6 @@ pub mod search;
 pub mod session;
 pub mod shape;
 pub mod skills;
+#[cfg(feature = "sqlite")]
+pub mod store;
 pub mod workflow;

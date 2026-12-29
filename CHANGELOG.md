@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.107.0 — 2026-12-29
+
+- The local Rust web and terminal modes use Kepos Core 0.18.0 to read conversations, follow branches, list chats and projects, build maps and search messages in the existing SQLite database. Node still handles all writes, imports, migrations and exports. The standard, remote and static modes are unchanged.
+- A separate local reader checks the database identity and schema, runs each query in a read-only transaction and closes with the host. A concurrent edit or deletion triggers a fresh owner read. Legacy data that cannot round-trip through Rust and oversized results use the existing reader without truncation.
+- Building the Rust hosts now requires a C compiler for bundled SQLite. The standalone library and art clients keep SQLite optional. Tests cover two concurrent clients, legacy metadata, forks, partial or invalid input, database replacement and worker failure.
+
 ## 0.106.2 — 2026-12-29
 
 - The local Rust web UI and terminal now receive the same conversation structure from Kepos Core 0.17.0. Continuing an earlier branch keeps its lane. Each explicit fork starts at its original question, including an empty branch filed elsewhere in the sidebar.

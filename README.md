@@ -82,8 +82,15 @@ local terminal. Both use Rust for branch history, reply token reservation and
 streaming responses from Ollama and llama.cpp. The web host also uses Rust
 for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
-to existing topics. SQLite, model discovery and network access stay on the host.
-Each local host reuses one private Rust process over standard input and output.
+to existing topics. Model discovery and network access stay on the host.
+
+Each local host runs a private Rust engine and starts a separate
+[read-only SQLite worker](tools/kepos-core/README.md#чтение-истории-sqlite)
+when you browse or search history. Building these modes requires a C
+compiler for bundled SQLite. They use the existing database. Node handles
+all changes to history, including migrations and deletion. The default
+library and art players do not require SQLite.
+
 On macOS and Linux, both Rust hosts coordinate model access when they use the
 same history directory. You can keep reading while the model is busy. Web
 jobs wait in the queue. No additional network ports are opened.

@@ -111,6 +111,22 @@ test('local web and terminal owners project the same imported tree without chang
       ],
     })
     const before = await post('/tree/export', { id })
+    const sessions = await post('/sessions', {})
+    assert.deepEqual(
+      (await post('/list', {})).chats.map((row) => row.id),
+      [id],
+    )
+    assert.equal(sessions.chats[0].id, id)
+    for (const [route, data] of [
+      ['/sessions', {}],
+      ['/search', { query: 'Question' }],
+      ['/read', { id, branch: sessions.chats[0].branches[1].id }],
+    ]) {
+      const wire = (value) => JSON.parse(JSON.stringify(value))
+      const expected = wire(await legacy.request(route, data, t.signal))
+      assert.deepEqual(await post(route, data), expected)
+      assert.deepEqual(wire(await bridge.request(route, data, t.signal)), expected)
+    }
     const graph = await post('/graph', { id, withThoughts: true })
     assert.deepEqual(graph.treeShape, {
       version: 1,

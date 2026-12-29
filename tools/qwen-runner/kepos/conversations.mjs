@@ -1,6 +1,6 @@
 import {markerLabels,markerOf} from './markers.mjs'
 import {classifyTree,validateDirections} from './directions.mjs'
-import {projectCatalog} from './projects.mjs'
+import {projectCatalog,validateProjects} from './projects.mjs'
 import {subtreeIds} from './subtree.mjs'
 import {context,path} from '../tree/document.mjs'
 import {exportTree,importTree} from './tree-transfer.mjs'
@@ -119,65 +119,87 @@ export function indexChat(chat){
     directions:chat.directions?{...chat.directions,manual:true}:classifyTree(chat)}
 }
 
+export function sessionIndex(entries,projects){
+  let folders,projectError
+  try{folders=validateProjects(projects)}
+  catch{folders=[];projectError=true}
+  const valid=new Set(folders.map(p=>p.id))
+  // Keep cached summaries immutable even when their folder has gone.
+  const visible=entries.map(({row,labels,directions})=>{
+    const chat={...row,...(labels?{labels}:{}),directions}
+    if(!chat.project||valid.has(chat.project))return chat
+    const {project,...rest}=chat
+    return rest
+  })
+  return {chats:visible,projects:folders,projectError}
+}
+
+// Only the owner's detailed map asks for note texts. Never include
+// annotations in the sidebar, inference prompts or the compact graph.
+export function conversationGraph(chat,withThoughts=false){
+  const counts=new Map(),manual=new Map()
+  for(const {id:noteId,at,parent,text,side,quote,start,marker,insight} of chat.notes){
+    counts.set(at,(counts.get(at)||0)+1)
+    // A starred reply is a moment of its own at the original quote.
+    if(!withThoughts||(parent&&insight!==true))continue
+    if(!manual.has(at))manual.set(at,[])
+    manual.get(at).push({kind:'note',noteId,text,side,quote,start,marker:markerOf({marker,text,quote}),
+      ...(insight===true?{insight:true}:{})})
+  }
+  return {
+    ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
+    title:chat.title||shortTitle(chat.turns[0].question),
+    turns:chat.turns.map(({id,branch,question,answer,ideas,execution})=>{
+      const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
+      if(isExecution(execution))turn.execution=execution
+      if(!withThoughts)return turn
+      const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]
+      const annotations=manual.get(id)??[]
+      const insights=annotations.filter(n=>n.insight).length
+      return {...turn,...(insights?{insights}:{}),analyzed:Array.isArray(ideas),ideas:[...annotations,...extracted]}
+    }),
+    branches:displayBranches(chat).map(({id,at,title,quote,side,start})=>({id,at,title,quote,side,start}))
+  }
+}
+
+/** @param {readonly number[]} [optionalPathIndices] */
+export function conversationView(chat,branch='root',optionalPathIndices=undefined){
+  const selected=path(chat,branch)
+  // Foreign indices never grant access to another turn or its annotations.
+  // Check the entire path, including order and completeness, against this snapshot.
+  if(optionalPathIndices!==undefined){
+    if(!Array.isArray(optionalPathIndices)||optionalPathIndices.length!==selected.length)throw Error('branch')
+    for(const [i,turn] of selected.entries()){
+      const index=optionalPathIndices[i]
+      if(!Number.isInteger(index)||index<0||index>=chat.turns.length||chat.turns[index]!==turn)throw Error('branch')
+    }
+  }
+  const turns=selected.map(turn=>{
+    // Older local JSON can include extension fields. Only expose a
+    // well-formed status to readers, just as on the graph.
+    if(turn.execution===undefined||isExecution(turn.execution))return turn
+    const {execution,...row}=turn
+    return row
+  })
+  const visible=new Set(turns.map(t=>t.id))
+  const notes=chat.notes.filter(n=>visible.has(n.at))
+  return {...chat,branches:displayBranches(chat),turns,notes,branch}
+}
+
 export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
   const projects=projectCatalog(storage,randomUUID,load,save)
   // Use one projection for both clients. The legacy list stays count-only.
   const index=()=>scan(indexChat)
   const list=()=>index().map(entry=>entry.row)
   function sessions(){
-    const chats=index()
-    let folders,projectError
-    try{folders=projects.list()}
-    catch{folders=[];projectError=true}
-    const valid=new Set(folders.map(p=>p.id))
-    // Keep cached summaries immutable even when their folder has gone.
-    const visible=chats.map(({row,labels,directions})=>{
-      const chat={...row,...(labels?{labels}:{}),directions}
-      if(!chat.project||valid.has(chat.project))return chat
-      const {project,...rest}=chat
-      return rest
-    })
-    return {chats:visible,projects:folders,projectError}
+    const entries=index()
+    let folders
+    try{folders=projects.read()}
+    catch{folders=null}
+    return sessionIndex(entries,folders)
   }
-  // Only the owner's detailed map asks for note texts. Never include
-  // annotations in the sidebar, inference prompts or the compact graph.
   function graph(id,withThoughts=false){
-    const chat=load(id)
-    const counts=new Map(),manual=new Map()
-    for(const {id:noteId,at,parent,text,side,quote,start,marker,insight} of chat.notes){
-      counts.set(at,(counts.get(at)||0)+1)
-      // A starred reply is a moment of its own at the original quote.
-      if(!withThoughts||(parent&&insight!==true))continue
-      if(!manual.has(at))manual.set(at,[])
-      manual.get(at).push({kind:'note',noteId,text,side,quote,start,marker:markerOf({marker,text,quote}),
-        ...(insight===true?{insight:true}:{})})
-    }
-    return {
-      ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
-      title:chat.title||shortTitle(chat.turns[0].question),
-      turns:chat.turns.map(({id,branch,question,answer,ideas,execution})=>{
-        const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
-        if(isExecution(execution))turn.execution=execution
-        if(!withThoughts)return turn
-        const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]
-        const annotations=manual.get(id)??[]
-        const insights=annotations.filter(n=>n.insight).length
-        return {...turn,...(insights?{insights}:{}),analyzed:Array.isArray(ideas),ideas:[...annotations,...extracted]}
-      }),
-      branches:displayBranches(chat).map(({id,at,title,quote,side,start})=>({id,at,title,quote,side,start}))
-    }
-  }
-  function view(chat,branch){
-    const turns=path(chat,branch).map(turn=>{
-      // Older local JSON can include extension fields. Only expose a
-      // well-formed status to readers, just as on the graph.
-      if(turn.execution===undefined||isExecution(turn.execution))return turn
-      const {execution,...row}=turn
-      return row
-    })
-    const visible=new Set(turns.map(t=>t.id))
-    const notes=chat.notes.filter(n=>visible.has(n.at))
-    return {...chat,branches:displayBranches(chat),turns,notes,branch}
+    return conversationGraph(load(id),withThoughts)
   }
   function edit(route,data){
     const {id,branch='root',parent='',note}=data
@@ -186,8 +208,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
        typeof data.last!=='boolean'||!Array.isArray(data.notes)||data.notes.some(n=>typeof n!=='string'||!n)||
        Object.keys(data).some(k=>!['id','branch','turn','confirm','notes','last'].includes(k))))throw Error('action')
     const chat=load(id)
+    if(route==='/read')return conversationView(chat,branch)
     const turns=path(chat,branch)
-    if(route==='/read')return view(chat,branch)
     const item=chat.branches.find(b=>b.id===branch)
     let target=branch
     if(route==='/directions'){
@@ -225,12 +247,12 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       chat.branches.push(fork)
     }else if(route==='/note'&&data.insight!==undefined&&data.text===undefined){
       // Star changes never overwrite the comment, underline, or colour from another tab.
-      const existing=view(chat,branch).notes.find(n=>n.id===note)
+      const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
       if(!existing||data.underline!==undefined)throw Error('note')
       setInsight(existing,data.insight)
     }else if(route==='/note'&&data.underline!==undefined){
       // Change only the presentation. Text and replies may have been edited in another tab.
-      const existing=view(chat,branch).notes.find(n=>n.id===note)
+      const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
       if(!existing||existing.parent||markerOf(existing)==='note'||typeof data.underline!=='boolean')throw Error('note')
       if(data.underline)delete existing.underline
       else existing.underline=false
@@ -239,7 +261,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       const {marker,insight}=data
       if(marker!==undefined&&(typeof marker!=='string'||!Object.hasOwn(markerLabels,marker)))throw Error('marker')
       if(note){
-        const existing=view(chat,branch).notes.find(n=>n.id===note)
+        const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
         if(!existing)throw Error('note')
         existing.marker=marker??markerOf(existing)
         existing.text=content
@@ -260,7 +282,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       // Never turn a stale branch confirmation into a whole chat deletion.
       if(data.cut!==undefined&&(!item||note))throw Error('branch')
       if(note){
-        if(!view(chat,branch).notes.some(n=>n.id===note))throw Error('note')
+        if(!conversationView(chat,branch).notes.some(n=>n.id===note))throw Error('note')
         const removed=subtreeIds(chat.notes,note)
         chat.notes=chat.notes.filter(n=>!removed.has(n.id))
       }else if(item){
@@ -284,7 +306,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       }
     }else throw Error('action')
     save(chat)
-    return view(chat,target)
+    return conversationView(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
   function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking}){

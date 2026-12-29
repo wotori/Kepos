@@ -6,7 +6,7 @@ import { CoreTransportError, isEvent, maxBytes, launchCore, verifyFeatures } fro
 const maxChannels = 32
 const expected = { open: 'result', call: 'result', close: 'closed', cancel: 'cancelled' }
 
-function connection(launch, timeoutMs, startupMs) {
+function connection(launch, timeoutMs, startupMs, replyLimit) {
   const child = launchCore(launch, 'serve')
   const lifetime = new AbortController()
   const pending = []
@@ -39,7 +39,7 @@ function connection(launch, timeoutMs, startupMs) {
       const end = chunk.indexOf(10, pos)
       const part = chunk.subarray(pos, end < 0 ? chunk.length : end)
       bytes += part.length
-      if (bytes > maxBytes) return fail()
+      if (bytes > replyLimit) return fail()
       parts.push(part)
       if (end < 0) return
       pos = end + 1
@@ -187,6 +187,12 @@ async function session(peer, owner, use) {
 }
 
 export function createCoreHost(launch = spawn, timeoutMs = 5000, startupMs = 15000) {
+  return createChannelHost(launch, (reply) => verifyFeatures(reply, true), maxBytes, timeoutMs, startupMs)
+}
+
+// Both private processes share the transport and cancellation semantics.
+// The storage worker has a different handshake and larger read-only replies.
+export function createChannelHost(launch, verify, replyLimit, timeoutMs = 5000, startupMs = 15000) {
   let peer,
     ready,
     stopped = false,
@@ -194,9 +200,9 @@ export function createCoreHost(launch = spawn, timeoutMs = 5000, startupMs = 150
   function start() {
     if (stopped) throw new CoreTransportError()
     if (!peer || peer.signal.aborted) {
-      const current = (peer = connection(launch, timeoutMs, startupMs))
+      const current = (peer = connection(launch, timeoutMs, startupMs, replyLimit))
       ready = session(current, undefined, (send) => send({ type: 'describe' }))
-        .then((reply) => verifyFeatures(reply, true))
+        .then(verify)
         .catch(() => {
           current.fail()
           throw new CoreTransportError()

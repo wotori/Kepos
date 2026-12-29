@@ -11,6 +11,12 @@ const application = 0x4b45504f
 const collections = ['turns', 'branches', 'notes', 'topics']
 const version = 1
 
+/** @param {string} query @returns {string[]} */
+export function searchTerms(query) {
+  if (typeof query !== 'string' || query.length > 200) throw Error('query')
+  return query.match(/[\p{L}\p{N}]+/gu) ?? []
+}
+
 function schema(db) {
   db.exec(`
     CREATE TABLE projects(id TEXT PRIMARY KEY, position INTEGER NOT NULL, name TEXT NOT NULL) STRICT;
@@ -136,9 +142,8 @@ function records(db) {
       return all.all().map((r) => JSON.parse(r.summary))
     },
     search(query) {
-      if (typeof query !== 'string' || query.length > 200) throw Error('query')
-      const words = query.match(/[\p{L}\p{N}]+/gu)
-      if (!words?.length) return []
+      const words = searchTerms(query)
+      if (!words.length) return []
       return find.all(words.map((w) => '"' + w + '"*').join(' AND ')).map((row) => ({ ...row }))
     },
     projects: {
@@ -174,7 +179,13 @@ export function sqliteRepository(dir) {
       if (error.code !== 'EEXIST') throw error
     }
   }
+  const identity = lstatSync(path, { bigint: true })
   const db = new DatabaseSync(path)
+  function checkIdentity() {
+    const now = lstatSync(path, { bigint: true })
+    if (!now.isFile() || now.nlink !== 1n || now.ino !== identity.ino || now.dev !== identity.dev)
+      throw Error('База Kepos была заменена. Перезапустите приложение.')
+  }
   function transaction(write, fn) {
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN')
     try {
@@ -190,6 +201,7 @@ export function sqliteRepository(dir) {
     }
   }
   try {
+    checkIdentity()
     db.exec(
       'PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY;',
     )
@@ -224,10 +236,22 @@ export function sqliteRepository(dir) {
       }
     }
     const tasks = transaction(true, () => taskStore(db))
+    // data_version observes other connections, total_changes our own.
+    // The pair is an invalidation hint, not a durable conversation version.
+    const changes = db.prepare('SELECT total_changes() AS writes')
+    const versionProbe = db.prepare('PRAGMA data_version')
     return {
       ...store,
       tasks,
       transaction,
+      readStamp() {
+        checkIdentity()
+        return {
+          dev: String(identity.dev),
+          ino: String(identity.ino),
+          revision: versionProbe.get().data_version + '/' + changes.get().writes,
+        }
+      },
       close: () => db.close(),
       save(chat, updated) {
         store.save(chat, updated)

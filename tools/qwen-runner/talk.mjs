@@ -19,6 +19,7 @@ import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
 import {projectGraph} from './kepos/core-graph.mjs'
+import {checkHistoryBinary,createHistoryReader} from './kepos/core-store.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -52,13 +53,14 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const attachments=generate===streamChat||remote?.attachments===true
   const native=primary===true&&!remote&&rust===true
   const core=native?(ownerCore??createOwnerCore(dir)):null
+  const reader=native?createHistoryReader(dir,chats):null
   const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
     desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot})
   const {share,occupied}=runtime
   let jobs
   function stop(){
     jobs?.stop()
-    try{runtime.stop()}finally{core?.stop()}
+    try{runtime.stop()}finally{reader?.stop();core?.stop()}
   }
   const server=createServer(bindCore(core,async(req,res)=>{
     const send=(status,body)=>json(res,status,body)
@@ -156,8 +158,12 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
           throw error
         }
       }
+      if(res.destroyed)return
+      const controller=new AbortController()
+      res.once('close',()=>controller.abort())
       if(req.url==='/read'){
-        const view=chats.edit(req.url,data)
+        const view=reader?await reader.read(data,controller.signal):chats.edit(req.url,data)
+        if(res.destroyed)return
         if(actions&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
         return send(200,view)
       }
@@ -176,8 +182,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         catch(error){return send(200,{error:error.message})}
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
-      if(req.url==='/search')return send(200,{hits:chats.search(data.query)})
-      if(req.url==='/sessions')return send(200,chats.sessions())
+      if(req.url==='/search')return send(200,{hits:reader?await reader.search(data.query,controller.signal):chats.search(data.query)})
+      if(req.url==='/sessions')return send(200,reader?await reader.sessions(controller.signal):chats.sessions())
       if(req.url==='/projects'){
         try{return send(200,chats.project(data))}
         catch(error){
@@ -190,14 +196,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
         if(branchAgent)catalog.agentScope='branch'
-        return send(200,req.url==='/list'?{...catalog,chats:chats.list(),theme:theme()}:catalog)
+        return send(200,req.url==='/list'?{...catalog,chats:reader?await reader.list(controller.signal):chats.list(),theme:theme()}:catalog)
       }
       if(res.destroyed)return
-      const controller=new AbortController()
-      res.once('close',()=>controller.abort())
       if(req.url==='/graph'){
-        const graph=chats.graph(data.id,data.withThoughts===true)
-        const result=native?await projectGraph(graph,controller.signal):graph
+        const result=reader?await reader.graph(data.id,data.withThoughts===true,controller.signal,projectGraph):chats.graph(data.id,data.withThoughts===true)
         if(!res.destroyed)send(200,result)
         return
       }
@@ -270,7 +273,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   if(!remote&&!view)await tryReopen()
   const core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
-    try{await core.checkCore()}
+    try{checkHistoryBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')

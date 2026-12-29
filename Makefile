@@ -63,17 +63,21 @@ kepos chat:
 .PHONY: kepos-art kepos-art-gpu kepos-art-card
 kepos-art kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
-kepos-art: kepos-core
+kepos-art: kepos-art-core
 	@python3 dev_console.py --art $${ART_SEED:+--art-seed "$$ART_SEED"}
 
 kepos-art-gpu:
 	@cargo run --release --locked -p plasma-reactor -- --art $${ART_SEED:+--art-seed "$$ART_SEED"}
 
-kepos-art-card: kepos-core
+kepos-art-card: kepos-art-core
 	@tools/kepos-core/target/release/kepos-core art "$${ART_SEED:-42}" "$${ART_INDEX:-0}"
 
 .PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench kepos-core-skills
 kepos-core:
+	@cd tools/kepos-core && cargo build --locked --release --features sqlite --target-dir target
+
+.PHONY: kepos-art-core
+kepos-art-core:
 	@cd tools/kepos-core && cargo build --locked --release --target-dir target
 
 kepos-core-package:
@@ -89,7 +93,7 @@ kepos-rust: kepos-core
 	@./Kepos.command --rust
 
 kepos-core-test: kepos-core kepos-build
-	@cd tools/kepos-core && cargo test --locked
+	@cd tools/kepos-core && cargo test --locked --features sqlite
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
 
 .PHONY: kepos-lite kepos-lite-setup

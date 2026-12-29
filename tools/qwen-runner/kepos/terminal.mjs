@@ -15,28 +15,28 @@ import {bindCore,CoreTransportError} from './core-transport.mjs'
 import {createOwnerCore} from './core-slot.mjs'
 import {observeJobs} from './job-monitor.mjs'
 import {projectGraph} from './core-graph.mjs'
+import {checkHistoryBinary,createHistoryReader} from './core-store.mjs'
 
 export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
   const chats=history(dir)
   const core=rust===true?(ownerCore??createOwnerCore(dir)):null
+  const reader=core?createHistoryReader(dir,chats):null
   const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot})
   async function request(route,data,signal,emit){
     switch(route){
-      case '/sessions':return chats.sessions()
+      case '/sessions':return reader?reader.sessions(signal):chats.sessions()
       case '/catalog':return core?{...await runtime.catalog(),jobMonitor:1}:runtime.catalog()
       case '/jobs':
         if(!core||data?.action!=='list'||Object.keys(data).length!==1)return {status:403}
         return observeJobs(chats.tasks,signal)
       case '/memory':return runtime.snapshot()
-      case '/search':return {hits:chats.search(data.query)}
+      case '/search':return {hits:reader?await reader.search(data.query,signal):chats.search(data.query)}
       case '/projects':return chats.project(data)
-      case '/graph':{
-        const graph=chats.graph(data.id,true)
-        return core?projectGraph(graph,signal):graph
-      }
-      case '/read':case '/branch':case '/note':case '/rename':case '/directions':
+      case '/graph':return reader?reader.graph(data.id,true,signal,projectGraph):chats.graph(data.id,true)
+      case '/read':return reader?reader.read(data,signal):chats.edit(route,data)
+      case '/branch':case '/note':case '/rename':case '/directions':
         return chats.edit(route,data)
       case '/send':{
         const result=await runtime.foreground(route,data,signal,()=>emit)
@@ -46,7 +46,7 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
       default:return {status:403}
     }
   }
-  return {request:bindCore(core,request),close(){try{runtime.stop()}finally{core?.stop();chats.close()}}}
+  return {request:bindCore(core,request),close(){try{runtime.stop()}finally{reader?.stop();core?.stop();chats.close()}}}
 }
 
 async function serve(){
@@ -57,7 +57,7 @@ async function serve(){
   const dir=join(dataDirectory(),'conversations')
   const ownerCore=rust?createOwnerCore(dir):null
   if(ownerCore){
-    try{await ownerCore.checkCore()}catch{
+    try{checkHistoryBinary();await ownerCore.checkCore()}catch{
       ownerCore.stop()
       write({body:{error:coreError}})
       process.exitCode=1

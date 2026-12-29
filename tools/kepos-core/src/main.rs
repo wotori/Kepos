@@ -1,11 +1,12 @@
 //! Local JSON Lines transport. Only the opt-in v2 slot uses an inherited directory.
 #![forbid(unsafe_code)]
 mod daemon;
+mod framing;
 mod slot;
 
 use kepos_core::protocol::{Engine, Request, Response};
 use serde::{Deserialize, Serialize};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 const MAX_FRAME: u64 = 256 * 1024;
@@ -26,34 +27,12 @@ struct Output {
     event: Response,
 }
 
-/// Both transports use the same bounded framing, global sequence and flush.
 fn exchange(
-    mut input: impl BufRead,
-    mut output: impl Write,
-    mut process: impl FnMut(u32, &[u8]) -> io::Result<Vec<u8>>,
+    input: impl BufRead,
+    output: impl Write,
+    process: impl FnMut(u32, &[u8]) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
-    let mut frame = Vec::new();
-    for seq in 1..=u32::MAX {
-        frame.clear();
-        let size = input
-            .by_ref()
-            .take(MAX_FRAME + 1)
-            .read_until(b'\n', &mut frame)?;
-        if size == 0 {
-            return Ok(());
-        }
-        if frame.pop() != Some(b'\n') || frame.first() != Some(&b'{') {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let encoded = process(seq, &frame)?;
-        if encoded.len() as u64 > MAX_FRAME {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        output.write_all(&encoded)?;
-        output.write_all(b"\n")?;
-        output.flush()?;
-    }
-    Err(io::ErrorKind::InvalidData.into())
+    framing::exchange(MAX_FRAME, MAX_FRAME, input, output, process)
 }
 
 fn serve(input: impl BufRead, output: impl Write) -> io::Result<()> {
