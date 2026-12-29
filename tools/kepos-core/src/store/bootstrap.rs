@@ -1,7 +1,8 @@
-//! Atomic startup for a pinned, private SQLite file. The owner decodes old
-//! documents and supplies UI projections. Rust owns the import manifest, schema,
-//! row layout, verification, marker and commit. No source file is modified.
+//! Atomic startup for a pinned, private SQLite file. The native path owns
+//! legacy decoding, projections, schema and verification. An embedding host
+//! can supply compatibility steps. No source file is modified.
 //! A step consumes the guard so a rejected document can never be skipped.
+mod legacy;
 use super::{APP, Error, Identity, Reader, SCHEMA, writer::Project};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde::Deserialize;
@@ -62,6 +63,20 @@ impl Manifest {
     }
 }
 
+impl Fingerprint {
+    fn capture(st: &fs::Metadata) -> Result<Self, Error> {
+        Ok(Self {
+            bytes: st.len(),
+            modified: st.modified().map_err(|_| Error::Unavailable)?,
+            #[cfg(unix)]
+            file: {
+                use std::os::unix::fs::MetadataExt;
+                (st.dev(), st.ino())
+            },
+        })
+    }
+}
+
 fn manifest(dir: &Path) -> Result<Manifest, Error> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(dir).map_err(|_| Error::Unavailable)? {
@@ -80,18 +95,7 @@ fn manifest(dir: &Path) -> Result<Manifest, Error> {
             continue;
         };
         let st = entry.metadata().map_err(|_| Error::Unavailable)?;
-        files.insert(
-            id.to_owned(),
-            Fingerprint {
-                bytes: st.len(),
-                modified: st.modified().map_err(|_| Error::Unavailable)?,
-                #[cfg(unix)]
-                file: {
-                    use std::os::unix::fs::MetadataExt;
-                    (st.dev(), st.ino())
-                },
-            },
-        );
+        files.insert(id.to_owned(), Fingerprint::capture(&st)?);
     }
     Ok(Manifest(files))
 }
@@ -257,9 +261,7 @@ impl Import<'_> {
 fn replace_projects(db: &Connection, rows: &[Project]) -> Result<(), Error> {
     let mut put = db.prepare("INSERT INTO projects(id,position,name) VALUES(?,?,?)")?;
     for (i, p) in rows.iter().enumerate() {
-        if p.id.is_empty() || p.name.trim().is_empty() || p.name.encode_utf16().count() > 80 {
-            return Err(Error::Invalid);
-        }
+        p.validate()?;
         put.execute(params![p.id, i, p.name])?;
     }
     let mut stmt = db.prepare("SELECT id,name FROM projects ORDER BY position")?;

@@ -105,35 +105,39 @@ function needsCompatibility(data, chat) {
   )
 }
 
-// The compatibility decoder preserves old IDs, estimated dates and JS-only
-// extension values. Rust receives one normalized document at a time. Never
-// read stale JSON on upgrade or rewrite the existing chat to refresh a label.
-function populate(dir, db, fresh, apply) {
+// Rust reads one pinned source per acknowledgement. Only a compatibility
+// response before any write permits host decoding. Never retry a failed write.
+function populate(dir, db, fresh, apply, decode) {
   if (fresh) {
-    const rows = projectCatalog({ read: () => legacyProjects(dir) }).list()
-    apply({ type: 'projects', rows })
+    try {
+      if (!decode(null)) throw Error('projects')
+    } catch (cause) {
+      throw Error('Не удалось прочитать прежний реестр проектов.', { cause })
+    }
     for (const name of readdirSync(dir)) {
       if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue
+      try {
+        if (decode(name.slice(0, -5))) continue
+      } catch (cause) {
+        throw Error('Не удалось перенести файл ' + name + '. Исходные файлы сохранены.', { cause })
+      }
       const { chat, modified } = legacyChat(dir, name)
-      const data = JSON.stringify(chat)
       apply({
         type: 'document',
-        data,
+        data: JSON.stringify(chat),
         updated: modified,
-        summary: needsCompatibility(data, chat) ? JSON.stringify(indexChat(chat)) : undefined,
+        summary: JSON.stringify(indexChat(chat)),
       })
     }
     return
   }
   const missing = db.prepare("SELECT id FROM chats WHERE json_type(summary,'$.directions') IS NULL").all()
   if (!missing.length) return
-  const { load } = records(db)
+  let fallback
   for (const { id } of missing) {
-    const chat = load(id)
-    const summary = needsCompatibility(JSON.stringify(chat), chat)
-      ? JSON.stringify(indexChat(chat))
-      : undefined
-    apply({ type: 'refresh', id, summary })
+    if (decode(id)) continue
+    fallback ??= records(db)
+    apply({ type: 'refresh', id, summary: JSON.stringify(indexChat(fallback.load(id))) })
   }
 }
 
@@ -323,7 +327,7 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     let store, tasks
     if (rust === true) {
       db.exec('PRAGMA query_only=ON')
-      initializeHistory(dir, file, checkIdentity, missing, (fresh, apply) => populate(dir, db, fresh, apply))
+      initializeHistory(dir, file, checkIdentity, missing, (...args) => populate(dir, db, ...args))
       checkIdentity()
       store = records(db)
       writer = createHistoryWriter(dir, file, checkIdentity)

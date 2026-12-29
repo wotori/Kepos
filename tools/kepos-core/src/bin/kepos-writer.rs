@@ -106,6 +106,7 @@ fn main() -> ExitCode {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Startup {
     Inspect {},
+    Decode { id: Option<String> },
     Apply { step: Step },
     Finish {},
     Abort {},
@@ -139,6 +140,24 @@ fn initialize(expected: Identity) -> io::Result<()> {
                     }
                     Err(Error::Missing) => ("profile", 2),
                     Err(Error::Invalid) => ("profile", 3),
+                    Err(_) => ("problem", 0),
+                },
+                (_, Startup::Decode { id }, Some(tx)) => match tx.decode(id.as_deref()) {
+                    Ok(step) => match tx.apply(step) {
+                        Ok(tx) => {
+                            pending = Some(tx);
+                            ("decoded", 0)
+                        }
+                        Err(_) => ("problem", 0),
+                    },
+                    Err(Error::Incompatible) if id.is_some() => {
+                        pending = Some(tx);
+                        ("decoded", 1)
+                    }
+                    Err(Error::Limit) if !tx.is_new() => {
+                        pending = Some(tx);
+                        ("decoded", 1)
+                    }
                     Err(_) => ("problem", 0),
                 },
                 (_, Startup::Apply { step }, Some(tx)) => match tx.apply(step) {

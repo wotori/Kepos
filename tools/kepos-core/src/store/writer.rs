@@ -40,6 +40,20 @@ pub struct Project {
     pub name: String,
 }
 
+impl Project {
+    pub(super) fn validate(&self) -> Result<(), Error> {
+        // Match String.trim and String.length in the original catalog.
+        let space = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
+        if self.id.is_empty()
+            || self.name.chars().all(space)
+            || self.name.encode_utf16().count() > 80
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
@@ -138,12 +152,7 @@ impl Pending<'_> {
                     .tx
                     .prepare("INSERT INTO projects(id,position,name) VALUES(?,?,?)")?;
                 for (i, p) in rows.into_iter().enumerate() {
-                    if p.id.is_empty()
-                        || p.name.trim().is_empty()
-                        || p.name.encode_utf16().count() > 80
-                    {
-                        return Err(Error::Invalid);
-                    }
+                    p.validate()?;
                     insert.execute(params![p.id, i, p.name])?;
                 }
             }

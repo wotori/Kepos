@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.112.0 — 2026-12-29
+
+- Kepos Core 0.22.0 can initialize a local history database and import the old project catalog and conversations directly in Rust on macOS and Linux. Native hosts can call `Bootstrap::initialize()` with the SQLite feature enabled.
+- The Rust launchers now pass chat IDs during migration. The host decodes individual incompatible conversations only when the core requests compatibility handling before writing. The 4 MiB limit per legacy file, original archives and SQLite schema remain unchanged. Existing databases rebuild missing summaries from SQLite alone.
+
 ## 0.111.0 — 2026-12-29
 
 - Kepos Core 0.21.0 builds sidebar titles, fork positions, insight counts, topic labels and suggested categories in Rust. The new `library` feature also works without SQLite. Rust and the web client use the same classification rules. English comparison prompts such as “Compare TCP” on a UDP fork now keep both protocol names.

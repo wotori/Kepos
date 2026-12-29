@@ -72,7 +72,12 @@ export function initializeHistory(dir, identity, checkIdentity, missing, populat
     if (profile === 2) throw Error(missing)
     if (profile !== 0 && profile !== 1) throw Error('Неизвестная версия базы Kepos')
     pending = true
-    populate(profile === 1, (step) => call({ type: 'apply', step }, 'applied'))
+    function decode(id) {
+      const status = call({ type: 'decode', id }, 'decoded')
+      if (status !== 0 && status !== 1) throw new CoreTransportError()
+      return status === 0
+    }
+    populate(profile === 1, (step) => call({ type: 'apply', step }, 'applied'), decode)
     checkIdentity()
     pending = false
     if (call({ type: 'finish' }, 'initialized') !== 1) throw new CoreTransportError()

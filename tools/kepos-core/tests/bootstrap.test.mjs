@@ -111,6 +111,86 @@ test('startup from the same legacy profile produces compatible schema, metadata,
   assert.deepEqual(open(true), open(false))
 })
 
+test('the bootstrap pipe accepts only manifest IDs and never echoes archive contents', (t) => {
+  const { dir, db, marker } = folder(t)
+  writeFileSync(db, '')
+  const { dev, ino } = statSync(db, { bigint: true })
+  const binary = fileURLToPath(new URL('../target/release/kepos-writer', import.meta.url))
+  const run = (requested) => {
+    const commands = [{ type: 'inspect' }, { type: 'decode', id: null }, { type: 'decode', id: requested }]
+    const result = spawnSync(binary, ['bootstrap', String(dev), String(ino)], {
+      cwd: dir,
+      input: commands.map((command, i) => JSON.stringify({ v: 1, seq: i + 1, command }) + '\n').join(''),
+      encoding: 'utf8',
+      env: {},
+      timeout: 10000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 0)
+    assert.doesNotMatch(result.stdout + result.stderr, /秘密|Датчик|电子|其他|\.json|\.\.\//)
+    assert.equal(existsSync(marker), false)
+    const replies = result.stdout
+      .trim()
+      .split('\n')
+      .map((s) => JSON.parse(s))
+    assert.deepEqual(replies[1], { v: 1, seq: 2, status: 'decoded', value: 0 })
+    return replies[2]
+  }
+  assert.deepEqual(run(other), { v: 1, seq: 3, status: 'decoded', value: 0 })
+  assert.deepEqual(run(id), { v: 1, seq: 3, status: 'decoded', value: 1 })
+  for (const bad of ['../' + other, 'projects', 'c'.repeat(36)]) {
+    assert.deepEqual(run(bad), { v: 1, seq: 3, status: 'problem', value: 0 })
+  }
+})
+
+test('Rust accepts large multilingual archives, null defaults and unknown fields like the standard client', (t) => {
+  function open(rust) {
+    const { dir, db } = folder(t)
+    const file = join(dir, id + '.json')
+    const chat = {
+      ...source,
+      extra: { custom: '扩展' },
+      createdAt: 9e15,
+      branches: null,
+      notes: null,
+      turns: [{ id: null, branch: null, question: 'Как по-китайски «сад»?', answer: '花园 '.repeat(320000) }],
+      topics: [],
+    }
+    writeFileSync(file, JSON.stringify(chat))
+    assert.ok(statSync(file).size > 2 * 1024 * 1024)
+    utimesSync(file, 1600000000, 1600000000.4567)
+    history(dir, { rust }).close()
+    return snapshot(db)
+  }
+  assert.deepEqual(open(true), open(false))
+})
+
+test('no catalog fields can be silently dropped on first launch', (t) => {
+  for (const rust of [false, true]) {
+    const { dir, marker } = folder(t)
+    for (const entry of [
+      { ...projects[0], future: true },
+      { id: 'a', name: '\ufeff ' },
+      { id: 'a', name: '💡'.repeat(41) },
+    ]) {
+      writeFileSync(join(dir, 'projects'), JSON.stringify([entry]))
+      assert.throws(() => history(dir, { rust }))
+      assert.equal(existsSync(marker), false)
+    }
+  }
+})
+
+test('an extension matching a decoder marker stays opaque after migration and reopening', (t) => {
+  const { dir, db } = folder(t)
+  const extra = { '$serde_json::private::RawValue': '{"replaced":true}' }
+  writeFileSync(join(dir, id + '.json'), JSON.stringify({ ...source, extra }))
+  for (const rust of [true, false, true]) {
+    history(dir, { rust }).close()
+    const row = inspect(db, (sql) => sql.prepare('SELECT metadata FROM chats WHERE id=?').get(id))
+    assert.deepEqual(JSON.parse(row.metadata).extra, extra)
+  }
+})
+
 test('a late bad or linked source aborts all DDL and imports, retry does not resurrect deletions', (t) => {
   const { dir, db, marker } = folder(t)
   const bad = join(dir, other + '.json')

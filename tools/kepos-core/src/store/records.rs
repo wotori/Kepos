@@ -43,12 +43,24 @@ impl Budget {
         self.0 = self.0.checked_sub(text.len()).ok_or(Error::Limit)?;
         Ok(text)
     }
+}
 
-    fn json(&mut self, row: &Row<'_>) -> Result<Value, Error> {
-        // Invalid Unicode (including an unpaired escaped surrogate) must fail
-        // the read instead of silently substituting part of a stored message.
-        Ok(serde_json::from_str(self.text(row, 0)?)?)
+/// Never reinterpret an extension as serde_json's private raw_value marker.
+/// Check decoded keys only for possible matches, including escaped keys.
+/// Isolated UTF-16 surrogates also require the compatibility reader.
+pub(super) fn parse(db: &Connection, raw: &str) -> Result<Value, Error> {
+    if (raw.contains("$serde_json::private::RawValue")
+        || raw.contains("\\u0024")
+        || (raw.contains('$') && raw.contains("\\u")))
+        && db
+            .prepare_cached(
+                "SELECT 1 FROM json_tree(?) WHERE key='$serde_json::private::RawValue' LIMIT 1",
+            )?
+            .exists([raw])?
+    {
+        return Err(Error::Incompatible);
     }
+    Ok(serde_json::from_str(raw)?)
 }
 
 /// Reassemble a full document in stored collection order. An explicit empty
@@ -58,7 +70,7 @@ pub(super) fn load(db: &Connection, id: &str) -> Result<Value, Error> {
     let mut chat = {
         let mut get = db.prepare("SELECT metadata FROM chats WHERE id=?1")?;
         let mut rows = get.query([id])?;
-        budget.json(rows.next()?.ok_or(Error::Missing)?)?
+        parse(db, budget.text(rows.next()?.ok_or(Error::Missing)?, 0)?)?
     };
     let metadata = chat.as_object_mut().ok_or(Error::Invalid)?;
     for (key, sql) in COLLECTIONS {
@@ -66,7 +78,7 @@ pub(super) fn load(db: &Connection, id: &str) -> Result<Value, Error> {
         let mut rows = statement.query([id])?;
         let mut items = Vec::new();
         while let Some(row) = rows.next()? {
-            items.push(budget.json(row)?);
+            items.push(parse(db, budget.text(row, 0)?)?);
         }
         if key != "topics" || !items.is_empty() || metadata.get(key).is_some_and(Value::is_array) {
             metadata.insert(key.to_owned(), Value::Array(items));
@@ -83,7 +95,7 @@ pub(super) fn index(db: &Connection) -> Result<(Vec<Value>, Vec<Value>), Error> 
     let mut all = db.prepare("SELECT summary FROM chats ORDER BY updated DESC, rowid DESC")?;
     let mut rows = all.query([])?;
     while let Some(row) = rows.next()? {
-        chats.push(budget.json(row)?);
+        chats.push(parse(db, budget.text(row, 0)?)?);
     }
 
     // Older owner builds can show conversations even with a damaged
