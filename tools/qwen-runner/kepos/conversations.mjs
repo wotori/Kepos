@@ -214,6 +214,9 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
     let target=branch
     let change
     const updated=Date.now()
+    // Keep the immediate view for the UI. Native storage independently
+    // resolves the same operation against the locked, unfiltered tree.
+    const tree=operation=>({type:'tree',branch,operation})
     if(route==='/directions'){
       if(data.value===null)delete chat.directions
       else chat.directions=validateDirections(data.value)
@@ -222,8 +225,10 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
     }
     if(route==='/delete-turn'){
       pruneTurn(chat,data,item)
+      change=tree({type:'remove_turn',turn:data.turn,notes:data.notes,last:data.last,confirm:true})
       if(data.last){
-        remove(id)
+        if(saveEdit)saveEdit(chat,change,updated)
+        else remove(id)
         return {deleted:true}
       }
     }else if(route==='/rename'){
@@ -248,6 +253,8 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
       }
       if(origin.branch!==branch)fork.folder=branch
       chat.branches.push(fork)
+      change=tree({type:'fork',id:target,anchor:a,title:data.title?title:undefined,
+        question:data.question,variant:fork.variant})
     }else if(route==='/note'&&data.insight!==undefined&&data.text===undefined){
       // Star changes never overwrite the comment, underline, or colour from another tab.
       const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
@@ -260,6 +267,7 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
       if(!existing||existing.parent||markerOf(existing)==='note'||typeof data.underline!=='boolean')throw Error('note')
       if(data.underline)delete existing.underline
       else existing.underline=false
+      change=tree({type:'underline',note,enabled:data.underline})
     }else if(route==='/note'){
       const content=text(data.text,4000)
       const {marker,insight}=data
@@ -269,14 +277,16 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
         if(!existing)throw Error('note')
         existing.marker=marker??markerOf(existing)
         existing.text=content
-        setInsight(existing,insight)
+        setInsight(existing,insight,updated)
+        change=tree({type:'update_note',note,text:content,marker,insight})
       }else{
         if(chat.notes.length>=1000)throw Error('context')
         const a=anchor(turns,data)
         if(parent&&!chat.notes.some(n=>n.id===parent&&n.at===a.at&&n.side===a.side&&n.start===a.start&&n.quote===a.quote))throw Error('parent')
         const entry={...a,id:randomUUID(),parent,text:content,marker:marker??'note'}
-        setInsight(entry,insight)
+        setInsight(entry,insight,updated)
         chat.notes.push(entry)
+        change=tree({type:'add_note',id:entry.id,parent,anchor:a,text:content,marker,insight})
       }
     }else if(route==='/delete'&&data.confirm===true){
       // A misrouted single-pair request must never erase a chat or branch.
@@ -289,15 +299,26 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
         if(!conversationView(chat,branch).notes.some(n=>n.id===note))throw Error('note')
         const removed=subtreeIds(chat.notes,note)
         chat.notes=chat.notes.filter(n=>!removed.has(n.id))
+        change=tree({type:'remove_note',note,confirm:true})
       }else if(item){
         target=item.folder??item.parent
         const removed=subtreeIds(chat.branches,branch)
+        const affected=chat.turns.filter(t=>removed.has(t.branch))
+        const ids=new Set(affected.map(t=>t.id))
+        const attached=chat.notes.filter(n=>ids.has(n.at))
         if(data.cut!==undefined){
-          const {branches,questions}=data.cut
+          const {branches,questions,snapshot}=data.cut
           if(!Array.isArray(branches)||branches.length!==removed.size||
              new Set(branches).size!==removed.size||branches.some(key=>!removed.has(key))||
-             questions!==chat.turns.filter(t=>removed.has(t.branch)).length)throw Error('stale')
+             questions!==affected.length)throw Error('stale')
+          if(snapshot!==undefined){
+            const counts=new Map()
+            for(const n of attached)counts.set(n.at,(counts.get(n.at)??0)+1)
+            if(!Array.isArray(snapshot)||snapshot.length!==affected.length||
+              affected.some((t,i)=>snapshot[i]?.id!==t.id||snapshot[i]?.notes!==(counts.get(t.id)??0)))throw Error('stale')
+          }
         }
+        change=tree({type:'cut',branches:[...removed],turns:[...ids],notes:attached.map(n=>n.id),confirm:true})
         chat.branches=chat.branches.filter(b=>!removed.has(b.id))
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))

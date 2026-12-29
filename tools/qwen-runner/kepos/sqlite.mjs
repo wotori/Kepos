@@ -247,16 +247,45 @@ function records(db, writer = undefined) {
       const prior = originals.get(chat)
       if (prior && (!prior.snapshot || prior.snapshot !== writer.snapshot() || prior.id !== chat.id))
         throw Error('stale')
+      const last = edit?.type === 'tree' && edit.operation.type === 'remove_turn' && edit.operation.last
       if (
         edit &&
         prior &&
-        chat.turns.length <= 200 &&
+        prior.turns.length <= 200 &&
+        (edit.type !== 'tree' || chat.notes.every((n) => typeof n.id === 'string')) &&
+        !prior.metadata.includes('$serde_json::private::RawValue') &&
         !escapedSurrogate.test(prior.metadata) &&
         !needsCompatibility(JSON.stringify(edit), chat) &&
-        !collections.some((key) => prior[key].some((row) => escapedSurrogate.test(row)))
+        !collections.some((key) =>
+          prior[key].some(
+            (row) => escapedSurrogate.test(row) || row.includes('$serde_json::private::RawValue'),
+          ),
+        )
       ) {
         originals.delete(chat)
         return { type: 'edit', id: chat.id, updated, edit }
+      }
+      if (last) {
+        // Legacy JSON may be unreadable by serde. Before using the plain
+        // delete command, check the locked snapshot, never the caller's view.
+        if (!prior || prior.turns.length !== 1 || prior.branches.length) throw Error('stale')
+        const turn = JSON.parse(prior.turns[0])
+        const { operation } = edit
+        const notes = new Set(prior.notes.map((row) => JSON.parse(row).id))
+        if (
+          operation.confirm !== true ||
+          operation.last !== true ||
+          edit.branch !== 'root' ||
+          turn.branch !== edit.branch ||
+          turn.id !== operation.turn ||
+          !Array.isArray(operation.notes) ||
+          notes.size !== prior.notes.length ||
+          operation.notes.length !== notes.size ||
+          !operation.notes.every((id) => notes.delete(id))
+        )
+          throw Error('stale')
+        originals.delete(chat)
+        return { type: 'delete', id: chat.id }
       }
       const data = prior ? compact(chat, prior) : JSON.stringify(chat)
       if (needsCompatibility(data, chat)) return { type: 'save', chat: encode(chat, updated) }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.114.0 — 2026-12-29
+
+- Kepos Core 0.24.0 exposes branch and note operations through `library::tree` without requiring SQLite. Local Rust launchers apply forks, comparison branches, annotations, branch cuts and question removal under the SQLite write lock. The editor reads question text and tree metadata while retained answers stay in storage.
+- The web confirmation for cutting a branch now checks question IDs and note counts per question. If another client replaces a question or adds a note after the preview, reopen the branch before deleting. Changes to note text alone do not invalidate this preview.
+- The host still prepares immediate views and handles incompatible legacy records. The SQLite schema, export format and default launchers are unchanged.
+
 ## 0.113.0 — 2026-12-29
 
 - The local Rust launchers use Kepos Core 0.23.0 commands to rename a conversation or branch, change a project label and toggle an insight. The writer validates the target under its write lock and preserves the first insight timestamp.

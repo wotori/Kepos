@@ -11,11 +11,10 @@ mod journal;
 mod records;
 pub mod writer;
 
-use crate::lineage::{self, Fork, Selection, Tree};
+use crate::library::tree;
 use rusqlite::{Connection, OpenFlags, limits::Limit};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -210,47 +209,9 @@ impl Reader {
     }
 }
 
-fn field<'a>(item: &'a Value, key: &str) -> Result<&'a str, Error> {
-    item[key].as_str().ok_or(Error::Incompatible)
-}
-
 fn select_branch(chat: &Value, name: &str) -> Result<Vec<usize>, Error> {
-    let turns = chat["turns"].as_array().ok_or(Error::Invalid)?;
-    let branches = chat["branches"].as_array().ok_or(Error::Invalid)?;
-    let mut ids = HashMap::from([("root", 0)]);
-    for (i, b) in branches.iter().enumerate() {
-        if ids.insert(field(b, "id")?, i + 1).is_some() {
-            return Err(Error::Incompatible);
-        }
-    }
-    let branch = *ids.get(name).ok_or(Error::Branch)?;
-    let owner = |item: &Value, key: &str| {
-        ids.get(field(item, key)?)
-            .copied()
-            .ok_or(Error::Incompatible)
-    };
-    let mut positions = HashMap::new();
-    let mut owners = Vec::with_capacity(turns.len());
-    for (i, t) in turns.iter().enumerate() {
-        if positions.insert(field(t, "id")?, i).is_some() {
-            return Err(Error::Incompatible);
-        }
-        owners.push(owner(t, "branch")?);
-    }
-    let mut forks = Vec::with_capacity(branches.len());
-    for b in branches {
-        forks.push(Fork {
-            parent: owner(b, "parent")?,
-            at: *positions.get(field(b, "at")?).ok_or(Error::Incompatible)?,
-            variant: b["variant"] == true,
-        });
-    }
-    match lineage::select(Tree {
-        branch,
-        forks,
-        turns: owners,
-    }) {
-        Selection::Selected { path, .. } => Ok(path),
-        Selection::InvalidTree {} => Err(Error::Incompatible),
-    }
+    tree::path(chat, name).map_err(|e| match e {
+        tree::Error::Branch => Error::Branch,
+        _ => Error::Incompatible,
+    })
 }

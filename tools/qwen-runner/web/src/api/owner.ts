@@ -12,7 +12,11 @@ import { viaCloudflare } from './access'
 import { readEvents, transport, type Receipt } from './transport'
 export type { Marker }
 export type { Execution, Selection }
-export type BranchCut = { branches: string[]; questions: number }
+export type BranchCut = {
+  branches: string[]
+  questions: number
+  snapshot?: { id: string; notes: number }[]
+}
 export type DiskFile = { name: string; source: string | null; version: string | null }
 export type AgentSettings = ReturnType<typeof agentSettings>
 export type WorkingFile = DiskFile & { proposal?: string; managed?: boolean; command?: string }

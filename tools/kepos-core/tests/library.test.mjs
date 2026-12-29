@@ -225,12 +225,13 @@ test('large turns survive compaction without sending them through the writer pip
     assert.equal(host.list()[0].questions, 42)
     assert.deepEqual(
       frames.map((f) => f.type),
-      ['edit', 'compact', 'compact'],
+      ['edit', 'edit', 'compact'],
     )
-    assert.deepEqual(
-      JSON.parse(frames[1].data).turns,
-      Array.from({ length: 41 }, (_, i) => (i < 2 ? i : i + 1)),
-    )
+    assert.deepEqual(frames[1].edit, {
+      type: 'tree',
+      branch: 'root',
+      operation: { type: 'remove_turn', turn: 't2', notes: [], last: false, confirm: true },
+    })
     observer.exec("INSERT INTO messages(messages,rank) VALUES('integrity-check',1)")
   } finally {
     observer.close()

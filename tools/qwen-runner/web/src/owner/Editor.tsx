@@ -283,6 +283,12 @@ export function useActions(
       const ids = subtreeIds(chat.branches, branch)
       const rows = chat.branches.filter((b) => ids.has(b.id))
       const questions = rows.reduce((n, b) => n + b.questions, 0)
+      // Capture membership when confirmation opens. A count alone cannot
+      // detect a replaced question or a note added by a second client.
+      const preview = threads.api.call('/graph', { id }).then(
+        (graph) => graph.turns.filter((t) => ids.has(t.branch)).map(({ id, notes }) => ({ id, notes })),
+        () => null,
+      )
       show({
         title: tr('Срезать ветку?'),
         quote: item.title,
@@ -299,9 +305,15 @@ export function useActions(
           tr('Основная беседа сохранится. Отменить удаление нельзя.'),
         descendants: rows.filter((b) => b.id !== branch).map((b) => b.title),
         label: tr('Удалить навсегда'),
-        submit: async () => {
+        submit: async (_, signal) => {
           try {
-            await threads.remove(target, { branches: [...ids], questions })
+            const snapshot = await preview
+            if (signal.aborted) return
+            if (!snapshot || snapshot.length !== questions)
+              throw Error(
+                tr('Беседа или заметки изменились. Откройте беседу заново и проверьте, что нужно удалить.'),
+              )
+            await threads.remove(target, { branches: [...ids], questions, snapshot })
           } catch (error) {
             await threads.refresh()
             throw error

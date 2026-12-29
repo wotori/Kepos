@@ -1,6 +1,7 @@
 //! Small, typed edits on a locked conversation. The caller supplies the
 //! intended target and value. Opaque message contents never leave SQLite.
-use super::{Error, compact, select_branch, writer::space};
+use super::{Error, compact, records, select_branch, writer::space};
+use crate::library::tree::{self, Operation, Outcome};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -8,6 +9,10 @@ use serde_json::json;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    Tree {
+        branch: String,
+        operation: Box<Operation>,
+    },
     Rename {
         branch: String,
         title: String,
@@ -67,6 +72,9 @@ pub(super) fn apply(db: &Connection, id: &str, updated: i64, edit: Edit) -> Resu
         .optional()?
         .ok_or(Error::Missing)?;
     match edit {
+        Edit::Tree { branch, operation } => {
+            return apply_tree(db, id, updated, &branch, *operation);
+        }
         Edit::Rename { branch, title } => {
             if title.encode_utf16().count() > 100 || title.trim_matches(space).is_empty() {
                 return Err(Error::Invalid);
@@ -135,4 +143,51 @@ pub(super) fn apply(db: &Connection, id: &str, updated: i64, edit: Edit) -> Resu
         }
     }
     compact::update(db, id, &metadata, updated)
+}
+
+// Convert the edited outline back to a compact change. A turn is only ever
+// retained or removed. It must never be written back without its answer.
+fn apply_tree(
+    db: &Connection,
+    id: &str,
+    updated: i64,
+    branch: &str,
+    operation: Operation,
+) -> Result<(), Error> {
+    let original = records::outline(db, id)?;
+    if original["id"].as_str() != Some(id) {
+        return Err(Error::Invalid);
+    }
+    let result =
+        tree::apply(original.clone(), branch, operation, updated).map_err(|e| match e {
+            tree::Error::Branch | tree::Error::Anchor => Error::Branch,
+            tree::Error::Limit => Error::Limit,
+            _ => Error::Invalid,
+        })?;
+    let Outcome::Updated { mut chat, .. } = result else {
+        if db.execute("DELETE FROM chats WHERE id=?", [id])? != 1 {
+            return Err(Error::Missing);
+        }
+        return Ok(());
+    };
+    for key in ["turns", "branches", "notes", "topics"] {
+        let Some(items) = chat.get_mut(key).and_then(|v| v.as_array_mut()) else {
+            continue;
+        };
+        let source = original[key].as_array().ok_or(Error::Invalid)?;
+        let mut start = 0;
+        for (pos, item) in items.iter_mut().enumerate() {
+            let index = source[start..]
+                .iter()
+                .position(|v| v == item)
+                .map(|p| start + p);
+            if let Some(i) = index.filter(|i| *i >= pos) {
+                *item = i.into();
+                start = i + 1;
+            } else if key == "turns" {
+                return Err(Error::Invalid);
+            }
+        }
+    }
+    compact::apply(db, &chat.to_string(), updated, None)
 }

@@ -5,6 +5,7 @@
 #[cfg(feature = "sqlite")]
 pub(crate) mod projection;
 mod title;
+pub mod tree;
 pub use title::short_title;
 
 use regex::{Regex, RegexSet};

@@ -2411,6 +2411,34 @@ function seedPruning(app: Awaited<ReturnType<typeof start>>) {
   return id
 }
 
+test('a pending branch cut refuses a newly attached note and an equal-count question replacement', async ({
+  app,
+  page,
+}) => {
+  const id = seedPruning(app)
+  await enter(page, app.url)
+  await page.locator('.tree .title', { hasText: 'Подветка' }).click()
+  await expect(page).toHaveURL(/branch=b$/)
+  for (const replace of [false, true]) {
+    const preview = page.waitForResponse((response) => response.url().endsWith('/graph'))
+    await page.locator('.branch-bar .prune').click()
+    await preview
+    const current = app.read(id)
+    if (replace) {
+      current.turns.find((t: { id: string }) => t.id === 'qb').id = 'replacement'
+      for (const n of current.notes) if (n.at === 'qb') n.at = 'replacement'
+    } else {
+      current.notes.push({ ...current.notes.at(-1), id: 'later', text: 'Из другой вкладки' })
+    }
+    app.save(current)
+    await page.click('#apply')
+    await expect(page.locator('#feedback')).not.toBeEmpty()
+    expect(app.read(id)).toEqual(current)
+    await page.click('#cancel')
+  }
+  expect(app.calls).toHaveLength(0)
+})
+
 test('garden scissors preview the exact subtree and can cancel or remove it while keeping the parent draft', async ({
   page,
   app,

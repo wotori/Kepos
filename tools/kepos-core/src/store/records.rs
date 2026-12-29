@@ -66,6 +66,16 @@ pub(super) fn parse(db: &Connection, raw: &str) -> Result<Value, Error> {
 /// Reassemble a full document in stored collection order. An explicit empty
 /// topics array lives in metadata, while an unreflected chat has no such key.
 pub(super) fn load(db: &Connection, id: &str) -> Result<Value, Error> {
+    read(db, id, false)
+}
+
+/// Editing a tree only needs the question for generated titles. Never
+/// materialize answers, model traces or attachments in the edit engine.
+pub(super) fn outline(db: &Connection, id: &str) -> Result<Value, Error> {
+    read(db, id, true)
+}
+
+fn read(db: &Connection, id: &str, outline: bool) -> Result<Value, Error> {
     let mut budget = Budget(MAX_BYTES);
     let mut chat = {
         let mut get = db.prepare("SELECT metadata FROM chats WHERE id=?1")?;
@@ -74,6 +84,12 @@ pub(super) fn load(db: &Connection, id: &str) -> Result<Value, Error> {
     };
     let metadata = chat.as_object_mut().ok_or(Error::Invalid)?;
     for (key, sql) in COLLECTIONS {
+        let sql = if outline && key == "turns" {
+            "SELECT json_object('id',id,'branch',branch,'question',question)
+             FROM turns WHERE chat=?1 ORDER BY position"
+        } else {
+            sql
+        };
         let mut statement = db.prepare(sql)?;
         let mut rows = statement.query([id])?;
         let mut items = Vec::new();

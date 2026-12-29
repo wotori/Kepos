@@ -204,3 +204,31 @@ test('the writer reserves the lock before publication, releases it on death and 
     db.close()
   }
 })
+
+test('native edits recheck confirmed turn and note identities under the writer lock', (t) => {
+  const { id, path, run } = fixture(t)
+  const db = new DatabaseSync(path)
+  try {
+    const turn = db.prepare('SELECT id FROM turns WHERE chat=?').get(id).id
+    const remove = { type: 'remove_turn', turn, confirm: true, last: true, notes: [] }
+    function reject(operation) {
+      const edit = { type: 'tree', branch: 'root', operation }
+      const change = { type: 'edit', id, updated: 1, edit }
+      assert.deepEqual(run(handshake + begin + line(3, { type: 'commit', change })).states, [
+        'ready',
+        'locked',
+        'problem',
+      ])
+      assert.equal(db.prepare('SELECT id FROM turns WHERE chat=?').get(id).id, turn)
+    }
+    reject({ ...remove, turn: 'missing' })
+    reject({ ...remove, last: false })
+    reject({ ...remove, confirm: false })
+    reject({ ...remove, notes: ['unseen'] })
+    reject({ type: 'remove_note', note: 'missing', confirm: true })
+    db.prepare("UPDATE chats SET metadata=json_set(metadata,'$.id','other') WHERE id=?").run(id)
+    reject(remove)
+  } finally {
+    db.close()
+  }
+})

@@ -101,7 +101,9 @@ you browse or search history. Rust initializes SQLite, imports legacy projects
 and chats in one transaction, verifies the search index and builds the library
 summary. Node opens the database read-only and decodes individual legacy
 chats only when Rust reports an incompatible representation. The Rust writer
-handles renames, project labels and insight toggles. Unchanged rows can stay in
+handles renames, project labels, forks, notes, insights and pruning. The
+[tree operations](tools/kepos-core/src/library/tree/mod.rs) also work in
+other Rust applications without SQLite. Unchanged rows can stay in
 SQLite even when deleting an earlier question shifts their positions. The host
 still loads chats for display and encodes incompatible records. Rust saves each
 answer and its task receipt in one transaction. If a save is unconfirmed,
