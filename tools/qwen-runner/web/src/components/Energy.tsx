@@ -179,6 +179,9 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
                     {part.input} / {generation.capacity}
                     {' · '}
                     {tr('Ответ')} {Number.isSafeInteger(part.output) ? part.output : '—'} / {part.limit}
+                    {part.sources && Number.isSafeInteger(part.sources)
+                      ? ' · ' + tr('Источники') + ' ' + part.sources
+                      : null}
                   </span>
                 ) : null,
               )}

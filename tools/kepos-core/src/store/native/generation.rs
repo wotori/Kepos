@@ -1,4 +1,5 @@
 mod continuation;
+pub(super) mod memory;
 mod project;
 use super::{Failure, Host, now, uuid};
 use crate::{
@@ -60,6 +61,7 @@ fn root() -> String {
 }
 
 pub(super) struct Input {
+    history: Option<memory::Source>,
     schema: Option<Value>,
     model: String,
     context: Prepared,
@@ -361,6 +363,13 @@ impl Host {
         let mut output = Output::default();
         run(
             Input {
+                history: (!path.is_empty()).then(|| memory::Source {
+                    reader: self.reader.clone(),
+                    id: id.clone(),
+                    branch: branch.clone(),
+                    path: path.clone(),
+                    question: question.clone(),
+                }),
                 schema: None,
                 auto_continue: auto_continue.unwrap_or(true),
                 model: model.clone(),

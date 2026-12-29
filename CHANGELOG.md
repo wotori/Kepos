@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.150.1 — 2026-12-29
+
+- The standalone Rust host now retrieves short source-linked excerpts from older turns when context is tight or the recent window omits history. It ranks the original goal, corrections and evidence related to the current question without another model call.
+- SQLite reuses excerpts across the shared prefix of forks and invalidates them on edits and deletion. The web timing disclosure includes the number of sources per call.
+- Tested 4K, 8K and 32K windows, branch isolation, cache reuse, source deletion and delivery of an early answer through the local HTTP adapter. Selection is heuristic and can miss relevant facts.
+
 ## 0.150.0 — 2026-12-29
 
 - The standalone Rust host can continue a text reply twice after an explicit length stop, using the same model and one conversation turn. Manual token limits and power caps apply to the combined output. Partial structured tool responses cannot enter this loop.

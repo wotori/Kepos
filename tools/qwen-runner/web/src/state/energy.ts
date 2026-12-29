@@ -5,7 +5,14 @@ export type Energy = {
   generation?: {
     stop: string
     capacity: number
-    calls: Array<{ input: number; output: number | null; estimated: boolean; limit: number; omitted: number }>
+    calls: Array<{
+      input: number
+      output: number | null
+      estimated: boolean
+      limit: number
+      omitted: number
+      sources?: number
+    }>
   }
   mode: PowerMode
   seconds: number

@@ -102,7 +102,12 @@ fn fit(
     limit: u64,
     count: &mut impl FnMut(&[crate::chat::Message]) -> Option<u64>,
 ) -> Option<window::Window> {
-    let make = |context: Prepared, count: &mut _| {
+    let make = |mut context: Prepared, count: &mut _| {
+        // The native path has access to both sides of earlier exchanges.
+        // Do not prepend a second copy of the old question-only hints.
+        if input.history.is_some() {
+            context.memory = None;
+        }
         window::fit(
             context,
             input.plan.system.clone(),
@@ -171,7 +176,7 @@ pub(super) fn run(
             stop = "time";
             break;
         }
-        let Some(window) = fit(
+        let Some(mut window) = fit(
             &input,
             &output.text,
             n == calls,
@@ -185,6 +190,17 @@ pub(super) fn run(
             stop = "context";
             break;
         };
+        let mut sources = 0;
+        if let Some(history) = &input.history
+            && (window.omitted > 0
+                || (window.messages.len() > 2
+                    && window.input * 5 >= usable.saturating_sub(window.limit) * 4))
+        {
+            if !emit(json!({"stage":"Сжимаю историю…"})) {
+                return Err(Failure::Disconnected);
+            }
+            sources = history.compact(&mut window, usable, &mut count)?;
+        }
         let before = output.units;
         let (limit, prompt) = (window.limit, window.input);
         let context = json!({"input":prompt,"output":0,"limit":limit,"capacity":capacity,
@@ -244,7 +260,7 @@ pub(super) fn run(
         remaining = remaining.saturating_sub(part.tokens.unwrap_or(limit).max(1));
         stats.push(
             json!({"input":part.prompt.unwrap_or(prompt),"estimated":part.prompt.is_none(),
-            "output":part.tokens,"limit":limit,"omitted":context["omitted"]}),
+            "output":part.tokens,"limit":limit,"omitted":context["omitted"],"sources":sources}),
         );
         if before == output.units {
             stop = "repeat";

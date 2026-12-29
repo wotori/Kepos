@@ -28,6 +28,7 @@ fn choose(
     plan.limit = Some(plan.limit.unwrap_or(64).min(64));
     plan.thinking = Thinking::Off;
     let route = super::Input {
+        history: None,
         model: input.model.clone(),
         plan,
         schema: Some(schema),
@@ -213,6 +214,7 @@ impl Host {
                         started = true;
                         input.plan.system = system.to_owned();
                         input.context.memory = None;
+                        input.history = None;
                         input.context.messages = vec![crate::chat::Message {
                             role: crate::chat::Role::User,
                             content,

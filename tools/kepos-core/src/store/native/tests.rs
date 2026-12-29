@@ -65,6 +65,51 @@ fn first(host: &Host) -> Value {
 }
 
 #[test]
+fn earlier_answers_reach_the_provider_from_beyond_the_recent_window() {
+    fixture(|host| {
+        let saved = first(host);
+        let id = saved["id"].as_str().unwrap();
+        let mut path = vec![saved["turn"].as_str().unwrap().to_string()];
+        for i in 1..=15 {
+            let mut other = host.writer.begin().unwrap();
+            let turn = format!("more{i}");
+            other
+                .prepare_turn(TurnTarget {
+                    id: id.into(),
+                    branch: "root".into(),
+                    path: path.clone(),
+                    turn: turn.clone(),
+                    create: None,
+                })
+                .unwrap();
+            other.commit(Some(Change::Append{updated:now().unwrap(),data:json!({"id":turn,"branch":"root","question":"next","answer":"later","model":"fixture"}).to_string()}),None).unwrap();
+            path.push(turn);
+        }
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"done\"},\"done\":true,\"done_reason\":\"stop\"}\n",
+        ]);
+        let mut events = vec![];
+        let request = input(id, &path.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+        let saved = host
+            .send(
+                request,
+                &mut |event| {
+                    events.push(event);
+                    true
+                },
+                |i, o, e| generation::infer_session(i, o, e, session),
+            )
+            .unwrap();
+        assert_eq!(events[0]["stage"], "Сжимаю историю…");
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies.len(), 2);
+        let prompt = bodies[1]["messages"][1]["content"].as_str().unwrap();
+        assert!(prompt.contains("答案") && prompt.contains(&path[0]));
+        assert_eq!(saved["energy"]["generation"]["calls"][0]["sources"], 4);
+    })
+}
+
+#[test]
 fn two_length_stops_produce_one_turn_on_the_pinned_provider() {
     fixture(|host| {
         let (session, wire) = local_http::text_fixture(&[

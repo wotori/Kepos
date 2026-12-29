@@ -11,6 +11,7 @@ const RETENTION: i64 = 7 * 86400000;
 
 pub(super) fn initialize(host: &Host) -> Result<(), Error> {
     let pending = host.writer.begin()?;
+    super::generation::memory::initialize(pending.journal())?;
     pending.journal().execute_batch(
         "CREATE TABLE IF NOT EXISTS owner_runs(
              request TEXT PRIMARY KEY, digest BLOB NOT NULL, chat TEXT NOT NULL,
