@@ -42,6 +42,41 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('standalone temporary chat reaches history only after explicit save', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      await page.route('**/catalog', (route) =>
+        route.fulfill({ json: { models: [{ id: 'llama', name: 'llama' }] } }),
+      )
+      await page.route('**/temporary', (route) =>
+        route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: '{"text":"Приватный ответ"}\n{"id":"temporary"}\n',
+        }),
+      )
+      await page.goto(url.href)
+      await page.click('#openTemporary')
+      await page.fill('#temporaryChat textarea', 'Сохранить позже')
+      await page.press('#temporaryChat textarea', 'Enter')
+      await expect(page.locator('#temporaryChat .answer')).toContainText('Приватный ответ')
+      const sessions = await page.request.post(url.origin + '/sessions', {
+        headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
+        data: {},
+      })
+      expect(sessions.status()).toBe(200)
+      expect(await sessions.text()).not.toContain('Сохранить позже')
+      await page.getByRole('button', { name: 'Сохранить в историю' }).click()
+      await expect(page.locator('#temporaryChat')).toHaveCount(0)
+      await page.reload()
+      await expect(page.locator('article.answer .content')).toHaveText('Приватный ответ')
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('standalone library imports a portable tree and removes only the confirmed exchange', async ({
   page,
 }) => {

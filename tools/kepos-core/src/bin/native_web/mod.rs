@@ -212,12 +212,15 @@ impl Server {
                 | "/receipt"
                 | "/continue"
                 | "/send"
+                | "/temporary"
         ) {
             return problem(403);
         }
         let importing = url == "/tree/import";
         let limit = if importing {
             kepos_core::library::transfer::MAX_BYTES
+        } else if url == "/temporary" {
+            2 * 1024 * 1024
         } else {
             LIMIT
         };

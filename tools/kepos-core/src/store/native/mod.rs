@@ -215,10 +215,19 @@ impl Host {
         frame: &[u8],
         mut emit: impl FnMut(Value) -> bool,
     ) -> Result<Value, Failure> {
-        if frame.len() > 256 * 1024 {
+        if frame.len()
+            > if self.terminal {
+                256 * 1024
+            } else {
+                2 * 1024 * 1024 + 64
+            }
+        {
             return Err(Error::Limit.into());
         }
         let Envelope { route, data } = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
+        if route != "/temporary" && frame.len() > 256 * 1024 {
+            return Err(Error::Limit.into());
+        }
         if !data.is_object() {
             return Err(Error::Invalid.into());
         }
@@ -266,8 +275,12 @@ impl Host {
                 )
             }
             "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
-            "/continue" if !self.terminal => {
-                let saved = self.continue_answer(data, &mut emit, generation::infer)?;
+            "/continue" | "/temporary" if !self.terminal => {
+                let saved = if route == "/temporary" {
+                    self.temporary(data, &mut emit, generation::infer)?
+                } else {
+                    self.continue_answer(data, &mut emit, generation::infer)?
+                };
                 if !emit(saved) {
                     return Err(Failure::Disconnected);
                 }

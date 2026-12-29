@@ -117,6 +117,9 @@ impl Host {
             return Err(Error::Invalid.into());
         }
         let raw = std::str::from_utf8(bytes).map_err(|_| Error::Invalid)?;
+        if let Some(result) = self.save_temporary(raw)? {
+            return Ok(result);
+        }
         let doc = transfer::parse(raw).map_err(|e| match e {
             transfer::Error::Limit => Error::Limit,
             _ => Error::Invalid,

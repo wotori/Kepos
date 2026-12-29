@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.152.1 — 2026-12-29
+
+- Temporary chat is available on the standalone web server. The browser sends up to twelve recent pairs. Continuing an answer writes no conversation, recall data or request journal entries.
+- Only explicit save creates a new root conversation. Saved readings are filtered and no tool operations or permissions can be imported through this action.
+
 ## 0.152.0 — 2026-12-29
 
 - The standalone Rust web host now imports and exports trees, manages project labels and handles deletion of notes, exchanges, branches and entire conversations.

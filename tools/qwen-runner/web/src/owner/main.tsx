@@ -437,7 +437,6 @@ function Kepos({ credential }: { credential: string }) {
           />
           <button
             id="openTemporary"
-            hidden={nativeHost}
             className="icon"
             aria-label={tr('Чат без истории')}
             title={tr('Чат без истории')}
@@ -653,7 +652,7 @@ function Kepos({ credential }: { credential: string }) {
           voice={voice}
           request={api.temporary}
           guard={
-            privateGpu
+            privateGpu || nativeHost
               ? undefined
               : (message) => {
                   warn(message)

@@ -767,6 +767,88 @@ fn checks_path_before_inference_and_again_after_a_concurrent_write() {
 }
 
 #[test]
+fn temporary_reply_is_ephemeral_even_when_continued_until_explicit_save() {
+    fixture(|terminal| {
+        let mut host = Host::open(terminal.profile()).unwrap();
+        host.terminal = false;
+        let pair = json!({"question":"question one","answer":"answer one"});
+        let data = json!({"model":"ollama:fixture","question":"next","turns":[pair]});
+        assert!(call(terminal, "/temporary", data.clone()).is_err());
+        for (k, v) in [
+            ("turns", json!(vec![pair.clone(); 13])),
+            ("id", json!("fake")),
+            ("requestId", json!("fake")),
+            ("agent", json!(true)),
+        ] {
+            let mut bad = data.clone();
+            bad[k] = v;
+            assert!(
+                host.temporary(bad, &mut |_| true, |_, _, _| panic!())
+                    .is_err()
+            );
+        }
+        let (session, wire) = local_http::text_fixture(&[
+            r#"{"message":{"content":"part one"},"done":true,"done_reason":"length","eval_count":2048}
+"#,
+            r#"{"message":{"content":" part two"},"done":true,"done_reason":"stop","eval_count":2}
+"#,
+        ]);
+        let mut answer = String::new();
+        let result = host
+            .temporary(
+                data,
+                &mut |event| {
+                    if let Some(text) = event["text"].as_str() {
+                        answer.push_str(text);
+                    }
+                    true
+                },
+                |i, o, e| generation::infer_session(i, o, e, session),
+            )
+            .unwrap();
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies[1]["messages"][1]["content"], "question one");
+        assert_eq!(bodies[1]["messages"][2]["content"], "answer one");
+        assert_eq!(bodies[1]["messages"][3]["content"], "next");
+        assert_eq!(answer, "part one part two");
+        assert_eq!(result["id"], "temporary");
+        let mut save = json!({"action":"saveTemporary","turns":[{"question":"next","answer":answer,"model":"ollama:fixture","energy":result["energy"]}]});
+        save["turns"][0]["execution"] = json!({"mode":"agent"});
+        assert!(host.import_tree(save.to_string().as_bytes()).is_err());
+        for table in [
+            "chats",
+            "turns",
+            "context_extracts",
+            "owner_runs",
+            "owner_parts",
+            "owner_receipts",
+            "owner_jobs",
+        ] {
+            let count = host
+                .writer
+                .begin()
+                .unwrap()
+                .journal()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                    r.get::<_, usize>(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+        save["turns"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("execution");
+        let target = host.import_tree(save.to_string().as_bytes()).unwrap();
+        assert_ne!(target["id"], "temporary");
+        let row = &call(&host, "/read", target).unwrap()["turns"][0];
+        assert_eq!(row["answer"], answer);
+        assert_eq!(row["energy"]["tokens"], 2050);
+        assert!(row["energy"].get("generation").is_none());
+    });
+}
+
+#[test]
 fn web_library_guards_scope_and_fork_snapshot_before_deleting() {
     fixture(|terminal| {
         let mut host = Host::open(terminal.profile()).unwrap();

@@ -2,6 +2,7 @@ mod continuation;
 pub(super) mod memory;
 mod project;
 mod resume;
+mod temporary;
 use super::{Failure, Host, now, uuid};
 use crate::{
     chat::{self, Formats, Length, Power, Preferences, Thinking},
@@ -109,6 +110,17 @@ pub(super) struct Output {
 }
 
 impl Output {
+    fn energy(&mut self, power: Power, begin: Instant) -> Value {
+        let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
+        if let Some(tokens) = self.tokens {
+            energy["tokens"] = json!(tokens)
+        }
+        if let Some(usage) = self.usage.take() {
+            energy["generation"] = usage;
+        }
+        energy
+    }
+
     fn push(&mut self, text: String, emit: &mut dyn FnMut(Value) -> bool) -> Result<(), Failure> {
         self.units += text.encode_utf16().count();
         if self.units > 64000 {
@@ -431,13 +443,7 @@ impl Host {
             }
             return result.and(Err(local_http::Error::Interrupted.into()));
         }
-        let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
-        if let Some(tokens) = output.tokens {
-            energy["tokens"] = json!(tokens)
-        }
-        if let Some(usage) = output.usage {
-            energy["generation"] = usage;
-        }
+        let energy = output.energy(power, begin);
         data["answer"] = Value::String(output.text);
         data["energy"] = energy.clone();
         let mut pending = self.writer.begin()?;
