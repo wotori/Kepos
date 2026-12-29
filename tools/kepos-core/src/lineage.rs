@@ -37,29 +37,41 @@ pub enum Selection {
     InvalidTree {},
 }
 
-pub fn select(tree: Tree) -> Selection {
+pub(crate) fn valid(tree: &Tree) -> bool {
     let Tree {
         forks,
         turns,
         branch,
     } = tree;
-    if turns.len() > MAX_TURNS || forks.len() > MAX_FORKS || branch > forks.len() {
-        return Selection::InvalidTree {};
+    if turns.len() > MAX_TURNS || forks.len() > MAX_FORKS || *branch > forks.len() {
+        return false;
     }
 
     // Every anchor belongs to the declared parent. Every child turn must
     // follow its anchor, so anchor indices strictly decrease toward root.
     // This also excludes cycles without requiring topologically sorted forks.
-    for fork in &forks {
+    for fork in forks {
         if fork.parent > forks.len() || turns.get(fork.at) != Some(&fork.parent) {
-            return Selection::InvalidTree {};
+            return false;
         }
     }
     for (index, &owner) in turns.iter().enumerate() {
         if owner > forks.len() || (owner != 0 && forks[owner - 1].at >= index) {
-            return Selection::InvalidTree {};
+            return false;
         }
     }
+    true
+}
+
+pub fn select(tree: Tree) -> Selection {
+    if !valid(&tree) {
+        return Selection::InvalidTree {};
+    }
+    let Tree {
+        forks,
+        turns,
+        branch,
+    } = tree;
 
     // Walk backward, changing owners at the exact inherited turn. Later
     // activity on the parent and all sibling turns stay outside this path.

@@ -2,7 +2,7 @@
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
     admission, batch, control, generation, inference, jobs, lineage, policy, provider, recall,
-    reservation, schedule, screen, session,
+    reflection, reservation, schedule, screen, session,
 };
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,7 @@ pub enum Request {
     Probe(Probe),
     Jobs(jobs::Request),
     Schedule(schedule::Request),
+    Reflection(reflection::Request),
     Context(ContextRequest),
     Batch(batch::Request),
     Edit(session::Request),
@@ -60,6 +61,7 @@ pub enum Response {
     Probe(screen::Observation),
     Jobs(jobs::Response),
     Schedule(schedule::Response),
+    Reflection(reflection::Response),
     Context(reservation::Decision),
     Recall(recall::Selection),
     Lineage(lineage::Selection),
@@ -103,6 +105,8 @@ impl Engine {
                             "resolve",
                             "inference",
                             "provider_stream",
+                            "reflect",
+                            "partition",
                         ],
                     }));
                 }
@@ -117,6 +121,10 @@ impl Engine {
                 Request::Schedule(event) => {
                     *self = Self::Inspected;
                     return schedule::decide(event).map(Response::Schedule);
+                }
+                Request::Reflection(event) => {
+                    *self = Self::Inspected;
+                    return Some(Response::Reflection(reflection::decide(event)));
                 }
                 Request::Inference(inference::Request::Inference { settings }) => {
                     let provider = settings.provider;

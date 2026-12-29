@@ -6,6 +6,7 @@ import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
 import {reserveNative} from './core-context.mjs'
 import {nativeProvider} from './core-provider.mjs'
+import {nativeReflection} from './core-reflection.mjs'
 import {beginNative} from './core-history.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
@@ -125,7 +126,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const reflect=route==='/reflect'
     const {model,auto}=data
     if(typeof model!=='string'||!model||model.length>170||(reflect?auto:typeof data.turn!=='string'))return {status:400}
-    const job=reflect?chats.reflectionRequest(data):chats.ideaRequest(data)
+    let job=!reflect?chats.ideaRequest(data):rust?chats.prepareReflection(data):chats.reflectionRequest(data)
     if(job.ideas||job.topics)return {status:200,body:job}
     if(stopped||occupied()||extracting||guest?.active||(auto&&naming))return {status:409}
     naming?.abort()
@@ -136,6 +137,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(auto&&!state.rows.some(row=>row.id===residentId(model)))return {status:409}
       if(data.allowMultiple!==true&&needsConfirmation(state,residentId(model)))return {status:412}
       signal.throwIfAborted()
+      if(reflect&&rust)job=await nativeReflection(job,signal)
       const progress=reflect&&report?reflectionProgress(job.pending,report):null
       let raw=''
       await generate(model,job.messages,signal,chunk=>{
@@ -146,7 +148,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       },reflect?reflectionTokens:ideaTokens)
       signal.throwIfAborted()
       if(progress)report({phase:'checking',total:job.pending})
-      return {status:200,body:job.apply(raw)}
+      return {status:200,body:await job.apply(raw)}
     }catch(error){
       if(cancel.signal.aborted)return reflect&&report?{status:409,body:{error:'Рефлексия прервана.'}}:{status:409}
       if(reflect&&signal.aborted)return {status:200,body:{error:'Модель не успела завершить рефлексию. Попробуйте ещё раз.'}}

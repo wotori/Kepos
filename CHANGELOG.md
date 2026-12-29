@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.104.3 — 2026-12-29
+
+- The local Rust web host uses Kepos Core 0.11.0 to plan incremental reflection. A new question inherits a topic hint from its own branch or fork point, even when several new questions precede it. Fully covered trees skip generation.
+- The core checks complete, non-overlapping topic membership before publication. Existing tags and label sources survive follow-ups. A concurrent change to questions or topics invalidates a delayed result. The host still owns prompt formatting, text validation and SQLite transactions.
+- A comparison on 240 synthetic trees with 24,776 turns and 4,782 forks produced the same model input and resulting topics as the JavaScript implementation. Tests use synthetic provider replies.
+
 ## 0.104.2 — 2026-12-29
 
 - The local web host started with `make kepos-rust` uses Core 0.10.0 to schedule background jobs in submission order. A dependent file edit requires a live result from its exact predecessor. Independent conversations can continue when a dependency is unavailable.

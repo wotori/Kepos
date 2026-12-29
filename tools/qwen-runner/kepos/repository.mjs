@@ -42,6 +42,7 @@ export function conversationRepository(storage, uuid) {
     prepareTurn: job(service.prepareTurn, 'finish'),
     titleRequest: job(service.titleRequest, 'apply'),
     reflectionRequest: job(service.reflectionRequest, 'apply'),
+    prepareReflection: job(service.prepareReflection, 'apply'),
     ideaRequest: job(service.ideaRequest, 'apply'),
   }
 }

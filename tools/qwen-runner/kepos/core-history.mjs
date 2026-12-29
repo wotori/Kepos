@@ -4,7 +4,7 @@ import { formatContext } from '../tree/document.mjs'
 import { recallWindow } from './core-recall.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
 
-function topology(chat, branch) {
+export function topology(chat, branch) {
   const ids = new Map([['root', 0]])
   chat.branches.forEach((b, i) => ids.set(b.id, i + 1))
   const positions = new Map(chat.turns.map((t, i) => [t.id, i]))

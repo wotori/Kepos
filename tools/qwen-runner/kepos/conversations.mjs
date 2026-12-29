@@ -7,7 +7,7 @@ import {exportTree,importTree} from './tree-transfer.mjs'
 // Conversation operations shared by the owner server and the static browser application.
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
-import {pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
+import {prepareReflection,pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
 import {temporaryConversation} from './temporary.mjs'
 import {isExecution} from './turn-protocol.mjs'
@@ -359,5 +359,6 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       return {id:chat.id,branch:'root'}
     },
     reflectionRequest:data=>reflectionRequest(load,save,data),
+    prepareReflection:data=>prepareReflection(load,save,data),
     ideaRequest:data=>ideaRequest(load,save,data)}
 }

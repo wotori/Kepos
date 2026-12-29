@@ -23,6 +23,8 @@ const features = [
   'resolve',
   'inference',
   'provider_stream',
+  'reflect',
+  'partition',
 ]
 const capabilities = { type: 'capabilities', features }
 const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + '\n'
