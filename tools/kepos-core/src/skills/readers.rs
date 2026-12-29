@@ -104,6 +104,7 @@ impl ReaderPack {
                 "usage":format!("Поиск по шаблону {}. В old только точное имя, start — первая строка поиска или 0, end=0, new пустое. До {} вызовов.", def.id, def.calls)
             }));
         }
+        super::attach_prompts(&mut catalog);
         catalog
     }
 

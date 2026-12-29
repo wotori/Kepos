@@ -144,13 +144,28 @@ const file = { ...baseFile, command: 'python3 timer.py', managed: true, source: 
 
 // Hold each stream independently. A completed result with a negative outcome
 // still has a chat and turn ID and must be kept in the feed.
-async function ownerFixture(t: import('node:test').TestContext) {
+async function ownerFixture(t: import('node:test').TestContext, profiles = false) {
   const calls: import('../src/api/owner').SendRequest[] = []
   const pending: Array<(extra?: object | null) => void> = []
-  const prefs = { ...agentPrefs }
+  const prefs: import('../src/api/owner').AgentSettings = { ...agentPrefs }
   t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
     const data = JSON.parse(String(init.body))
-    if (path === '/catalog') return Response.json({ turnProtocol: 1, agentAvailable: true })
+    if (path === '/catalog')
+      return Response.json({
+        turnProtocol: 1,
+        agentAvailable: true,
+        core: profiles
+          ? {
+              version: 1,
+              engine: 'rust',
+              context: true,
+              tools: true,
+              recovery: true,
+              gameProbe: false,
+              editProfiles: true,
+            }
+          : undefined,
+      })
     if (path === '/sessions') return Response.json({ chats: [{ id: 'one', branches: [{ id: 'child' }] }] })
     if (path === '/read') return Response.json({ ...empty(), id: data.id, branch: data.branch })
     if (path === '/branch') return Response.json({ ...empty(), id: data.id, branch: 'child' })
@@ -231,7 +246,8 @@ test('instant replies are independent of agent plans and longer budgets never re
 })
 
 test('queued modes and settings are snapshots; only an explicit agent follow-up gets the file receipt', async (t) => {
-  const { threads, calls, pending, prefs } = await ownerFixture(t)
+  const { threads, calls, pending, prefs } = await ownerFixture(t, true)
+  prefs.editProfile = 'precise-v1'
   threads.setMode('agent')
   threads.type('Создай скрипт timer.py')
   const first = threads.send(opts)
@@ -247,6 +263,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
   threads.setPower('standard')
   prefs.thinking = false
   prefs.maxRepairs = 3
+  prefs.editProfile = 'classic-v1'
   pending[0]({
     activeFile: { ...baseFile, command: 'private' },
     execution: { mode: 'agent', outcome: 'completed', operation: 'create' },
@@ -263,6 +280,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
     strategy: 'repair',
     maxRepairs: 1,
     checkSeconds: 2,
+    editProfile: 'precise-v1',
     target: baseFile,
   })
   assert.equal(calls[2].thinking, true)

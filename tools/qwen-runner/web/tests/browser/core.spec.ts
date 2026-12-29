@@ -36,15 +36,28 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).not.toContainText('выход по Q')
     expect(requests).toBe(1)
 
-    advertised = { ...core, readers: ['read_python_definition', 'read_' + 'a'.repeat(35)] }
+    advertised = {
+      ...core,
+      editReview: 'parallel',
+      editProfiles: true,
+      readers: ['read_python_definition', 'read_' + 'a'.repeat(35)],
+    }
     await page.reload()
     await openAgent(page)
     await expect(label).toBeVisible()
     await expect(panel).toContainText('Точечные правки и генерация по частям')
     await expect(panel).toContainText('состояние очереди')
+    await expect(panel).toContainText('Проверки идут параллельно')
+    const profile = page.getByLabel('Промпт правки', { exact: true })
+    await expect(profile).toHaveValue('classic-v1')
+    await profile.selectOption('precise-v1')
+    await expect(panel).toContainText('пример замены кода')
     await expect(panel).toContainText('смену кадра после D и выход по Q')
     await expect(panel).toContainText('Запусти demo.py, если будет ошибка')
     expect(requests).toBe(2)
+    await page.reload()
+    await openAgent(page)
+    await expect(profile).toHaveValue('precise-v1')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
     await panel.getByText('Навыки чтения · 2').click()
@@ -57,6 +70,8 @@ test('agent settings show only supported Core features from the current local ca
     await openAgent(page)
     await expect(label).toBeVisible()
     await expect(panel.locator('.agent-readers')).toHaveCount(0)
+    await expect(profile).toHaveCount(0)
+    await expect(panel).not.toContainText('два запроса к модели')
     await expect(panel).not.toContainText('состояние очереди')
     await expect(panel).not.toContainText('Запусти demo.py')
     await expect(panel).not.toContainText('выход по Q')
@@ -67,6 +82,8 @@ test('agent settings show only supported Core features from the current local ca
       { tools: false },
       { gameProbe: 'yes' },
       { readers: ['read_../file'] },
+      { editReview: true },
+      { editProfiles: 'unknown' },
     ]) {
       advertised = { ...core, ...invalid }
       await page.reload()

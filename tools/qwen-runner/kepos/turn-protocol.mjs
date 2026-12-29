@@ -1,6 +1,6 @@
 // Local owner protocol. Shared by the HTTP boundary and browser, with no
 // model, filesystem or session dependencies. A selection is a request only.
-import { checkDurations, maxRepairs } from './strategy-settings.mjs'
+import { checkDurations, editProfiles, maxRepairs } from './strategy-settings.mjs'
 
 export const turnProtocol = 1
 
@@ -9,7 +9,7 @@ export const turnProtocol = 1
  *   mode:'chat'
  * } | {
  *   mode:'agent', strategy:'once'|'repair', maxRepairs:number, checkSeconds:number,
- *   target?:{name:string, version:string}
+ *   editProfile?:'classic-v1'|'precise-v1', target?:{name:string, version:string}
  * }} Selection
  * @typedef {{
  *   mode:'chat'|'agent', outcome:'completed'|'needs_input'|'failed',
@@ -46,10 +46,11 @@ export function isExecution(value) {
 
 function validSelection(row) {
   if (row?.mode === 'chat') return only(row, ['mode'])
-  if (!only(row, ['mode', 'strategy', 'maxRepairs', 'checkSeconds', 'target'])) return false
+  if (!only(row, ['mode', 'strategy', 'maxRepairs', 'checkSeconds', 'editProfile', 'target'])) return false
   const { mode, strategy, maxRepairs: count, checkSeconds, target } = row
   if (
     mode !== 'agent' ||
+    (row.editProfile !== undefined && (strategy !== 'repair' || !editProfiles.includes(row.editProfile))) ||
     (strategy !== 'once' && strategy !== 'repair') ||
     !Number.isInteger(count) ||
     count < 1 ||

@@ -3,7 +3,7 @@
 //! this library. A completed session grants no right to publish anything.
 use crate::context::{Window, focus, range};
 use crate::edit::{EditError, replace_exact};
-use crate::{search, skills};
+use crate::{review, search, skills};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route and all retries.
@@ -12,6 +12,17 @@ pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping {},
+    EnableReview {
+        parallel: bool,
+    },
+    ReviewDraft {
+        revision: u8,
+        budget: review::Budget,
+    },
+    ReviewVotes {
+        revision: u8,
+        votes: [review::Vote; 2],
+    },
     /// Host-only view adjustment before inference. It is not a model skill.
     CompactEdit {
         revision: u8,
@@ -60,6 +71,15 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Pong,
+    ReviewEnabled {},
+    ReviewPlan {
+        revision: u8,
+        plan: review::Plan,
+    },
+    ReviewDecision {
+        revision: u8,
+        issue: Option<review::Verdict>,
+    },
     Focused {
         reader: String,
         window: Window,
@@ -93,6 +113,7 @@ pub enum Response {
 
 #[derive(Debug)]
 struct Draft {
+    review: Option<review::Review>,
     readers: skills::readers::ReaderPack,
     original: String,
     source: String,
@@ -124,6 +145,26 @@ impl Draft {
     }
 
     fn advance(&mut self, step: Request) -> Result<Response, &'static str> {
+        if self.awaiting_check
+            && let Some(review) = self.review.as_mut()
+        {
+            match step {
+                Request::ReviewDraft { revision, budget } if revision == self.revision => {
+                    return Ok(Response::ReviewPlan {
+                        revision,
+                        plan: review.plan(budget)?,
+                    });
+                }
+                Request::ReviewVotes { revision, votes } if revision == self.revision => {
+                    return Ok(Response::ReviewDecision {
+                        revision,
+                        issue: review.join(votes)?,
+                    });
+                }
+                Request::Checked { passed, .. } => review.checked(passed)?,
+                _ => return Err("review_state"),
+            }
+        }
         if let Request::Checked {
             revision,
             passed,
@@ -260,6 +301,10 @@ impl Draft {
                 }
                 let prefix = self.window.text.split_once(old).ok_or("not_found")?.0;
                 let at = self.window.start + prefix.bytes().filter(|&b| b == b'\n').count();
+                if let Some(review) = &mut self.review {
+                    let (left, right) = self.source.split_once(old).ok_or("not_found")?;
+                    review.record(at, left, old, new, right)?;
+                }
                 self.window = focus(&candidate, at).map_err(|err| err.code())?;
                 self.anchor = at.min(self.window.lines);
                 self.changes.push(at);
@@ -287,6 +332,7 @@ impl Draft {
 /// One session per task. Terminal responses consume the draft, including errors.
 #[derive(Debug, Default)]
 pub struct Session {
+    review: Option<review::Review>,
     readers: skills::readers::ReaderPack,
     draft: Option<Box<Draft>>,
     closed: bool,
@@ -339,6 +385,10 @@ impl Session {
         };
         match request {
             Request::Ping {} => Ok(Response::Pong),
+            Request::EnableReview { parallel } if self.review.is_none() => {
+                self.review = Some(review::Review::new(parallel));
+                Ok(Response::ReviewEnabled {})
+            }
             Request::Start {
                 source,
                 at,
@@ -346,6 +396,7 @@ impl Session {
             } if max_repairs <= 5 => {
                 let window = focus(&source, at).map_err(|err| err.code())?;
                 let mut draft = Draft {
+                    review: self.review.take(),
                     readers: std::mem::take(&mut self.readers),
                     anchor: at.clamp(1, window.lines),
                     window,

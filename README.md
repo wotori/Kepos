@@ -189,6 +189,19 @@ Python draft and correct its return value. The readers match literal line
 patterns. They cannot open other files or run commands. Restart without
 `KEPOS_EDITOR_PACK` to restore the built-in catalog.
 
+In local Rust mode, **Settings → Agent → Edit prompt** lets you compare the
+original prompt with a worked example. The latter is `precise-v1`. Run
+`make kepos-edit-bench` to compare them on a synthetic Python edit with
+an installed Ollama `gemma4:26b`. This intentionally starts inference, never
+executes generated code, and does not access your conversations.
+
+For an optional second opinion on targeted edits, restart the local host with
+`KEPOS_EDIT_REVIEW=serial make kepos-rust`. Each candidate costs two additional
+calls to the selected model, one for requirements and one for regressions.
+Both share the task's existing limits. Set `parallel` to allow overlap outside
+Eco and Balanced modes. Only the parent can test and save. See the
+[review protocol](tools/kepos-core/README.md#две-проверки-правки).
+
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run

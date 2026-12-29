@@ -275,10 +275,10 @@ test('owner rejects invalid, writable, linked or oversized manifests without ech
   assert.deepEqual((await withEditorPack(core, path)).readerIds, ['read_label'])
 })
 
-test('authenticated local catalog shares only the installed names', async (t) => {
+test('authenticated local catalog shares installed names and the review mode', async (t) => {
   const { core, path, install, dir } = readerHost(t)
   install()
-  const host = await withEditorPack(core, path)
+  const host = await withEditorPack({ ...core, editReview: 'serial' }, path)
   const app = conversationServer(
     join(dir, 'history'),
     async () => assert.fail('generation'),
@@ -303,6 +303,7 @@ test('authenticated local catalog shares only the installed names', async (t) =>
     assert.equal(response.status, 200)
     const result = await response.json()
     assert.deepEqual(result.core.readers, ['read_label'])
+    assert.equal(result.core.editReview, 'serial')
     assert.doesNotMatch(JSON.stringify(result), /caption|patterns|reader\.json|kepos\.readers/)
   } finally {
     app.stop()

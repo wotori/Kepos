@@ -37,12 +37,14 @@ pub mod lineage;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod owner;
 pub mod policy;
+pub mod prompts;
 pub mod protocol;
 pub mod provider;
 pub mod queue;
 pub mod recall;
 pub mod reflection;
 pub mod reservation;
+pub mod review;
 pub mod schedule;
 pub mod screen;
 pub mod search;

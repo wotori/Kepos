@@ -164,5 +164,23 @@ pub fn catalog() -> Value {
     for skill in catalog["skills"].as_array_mut().unwrap() {
         skill["version"] = json!(1);
     }
+    attach_prompts(&mut catalog);
     catalog
+}
+
+fn attach_prompts(catalog: &mut Value) {
+    let rows = catalog["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|skill| {
+            format!(
+                "action={} · {}",
+                skill["id"].as_str().unwrap(),
+                skill["usage"].as_str().unwrap()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    catalog["edit_profiles"] = json!(crate::prompts::editor(&rows));
 }

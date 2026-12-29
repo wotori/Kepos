@@ -70,6 +70,7 @@ async function owner(t, { rust = true, externalWrite = false, initial = original
           recovery: true,
           gameProbe: supportsGameProbe(),
           conditionalRepair: hasSandbox(),
+          editProfiles: true,
         }
       : undefined,
   )

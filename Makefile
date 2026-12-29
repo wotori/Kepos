@@ -13,6 +13,7 @@ help:
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
 	  '  make kepos-core-bench   Сравнить подготовку контекста и поток JS и Rust без модели' \
+	  '  make kepos-edit-bench   Сравнить промпты и проверки на локальной Gemma 4 26B' \
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
@@ -89,6 +90,10 @@ kepos-core-skills: kepos-core
 
 kepos-core-bench: kepos-core
 	@node tools/qwen-runner/kepos/core-benchmark.mjs
+
+.PHONY: kepos-edit-bench
+kepos-edit-bench: kepos-core
+	@node tools/qwen-runner/kepos/edit-benchmark.mjs
 
 .PHONY: kepos-history-bench
 kepos-history-bench: kepos-core

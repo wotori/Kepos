@@ -153,6 +153,8 @@ export type CoreCapabilities = {
   gameProbe: boolean
   conditionalRepair?: boolean
   readers?: string[]
+  editReview?: 'serial' | 'parallel'
+  editProfiles?: boolean
 }
 type Catalog = {
   core?: CoreCapabilities
@@ -174,6 +176,8 @@ function supportsAgentCore(core?: CoreCapabilities) {
     core.tools === true &&
     typeof core.recovery === 'boolean' &&
     typeof core.gameProbe === 'boolean' &&
+    (core.editProfiles === undefined || core.editProfiles === true) &&
+    (core.editReview === undefined || core.editReview === 'serial' || core.editReview === 'parallel') &&
     (core.readers === undefined ||
       (Array.isArray(core.readers) &&
         core.readers.length <= 8 &&
@@ -257,6 +261,7 @@ export type Routes = {
 export function ownerApi(token: string, remote = false) {
   let turnProtocol = false
   let supportsThinking = false
+  let supportsEditProfiles = false
   let acceptsMedia = false
   let agentAvailable = false
   let tasks = false
@@ -285,6 +290,9 @@ export function ownerApi(token: string, remote = false) {
     get supportsThinking() {
       return supportsThinking
     },
+    get supportsEditProfiles() {
+      return supportsEditProfiles
+    },
     tasks: taskClient(async (path, body, signal) => {
       if (!tasks) throw Error(tr('Задачи доступны только на локальном сервере владельца.'))
       return request(path, token, body, signal)
@@ -303,6 +311,7 @@ export function ownerApi(token: string, remote = false) {
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
+        supportsEditProfiles = result.core?.editProfiles === true
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
@@ -361,5 +370,5 @@ export function ownerApi(token: string, remote = false) {
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
 export type OwnerApi = Omit<
   ReturnType<typeof ownerApi>,
-  'temporary' | 'voice' | 'tasks' | 'supportsThinking'
-> & { readonly supportsThinking?: boolean }
+  'temporary' | 'voice' | 'tasks' | 'supportsThinking' | 'supportsEditProfiles'
+> & { readonly supportsThinking?: boolean; readonly supportsEditProfiles?: boolean }

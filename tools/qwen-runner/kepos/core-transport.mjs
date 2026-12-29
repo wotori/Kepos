@@ -116,6 +116,10 @@ const isolated = createCoreTransport(spawn, 5000, 15000)
 export const checkCore = isolated.checkCore
 const owners = new AsyncLocalStorage()
 
+export function ownerEditReview() {
+  return owners.getStore()?.host.editReview
+}
+
 // Only an owner may configure its editor, and only on a fresh edit channel.
 export function editorCatalog(request) {
   const manifest = owners.getStore()?.host.editorPack

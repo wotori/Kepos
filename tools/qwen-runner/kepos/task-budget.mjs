@@ -46,7 +46,7 @@ function aggregate(points, calls) {
 }
 
 /**
- * One sequential budget per owner action. Share it across the route, files,
+ * One exclusive budget per owner action. Share it across the route, files,
  * continuations and diagnostics. Only the host chooses a model and limits.
  * The provider enforces the remaining generation allowance per call. Prompt
  * tokens are accounted separately because each call has its own context.
@@ -147,9 +147,89 @@ export function taskBudget({
       running = false
     }
   }
-  async function run(messages, onChunk, allowed, schema, kind, reserve) {
+  const parallelReview = !['eco', 'balanced'].includes(power.mode)
+  // One exclusive phase, even when the two read-only requests overlap.
+  // Reserve both slots before launching either. Keep the lock until both
+  // settle, including provider cleanup on cancellation or malformed output.
+  async function review(admit, prepare, concurrent, reserve) {
+    check()
+    if (running) throw new BudgetError('Предыдущий вызов модели ещё не завершён.')
+    running = true
+    try {
+      const powerLimit = power.limit ?? 4096
+      const parallel = concurrent === true && parallelReview
+      const probe = Object.freeze({
+        calls: totals.calls,
+        output: totals.output,
+        max_calls: maxCalls,
+        max_output: maxOutput,
+        power_limit: powerLimit,
+      })
+      const { limit, jobs } = await prepare(probe, parallel)
+      check()
+      if (
+        !valid(limit) ||
+        limit < 24 ||
+        limit > 96 ||
+        !valid(powerLimit) ||
+        limit > powerLimit ||
+        (power.limit ?? 4096) !== powerLimit ||
+        totals.calls + 2 > maxCalls ||
+        totals.output + limit * 2 > maxOutput ||
+        !Array.isArray(jobs) ||
+        jobs.length !== 2
+      )
+        throw new BudgetError('Недостаточно ресурсов для двух проверок правки.')
+      // Register both slots in order with the parent phase. Neither has
+      // consumed output yet. Both ceilings already fit their combined share.
+      for (let offset = 0; offset < 2; offset++) {
+        const allowed = await admit(
+          Object.freeze({ ...probe, calls: probe.calls + offset, requested: limit }),
+        )
+        check()
+        if (allowed !== limit) throw new BudgetError('Ядро не подтвердило лимит проверки.')
+      }
+      const stop = new AbortController()
+      const child = AbortSignal.any([signal, stop.signal])
+      const runOne = async ({ messages, schema, decode }) => {
+        let raw = ''
+        try {
+          check()
+          child.throwIfAborted()
+          if (totals.output + limit > maxOutput) throw new BudgetError(tokenFailure)
+          const response = await run(
+            messages,
+            (text) => {
+              raw += text
+              if (raw.length > 256) throw new BudgetError('Слишком длинный ответ при проверке правки.')
+            },
+            limit,
+            schema,
+            'review',
+            reserve,
+            child,
+            parallel,
+          )
+          child.throwIfAborted()
+          if (response.finishReason !== 'stop') throw new BudgetError('Проверка правки прервалась.')
+          return decode(raw)
+        } catch (error) {
+          stop.abort(error)
+          throw error
+        }
+      }
+      if (!parallel) return [await runOne(jobs[0]), await runOne(jobs[1])]
+      const settled = await Promise.allSettled(jobs.map(runOne))
+      check()
+      if (stop.signal.aborted) throw stop.signal.reason
+      return settled.map((response) => response.value)
+    } finally {
+      running = false
+    }
+  }
+  async function run(messages, onChunk, allowed, schema, kind, reserve, active = signal, overlap = false) {
     totals.calls++
-    if (kind !== 'route') totals.parts++
+    if (kind !== 'route' && kind !== 'review') totals.parts++
     if (kind === 'repair') totals.repairs++
     let bound = allowed,
       bytes = 0,
@@ -162,31 +242,33 @@ export function taskBudget({
       context(context) {
         if (valid(context?.limit)) bound = Math.min(bound, context.limit)
         latest = context
-        if (!signal.aborted) {
+        if (!active.aborted && !overlap) {
           emit({ context })
           report(context)
         }
       },
       report(meter) {
-        if (!signal.aborted) emit({ meter })
+        if (!active.aborted && !overlap) emit({ meter })
       },
     }
     const chunk = (text) => {
       check()
+      active.throwIfAborted()
       bytes += Buffer.byteLength(text)
       onChunk(text)
     }
     let usage
     try {
-      response = await generate(model, messages, signal, chunk, allowed, meter, schema)
+      response = await generate(model, messages, active, chunk, allowed, meter, schema)
     } finally {
       const consumed = consumption(response, latest, bytes, messages)
       usage = consumed.usage
-      overrun = consumed.exact !== undefined && consumed.exact > bound
+      overrun ||= consumed.exact !== undefined && consumed.exact > bound
       totals.input += usage.input
       totals.output += usage.output
       totals.estimated ||= usage.estimated
-      if (response?.energy) points.push(response.energy)
+      // Overlapping system power samples cannot be added together.
+      if (!overlap && response?.energy) points.push(response.energy)
       report()
     }
     check()
@@ -198,13 +280,18 @@ export function taskBudget({
   const work = Object.freeze({
     signal,
     check,
+    parallelReview,
     generate: invoke.bind(null, undefined, undefined),
     // Admission belongs to one active phase. The owner retains the original
     // work between reviews, including its counters, deadline and call lock.
     withAdmission(admit, reserve) {
       if (typeof admit !== 'function') throw new TypeError('admit')
       if (reserve !== undefined && typeof reserve !== 'function') throw new TypeError('reserve')
-      return Object.freeze({ ...work, generate: invoke.bind(null, admit, reserve) })
+      return Object.freeze({
+        ...work,
+        generate: invoke.bind(null, admit, reserve),
+        review: review.bind(null, admit),
+      })
     },
     snapshot,
     report,

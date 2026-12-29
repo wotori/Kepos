@@ -55,6 +55,7 @@ export function AgentPanel({
   const [settings, set] = useState(preferences.read)
   const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
   const changed =
+    settings.editProfile === 'precise-v1' ||
     strategy !== defaultAgent.strategy ||
     thinking !== defaultAgent.thinking ||
     retries !== defaultAgent.maxRepairs ||
@@ -67,7 +68,7 @@ export function AgentPanel({
     return () => window.removeEventListener('storage', sync)
   }, [preferences])
   function change(patch: Partial<AgentSettings>) {
-    const next = agentSettings({ ...settings, ...patch })
+    const next = agentSettings(patch === defaultAgent ? defaultAgent : { ...settings, ...patch })
     preferences.save(next)
     set(next)
   }
@@ -78,6 +79,14 @@ export function AgentPanel({
           <strong>Kepos Core · Rust</strong>
           {tr('Точечные правки и генерация по частям доступны в режиме «До успешной проверки».')}
           {core.recovery && ' ' + tr('При перезапуске ядро сверяет состояние очереди задач.')}
+          {core.editReview && (
+            <p>
+              {tr('Проверка задачи и ошибок добавляет два запроса к модели на каждую точечную правку.')}{' '}
+              {core.editReview === 'serial'
+                ? tr('Проверки идут по очереди.')
+                : tr('Проверки идут параллельно, кроме режимов «Экономичный» и «Баланс».')}
+            </p>
+          )}
           {!!core.readers?.length && (
             <details className="agent-readers">
               <summary>
@@ -102,6 +111,19 @@ export function AgentPanel({
           <option value="once">{tr('Одна попытка')}</option>
         </select>
       </label>
+      {core?.editProfiles && strategy === 'repair' && (
+        <label className="agent-option">
+          {tr('Промпт правки')}
+          <select
+            aria-label={tr('Промпт правки')}
+            value={settings.editProfile ?? 'classic-v1'}
+            onChange={(e) => change({ editProfile: e.currentTarget.value as AgentSettings['editProfile'] })}
+          >
+            <option value="classic-v1">{tr('Базовый · v1')}</option>
+            <option value="precise-v1">{tr('С примером · v1')}</option>
+          </select>
+        </label>
+      )}
       <div className="agent-summary" aria-live="polite">
         {strategy === 'once' ? (
           tr(
@@ -109,6 +131,9 @@ export function AgentPanel({
           )
         ) : (
           <>
+            {core?.editProfiles && settings.editProfile === 'precise-v1' && (
+              <p>{tr('При правке файла модель увидит пример замены кода и вашу задачу в конце запроса.')}</p>
+            )}
             <strong>{tr('До {n} попыток').replace('{n}', String(retries + 1))}</strong>
             {tr(
               'После ошибки агент попробует исправить файл. Он остановится, когда проверка пройдёт или закончатся попытки. Если ответ оборвётся по лимиту, агент продолжит файл по частям. До четырёх частей на попытку.',

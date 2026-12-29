@@ -235,7 +235,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
+        if(native&&catalog.core?.tools)catalog.core.editProfiles=true
         if(native&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
+        if(native&&core.editReview&&catalog.core?.tools)catalog.core.editReview=core.editReview
         if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
         if(branchAgent)catalog.agentScope='branch'
@@ -286,6 +288,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const view=guest?'guest':process.argv.includes('--math')?'math':''
   const rust=process.argv.includes('--rust')
   const pack=rust&&process.env.KEPOS_EDITOR_PACK
+  const editReview=rust&&process.env.KEPOS_EDIT_REVIEW
+  if(editReview&&!['serial','parallel'].includes(editReview)){
+    console.error('KEPOS_EDIT_REVIEW допускает serial или parallel.')
+    process.exit(1)
+  }
   if(rust&&(personal||cloud||quick||view)){
     console.error('--rust доступен только в основном локальном окне Kepos.')
     process.exit(1)
@@ -306,6 +313,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try{
       if(!await reopen(base,link,rust))return
       if(pack)console.log('Набор навыков уже работающего Kepos не изменён. Для замены перезапустите сервер.')
+      if(editReview)console.log('Проверки уже работающего Kepos не изменены. Перезапустите сервер.')
       console.log('Kepos уже работает · http://127.0.0.1:'+port+'/ · Открываю вкладку.')
       process.exit(0)
     }catch(error){console.error(error.message);process.exit(1)}
@@ -323,6 +331,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
       try{core=await withEditorPack(core,pack)}
       catch(error){core.stop();console.error(error.message);process.exit(1)}
     }
+    if(editReview)core=Object.freeze({...core,editReview})
   }
   let app
   try{
@@ -383,6 +392,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
       console.log('Kepos · http://127.0.0.1:'+app.server.address().port+'/ · Открываю браузер. Для выхода нажмите Ctrl+C.')
       if(rust)console.log('Kepos Core · Rust · контекст чата, создание и правки файлов в режиме «Агент».')
       if(core?.readerIds)console.log('Навыки чтения · '+core.readerIds.join(' · '))
+      if(core?.editReview)console.log('Две проверки каждой точечной правки · '+core.editReview)
       if(!process.stdin.isTTY)process.stdin.on('data',()=>open())
       else if(!view){
         console.log('Enter снова откроет Kepos. Можно вставить ссылку на беседу и нажать Enter.')

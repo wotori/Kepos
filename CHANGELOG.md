@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.129.0 — 2026-12-29
+
+- Choose a versioned prompt for targeted Rust edits in Agent settings. Classic v1 preserves existing behavior. Precise v1 adds a worked example and places the request last. The local queue snapshots the choice. Other operations keep their usual prompts and permissions.
+- Enable two read-only model checks with `KEPOS_EDIT_REVIEW=serial make kepos-rust`. The optional `parallel` setting allows overlap outside Eco and Balanced modes. Both calls share the original budget and cancellation. The parent alone validates, runs and publishes the draft. Overlapping energy samples are omitted.
+- Kepos Core 0.39.0 ships editor prompts and a revision-bound review protocol. `make kepos-edit-bench` compares profiles and tests recovery from an injected error with local Ollama (`gemma4:26b` by default). The benchmark writes no program, runs no generated code and cannot establish general model quality.
+
 ## 0.128.0 — 2026-12-29
 
 - With a reader pack enabled, the Rust editor can focus on a uniquely named method, function or class before the first edit. Error locations take precedence. Ambiguous names keep the standard view.

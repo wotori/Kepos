@@ -426,10 +426,15 @@ async function program(ctx) {
   }
   if (ctx.rust) {
     let validated
-    const validate = async (source) => {
+    const validate = async (source, reviewIssue) => {
       validated = undefined
       flow.requireStep('draft')
       ctx.checkStatus = undefined
+      if (reviewIssue) {
+        ctx.checkStatus = 'failed'
+        await flow.observe('draft', { kind: 'validated', valid: false })
+        return { status: 'failed', detail: reviewIssue }
+      }
       try {
         file.validate(source)
       } catch (error) {
