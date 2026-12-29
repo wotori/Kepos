@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { detectLanguage, language, setLanguage, tr, uiText } from '../src/i18n'
-import { stageLabel } from '../src/i18n/stage'
+import { reviewError, stageLabel } from '../src/i18n/stage'
 import { Answer } from '../src/state/answer'
 import { directions } from '../src/owner/directions'
 import { replyLengths } from '../../kepos/prompt.mjs'
@@ -9,6 +9,22 @@ import { subjects, purposes } from '../../kepos/directions.mjs'
 import { markerLabels } from '../../kepos/markers.mjs'
 import { profiles } from '../src/state/energy'
 import chinese from '../src/i18n/zh-CN.json' with { type: 'json' }
+
+test('review errors localize the diagnostic and stop reason while preserving the approved name', (t) => {
+  const prior = language()
+  t.after(() => setLanguage(prior))
+  const message =
+    'Настройки.py · Ошибка синтаксиса. Строка 17. Модель повторила уже проверенный набор файлов. Исправление остановлено.'
+  setLanguage('ru')
+  assert.equal(reviewError(message), message)
+  setLanguage('zh-CN')
+  assert.equal(
+    reviewError(message),
+    'Настройки.py · 语法错误。行号 17。模型再次生成了已检查过的同一组文件。已停止自动修复。',
+  )
+  assert.equal(reviewError('a.json · Ошибка синтаксиса JSON.'), 'a.json · JSON 语法错误。')
+  assert.equal(reviewError('a.py · unknown'), 'a.py · unknown')
+})
 
 test('a saved interface language takes precedence over the device, with Russian as fallback', () => {
   assert.equal(detectLanguage('ru', 'zh-Hans'), 'ru')

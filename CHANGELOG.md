@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.122.0 — 2026-12-29
+
+- In `make kepos-rust`, multi-file repairs stop when the model reproduces an entire previously rejected set. The task panel now keeps preparation and publication errors visible after cleanup and explains repeated drafts in Russian or Simplified Chinese. Reverting just one file with different neighbors remains valid.
+- Kepos Core 0.32.0 sequences approved sets and individual actions through the same numbered workflow. The host checks member order, shared repair limits and the final receipt. Static checks can only release a preview. Writing still requires separate owner confirmation.
+- Rebuild the local Rust binary with the host for the new `review_workflow` capability. The compatibility adapter accepts older batch messages without revision IDs. The default Node runner retains its existing retry policy.
+
 ## 0.121.0 — 2026-12-29
 
 - With `make kepos-rust` running locally, press Ctrl+T or F6 in the `make kepos-cli-rust` message editor to queue a chat question. After acknowledgement the terminal can exit. The web owner must stay running. Use O, U and Enter to find the saved answer. Normal Enter still uses the foreground session.

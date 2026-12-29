@@ -96,3 +96,31 @@ test('pairing uses an in-memory selection when the browser denies local storage'
     app.stop()
   }
 })
+
+test('file set diagnostics preserve the filename, hide drafts and explain a repeated Rust set', async ({
+  page,
+}) => {
+  const app = await start()
+  try {
+    await page.addInitScript(() => localStorage.setItem('kepos.language', 'zh-CN'))
+    await page.goto(app.url)
+    await expect(page.locator('#model')).toHaveValue('llama')
+    await page.fill('#input', 'Сделай повтор JSON')
+    await page.click('#openTasks')
+    const panel = page.locator('#taskCenter')
+    await panel.getByText('多个文件').click()
+    await panel.getByText('开启「智能体」模式').click()
+    await panel.getByText('推荐文件').click()
+    await expect(panel.locator('#fileNames')).toHaveValue('main.py\nhelper.py')
+    await panel.locator('#fileNames').fill('theme.json\nlabels.json')
+    await panel.getByRole('button', { name: '准备修改' }).click()
+    const alert = panel.getByRole('alert')
+    await expect(alert).toContainText('theme.json · JSON 语法错误。')
+    if (process.env.KEPOS_TEST_RUST === '1') await expect(alert).toContainText('已停止自动修复')
+    await expect(panel).not.toContainText('private')
+    await expect(panel.locator('details')).toHaveCount(0)
+    expect(app.count()).toBe(0)
+  } finally {
+    app.stop()
+  }
+})

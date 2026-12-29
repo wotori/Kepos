@@ -115,12 +115,14 @@ export async function prepareFileSet({
     budget.check()
   }
   check()
-  const scope = files.fileSet(data, names)
-  const rows = scope.entries.map(({ name, source }) => ({
-    name,
-    before: source,
-    after: null,
-  }))
+  names = Object.freeze([...names])
+  let scope, rows
+  function bind() {
+    check()
+    scope = files.fileSet(data, names)
+    rows = scope.entries.map(({ name, source }) => ({ name, before: source, after: null }))
+    return rows
+  }
   const history = messages
     .slice(1, -1)
     .slice(-6)
@@ -157,6 +159,7 @@ export async function prepareFileSet({
     return checkFileSet(rows, budget.signal)
   }
   async function stageLocal() {
+    bind()
     for (const row of rows) await draft(row)
     for (let repairs = 0; ; repairs++) {
       try {
@@ -171,7 +174,9 @@ export async function prepareFileSet({
       }
     }
   }
-  const checks = rust ? await stageNativeSet({ budget, rows, retries, draft, inspect }) : await stageLocal()
+  const checks = rust
+    ? await stageNativeSet({ budget, names, agent, bind, retries, draft, inspect })
+    : await stageLocal()
   check()
   const approved = Object.freeze(rows.map((row) => Object.freeze(row)))
   return {

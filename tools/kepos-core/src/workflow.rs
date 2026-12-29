@@ -3,12 +3,20 @@
 //! checks. A receipt can allow publication of the validated draft, but never
 //! performs I/O or relaxes the host's approval and freshness requirements.
 
-use crate::policy::{Operation, Plan, Task, plan};
+mod review;
+use crate::policy::{Operation, Plan, Strategy, Task, plan};
+use review::Review;
 use serde::{Deserialize, Deserializer, Serialize, de::IntoDeserializer};
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    BeginReview {
+        count: u8,
+        #[serde(deserialize_with = "label")]
+        strategy: Strategy,
+        max_repairs: u8,
+    },
     BeginWork {
         task: Task,
         #[serde(deserialize_with = "label")]
@@ -31,6 +39,17 @@ pub enum Condition {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Observation {
+    SetBound {
+        count: u8,
+    },
+    MemberReady {
+        index: u8,
+        revision: u8,
+    },
+    SetFailed {
+        index: u8,
+    },
+    SetPassed {},
     Listed {},
     Bound {
         runnable: bool,
@@ -62,6 +81,14 @@ fn label<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    /// Completing static checks only releases the draft for owner review.
+    ReviewReceipt {
+        seq: u8,
+        count: u8,
+        repairs: u8,
+        outcome: ReviewOutcome,
+        publish: bool,
+    },
     Propose {
         seq: u8,
         step: Step,
@@ -81,11 +108,22 @@ pub enum Response {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
+    BindSet,
+    DraftMember { index: u8, repair: bool },
+    VerifySet,
     Bind,
     List,
     Probe,
     Draft,
     Verify,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewOutcome {
+    Ready,
+    Exhausted,
+    Repeated,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -132,6 +170,15 @@ enum Phase {
 struct Work {
     seq: u8,
     step: Step,
+    scope: Scope,
+}
+
+enum Scope {
+    Single(Single),
+    Review(Review),
+}
+
+struct Single {
     operation: Operation,
     probe: bool,
     verify: bool,
@@ -149,7 +196,7 @@ impl Workflow {
         matches!(
             self.phase,
             Phase::Waiting(Work {
-                step: Step::Draft,
+                step: Step::Draft | Step::DraftMember { .. },
                 ..
             })
         )
@@ -160,6 +207,29 @@ impl Workflow {
     pub fn handle(&mut self, request: Request) -> Option<Response> {
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
         let (work, response) = match (phase, request) {
+            (
+                Phase::Fresh,
+                Request::BeginReview {
+                    count,
+                    strategy,
+                    max_repairs,
+                },
+            ) => {
+                let review = Review::new(count, strategy, max_repairs)?;
+                let work = Work {
+                    seq: 1,
+                    step: Step::BindSet,
+                    scope: Scope::Review(review),
+                };
+                (
+                    work,
+                    Response::Propose {
+                        seq: 1,
+                        step: Step::BindSet,
+                        plan: None,
+                    },
+                )
+            }
             (Phase::Fresh, Request::BeginWork { task, condition }) => {
                 let plan = plan(task);
                 let conditional = condition == Condition::OnFailure;
@@ -186,10 +256,12 @@ impl Workflow {
                 let work = Work {
                     seq: 1,
                     step,
-                    operation: task.operation,
-                    probe: conditional || task.operation == Operation::Run,
-                    verify,
-                    repairs,
+                    scope: Scope::Single(Single {
+                        operation: task.operation,
+                        probe: conditional || task.operation == Operation::Run,
+                        verify,
+                        repairs,
+                    }),
                 };
                 (
                     work,
@@ -204,7 +276,13 @@ impl Workflow {
                 if seq == work.seq =>
             {
                 work.seq = seq.checked_add(1)?;
-                let response = work.advance(observation)?;
+                let response = match &mut work.scope {
+                    Scope::Single(single) => single.advance(work.seq, work.step, observation)?,
+                    Scope::Review(review) => review.advance(work.seq, work.step, observation)?,
+                };
+                if let Response::Propose { step, .. } = response {
+                    work.step = step
+                }
                 (work, response)
             }
             _ => return None,
@@ -216,11 +294,11 @@ impl Workflow {
     }
 }
 
-impl Work {
-    fn advance(&mut self, observation: Observation) -> Option<Response> {
+impl Single {
+    fn advance(&mut self, seq: u8, step: Step, observation: Observation) -> Option<Response> {
         use Observation::*;
-        self.step = match (self.step, observation) {
-            (Step::List, Listed {}) => return Some(self.receipt(Operation::List, None)),
+        let step = match (step, observation) {
+            (Step::List, Listed {}) => return Some(Self::receipt(seq, Operation::List, None)),
             (Step::Bind, Bound { runnable }) => {
                 if self.probe {
                     if !runnable {
@@ -242,11 +320,11 @@ impl Work {
                 Step::Draft
             }
             (Step::Probe, Checked { result }) => {
-                return Some(self.receipt(Operation::Run, Some(result.into())));
+                return Some(Self::receipt(seq, Operation::Run, Some(result.into())));
             }
             (Step::Draft, Validated { valid: true }) => {
                 if !self.verify {
-                    return Some(self.receipt(self.operation, Some(Check::Skipped)));
+                    return Some(Self::receipt(seq, self.operation, Some(Check::Skipped)));
                 }
                 Step::Verify
             }
@@ -259,24 +337,24 @@ impl Work {
                 },
             ) => {
                 if self.repairs == 0 {
-                    return Some(self.receipt(self.operation, Some(Check::Failed)));
+                    return Some(Self::receipt(seq, self.operation, Some(Check::Failed)));
                 }
                 self.repairs -= 1;
                 Step::Draft
             }
             (Step::Verify, Checked { result }) => {
-                return Some(self.receipt(self.operation, Some(result.into())));
+                return Some(Self::receipt(seq, self.operation, Some(result.into())));
             }
             _ => return None,
         };
         Some(Response::Propose {
-            seq: self.seq,
-            step: self.step,
+            seq,
+            step,
             plan: None,
         })
     }
 
-    fn receipt(&self, operation: Operation, check: Option<Check>) -> Response {
+    fn receipt(seq: u8, operation: Operation, check: Option<Check>) -> Response {
         let writes = matches!(operation, Operation::Create | Operation::Edit);
         let completed = match check {
             None => operation == Operation::List,
@@ -286,7 +364,7 @@ impl Work {
             Some(Check::Failed) => false,
         };
         Response::Receipt {
-            seq: self.seq,
+            seq,
             operation,
             check,
             publish: completed && writes,

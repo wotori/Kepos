@@ -16,7 +16,7 @@ pub struct Controller {
 }
 
 impl Controller {
-    /// One workflow shares the router's budget. A legacy plan or a file set
+    /// One workflow shares the router's budget. A legacy plan or batch
     /// cannot grant more steps after the task has started.
     pub fn workflow(&mut self, event: workflow::Request) -> Option<Response> {
         if self.closed || self.batch.is_some() || self.planned {
@@ -29,27 +29,32 @@ impl Controller {
         response.map(Response::Work)
     }
 
-    /// Multi-file review is exclusive with the single-file tool router.
+    /// The legacy batch protocol is exclusive with numbered workflows.
     /// Admission and token reservation still share this phase's limits.
     pub fn batch(&mut self, event: batch::Request) -> Option<Response> {
         if self.closed || self.planned || self.workflow.is_some() {
             self.closed = true;
             return None;
         }
-        let response = self.batch.get_or_insert_default().handle(event)?;
-        self.closed = matches!(
+        let response = self.batch.get_or_insert_default().handle(event);
+        self.closed = !matches!(
             response,
-            batch::Response::PreviewReady {} | batch::Response::SetStopped {}
+            Some(batch::Response::DraftMember { .. } | batch::Response::CheckSet {})
         );
-        Some(Response::Batch(response))
+        response.map(Response::Batch)
     }
 
     pub fn handle(&mut self, event: ContextRequest) -> Option<Response> {
         if self.closed {
             return None;
         }
-        if let Some(flow) = &self.workflow
-            && (!flow.can_infer()
+        let can_infer = self
+            .workflow
+            .as_ref()
+            .map(workflow::Workflow::can_infer)
+            .or_else(|| self.batch.as_ref().map(batch::Batch::can_infer));
+        if let Some(infer) = can_infer
+            && (!infer
                 || !matches!(
                     event,
                     ContextRequest::Reserve { .. } | ContextRequest::Admit { .. }
@@ -158,6 +163,44 @@ mod tests {
                 .is_some()
         );
         assert!(review.handle(plan("edit")).is_none());
+    }
+
+    #[test]
+    fn reviews_forbid_model_calls_while_binding_or_verifying() {
+        let start = || workflow::Request::BeginReview {
+            count: 2,
+            strategy: policy::Strategy::Repair,
+            max_repairs: 1,
+        };
+        let admit = || ContextRequest::Admit { probe: RESUMED };
+        let mut binding = Controller::default();
+        binding.workflow(start()).unwrap();
+        assert!(binding.handle(admit()).is_none());
+        assert!(binding.workflow(start()).is_none());
+        let mut verifying = Controller::default();
+        verifying
+            .batch(batch::Request::BeginSet {
+                count: 2,
+                max_repairs: 1,
+            })
+            .unwrap();
+        for index in 0..2 {
+            verifying
+                .batch(batch::Request::MemberReady { index })
+                .unwrap();
+        }
+        assert!(verifying.handle(admit()).is_none());
+        assert!(verifying.batch(batch::Request::SetPassed {}).is_none());
+        let mut mixed = Controller::default();
+        mixed.workflow(start()).unwrap();
+        assert!(
+            mixed
+                .batch(batch::Request::BeginSet {
+                    count: 2,
+                    max_repairs: 1
+                })
+                .is_none()
+        );
     }
 
     #[test]

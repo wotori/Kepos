@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 import { history } from '../../qwen-runner/history.mjs'
-import { CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
+import { bindCore, CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
+import { stageNativeSet } from '../../qwen-runner/kepos/core-batch.mjs'
 import { fileReview } from '../../qwen-runner/kepos/file-review.mjs'
 import { prepareFileSet } from '../../qwen-runner/kepos/file-set.mjs'
 import { taskBudget } from '../../qwen-runner/kepos/task-budget.mjs'
@@ -160,5 +161,111 @@ test('review reports trusted Rust diagnostics and hides raw output and provider 
     assert.match(result.error, expected)
     assert.doesNotMatch(result.error, /private-/)
     assert.equal((await review.handle(prepare, signal)).status, 409)
+  }
+})
+
+test('Rust detects unchanged and cyclic sets before repeating inspection or using the remaining calls', async () => {
+  for (const drafts of [
+    ['{}', '{"private":', '{"private":'],
+    ['{}', '{"private":', '[', '{"private":'],
+  ]) {
+    const stages = []
+    let calls = 0
+    const budget = taskBudget({
+      model: 'llama',
+      async generate(_model, _messages, _signal, emit) {
+        emit(JSON.stringify({ source: drafts[calls++] }))
+      },
+    })
+    await assert.rejects(
+      prepareFileSet({
+        data: { question, selection: { ...selection, maxRepairs: 5 } },
+        names,
+        files,
+        budget,
+        rust: true,
+        emit: ({ stage }) => stages.push(stage),
+      }),
+      (error) => {
+        assert.match(error.message, /labels.json.*JSON.*повторила/)
+        assert.doesNotMatch(error.message, /private/)
+        return true
+      },
+    )
+    assert.equal(calls, drafts.length)
+    assert.equal(stages.filter((s) => s === 'Проверяю набор файлов').length, calls - 2)
+  }
+})
+
+test('the owner checks the binding, every proposal and the receipt before releasing a preview', async () => {
+  for (const fault of [
+    'opening',
+    'order',
+    'replay',
+    'member',
+    'publish',
+    'early',
+    'count',
+    'repairs',
+    'outcome',
+    'none',
+  ]) {
+    const events = []
+    const propose = (seq, step) => ({ type: 'propose', seq, step })
+    const member = (seq, index) => propose(seq, { draft_member: { index, repair: false } })
+    const receipt = { type: 'review_receipt', seq: 5, count: 2, repairs: 0, outcome: 'ready', publish: false }
+    const replies = [
+      propose(1, fault === 'opening' ? 'verify_set' : 'bind_set'),
+      member(2, fault === 'member' ? 1 : 0),
+      member(fault === 'replay' ? 2 : 3, 1),
+      fault === 'early' ? { ...receipt, seq: 4 } : propose(4, 'verify_set'),
+      {
+        ...receipt,
+        ...{
+          publish: { publish: true },
+          count: { count: 3 },
+          repairs: { repairs: 1 },
+          outcome: { outcome: 'exhausted' },
+        }[fault],
+      },
+    ]
+    const host = {
+      withCore: (_signal, use) =>
+        use((event) => {
+          events.push(event)
+          return replies.shift()
+        }),
+    }
+    let bound = false,
+      drafts = 0,
+      checks = 0
+    const run = bindCore(
+      host,
+      stageNativeSet,
+    )({
+      budget: taskBudget({ model: 'llama' }),
+      names,
+      agent: selection,
+      retries: 1,
+      bind() {
+        bound = true
+        const rows = files.fileSet().entries
+        return fault === 'order' ? rows.reverse() : rows
+      },
+      draft(row) {
+        drafts++
+        row.after = 'private'
+      },
+      inspect() {
+        checks++
+        return ['ok']
+      },
+    })
+    if (fault === 'none') assert.deepEqual(await run, ['ok'])
+    else await assert.rejects(run, CoreTransportError)
+    assert.equal(bound, fault !== 'opening')
+    assert.equal(drafts, ['opening', 'order', 'member'].includes(fault) ? 0 : fault === 'replay' ? 1 : 2)
+    assert.equal(checks, drafts === 2 && fault !== 'early' ? 1 : 0)
+    assert.doesNotMatch(JSON.stringify(events), /theme|labels|private/)
   }
 })

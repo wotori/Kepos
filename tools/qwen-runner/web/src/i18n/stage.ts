@@ -1,5 +1,25 @@
 import { language, tr, uiText } from './index'
 
+// Keep the exact approved filename, including any label-like text.
+export function reviewError(value: string) {
+  const at = value.lastIndexOf(' · ')
+  if (language() === 'ru' || at < 1) return value
+  const repeat = 'Модель повторила уже проверенный набор файлов. Исправление остановлено.'
+  const detail = value.slice(at + 3)
+  const repeated = detail.endsWith(' ' + repeat)
+  const reason = repeated ? detail.slice(0, -repeat.length - 1) : detail
+  const line = reason.match(/ Строка (\d+)\.$/)
+  const source = line ? reason.slice(0, line.index) : reason
+  const translated = uiText(source)
+  if (translated === source) return value
+  return (
+    value.slice(0, at + 3) +
+    translated +
+    (line ? tr('Строка') + ' ' + line[1] + '。' : '') +
+    (repeated ? tr(repeat) : '')
+  )
+}
+
 // The host sends legacy progress strings, sometimes followed by a filename.
 // Match only the known prefix and counters. A filename can itself be a label.
 export function stageLabel(value: string) {

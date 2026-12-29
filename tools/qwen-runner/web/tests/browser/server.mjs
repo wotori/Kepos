@@ -117,6 +117,10 @@ export async function start(personal = false) {
     }
     if (schema?.properties.source) {
       const { source, request: task } = JSON.parse(request)
+      if (task.includes('повтор JSON')) {
+        emit(JSON.stringify({ source: '{"private":' }))
+        return
+      }
       if (task.includes('таймер по частям')) {
         const { checkpoint } = JSON.parse(request)
         metrics.context({

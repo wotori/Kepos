@@ -44,6 +44,7 @@ export function verifyFeatures(reply, sessions = false) {
     'admit',
     'plan',
     'workflow',
+    'review_workflow',
     'skills',
     'batch',
     'compare_screen',

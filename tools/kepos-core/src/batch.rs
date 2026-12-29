@@ -21,63 +21,90 @@ pub enum Response {
     SetStopped {},
 }
 
+/// Compatibility adapter for callers without sequence or draft IDs.
+/// An old client has no evidence of repetition, so each draft is distinct.
 #[derive(Default)]
 pub struct Batch {
-    // The last instruction determines which acknowledgement is valid.
-    // None means no instruction has ever been issued.
-    last: Option<Response>,
-    count: u8,
-    repairs_left: u8,
+    flow: crate::workflow::Workflow,
+    seq: u8,
+    versions: [u8; 6],
+    closed: bool,
 }
 
 impl Batch {
-    /// Invalid or out-of-order input permanently closes this batch.
-    pub fn handle(&mut self, event: Request) -> Option<Response> {
-        use Request::*;
-        use Response::*;
+    pub(super) fn can_infer(&self) -> bool {
+        !self.closed && self.flow.can_infer()
+    }
 
-        let next = match (self.last, event) {
-            (None, BeginSet { count, max_repairs })
-                if (2..=6).contains(&count) && max_repairs <= 5 =>
-            {
-                self.count = count;
-                self.repairs_left = max_repairs;
-                DraftMember {
-                    index: 0,
-                    repair: false,
-                }
-            }
-            (Some(DraftMember { index, repair }), MemberReady { index: ready })
-                if ready == index =>
-            {
-                if repair || index + 1 == self.count {
-                    CheckSet {}
-                } else {
-                    DraftMember {
-                        index: index + 1,
-                        repair: false,
-                    }
-                }
-            }
-            (Some(CheckSet {}), SetPassed {}) => PreviewReady {},
-            (Some(CheckSet {}), SetFailed { index }) if index < self.count => {
-                if self.repairs_left == 0 {
-                    SetStopped {}
-                } else {
-                    self.repairs_left -= 1;
-                    DraftMember {
-                        index,
-                        repair: true,
-                    }
-                }
-            }
-            _ => {
-                self.last = Some(SetStopped {});
-                return None;
-            }
+    pub fn handle(&mut self, event: Request) -> Option<Response> {
+        if self.closed {
+            return None;
+        }
+        let result = self.forward(event);
+        self.closed = result.is_none() || self.flow.closed();
+        result
+    }
+
+    fn forward(&mut self, event: Request) -> Option<Response> {
+        use crate::policy::Strategy;
+        use crate::workflow::{
+            Observation, Request as Input, Response as Reply, ReviewOutcome, Step,
         };
-        self.last = Some(next);
-        Some(next)
+        let observation = match event {
+            Request::BeginSet { count, max_repairs } => {
+                let first = self.flow.handle(Input::BeginReview {
+                    count,
+                    strategy: if max_repairs == 0 {
+                        Strategy::Once
+                    } else {
+                        Strategy::Repair
+                    },
+                    max_repairs: max_repairs.max(1),
+                })?;
+                let Reply::Propose {
+                    seq,
+                    step: Step::BindSet,
+                    ..
+                } = first
+                else {
+                    return None;
+                };
+                self.seq = seq;
+                Observation::SetBound { count }
+            }
+            Request::MemberReady { index } => {
+                let version = self.versions.get_mut(usize::from(index))?;
+                *version = version.checked_add(1)?;
+                Observation::MemberReady {
+                    index,
+                    revision: *version,
+                }
+            }
+            Request::SetPassed {} => Observation::SetPassed {},
+            Request::SetFailed { index } => Observation::SetFailed { index },
+        };
+        match self.flow.handle(Input::ObservedStep {
+            seq: self.seq,
+            observation,
+        })? {
+            Reply::Propose { seq, step, .. } => {
+                self.seq = seq;
+                match step {
+                    Step::DraftMember { index, repair } => {
+                        Some(Response::DraftMember { index, repair })
+                    }
+                    Step::VerifySet => Some(Response::CheckSet {}),
+                    _ => None,
+                }
+            }
+            Reply::ReviewReceipt {
+                outcome: ReviewOutcome::Ready,
+                publish: false,
+                ..
+            } => Some(Response::PreviewReady {}),
+            Reply::ReviewReceipt { publish: false, .. } => Some(Response::SetStopped {}),
+            _ => None,
+        }
     }
 }
 

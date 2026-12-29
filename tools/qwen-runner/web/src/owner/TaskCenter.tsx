@@ -1,5 +1,5 @@
 import { tr, uiText } from '../i18n'
-import { stageLabel } from '../i18n/stage'
+import { reviewError, stageLabel } from '../i18n/stage'
 import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../components/Modal'
 import { describe } from '../api/transport'
@@ -166,10 +166,13 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
       if (now.revision === revision && now.draft === exactDraft) threads.type('')
       await queue.refresh(true)
     } catch (error) {
+      // Discarding a failed review also aborts its controller. Only suppress
+      // the warning if the owner had already cancelled before cleanup.
+      const cancelled = control.signal.aborted
       if (step === 'prepare' || step === 'publish') reset()
-      if (!control.signal.aborted)
+      if (!cancelled)
         warn(
-          describe(error) +
+          (step === 'prepare' ? reviewError(describe(error)) : describe(error)) +
             (step === 'publish' ? ' ' + tr('Проверьте историю и журнал перед повтором.') : ''),
         )
       void queue.refresh(true)

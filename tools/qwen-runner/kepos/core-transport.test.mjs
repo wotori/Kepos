@@ -18,6 +18,7 @@ const features = [
   'admit',
   'plan',
   'workflow',
+  'review_workflow',
   'skills',
   'batch',
   'compare_screen',
@@ -116,6 +117,7 @@ test('probe requires the commands used by this host and hides diagnostics', asyn
   for (const data of [
     frame(),
     frame({ ...capabilities, features: ['edit', 'generate'] }),
+    frame({ ...capabilities, features: features.filter((feature) => feature !== 'review_workflow') }),
     frame({ ...capabilities, features: [...features, 42] }),
     frame({ ...capabilities, text: 'private' }),
     frame({ type: 'pong', text: 'private' }),
