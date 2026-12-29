@@ -17,6 +17,10 @@ impl Network {
         Some(Self { ip, mask })
     }
     pub fn allows(&self, peer: Ipv4Addr) -> bool {
+        #[cfg(all(test, feature = "browser-fixtures"))]
+        if self.ip == Ipv4Addr::LOCALHOST {
+            return peer == self.ip;
+        }
         peer.is_private() && (u32::from(peer) & self.mask) == (u32::from(self.ip) & self.mask)
     }
 }
@@ -70,6 +74,13 @@ fn choose(text: &str, mac: bool) -> Option<Network> {
 }
 
 pub(super) async fn local() -> Option<Network> {
+    #[cfg(all(test, feature = "browser-fixtures"))]
+    if std::env::var_os("KEPOS_BROWSER_TEST").is_some() {
+        return Some(Network {
+            ip: Ipv4Addr::LOCALHOST,
+            mask: u32::MAX,
+        });
+    }
     let mac = cfg!(target_os = "macos");
     let mut command = if mac {
         let mut cmd = Command::new("/sbin/ifconfig");

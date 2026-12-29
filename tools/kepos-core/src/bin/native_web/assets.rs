@@ -25,6 +25,10 @@ impl Assets {
         Self::load(&Self::dist()?.join("guest"))
     }
     fn dist() -> io::Result<std::path::PathBuf> {
+        #[cfg(all(test, feature = "browser-fixtures"))]
+        if std::env::var_os("KEPOS_BROWSER_TEST").is_some() {
+            return Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../qwen-runner/web/dist"));
+        }
         let exe = std::env::current_exe()?;
         let bin = exe.parent().ok_or(io::ErrorKind::NotFound)?;
         let bundled = bin.join("libexec/web");

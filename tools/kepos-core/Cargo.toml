@@ -14,9 +14,10 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 [workspace]
 
 [features]
-web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "dep:subtle",
+browser-fixtures = ["web-host"]
+web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:subtle",
     "reqwest/rustls-tls", "dep:ring", "dep:tempfile"]
-local-http = ["dep:reqwest", "dep:sha2", "dep:base64"]
+local-http = ["dep:tokio", "dep:reqwest", "dep:sha2", "dep:base64"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
 

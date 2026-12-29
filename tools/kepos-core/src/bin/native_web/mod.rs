@@ -4,6 +4,8 @@ mod assets;
 mod bookmark;
 mod cloud;
 mod diagram;
+#[cfg(all(test, feature = "browser-fixtures"))]
+mod fixtures;
 mod guest;
 mod personal;
 mod response;

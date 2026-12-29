@@ -174,7 +174,7 @@ pub struct Manager {
 
 impl Manager {
     pub fn local() -> Result<Self, Error> {
-        Self::connect(8080, 11434)
+        Self::connect(super::port(8080), super::port(11434))
     }
     fn connect(llama: u16, ollama: u16) -> Result<Self, Error> {
         Ok(Self {

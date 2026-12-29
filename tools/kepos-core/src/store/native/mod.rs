@@ -279,6 +279,16 @@ impl Host {
         if !data.is_object() {
             return Err(Error::Invalid.into());
         }
+        let chat =
+            |input, output: &mut generation::Output, delta: &mut dyn FnMut(Value) -> bool| {
+                generation::infer_for(
+                    input,
+                    output,
+                    delta,
+                    local_http::memory::Purpose::Use,
+                    &connected,
+                )
+            };
         match route.as_str() {
             "/voice/status" if !self.terminal && data == json!({}) => {
                 Ok(json!({"available":media::available()}))
@@ -295,6 +305,7 @@ impl Host {
                         out,
                         &mut |event| connected() && delta(event),
                         purpose,
+                        &connected,
                     )?;
                     if !connected() {
                         return Err(Failure::Disconnected);
@@ -375,9 +386,9 @@ impl Host {
             "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
             "/continue" | "/temporary" if !self.terminal => {
                 let saved = if route == "/temporary" {
-                    self.temporary(data, &mut emit, generation::infer)?
+                    self.temporary(data, &mut emit, chat)?
                 } else {
-                    self.continue_answer(data, &mut emit, generation::infer)?
+                    self.continue_answer(data, &mut emit, chat)?
                 };
                 if !emit(saved) {
                     return Err(Failure::Disconnected);
@@ -424,9 +435,9 @@ impl Host {
                     return Err(Error::Invalid.into());
                 }
                 let saved = if let Some(media) = attachment {
-                    self.send_media(input, media, &mut emit, &connected, generation::infer)?
+                    self.send_media(input, media, &mut emit, &connected, chat)?
                 } else {
-                    self.send(input, &mut emit, generation::infer)?
+                    self.send(input, &mut emit, chat)?
                 };
                 if !emit(saved) {
                     return Err(Failure::Disconnected);

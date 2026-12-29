@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.159.3 — 2026-12-30
+
+- Release the local model slot when a foreground chat or analysis disconnects while waiting for inference headers or a silent stream. Explicit background work remains independent of the tab.
+- Test recovery using a frozen synthetic SQLite profile from 0.159.2 and a Rust queue with a loopback provider. A crash pauses an uncommitted native chat request without replaying it.
+
 ## 0.159.2 — 2026-12-30
 
 - Route the Ekza integration through the Rust owner over private pipes. Only the authenticated launcher's injected GPU receives calls. Branch-only tools cannot open project roots, home paths, desktop settings or jobs. The launcher must ship the matching kepos-native binary and provide a bounded device context.

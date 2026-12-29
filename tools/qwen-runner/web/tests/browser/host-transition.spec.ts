@@ -292,32 +292,32 @@ test('standalone library imports a portable tree and removes only the confirmed 
   }
 })
 
-test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork and confirmed work', async ({
+test('queue → standalone Rust → crash → Rust → queue keeps the fork and confirmed work', async ({
   page,
 }) => {
   test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   const profile = join(home, 'Library/Application Support/QwenRunner')
   const calls: string[] = []
-  let hybrid: Awaited<ReturnType<typeof boot>> | undefined
+  let queuedHost: Awaited<ReturnType<typeof boot>> | undefined
   try {
     mkdirSync(profile, { recursive: true, mode: 0o700 })
     mkdirSync(join(home, 'example'))
     writeFileSync(join(home, 'example/Cargo.toml'), '[package]')
-    hybrid = await boot(profile, 'hybrid', calls)
-    const { id, turn } = await hybrid.submit('', 'root', 'начало')
+    queuedHost = await boot(home, calls)
+    const { id, turn } = await queuedHost.submit('', 'root', 'начало')
     const anchor = { id, branch: 'root', at: turn, side: 'answer', start: 0, quote: 'Ответ' }
-    await hybrid.post('/note', { ...anchor, text: '发现', insight: true })
-    const { branch } = await hybrid.post('/branch', { ...anchor, title: 'Проверка' })
-    const interrupted = await hybrid.submit(id, 'root', 'interrupt')
-    await hybrid.stop(true)
+    await queuedHost.post('/note', { ...anchor, text: '发现', insight: true })
+    const { branch } = await queuedHost.post('/branch', { ...anchor, title: 'Проверка' })
+    const interrupted = await queuedHost.submit(id, 'root', 'interrupt')
+    await queuedHost.stop(true)
 
     // Stub only discovery. This exact project query reads a fixture manifest
     // without inference. HTML, session, /read, /turn, stream and DB are real.
     await page.route('**/catalog', (route) =>
       route.fulfill({
         json: {
-          models: [{ id: 'llama', name: 'fixture' }],
+          models: [{ id: 'ollama:fixture', name: 'fixture' }],
           replyThinking: true,
           turnProtocol: 1,
           agentAvailable: true,
@@ -336,7 +336,7 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
       home,
       async (url) => {
         await openBranch(page, url, id, branch)
-        await expect(page.locator('#model')).toHaveValue('llama')
+        await expect(page.locator('#model')).toHaveValue('ollama:fixture')
         await page.click('.options-toggle')
         const continuation = page.getByRole('checkbox', { name: 'Продолжать автоматически' })
         await expect(continuation).toBeChecked()
@@ -408,13 +408,13 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
     })
     expect(sends).toBe(3)
 
-    hybrid = await boot(profile, 'hybrid', calls)
-    const jobs = await hybrid.jobs()
+    queuedHost = await boot(home, calls)
+    const jobs = await queuedHost.jobs()
     expect(jobs).toContainEqual(
-      expect.objectContaining({ requestId: interrupted.requestId, state: 'unknown' }),
+      expect.objectContaining({ requestId: interrupted.requestId, state: 'paused' }),
     )
     expect(jobs).toContainEqual(expect.objectContaining({ turn, state: 'completed' }))
-    const fork = await hybrid.post('/read', { id, branch })
+    const fork = await queuedHost.post('/read', { id, branch })
     expect(fork.turns).toMatchObject([
       { id: turn },
       { question: query, execution: { operation: 'inspect' } },
@@ -422,17 +422,18 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
       { question: followUp, execution: { operation: 'inspect' } },
     ])
     expect(fork.notes).toMatchObject([{ insight: true, text: '发现' }])
-    // Review the ambiguous result before clearing the queue blocker in this fixture.
-    const original = await hybrid.post('/read', { id, branch: 'root' })
+    // The native chat append and receipt are atomic. Inspect the paused question before removing it.
+    const original = await queuedHost.post('/read', { id, branch: 'root' })
     expect(original.turns).toMatchObject([{ id: turn }])
     expect(calls).toEqual(['начало', 'interrupt'])
-    await hybrid.post('/jobs', { action: 'remove', requestId: interrupted.requestId })
-    await hybrid.submit(id, 'root', 'продолжение')
-    const main = await hybrid.post('/read', { id, branch: 'root' })
+    await queuedHost.post('/jobs', { action: 'cancel', requestId: interrupted.requestId })
+    await queuedHost.post('/jobs', { action: 'remove', requestId: interrupted.requestId })
+    await queuedHost.submit(id, 'root', 'продолжение')
+    const main = await queuedHost.post('/read', { id, branch: 'root' })
     expect(main.turns).toMatchObject([{ id: turn }, { question: 'продолжение' }])
     expect(calls).toEqual(['начало', 'interrupt', 'продолжение'])
   } finally {
-    await hybrid?.stop()
+    await queuedHost?.stop()
     rmSync(home, { recursive: true, force: true })
   }
 })

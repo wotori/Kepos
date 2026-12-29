@@ -11,18 +11,31 @@ use std::{
 use subtle::ConstantTimeEq;
 
 pub(super) enum Access {
+    #[cfg(all(test, feature = "browser-fixtures"))]
+    Test(Pairing, bool),
     Tail(tailscale::Access),
     Cloud(Box<cloud::Gate>),
 }
 impl Access {
     pub async fn accepts(&self, h: &HeaderMap, listener: &str) -> bool {
         match self {
+            #[cfg(all(test, feature = "browser-fixtures"))]
+            Self::Test(_, cloud) => {
+                unique(h, "host") == Some(listener)
+                    && if *cloud {
+                        unique(h, "cookie") == Some("CF_Authorization=fixture")
+                    } else {
+                        unique(h, "tailscale-user-login") == Some("owner@example.invalid")
+                    }
+            }
             Self::Tail(t) => t.accepts(h, listener),
             Self::Cloud(c) => c.accepts(h).await,
         }
     }
     pub fn pairing(&self) -> &Pairing {
         match self {
+            #[cfg(all(test, feature = "browser-fixtures"))]
+            Self::Test(pair, _) => pair,
             Self::Tail(t) => &t.pairing,
             Self::Cloud(c) => &c.pairing,
         }
@@ -40,6 +53,10 @@ pub(super) struct Pairing {
     attempts: Mutex<(u8, Instant)>,
 }
 impl Pairing {
+    #[cfg(all(test, feature = "browser-fixtures"))]
+    pub fn test_code(&self) -> &str {
+        &self.code
+    }
     pub fn new() -> io::Result<Self> {
         let mut random = std::fs::File::open("/dev/urandom")?;
         let mut code = String::new();

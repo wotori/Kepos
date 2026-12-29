@@ -4,13 +4,12 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { history } from '../../qwen-runner/history.mjs'
-import { conversationServer } from '../../qwen-runner/talk.mjs'
+import { DatabaseSync } from 'node:sqlite'
 import { boot } from './fixtures/boot.mjs'
 
 const cwd = fileURLToPath(new URL('../../../', import.meta.url))
@@ -34,7 +33,17 @@ function launch(t, name, args, home) {
   return { child, next, closed }
 }
 
-test('one profile lease across both servers, terminal-first startup and crashes', { timeout: 20000 }, async (t) => {
+// Install a fixed v1 database from the previous host, including a queued
+// request and an ambiguous two-file publication. No prior executable needed.
+function prior(dir) {
+  const file = join(dir,'kepos.sqlite')
+  writeFileSync(file, '', {mode:0o600})
+  const db = new DatabaseSync(file)
+  db.exec(readFileSync(new URL('./fixtures/profile-v1.sql',import.meta.url),'utf8'))
+  return db
+}
+
+test('one profile lease across two processes, terminal-first startup and crashes', { timeout: 20000 }, async (t) => {
   const home = mkdtempSync('/tmp/kp-')
   const profile = join(home, 'Library/Application Support/QwenRunner')
   const dir = join(profile, 'conversations')
@@ -49,16 +58,17 @@ test('one profile lease across both servers, terminal-first startup and crashes'
   assert.deepEqual(await idle.next(), { owner: 0, transport: 'native' })
   assert.deepEqual((await sessions(idle)).chats, [])
   const calls = []
-  const hybrid = await boot(profile, 'hybrid', calls)
-  t.after(() => hybrid.stop())
+  const running = await boot(home, calls)
+  t.after(() => running.stop())
   assert.equal((await sessions(idle)).status, 423)
   const rejected = launch(t, 'kepos-web-host', ['--pipe'], home)
   assert.equal((await rejected.closed)[0], 1)
-  const { id } = await hybrid.submit('', 'root', 'once')
-  await hybrid.stop(true)
+  const { id } = await running.submit('', 'root', 'once')
+  await running.stop(true)
   const native = launch(t, 'kepos-web-host', ['--pipe'], home)
   await native.next()
-  assert.throws(() => conversationServer(dir), /Профиль занят/)
+  const duplicate = launch(t, 'kepos-web-host', ['--pipe'], home)
+  assert.equal((await duplicate.closed)[0], 1)
   const linked = terminal()
   assert.deepEqual(await linked.next(), { owner: 1, transport: 'native' })
   assert.equal((await sessions(linked)).chats[0].id, id)
@@ -74,18 +84,19 @@ test('a standalone terminal observes mixed jobs without replaying or exposing to
   const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   t.after(() => rmSync(home, { force: true, recursive: true }))
-  const library = history(dir)
+  const db = prior(dir)
+  db.exec('DELETE FROM owner_jobs; DELETE FROM owner_receipts')
   const updatedAt = Date.now()
   for (const [order, mode] of ['agent', 'chat'].entries()) {
     const requestId = randomUUID()
-    library.tasks.save({
+    db.prepare('INSERT INTO owner_jobs VALUES(?,?)').run(requestId,JSON.stringify({
       requestId, id: '', branch: 'root', seq: 0, order, createdAt: updatedAt, updatedAt,
       request: { requestId, id: '', branch: 'root', model: 'llama', question: mode,
         selection: { mode }, file: 'private' },
       path: [], log: [{ message: 'private' }], state: order ? 'queued' : 'completed',
-    })
+    }))
   }
-  library.close()
+  db.close()
   const cli = launch(t, 'kepos-native', ['bridge'], home)
   assert.equal((await cli.next()).owner, 0)
   cli.child.stdin.write('{"route":"/jobs","data":{"action":"list"}}\n')
@@ -95,7 +106,7 @@ test('a standalone terminal observes mixed jobs without replaying or exposing to
   ])
 })
 
-test('a linked lease cannot bootstrap either server', async (t) => {
+test('a linked lease cannot bootstrap the owner', async (t) => {
   const home = mkdtempSync('/tmp/kp-')
   const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -103,7 +114,6 @@ test('a linked lease cannot bootstrap either server', async (t) => {
   const target = join(home, 'empty')
   writeFileSync(target, '', { mode: 0o600 })
   symlinkSync(target, join(dir, '.owner.lock'))
-  assert.throws(() => conversationServer(dir))
   const native = launch(t, 'kepos-web-host', ['--pipe'], home)
   assert.equal((await native.closed)[0], 1)
   assert.equal(existsSync(join(dir, 'kepos.sqlite')), false)
@@ -117,40 +127,13 @@ test(
     const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     t.after(() => rmSync(home, { force: true, recursive: true }))
-    const library = history(dir)
-    const { id, turn } = library.begin({ question: 'Тест', model: 'fixture' }).finish('答案')
-    const requestId = randomUUID()
-    const requestData = {
-      requestId,
-      id,
-      branch: 'root',
-      question: 'До перезапуска',
-      model: 'llama',
-      protocol: 1,
-      selection: { mode: 'chat' },
-      thinking: false,
-    }
-    library.tasks.save({
-      requestId,
-      id,
-      branch: 'root',
-      request: requestData,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      order: 1,
-      path: [turn],
-      state: 'queued',
-      seq: 0,
-      log: [],
-    })
-    const interrupted = randomUUID()
-    library.tasks.prepare(interrupted, { id, branch: 'root' }, [
-      { name: 'hello.txt', before: null, after: 'private' },
-      { name: 'other.txt', before: null, after: 'missing' },
-    ])
+    const previous = prior(dir)
+    const { request:requestData, path:[turn] } = JSON.parse(previous.prepare('SELECT data FROM owner_jobs').get().data)
+    const {requestId,id} = requestData
+    const interrupted = previous.prepare('SELECT request FROM owner_receipts').get().request
+    previous.close()
     mkdirSync(join(dir, 'files', id, 'root'), { recursive: true, mode: 0o700 })
     writeFileSync(join(dir, 'files', id, 'root', 'hello.txt'), 'private')
-    library.close()
     const host = launch(t, 'kepos-web-host', ['--pipe'], home)
     const { origin, hash, hostname } = new URL((await host.next()).url)
     assert.equal(hostname, '127.0.0.1')

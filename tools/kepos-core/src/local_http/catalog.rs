@@ -111,13 +111,15 @@ pub(super) fn installed(row: &Value) -> Option<&str> {
 
 /// A stopped provider must not hide models from the other provider.
 pub fn discover() -> Result<Vec<Model>, Error> {
-    ready(8080, 11434)
+    ready(super::port(8080), super::port(11434))
 }
 
 #[cfg(feature = "sqlite")]
 pub(crate) fn active_llama() -> Option<String> {
     let data = metadata_with_timeout(
-        http_client().ok()?.get("http://127.0.0.1:8080/v1/models"),
+        http_client()
+            .ok()?
+            .get(format!("http://127.0.0.1:{}/v1/models", super::port(8080))),
         Duration::from_millis(1500),
     )
     .ok()?;

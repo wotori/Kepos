@@ -1,23 +1,22 @@
-// Full Node host with an isolated profile, synthetic model and optional Rust core.
+// Test the real Rust queue through HTTP. Only inference is synthetic.
 import assert from 'node:assert/strict'
-import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+import { browser } from './browser.mjs'
 
-export async function boot(home, mode, calls) {
-  const child = fork(new URL('./switch-owner.mjs', import.meta.url), [mode], {
-    env: { HOME: home, PATH: process.env.PATH },
-    execArgv: process.execArgv.filter((arg) => arg === '--experimental-sqlite'),
+export async function boot(home, calls) {
+  const app = await browser(home, async (_model, messages, signal, emit, limit) => {
+    if (limit === 32) return emit('Тест очереди')
+    const question = messages.at(-1).content
+    calls.push(question)
+    emit('Ответ ')
+    if (question === 'interrupt') {
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      return
+    }
+    emit(question)
   })
-  const exited = once(child, 'exit')
-  const ready = once(child, 'message')
-  child.on('message', (data) => {
-    if (data.question) calls.push(data.question)
-  })
-  const [first] = await Promise.race([ready, exited])
-  assert.ok(first?.url, 'host failed to start')
-  const { origin, hash } = new URL(first.url)
+  const { origin, hash } = new URL(app.url)
   async function post(route, data) {
     const response = await fetch(origin + route, {
       method: 'POST',
@@ -40,11 +39,12 @@ export async function boot(home, mode, calls) {
       requestId,
       protocol: 1,
       selection: { mode: 'chat' },
-      model: 'llama',
+      model: 'ollama:fixture',
       replyLength: 'short',
       thinking: false,
     }
-    await post('/jobs', { action: 'submit', request })
+    const path = id ? (await post('/read', { id, branch })).turns.map((row) => row.id) : []
+    await post('/jobs', { action: 'submit', request, path })
     for (let i = 0; i < 200; i++) {
       const row = (await jobs()).find((job) => job.requestId === requestId)
       if (question === 'interrupt' ? calls.includes(question) : row?.state === 'completed') return row
@@ -53,16 +53,11 @@ export async function boot(home, mode, calls) {
     }
     assert.fail('owner did not process request')
   }
+  let stopped = false
   async function stop(crash = false) {
-    if (child.exitCode !== null || child.signalCode !== null) return
-    if (crash) child.kill('SIGKILL')
-    else child.disconnect()
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
-    try {
-      assert.deepEqual(await exited, crash ? [null, 'SIGKILL'] : [0, null])
-    } finally {
-      clearTimeout(timer)
-    }
+    if (stopped) return
+    stopped = true
+    assert.deepEqual(await app.stop(crash), crash ? [null, 'SIGKILL'] : [0, null])
   }
   return { post, jobs, submit, stop }
 }

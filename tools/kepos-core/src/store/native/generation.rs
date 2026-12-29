@@ -220,7 +220,7 @@ pub(super) fn infer(
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
 ) -> Result<(), Failure> {
-    infer_for(input, output, emit, Purpose::Use)
+    infer_for(input, output, emit, Purpose::Use, &|| true)
 }
 
 pub(super) fn infer_for(
@@ -228,6 +228,7 @@ pub(super) fn infer_for(
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
     purpose: Purpose,
+    connected: &dyn Fn() -> bool,
 ) -> Result<(), Failure> {
     let pin = match &input.pin {
         Pin::Injected(peer) => return injected::infer(peer.clone(), input, output, emit),
@@ -253,14 +254,25 @@ pub(super) fn infer_for(
     if pin.get_or_init(|| stamp.clone()) != &stamp {
         return Err(local_http::Error::ModelChanged.into());
     }
-    infer_session(input, output, emit, session)
+    infer_live(input, output, emit, session, connected)
 }
 
+#[cfg(test)]
 pub(super) fn infer_session(
+    input: Input,
+    output: &mut Output,
+    emit: &mut dyn FnMut(Value) -> bool,
+    session: Session,
+) -> Result<(), Failure> {
+    infer_live(input, output, emit, session, &|| true)
+}
+
+fn infer_live(
     mut input: Input,
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
     mut session: Session,
+    connected: &dyn Fn() -> bool,
 ) -> Result<(), Failure> {
     session.set_window(input.budget.context_tokens);
     let ollama = input.model.starts_with("ollama:");
@@ -316,6 +328,7 @@ pub(super) fn infer_session(
                     schema: schema.clone(),
                 },
                 Some(deadline),
+                connected,
                 |response| {
                     output.receive(response, emit).map_err(|e| {
                         failure = Some(e);

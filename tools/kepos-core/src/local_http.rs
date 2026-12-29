@@ -11,7 +11,25 @@ use std::io::Read;
 use std::time::{Duration, Instant};
 
 pub mod catalog;
+mod live;
 pub mod memory;
+
+// Only the Playwright test harness initializes this once, before startup.
+// Neither the CLI nor HTTP requests can choose a model endpoint.
+#[cfg(feature = "browser-fixtures")]
+static MOCK: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+#[cfg(feature = "browser-fixtures")]
+pub fn fixture_port(port: u16) {
+    assert!(port > 1024);
+    MOCK.set(port).unwrap();
+}
+fn port(default: u16) -> u16 {
+    #[cfg(feature = "browser-fixtures")]
+    if let Some(port) = MOCK.get() {
+        return *port;
+    }
+    default
+}
 
 #[cfg(test)]
 mod tests;
@@ -122,26 +140,9 @@ pub struct Prepared {
 }
 
 fn request(builder: RequestBuilder) -> Result<reqwest::blocking::Response, Error> {
-    checked_request(builder, false)
-}
-
-fn checked_request(
-    builder: RequestBuilder,
-    generation: bool,
-) -> Result<reqwest::blocking::Response, Error> {
     let response = builder.send().map_err(|_| Error::Interrupted)?;
     if !response.status().is_success() {
-        let status = response.status().as_u16();
-        // Never retry generic API errors or classify by arbitrary prose.
-        if generation
-            && matches!(status, 400 | 422)
-            && let Ok(body) = serde_json::from_reader::<_, Value>(response.take(8192))
-            && (body["error"]["type"] == "exceed_context_size_error"
-                || body["error"]["code"] == "context_length_exceeded")
-        {
-            return Err(Error::Api(413));
-        }
-        return Err(Error::Api(status));
+        return Err(Error::Api(response.status().as_u16()));
     }
     Ok(response)
 }
@@ -257,8 +258,8 @@ fn http_client() -> Result<Client, Error> {
 impl Session {
     pub fn open(target: Target) -> Result<Self, Error> {
         let port = match target {
-            Target::Ollama { .. } => 11434,
-            Target::Llama {} => 8080,
+            Target::Ollama { .. } => port(11434),
+            Target::Llama {} => port(8080),
         };
         Self::connect(target, port)
     }
@@ -415,13 +416,14 @@ impl Prepared {
         payload: Payload,
         emit: impl FnMut(Response) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        self.generate_until(payload, None, emit)
+        self.generate_until(payload, None, &|| true, emit)
     }
 
     pub(crate) fn generate_until(
         self,
         payload: Payload,
         deadline: Option<Instant>,
+        connected: &dyn Fn() -> bool,
         emit: impl FnMut(Response) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let body = self.body(payload)?;
@@ -443,18 +445,12 @@ impl Prepared {
                 "/v1/chat/completions"
             }
         };
-        let mut builder = post(
-            session.client.post(format!("{}{suffix}", session.base)),
-            &body,
+        let res = live::post(
+            format!("{}{suffix}", session.base),
+            body,
+            deadline,
+            connected,
         )?;
-        if let Some(deadline) = deadline {
-            let left = deadline
-                .checked_duration_since(Instant::now())
-                .ok_or(Error::Interrupted)?;
-            builder = builder.timeout(left);
-        }
-        let res = checked_request(builder, deadline.is_some())?;
-        drop(body);
         let inference::Response::InferenceReady { thinking, .. } = self.plan;
         decode(
             res,

@@ -75,7 +75,11 @@ kepos chat kepos-rust kepos-native-web:
 kepos-legacy:
 	@./tools/qwen-runner/Start.command --legacy-talk
 
-kepos-switch-test: kepos-core kepos-build
+.PHONY: kepos-browser-fixture
+kepos-browser-fixture:
+	@cd tools/kepos-core && cargo test --locked --release --no-run --features browser-fixtures --bin kepos-web-host
+
+kepos-switch-test: kepos-core kepos-build kepos-browser-fixture
 	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/queue-link.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
 
 .PHONY: kepos-art kepos-art-gpu kepos-art-card
@@ -116,7 +120,7 @@ kepos-edit-bench: kepos-core
 kepos-history-bench: kepos-core
 	@node tools/qwen-runner/kepos/history-benchmark.mjs
 
-kepos-core-test: kepos-core kepos-build
+kepos-core-test: kepos-core kepos-build kepos-browser-fixture
 	@cd tools/kepos-core && cargo test --locked --features web-host
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
 	@KEPOS_TEST_RUST=1 node --test tools/qwen-runner/kepos/jobs-http.test.mjs
@@ -215,7 +219,7 @@ kepos-browser: kepos-build
 	@npm --prefix tools/qwen-runner/web run test:browser
 
 .PHONY: kepos-browser-rust
-kepos-browser-rust: kepos-core kepos-build
+kepos-browser-rust: kepos-core kepos-build kepos-browser-fixture
 	@KEPOS_TEST_RUST=1 npm --prefix tools/qwen-runner/web run test:browser
 
 test: kepos-test airllm-test
