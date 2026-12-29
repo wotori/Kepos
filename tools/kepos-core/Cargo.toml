@@ -1,6 +1,6 @@
 [package]
 name = "kepos-core"
-version = "0.12.0"
+version = "0.13.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
@@ -15,3 +15,8 @@ include = ["/src/**/*.rs", "/tests/*.rs", "/README.md", "/ART.md", "/Cargo.lock"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Non-blocking, process-scoped advisory locks on Rust 1.88. The decision
+# library stays pure. Only the local stdio host uses the supplied descriptor.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1.5", features = ["fs"] }

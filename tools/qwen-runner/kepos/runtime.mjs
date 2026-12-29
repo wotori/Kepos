@@ -56,7 +56,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false,slot}){
   // Only opted-in local hosts pass native context selection to their provider.
   const generate = rust
     ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative,nativeProvider)
@@ -87,6 +87,8 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     }
   }
   const occupied=()=>busy||!!guest?.busy
+  const withModel=(signal,onBusy,use)=>slot?slot.run(signal,onBusy,use):use(signal)
+  const blocked=()=>({status:409,error:'Модель занята в другом окне Kepos.',slotBusy:true})
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
 
   async function share(model){
@@ -95,7 +97,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     extracting?.abort()
     busy=true
     try{
-      guest=await invite({model,generate:provider,memory,ownerBusy:()=>busy})
+      guest=await invite({model,generate:provider,memory,ownerBusy:()=>busy,...(slot?{withModel}:{})})
       if(stopped)guest.close()
       return guest.status()
     }finally{busy=false}
@@ -111,12 +113,14 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     try{
       const job=chats.titleRequest(data)
       if(!job||!(await memory.snapshot()).rows.some(r=>r.id===residentId(job.model))||signal.aborted)return {}
-      let raw=''
-      await generate(job.model,titleMessages(job),signal,chunk=>{
-        raw+=chunk
-        if(raw.length>200)cancel.abort()
-      },32)
-      return signal.aborted?{}:{title:job.apply(raw)}
+      return await withModel(signal,()=>({}),async operation=>{
+        let raw=''
+        await generate(job.model,titleMessages(job),operation,chunk=>{
+          raw+=chunk
+          if(raw.length>200)cancel.abort()
+        },32)
+        return operation.aborted?{}:{title:job.apply(raw)}
+      })
     }catch{return {}}
     finally{if(naming===cancel)naming=undefined}
   }
@@ -132,7 +136,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     naming?.abort()
     const cancel=extracting=new AbortController()
     const signal=AbortSignal.any([shutdown.signal,disconnected,cancel.signal,AbortSignal.timeout(120000)])
-    try{
+    async function run(signal){
       const state=await memory.snapshot()
       if(auto&&!state.rows.some(row=>row.id===residentId(model)))return {status:409}
       if(data.allowMultiple!==true&&needsConfirmation(state,residentId(model)))return {status:412}
@@ -149,6 +153,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       signal.throwIfAborted()
       if(progress)report({phase:'checking',total:job.pending})
       return {status:200,body:await job.apply(raw)}
+    }
+    try{
+      return await withModel(signal,blocked,run)
     }catch(error){
       if(cancel.signal.aborted)return reflect&&report?{status:409,body:{error:'Рефлексия прервана.'}}:{status:409}
       if(reflect&&signal.aborted)return {status:200,body:{error:'Модель не успела завершить рефлексию. Попробуйте ещё раз.'}}
@@ -294,7 +301,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     }
   }
 
-  async function foreground(route,data,disconnected,openStream,guard){
+  async function foreground(route,data,disconnected,openStream,guard,admit){
     if(data.attachment!==undefined){
       if(!attachments||route!=='/send'||data.file!==undefined||data.agent!==undefined||data.activeFile!==undefined)
         return {status:403}
@@ -326,7 +333,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     recentTurn=undefined
     busy=true
     activeRequest=inference.requestId
-    try{
+    async function run(disconnected){
+      if(stopped||disconnected.aborted)return {status:400}
+      if(admit&&!admit())return {status:409,deferred:true}
       if(route==='/release')return await release(data)
       const loading=route==='/load'||route==='/start'
       const switching=loading||typeof inference.model==='string'&&inference.model.startsWith('ollama:')
@@ -343,6 +352,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(route==='/start'&&!canLaunch())return {status:400}
       if(route==='/load'&&typeof data.id!=='string')return {status:400}
       return await load(route==='/load'?data.id:undefined,disconnected)
+    }
+    try{
+      return await withModel(disconnected,blocked,run)
     }finally{busy=false;activeRequest=undefined}
   }
 
@@ -358,12 +370,13 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   }
   return {
     share,stop,occupied,title,analyze,foreground,resumeFile,prune,reserved,
+    ...(slot?{queueTurn:(data,signal,open,guard,admit)=>foreground('/turn',data,signal,open,guard,admit)}:{}),
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()
       const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe()}
       return {replyThinking:true,...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
-    snapshot:async()=>({...await memory.snapshot(),busy:occupied()})
+    snapshot:async()=>({...await memory.snapshot(),busy:occupied()||!!(await slot?.busy())})
   }
 }

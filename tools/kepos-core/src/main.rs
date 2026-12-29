@@ -1,6 +1,7 @@
-//! Local, versioned JSON Lines transport. No listeners or filesystem access.
+//! Local JSON Lines transport. Only the opt-in v2 slot uses an inherited directory.
 #![forbid(unsafe_code)]
 mod daemon;
+mod slot;
 
 use kepos_core::protocol::{Engine, Request, Response};
 use serde::{Deserialize, Serialize};
@@ -90,12 +91,15 @@ fn main() -> ExitCode {
         eprintln!("Usage: kepos-core art SEED INDEX");
         return ExitCode::FAILURE;
     }
+    let mut args = args.peekable();
+    let model_slot = mode.as_deref() == Some(std::ffi::OsStr::new("serve"))
+        && args.next_if(|arg| arg == "--model-slot").is_some();
     match (mode.as_deref().and_then(|s| s.to_str()), args.next()) {
         (Some(command @ ("stdio" | "serve")), None) => {
             let input = io::stdin().lock();
             let output = io::stdout().lock();
             let result = if command == "serve" {
-                daemon::serve(input, output)
+                daemon::serve(input, output, model_slot)
             } else {
                 serve(input, output)
             };
@@ -115,7 +119,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Usage: kepos-core stdio | serve | art SEED INDEX | --version");
+            eprintln!(
+                "Usage: kepos-core stdio | serve [--model-slot] | art SEED INDEX | --version"
+            );
             ExitCode::FAILURE
         }
     }

@@ -8,7 +8,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createCoreHost, CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
+import { CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
+import { createOwnerCore } from '../../qwen-runner/kepos/core-slot.mjs'
 import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 import { streamChat } from '../../qwen-runner/local.mjs'
@@ -21,7 +22,7 @@ const chunk = (text) => JSON.stringify({ message: { content: text } }) + '\n'
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'kepos-daemon-'))
   const launches = []
-  const ownerCore = createCoreHost((...args) => {
+  const ownerCore = createOwnerCore(dir, (...args) => {
     const child = spawn(...args)
     const commands = []
     const closed = new Promise((resolve) => child.once('close', resolve))
@@ -148,6 +149,7 @@ test(
         assert.ok(commands.includes(type), type)
       for (const f of [web, tui]) {
         const seen = f.launches[0].commands
+        assert.ok(seen.includes('acquire_slot'))
         assert.equal(seen.filter((x) => x === 'describe').length, 1)
         assert.equal(seen.filter((x) => x === 'lineage').length, 2)
       }

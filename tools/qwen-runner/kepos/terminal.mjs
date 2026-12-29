@@ -11,14 +11,15 @@ import {dataDirectory} from './desktop.mjs'
 import {failureMessage} from './http.mjs'
 import {ProjectError} from './projects.mjs'
 import {modelRuntime} from './runtime.mjs'
-import {bindCore,createCoreHost,CoreTransportError} from './core-transport.mjs'
+import {bindCore,CoreTransportError} from './core-transport.mjs'
+import {createOwnerCore} from './core-slot.mjs'
 
 export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
   const chats=history(dir)
-  const core=rust===true?(ownerCore??createCoreHost()):null
-  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true})
+  const core=rust===true?(ownerCore??createOwnerCore(dir)):null
+  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot})
   async function request(route,data,signal,emit){
     switch(route){
       case '/sessions':return chats.sessions()
@@ -45,7 +46,8 @@ async function serve(){
   const rust=process.argv.slice(2).includes('--rust')
   const write=value=>process.stdout.write(JSON.stringify(value)+'\n')
   const coreError='Ядро Rust недоступно. Выполните make kepos-core и повторите запуск.'
-  const ownerCore=rust?createCoreHost():null
+  const dir=join(dataDirectory(),'conversations')
+  const ownerCore=rust?createOwnerCore(dir):null
   if(ownerCore){
     try{await ownerCore.checkCore()}catch{
       ownerCore.stop()
@@ -55,7 +57,7 @@ async function serve(){
     }
   }
   let bridge
-  try{bridge=terminalBridge(join(dataDirectory(),'conversations'),{rust,ownerCore})}
+  try{bridge=terminalBridge(dir,{rust,ownerCore})}
   catch(error){ownerCore?.stop();throw error}
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity})
   const controller=new AbortController()

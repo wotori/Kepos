@@ -66,11 +66,11 @@ async function fixture(t, run) {
     assert.equal(response.status, status)
     return response.body
   }
-  function add(question, group, selection = { mode: 'chat' }) {
+  function add(question, group, selection = { mode: 'chat' }, id = '') {
     const request = {
       protocol: 1,
       requestId: randomUUID(),
-      id: '',
+      id,
       branch: 'root',
       question,
       model: 'fake',
@@ -99,11 +99,38 @@ async function fixture(t, run) {
     prepare,
     events,
     idle,
+    runtime,
+    prune: (id, view) => queue.prune(id, view),
     get chats() {
       return chats
     },
   }
 }
+
+test('editing history while awaiting the slot pauses an unstarted job and invalidates admission', async (t) => {
+  const f = await fixture(t)
+  const { id } = f.chats
+    .begin({ id: '', branch: 'root', model: 'fake', question: 'Earlier' })
+    .finish('Answer')
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  f.runtime.queueTurn = async (_request, signal, _start, _guard, admit) => {
+    started.resolve({ signal, admit })
+    await release.promise
+    return { status: 409, slotBusy: true }
+  }
+  const job = f.add('More', undefined, undefined, id)
+  const { signal, admit } = await started.promise
+  f.prune(id, { branch: 'root', branches: [], turns: [] })
+  const paused = f.events(job).job.state
+  release.resolve()
+  await until(f.idle)
+  assert.equal(signal.aborted, true)
+  assert.equal(admit(), false)
+  assert.equal(paused, 'paused')
+  assert.equal(f.events(job).job.state, 'paused')
+  assert.deepEqual(f.calls, [])
+})
 
 test('a saved turn wins over a lost acknowledgement, without starting the next request', async (t) => {
   const f = await fixture(t)

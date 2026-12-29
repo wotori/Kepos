@@ -16,7 +16,8 @@ import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
-import {bindCore,createCoreHost} from './kepos/core-transport.mjs'
+import {bindCore} from './kepos/core-transport.mjs'
+import {createOwnerCore} from './kepos/core-slot.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -49,9 +50,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
   const native=primary===true&&!remote&&rust===true
-  const core=native?(ownerCore??createCoreHost()):null
+  const core=native?(ownerCore??createOwnerCore(dir)):null
   const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-    desktop:discover===available&&!remote?.restricted,rust:native})
+    desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot})
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -261,7 +262,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     }catch(error){console.error(error.message);process.exit(1)}
   }
   if(!remote&&!view)await tryReopen()
-  const core=rust?createCoreHost():null
+  const core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
     try{await core.checkCore()}
     catch{

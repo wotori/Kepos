@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.105.1 — 2026-12-29
+
+- The local Rust web host and Rust terminal now coordinate model access on macOS and Linux when they share a history directory. You can read history while another client generates an answer. Queued work waits for the model and can still be cancelled.
+- Kepos Core 0.13.0 uses a nonblocking advisory lock on a directory descriptor. Status probes release it before replying. Closing a channel or losing the worker frees the slot. Separate profiles, standalone model clients and the default JavaScript host do not participate.
+- Checked both directions with independent Rust processes, temporary histories and simulated providers. Covered worker termination, concurrent polling, cancellation and queue resumption on macOS. Linux remains to be verified on a device.
+
 ## 0.105.0 — 2026-12-29
 
 - `make kepos-rust` and `make kepos-cli-rust` each reuse one private Kepos Core 0.12.0 process across requests. No additional listener or login is required. Each owner still controls its own model access.

@@ -41,7 +41,7 @@ function qrCode(url){
   })
 }
 
-export async function inviteGuest({model,generate,memory,ownerBusy,models=available,network=localNetwork(),
+export async function inviteGuest({model,generate,memory,ownerBusy,withModel,models=available,network=localNetwork(),
                                    lifetime=30*60000,qr=qrCode}){
   if(!network)throw Error('Подключите Mac к домашней сети Wi-Fi или Ethernet.')
   const state=await memory.snapshot()
@@ -99,7 +99,7 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
       const abort=new AbortController()
       res.once('close',()=>abort.abort())
       const signal=AbortSignal.any([cancel.signal,abort.signal,AbortSignal.timeout(180000)])
-      try{
+      async function respond(signal){
         if(!ready(await memory.snapshot()))return send(503)
         if(signal.aborted)return
         const messages=[{role:'system',content:system}]
@@ -121,9 +121,13 @@ export async function inviteGuest({model,generate,memory,ownerBusy,models=availa
         if(turns.length>12)turns.shift()
         emit({id:'guest'})
         res.end()
+      }
+      try{
+        if(withModel)return await withModel(signal,()=>send(409),respond)
+        return await respond(signal)
       }finally{busy=false}
     }catch(error){
-      if(res.destroyed)return
+      if(res.destroyed||res.writableEnded)return
       if(!res.headersSent)return send(error instanceof RangeError&&error.message==='body'?413:400)
       res.end(JSON.stringify({error:'Модель не смогла завершить ответ.'})+'\n')
     }

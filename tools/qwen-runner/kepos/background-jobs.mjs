@@ -150,6 +150,9 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     return true
   }
   function status(job, state, message, insert = false) {
+    // Admission may still be awaiting the slot. Invalidate that attempt
+    // even if the user resumes this job before the old callback returns.
+    if (job === running?.job && job.state === 'queued' && state !== 'running') running.control.abort()
     job.state = state
     job.message = message
     job.updatedAt = now()
@@ -434,6 +437,15 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     }
     const control = new AbortController()
     running = { job, control }
+    let delay = 0
+    // Keep an externally blocked job queued on disk. A cancellation or a
+    // changed head during admission must never start stale work.
+    const admit = () =>
+      !control.signal.aborted &&
+      !stopped &&
+      !fault &&
+      job === [...jobs.values()].find(queued) &&
+      status(job, 'running')
     let result, error, response
     function emit(event) {
       if (stopped || fault || jobs.get(job.requestId) !== job || result || error) return
@@ -445,14 +457,21 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       }
     }
     try {
-      if (!status(job, 'running')) return
+      if (!runtime.queueTurn && !status(job, 'running')) return
       try {
-        response = await runtime.foreground('/turn', request, control.signal, () => emit, canStart)
+        response = runtime.queueTurn
+          ? await runtime.queueTurn(request, control.signal, () => emit, canStart, admit)
+          : await runtime.foreground('/turn', request, control.signal, () => emit, canStart)
       } catch {
         error = { error: 'Задание прервано. Проверьте историю перед повтором.' }
       }
       if (stopped || fault || jobs.get(job.requestId) !== job) return
       if (!store.has(job.requestId)) return forget(job)
+      if (control.signal.aborted && job.state !== 'running') return
+      if (job.state === 'queued' && (response?.slotBusy || response?.deferred)) {
+        delay = response.slotBusy ? 250 : 0
+        return
+      }
       const saved = store.recorded(job.requestId)
       const facts = {
         receipt: !!saved,
@@ -491,7 +510,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       settle(job, 'failed', message)
     } finally {
       running = undefined
-      wake()
+      wake(delay)
     }
   }
 
@@ -513,7 +532,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       case 'events':
         return replay(job, data.after ?? 0)
       case 'cancel': {
-        if (job === running?.job) {
+        if (job === running?.job && job.state === 'running') {
           running.control.abort()
         } else if (active(job)) settle(job, 'cancelled', 'Задание отменено.')
         break
@@ -562,8 +581,8 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
           store.remove(row.requestId)
           forget(row)
         } else if (row.branch === view.branch && row.path.some((t) => !turns.has(t))) {
-          if (row === running?.job) running.control.abort()
-          else if (row.state === 'queued') status(row, 'paused', changed)
+          if (row.state === 'queued') status(row, 'paused', changed)
+          else if (row === running?.job) running.control.abort()
         }
       }
     } catch {

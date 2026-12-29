@@ -84,7 +84,9 @@ for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
 to existing topics. SQLite, model discovery and network access stay on the host.
 Each local host reuses one private Rust process over standard input and output.
-The web host and terminal run independently and open no extra network ports.
+On macOS and Linux, both Rust hosts coordinate model access when they use the
+same history directory. You can keep reading while the model is busy. Web
+jobs wait in the queue. No additional network ports are opened.
 Check **Настройки → Агент** for the **Kepos Core · Rust** indicator on the local server.
 Stop the previous web owner with Ctrl+C before switching web modes.
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
