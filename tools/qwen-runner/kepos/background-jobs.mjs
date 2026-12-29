@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { actionIntent } from './action-intent.mjs'
-import { recoverJobs, resolveJob } from './core-jobs.mjs'
+import { recoverJobs, resolveJob, scheduleJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
 import { replySettings } from './prompt.mjs'
 import { isExecution, validTurn } from './turn-protocol.mjs'
@@ -120,6 +120,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
   const savedSeq = new WeakMap()
   let running,
     timer,
+    selecting = false,
     stopped = false,
     fault = false,
     order = 0
@@ -339,6 +340,31 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     return ok({ job: summary(job) })
   }
 
+  // An old permission is process-local. Only a fresh predecessor receipt
+  // can give a restored edit a file again.
+  function needsReselection(job) {
+    const { selection, question } = job.request
+    return (
+      restored.has(job) &&
+      selection.mode === 'agent' &&
+      (!!selection.target || ['edit', 'run'].includes(actionIntent(question)?.operation))
+    )
+  }
+
+  function scheduleRows(snapshot) {
+    const indices = new Map(snapshot.map((job, i) => [job.requestId, i]))
+    return snapshot.map((job, i) => {
+      const { state, dependsOn } = job
+      let source = { kind: 'none' }
+      if (state === 'queued' && dependsOn) {
+        const index = indices.get(dependsOn)
+        source =
+          index < i && sameBranch(snapshot[index], job) ? { kind: 'previous', index } : { kind: 'stale' }
+      } else if (state === 'queued' && needsReselection(job)) source = { kind: 'stale' }
+      return { state, source, output: !!job.output }
+    })
+  }
+
   // A dependent edit can only use the exact version returned by the
   // selected predecessor in this process, never an inferred path on disk.
   function requestFor(job) {
@@ -348,16 +374,20 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       const previous = jobs.get(job.dependsOn)
       if (!previous?.output || previous.state !== 'completed' || !sameBranch(previous, job)) return
       data.selection = { ...data.selection, target: previous.output }
-    } else if (restored.has(job) && data.selection.mode === 'agent') {
-      // Reusing a path after restart could retarget a replacement file.
-      // Re-select an existing file or generate a new predecessor receipt.
-      if (data.selection.target || ['edit', 'run'].includes(actionIntent(data.question)?.operation)) return
-    }
+    } else if (needsReselection(job)) return
     return data
   }
 
   function wake(delay = 0) {
-    if (running || timer || stopped || fault || ![...jobs.values()].some((j) => j.state === 'queued')) return
+    if (
+      selecting ||
+      running ||
+      timer ||
+      stopped ||
+      fault ||
+      ![...jobs.values()].some((j) => j.state === 'queued')
+    )
+      return
     timer = setTimeout(() => {
       timer = undefined
       void pump().catch(halt)
@@ -367,9 +397,33 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
 
   async function pump() {
     sync()
-    const job = [...jobs.values()].find((row) => row.state === 'queued')
-    if (!job || running || stopped || fault) return
+    const snapshot = [...jobs.values()]
+    const queued = (row) => row.state === 'queued'
+    if (selecting || running || stopped || fault || !snapshot.some(queued)) return
     if (runtime.occupied()) return wake(250)
+
+    let job
+    if (rust) {
+      selecting = true
+      let choice
+      try {
+        choice = await scheduleJob(scheduleRows(snapshot), lifecycle.signal)
+      } finally {
+        selecting = false
+      }
+      // The process boundary yields control to HTTP, SQLite and foreground
+      // users. A choice is a proposal, never a lock on a branch or GPU.
+      if (stopped || fault) return
+      sync()
+      job = snapshot[choice.index]
+      if (job !== [...jobs.values()].find(queued)) return wake()
+      if (runtime.occupied()) return wake(250)
+      if (choice.type === 'pause_dependency') {
+        settle(job, 'paused', dependency)
+        return wake()
+      }
+      if (choice.previous !== null && jobs.get(job.dependsOn) !== snapshot[choice.previous]) return wake()
+    } else job = snapshot.find(queued)
 
     const canStart = () =>
       !stopped && !fault && jobs.get(job.requestId) === job && store.has(job.requestId) && current(job)

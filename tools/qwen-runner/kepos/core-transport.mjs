@@ -144,6 +144,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs 
       'batch',
       'compare_screen',
       'recover',
+      'schedule',
       'resolve',
       'inference',
       'provider_stream',

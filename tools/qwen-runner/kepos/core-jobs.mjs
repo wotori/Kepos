@@ -1,6 +1,19 @@
-// Recovery and finalization get facts about host evidence, never queue
+// Recovery, scheduling and finalization get facts about host evidence, never queue
 // entries, model text, identifiers, paths, or any authority to start work.
 import { withCore, CoreTransportError } from './core-transport.mjs'
+
+// Called only for a free model slot with at least one queued job. The host
+// rejects a reordered or retargeted selection before checking live authority.
+export async function scheduleJob(rows, signal) {
+  const choice = await withCore(signal, (request) => request({ type: 'schedule', rows }))
+  const index = rows.findIndex((row) => row.state === 'queued')
+  if (index < 0 || choice.index !== index) throw new CoreTransportError()
+  const source = rows[index].source
+  if (choice.type === 'pause_dependency' && source.kind !== 'none') return choice
+  if (choice.type !== 'dispatch' || source.kind === 'stale') throw new CoreTransportError()
+  if (choice.previous !== (source.kind === 'previous' ? source.index : null)) throw new CoreTransportError()
+  return choice
+}
 
 export async function recoverJobs(rows, signal) {
   if (!rows.length) return []

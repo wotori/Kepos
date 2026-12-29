@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.104.2 — 2026-12-29
+
+- The local web host started with `make kepos-rust` uses Core 0.10.0 to schedule background jobs in submission order. A dependent file edit requires a live result from its exact predecessor. Independent conversations can continue when a dependency is unavailable.
+- After selection the host rechecks cancellation, deletion, resumption, history and model availability before dispatch. The queue protocol carries positions and state flags only. The SQLite schema and explicit restart confirmation stay unchanged.
+
 ## 0.104.1 — 2026-12-29
 
 - Both local Rust clients now use Kepos Core 0.9.0 to configure generation and decode streaming responses from Ollama and llama.cpp. The host still owns model selection, credentials, HTTP, tokenization and SQLite. Default, guest and remote launches require no Rust binary.

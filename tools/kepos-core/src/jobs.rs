@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-const CAPACITY: usize = 64;
+pub(crate) const CAPACITY: usize = 64;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]

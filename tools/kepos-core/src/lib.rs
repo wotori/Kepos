@@ -36,5 +36,6 @@ pub mod protocol;
 pub mod provider;
 pub mod recall;
 pub mod reservation;
+pub mod schedule;
 pub mod screen;
 pub mod session;

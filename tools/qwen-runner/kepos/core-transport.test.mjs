@@ -19,6 +19,7 @@ const features = [
   'batch',
   'compare_screen',
   'recover',
+  'schedule',
   'resolve',
   'inference',
   'provider_stream',
