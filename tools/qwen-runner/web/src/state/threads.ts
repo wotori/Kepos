@@ -187,8 +187,8 @@ function missingFile(job: Job, file?: WorkingFile) {
   return !file?.managed || file.name !== target.name || file.version !== target.version
 }
 
-export function thinkingLimit(replyLength: ReplyLength, power: PowerMode) {
-  const cap = ceiling(power, false)
+export function thinkingLimit(replyLength: ReplyLength, power: PowerMode, budget?: GenerationBudget) {
+  const cap = budget?.threadsOnly ? undefined : ceiling(power, false)
   if (cap != null && cap < minThinkingTokens)
     return tr('Лимит профиля питания —') + ' ' + cap + ' ' + tr('ток.')
   const tokens = typeof replyLength === 'string' ? replyLengths[replyLength].tokens : replyLength.tokens
@@ -314,20 +314,29 @@ export class Threads {
   }
   notice = (notice: string) => this.update({ notice })
   // A larger budget never opts the user back in after a constrained request.
-  private changeBudget(replyLength: ReplyLength, power: PowerMode) {
+  private changeBudget(replyLength: ReplyLength, power: PowerMode, budget = this.state.budget) {
     this.update({
       replyLength,
       power,
-      chatThinking: this.state.chatThinking && !thinkingLimit(replyLength, power),
+      budget,
+      chatThinking: this.state.chatThinking && !thinkingLimit(replyLength, power, budget),
     })
   }
-  setPower = (power: PowerMode) => this.changeBudget(this.state.replyLength, power)
+  setPower = (power: PowerMode) => {
+    // Choosing another power profile restores its advertised limits.
+    const budget = { ...this.state.budget }
+    delete budget.threadsOnly
+    this.changeBudget(this.state.replyLength, power, budget)
+  }
   setReplyLength = (length: ReplyLength) => this.changeBudget(length, this.state.power)
   setChatThinking = (enabled: boolean) => {
-    this.update({ chatThinking: enabled && !thinkingLimit(this.state.replyLength, this.state.power) })
+    this.update({
+      chatThinking: enabled && !thinkingLimit(this.state.replyLength, this.state.power, this.state.budget),
+    })
   }
   setAutoContinue = (autoContinue: boolean) => this.update({ autoContinue })
-  setBudget = (budget: GenerationBudget) => this.update({ budget })
+  setBudget = (budget: GenerationBudget) =>
+    this.changeBudget(this.state.replyLength, this.state.power, budget)
   setMode = (mode: Mode) => {
     const { file } = this.state
     if (this.state.attachment && mode !== 'chat') return this.notice(tr('Сначала уберите вложение.'))
@@ -883,8 +892,7 @@ export class Threads {
     if (nativeHost && (this.deletingTurn || allowMultiple || (files && mode !== 'agent')))
       throw Error(tr('Локальные задачи недоступны.'))
     if (nativeHost && mode === 'chat') {
-      if (file && !file.managed)
-        throw Error(tr('Локальные задачи недоступны.'))
+      if (file && !file.managed) throw Error(tr('Локальные задачи недоступны.'))
       return {
         protocol: turnProtocol,
         requestId: newRequestId(),

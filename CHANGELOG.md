@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.160.2 — 2026-12-30
+
+- Let owner chat use CPU thread settings independently of answer length with explicit opt-in. Preserve existing token limits by default and restore them when switching power profiles.
+- Removed inactive server transaction, publication and task branches from the static browser repository.
+
 ## 0.160.1 — 2026-12-30
 
 - Keep speaker-attributed evidence, user corrections and goals in compacted history. Look up matching answer passages on the visible branch, repair invalid cached excerpts and retain earlier Markdown section titles during continuation when space permits.

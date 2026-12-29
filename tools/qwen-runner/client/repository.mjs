@@ -16,17 +16,6 @@ export function conversationRepository(storage, uuid) {
     (...args) => {
       const request = run(false, () => prepare(...args))
       if (!request?.[commit]) return request
-      if (commit === 'finish' && storage.tasks) {
-        return {
-          ...request,
-          finish: (answer, energy, execution, requestId) =>
-            run(true, () => {
-              const saved = request.finish(answer, energy, execution)
-              storage.tasks.commit(requestId, saved, request.destination.branch)
-              return saved
-            }),
-        }
-      }
       return { ...request, [commit]: wrap(request[commit], true) }
     }
   return {
@@ -34,19 +23,12 @@ export function conversationRepository(storage, uuid) {
     sessions: wrap(service.sessions, false),
     graph: wrap(service.graph, false),
     exportTree: wrap(service.exportTree, false),
-    importTree: storage.importTree
-      ? wrap((input) => storage.importTree(input, uuid, service.importTree), true)
-      : wrap(service.importTree, true),
-    saveTemporary: wrap(service.saveTemporary, true),
+    importTree: wrap(service.importTree, true),
     project: wrap(service.project, true),
     edit: (route, data) => run(route !== '/read', () => service.edit(route, data)),
     begin: job(service.begin, 'finish'),
-    prepareTurn: job(service.prepareTurn, 'finish'),
     titleRequest: job(service.titleRequest, 'apply'),
-    saveTitle: storage.saveTitle,
     reflectionRequest: job(service.reflectionRequest, 'apply'),
-    prepareReflection: job(service.prepareReflection, 'apply'),
-    saveReflection: storage.saveReflection,
-    ideaRequest: storage.ideaRequest ?? job(service.ideaRequest, 'apply'),
+    ideaRequest: job(service.ideaRequest, 'apply'),
   }
 }

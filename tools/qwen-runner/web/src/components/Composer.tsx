@@ -73,7 +73,10 @@ export function Composer({
     replyLength,
     setReplyLength,
     autoTokens,
-    tokenCeiling: power ? ceiling(power.mode, power.engine === 'airllm') : tokenCeiling,
+    tokenCeiling:
+      power && !continuation?.budget?.threadsOnly
+        ? ceiling(power.mode, power.engine === 'airllm')
+        : tokenCeiling,
   }
   const action = queued
     ? tr('Снять с очереди')

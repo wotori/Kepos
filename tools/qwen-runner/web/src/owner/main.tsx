@@ -503,7 +503,7 @@ function Kepos({ credential }: { credential: string }) {
               (canAct || api.supportsThinking) && mode === 'chat' && !manual && model
                 ? {
                     enabled: chatThinking,
-                    reason: thinkingLimit(replyLength, power),
+                    reason: thinkingLimit(replyLength, power, budget),
                     change: threads.setChatThinking,
                   }
                 : undefined,

@@ -271,6 +271,11 @@ for end-to-end testing and `make kepos-bench-ui` for opening and rendering histo
 
 ## One Rust host for browser and terminal
 
+To keep a CPU thread limit and allow longer answers, choose a power profile in Chat.
+Under **Бюджет ответа**, clear **Ограничивать длину по профилю питания**.
+Time, token and call limits still apply. Changing profiles restores the default cap.
+Ollama accepts CPU settings per request. With llama.cpp, thread settings are determined at server startup.
+
 Start `make kepos` before `make kepos-cli` to share a running server. For offline reading,
 use `make kepos-reader`. In Chat, open the model menu to set reply style, reasoning and
 power separately. Expand **Бюджет ответа** to limit the context window, number of calls,

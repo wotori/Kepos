@@ -324,6 +324,28 @@ fn empty_length_uses_one_short_final_call_with_no_auxiliary_content() {
 }
 
 #[test]
+fn opting_out_of_the_energy_cap_preserves_threads_and_hard_limits() {
+    let mut body = json!({"question":"Тест","model":"ollama:fixture","path":[],"power":"eco",
+        "replyLength":{"mode":"detailed","tokens":1520},"budget":{"threadsOnly":true}});
+    let plan = |data: Value| {
+        serde_json::from_value::<generation::Send>(data)
+            .unwrap()
+            .plan()
+    };
+    let explicit = plan(body.clone()).unwrap();
+    assert_eq!(explicit.limit, Some(1520));
+    assert!(matches!(explicit.threads, Some(1 | 2)));
+    body["replyThinking"] = json!(true);
+    assert!(plan(body.clone()).is_ok());
+    body["budget"]["maxTokens"] = json!(64);
+    assert!(plan(body.clone()).is_err());
+    body["budget"] = json!({});
+    assert!(plan(body.clone()).is_err());
+    body["replyThinking"] = json!(false);
+    assert_eq!(plan(body).unwrap().limit, Some(64));
+}
+
+#[test]
 fn task_budget_is_shared_by_calls_and_can_only_lower_existing_caps() {
     fixture(|host| {
         let payload = |budget: Value| {

@@ -10,7 +10,12 @@ export type PowerControl = {
   engine: 'llama' | 'ollama' | 'airllm'
 }
 
-export function PowerSelector({ mode, change, engine }: PowerControl) {
+export function PowerSelector({
+  mode,
+  change,
+  engine,
+  threadsOnly,
+}: PowerControl & { threadsOnly?: boolean }) {
   const cpu = engine !== 'llama'
   const hint =
     engine === 'ollama'
@@ -37,7 +42,9 @@ export function PowerSelector({ mode, change, engine }: PowerControl) {
                 ? ' ' + tr('· все потоки CPU')
                 : ' ' + tr('· до') + ' ' + p.threads + ' ' + tr('потоков CPU')
               : ''}
-            {p.tokens ? ' ' + tr('· до') + ' ' + p.tokens + ' ' + tr('ток.') : ''}
+            {p.tokens && !(id === mode && threadsOnly)
+              ? ' ' + tr('· до') + ' ' + p.tokens + ' ' + tr('ток.')
+              : ''}
           </option>
         ))}
       </select>

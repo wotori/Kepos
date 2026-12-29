@@ -175,6 +175,12 @@ pub struct Plan {
 }
 
 pub fn plan(p: Preferences) -> Option<Plan> {
+    plan_with_power_limit(p, true)
+}
+
+/// Older clients always retain the profile's token budget. The owner may
+/// explicitly use the CPU thread setting alone for a text conversation.
+pub(crate) fn plan_with_power_limit(p: Preferences, cap_output: bool) -> Option<Plan> {
     if p.cpus == 0
         || p.tokens
             .is_some_and(|n| !(1..=RECIPE.tokens.detailed).contains(&n))
@@ -208,7 +214,10 @@ pub fn plan(p: Preferences) -> Option<Plan> {
         Some(Threads::Count(n)) => Some(n.min(p.cpus)),
         Some(Threads::All(_)) => Some(p.cpus),
     };
-    let limit = requested.into_iter().chain(profile.tokens).min();
+    let limit = match cap_output {
+        true => requested.into_iter().chain(profile.tokens).min(),
+        false => requested,
+    };
     let thinking = if limit.is_some_and(|n| n < min_thinking_tokens()) {
         Thinking::Off
     } else {

@@ -2304,6 +2304,32 @@ test('share the owner tree with an independent offline client and return a compa
   }
 })
 
+test('power profile keeps its CPU setting with an explicit independent answer limit', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await options(page)
+  const power = page.getByLabel('Режим энергопотребления')
+  const limit = page.getByLabel('Лимит токенов')
+  await power.selectOption('eco')
+  await expect(limit).toHaveValue('64')
+  await page.locator('.generation-budget summary').click()
+  const cap = page.getByLabel('Ограничивать длину по профилю питания')
+  await expect(cap).toBeChecked()
+  await cap.uncheck()
+  await expect(limit).toHaveValue('2048')
+  await limit.fill('777')
+  await limit.press('Enter')
+  await ask(page, 'Опиши принципы передачи')
+  await saved(page)
+  expect(app.calls[0].limit).toBe(777)
+  await options(page)
+  await power.selectOption('balanced')
+  await expect(cap).toBeChecked()
+  await expect(limit).toHaveValue('128')
+})
+
 test('reply slider selects instructions and permits a separate per-request token budget', async ({
   page,
   app,

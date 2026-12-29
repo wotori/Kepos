@@ -38,6 +38,23 @@ function GenerationOptions({ continuation, replyLength, autoTokens, tokenCeiling
         </select>
       </label>
       <small>{tr('Предел зависит от модели. Большое окно требует больше памяти.')}</small>
+      {(tokenCeiling != null || budget.threadsOnly) && (
+        <>
+          <label className="reasoning-row">
+            {tr('Ограничивать длину по профилю питания')}
+            <input
+              type="checkbox"
+              checked={!budget.threadsOnly}
+              onChange={(e) => update({ ...budget, threadsOnly: !e.currentTarget.checked })}
+            />
+          </label>
+          <small>
+            {budget.threadsOnly
+              ? tr('Лимит питания снят. Длинные ответы могут расходовать больше энергии.')
+              : tr('Профиль питания ограничивает весь ответ до') + ' ' + tokenCeiling + ' ' + tr('ток.')}
+          </small>
+        </>
+      )}
       <label>
         {tr('Вызовы')}
         <select
@@ -176,13 +193,15 @@ export function ComposerOptions({
               />
             </label>
             <small>
-              {!reply.continuation.budget &&
-              length === 'auto' &&
-              reply.tokenCeiling == null &&
-              reply.autoTokens &&
-              reply.continuation.enabled
-                ? tr('До трёх частей по') + ' ' + reply.autoTokens + ' ' + tr('токенов')
-                : tr('Явный лимит и ограничение питания действуют на весь ответ.')}
+              {reply.continuation.budget?.threadsOnly
+                ? tr('Длина ответа задаётся отдельно от питания.')
+                : !reply.continuation.budget &&
+                    length === 'auto' &&
+                    reply.tokenCeiling == null &&
+                    reply.autoTokens &&
+                    reply.continuation.enabled
+                  ? tr('До трёх частей по') + ' ' + reply.autoTokens + ' ' + tr('токенов')
+                  : tr('Явный лимит и ограничение питания действуют на весь ответ.')}
             </small>
             <GenerationOptions {...reply} />
           </div>
@@ -217,7 +236,7 @@ export function ComposerOptions({
         {power && (
           <div className="power-row">
             <span>{tr('Энергия')}</span>
-            <PowerSelector {...power} />
+            <PowerSelector {...power} threadsOnly={reply.continuation?.budget?.threadsOnly} />
           </div>
         )}
       </div>

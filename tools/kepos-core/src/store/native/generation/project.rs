@@ -120,6 +120,9 @@ pub(super) fn decode(mut data: Value) -> Result<(Send, Selection, String), Failu
         return Err(Error::Invalid.into());
     }
     let input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+    if input.budget.threads_only {
+        return Err(Error::Invalid.into());
+    }
     Ok((input, selection, request))
 }
 

@@ -4,12 +4,11 @@ import {projectCatalog,validateProjects} from './projects.mjs'
 import {subtreeIds} from './subtree.mjs'
 import {context,path} from '../tree/document.mjs'
 import {exportTree,importTree} from './tree-transfer.mjs'
-// Conversation operations shared by the owner server and the static browser application.
+// Document operations for the browser-only site (memory or IndexedDB).
 import {shortTitle,cleanTitle} from '../titles.mjs'
 import {replySettings} from './prompt.mjs'
-import {prepareReflection,pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
+import {pruneTopics,reflectionLabels,reflectionRequest} from './reflection.mjs'
 import {ideaRequest} from './ideas.mjs'
-import {temporaryConversation} from './temporary.mjs'
 import {isExecution} from './turn-protocol.mjs'
 import {excerpt} from './excerpt.mjs'
 
@@ -187,8 +186,8 @@ export function conversationView(chat,branch='root',optionalPathIndices=undefine
   return {...chat,branches:displayBranches(chat),turns,notes,branch}
 }
 
-export function conversations({load,save,saveEdit=undefined,prepareAppend=undefined,remove,list:scan,projects:storage=undefined},randomUUID){
-  const projects=projectCatalog(storage,randomUUID,load,save,saveEdit)
+export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
+  const projects=projectCatalog(storage,randomUUID,load,save)
   // Use one projection for both clients. The legacy list stays count-only.
   const index=()=>scan(indexChat)
   const list=()=>index().map(entry=>entry.row)
@@ -213,31 +212,23 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     const turns=path(chat,branch)
     const item=chat.branches.find(b=>b.id===branch)
     let target=branch
-    let change
     const updated=Date.now()
-    // Keep the immediate view for the UI. Native storage independently
-    // resolves the same operation against the locked, unfiltered tree.
-    const tree=operation=>({type:'tree',branch,operation})
     if(route==='/directions'){
       if(data.value===null)delete chat.directions
       else chat.directions=validateDirections(data.value)
-      if(saveEdit)saveEdit(chat,chat.directions?{type:'directions',branch,...chat.directions}:{type:'reset_directions',branch},updated)
-      else save(chat)
+      save(chat)
       return {}
     }
     if(route==='/delete-turn'){
       pruneTurn(chat,data,item)
-      change=tree({type:'remove_turn',turn:data.turn,notes:data.notes,last:data.last,confirm:true})
       if(data.last){
-        if(saveEdit)saveEdit(chat,change,updated)
-        else remove(id)
+        remove(id)
         return {deleted:true}
       }
     }else if(route==='/rename'){
       const entry=item??chat
       entry.title=text(data.title,100)
       entry.titleMode='manual'
-      change={type:'rename',branch,title:entry.title}
     }else if(route==='/branch'){
       if(chat.branches.length>=200)throw Error('context')
       const a=anchor(turns,data)
@@ -255,21 +246,17 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
       }
       if(origin.branch!==branch)fork.folder=branch
       chat.branches.push(fork)
-      change=tree({type:'fork',id:target,anchor:a,title:data.title?title:undefined,
-        question:data.question,variant:fork.variant})
     }else if(route==='/note'&&data.insight!==undefined&&data.text===undefined){
       // Star changes never overwrite the comment, underline, or colour from another tab.
       const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
       if(!existing||data.underline!==undefined)throw Error('note')
       setInsight(existing,data.insight,updated)
-      change={type:'insight',branch,note,enabled:data.insight}
     }else if(route==='/note'&&data.underline!==undefined){
       // Change only the presentation. Text and replies may have been edited in another tab.
       const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
       if(!existing||existing.parent||markerOf(existing)==='note'||typeof data.underline!=='boolean')throw Error('note')
       if(data.underline)delete existing.underline
       else existing.underline=false
-      change=tree({type:'underline',note,enabled:data.underline})
     }else if(route==='/note'){
       const content=text(data.text,4000)
       const {marker,insight}=data
@@ -280,7 +267,6 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
         existing.marker=marker??markerOf(existing)
         existing.text=content
         setInsight(existing,insight,updated)
-        change=tree({type:'update_note',note,text:content,marker,insight})
       }else{
         if(chat.notes.length>=1000)throw Error('context')
         const a=anchor(turns,data)
@@ -288,7 +274,6 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
         const entry={...a,id:randomUUID(),parent,text:content,marker:marker??'note'}
         setInsight(entry,insight,updated)
         chat.notes.push(entry)
-        change=tree({type:'add_note',id:entry.id,parent,anchor:a,text:content,marker,insight})
       }
     }else if(route==='/delete'&&data.confirm===true){
       // A misrouted single-pair request must never erase a chat or branch.
@@ -301,7 +286,6 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
         if(!conversationView(chat,branch).notes.some(n=>n.id===note))throw Error('note')
         const removed=subtreeIds(chat.notes,note)
         chat.notes=chat.notes.filter(n=>!removed.has(n.id))
-        change=tree({type:'remove_note',note,confirm:true})
       }else if(item){
         target=item.folder??item.parent
         const removed=subtreeIds(chat.branches,branch)
@@ -320,7 +304,6 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
               affected.some((t,i)=>snapshot[i]?.id!==t.id||snapshot[i]?.notes!==(counts.get(t.id)??0)))throw Error('stale')
           }
         }
-        change=tree({type:'cut',branches:[...removed],turns:[...ids],notes:attached.map(n=>n.id),confirm:true})
         chat.branches=chat.branches.filter(b=>!removed.has(b.id))
         const kept=new Set(['root',...chat.branches.map(b=>b.id)])
         chat.turns=chat.turns.filter(t=>kept.has(t.branch))
@@ -332,15 +315,13 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
         return {deleted:true}
       }
     }else throw Error('action')
-    if(change&&saveEdit)saveEdit(chat,change,updated)
-    else save(chat)
+    save(chat)
     return conversationView(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function prepareTurn({id,branch='root',project,model,question,replyThinking},projection=undefined){
-    // The local reader can supply a sparse prompt through this separate
-    // argument. Never take it from a request or use it for a document write.
-    const chat=id?(projection??load(id)):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
+  function begin(data){
+    const {id,branch='root',project,model,question,replyThinking}=data
+    const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     if(id&&chat.id!==id)throw Error('stale')
     if(!id&&project!==undefined){
       projects.requireProject(project)
@@ -348,44 +329,22 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     }
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
-    const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
-    // Keep the destination independent of the snapshot exposed to prompt adapters.
-    const destinationId=chat.id,expected=turns.map(t=>t.id)
-    const create=id?undefined:{created_at:chat.createdAt,project:chat.project}
-    return {snapshot:{chat,branch,question,turns},previous,destination:{id:destinationId,branch},finish(answer,energy,execution=undefined){
-      // Check the original path under the final write lock. Native storage
-      // can do this without pulling all earlier answers back into the host.
-      const next=randomUUID()
-      let append=prepareAppend?.({id:destinationId,branch,path:expected,turn:next,create},question)
-      if(!append){
-        const latest=id?load(id):chat
-        const current=path(latest,branch)
-        if(latest.id!==destinationId||current.length!==expected.length||
-           current.some((t,i)=>t.id!==expected[i])||latest.turns.length>=200)
-          throw Error('stale')
-        append=turn=>{
-          latest.turns.push(turn)
-          save(latest)
-        }
-      }
-      // A local action can publish its checked file only after the stale-turn guard.
-      if(typeof answer==='function')answer=answer({id:destinationId,branch})
-      // Publication itself can fail. The server supplies the actual outcome
-      // afterwards, never the caller's requested mode, file handle or strategy.
-      if(typeof execution==='function')execution=execution()
-      if(execution!==undefined&&!isExecution(execution))throw Error('execution')
-      const turn={id:next,branch,model,question,answer}
+    const expected=turns.map(t=>t.id)
+    const {system,maxTokens}=replySettings(question,data.replyLength)
+    return {maxTokens,messages:[{role:'system',content:system},...context(chat,branch,question)],finish(answer,energy){
+      // A fork, deletion or another write may have intervened during streaming.
+      const latest=id?load(id):chat
+      const current=path(latest,branch)
+      if(latest.id!==chat.id||current.length!==expected.length||
+         current.some((t,i)=>t.id!==expected[i])||latest.turns.length>=200)
+        throw Error('stale')
+      const turn={id:randomUUID(),branch,model,question,answer}
       if(typeof replyThinking==='boolean')turn.replyThinking=replyThinking
       if(energy)turn.energy=energy
-      if(execution)turn.execution={...execution}
-      append(turn)
-      return {id:destinationId,turn:turn.id,...(energy?{energy}:{}),...(execution?{execution:turn.execution}:{})}
+      latest.turns.push(turn)
+      save(latest)
+      return {id:latest.id,turn:turn.id,...(energy?{energy}:{})}
     }}
-  }
-  function begin(data){
-    const {snapshot:{chat,branch,question},...job}=prepareTurn(data)
-    const {system,maxTokens}=replySettings(question,data.replyLength)
-    return {...job,maxTokens,messages:[{role:'system',content:system},...context(chat,branch,question)]}
   }
   function titleRequest({id,branch='root',turn}){
     function pending(chat){
@@ -410,12 +369,7 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
         return title
       }}
   }
-  return {list,sessions,project:projects.change,edit,prepareTurn,begin,titleRequest,graph,
-    saveTemporary:turns=>{
-      const chat=temporaryConversation(turns,randomUUID)
-      save(chat)
-      return {id:chat.id,branch:'root'}
-    },
+  return {list,sessions,project:projects.change,edit,begin,titleRequest,graph,
     exportTree:(id,view)=>exportTree(load(id),view),
     importTree:input=>{
       const chat=importTree(input,randomUUID)
@@ -424,6 +378,5 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
       return {id:chat.id,branch:'root'}
     },
     reflectionRequest:data=>reflectionRequest(load,save,data),
-    prepareReflection:data=>prepareReflection(load,save,data),
     ideaRequest:data=>ideaRequest(load,save,data)}
 }

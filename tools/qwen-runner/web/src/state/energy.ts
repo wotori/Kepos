@@ -2,6 +2,7 @@ import profiles from '../../../../kepos-core/src/library/power.json'
 export { profiles }
 export type PowerMode = keyof typeof profiles
 export type GenerationBudget = {
+  threadsOnly?: boolean
   contextTokens?: number
   maxCalls?: number
   maxSeconds?: number

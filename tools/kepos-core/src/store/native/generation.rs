@@ -45,11 +45,13 @@ enum LengthChoice {
     Custom { mode: Length, tokens: u32 },
 }
 
-/// Per-answer upper bounds. Omitted values retain the provider defaults.
-/// A new budget never raises a preset, power cap or explicit token ceiling.
+/// Per-answer bounds. Raising maxTokens never overrides a profile cap.
+/// Only an explicit threadsOnly opt-in separates power and output length.
 #[derive(Default, Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Budget {
+    #[serde(default)]
+    threads_only: bool,
     context_tokens: Option<u64>,
     max_calls: Option<u64>,
     max_seconds: Option<u64>,
@@ -391,20 +393,29 @@ impl Send {
             Some(LengthChoice::Custom { mode, tokens }) => (mode, Some(tokens)),
             None => (Length::Auto, None),
         };
-        let plan = chat::plan(Preferences {
-            formats: Formats::detect(question),
-            length,
-            tokens,
-            power,
-            cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
-            thinking: if reply_thinking {
-                Thinking::Quiet
-            } else {
-                Thinking::Off
+        let plan = chat::plan_with_power_limit(
+            Preferences {
+                formats: Formats::detect(question),
+                length,
+                tokens,
+                power,
+                cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
+                thinking: if reply_thinking {
+                    Thinking::Quiet
+                } else {
+                    Thinking::Off
+                },
             },
-        })
+            !self.budget.threads_only,
+        )
         .ok_or(Error::Invalid)?;
-        if reply_thinking && plan.thinking == Thinking::Off {
+        if reply_thinking
+            && (plan.thinking == Thinking::Off
+                || self
+                    .budget
+                    .max_tokens
+                    .is_some_and(|n| n < u64::from(chat::min_thinking_tokens())))
+        {
             return Err(Error::Invalid.into());
         }
         Ok(plan)

@@ -20,7 +20,7 @@ export function validateProjects(rows) {
 
 // Projects are private filing information, never part of the model context or tree document.
 // A missing project ID means the conversation belongs in the general history.
-export function projectCatalog(storage, uuid, load, save, saveEdit = undefined) {
+export function projectCatalog(storage, uuid, load, save) {
   let memory = []
   const read = () => (storage ? storage.read() : memory)
   const write = (rows) => {
@@ -39,8 +39,7 @@ export function projectCatalog(storage, uuid, load, save, saveEdit = undefined) 
       const data = load(chat)
       if (id) data.project = id
       else delete data.project
-      if (saveEdit) saveEdit(data, { type: 'project', project: id }, Date.now())
-      else save(data)
+      save(data)
       return {}
     }
     if (action === 'remove') {
