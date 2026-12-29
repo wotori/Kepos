@@ -19,7 +19,7 @@ enum Document {
     Pack { skills: Vec<Definition> },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
     id: String,
@@ -31,7 +31,7 @@ struct Definition {
     calls: u8,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ReaderPack {
     definitions: Vec<Definition>,
     used: [u8; 8],

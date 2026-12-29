@@ -6,9 +6,18 @@ use std::collections::VecDeque;
 use std::fs;
 
 thread_local! {static SCRIPT:RefCell<VecDeque<(Value,Reason)>>=const{RefCell::new(VecDeque::new())};}
+thread_local! {static PROMPTS:RefCell<Vec<Value>>=const{RefCell::new(Vec::new())};}
 fn provider(input: Input, out: &mut Output, emit: &mut Stream<'_>) -> Result<(), Failure> {
+    let prompt = &input.context.messages.last().unwrap().content;
+    PROMPTS.with(|p| {
+        p.borrow_mut()
+            .push(serde_json::from_str(prompt).unwrap_or_else(|_| json!(prompt)))
+    });
     let (value, reason) =
         SCRIPT.with(|s| s.borrow_mut().pop_front().expect("unexpected inference"));
+    if value == json!({"context":false}) {
+        return Err(crate::local_http::Error::Context.into());
+    }
     let schema = input.schema.as_ref().unwrap();
     let raw = if let Some(part) = value.as_str() {
         part.to_owned()
@@ -44,6 +53,7 @@ fn request(question: &str) -> Value {
         "selection":{"mode":"agent","strategy":"repair","maxRepairs":1,"checkSeconds":2}})
 }
 fn turn(host: &Host, req: Value, script: &[Value]) -> Vec<Value> {
+    PROMPTS.with(|p| p.borrow_mut().clear());
     SCRIPT.with(|s| {
         *s.borrow_mut() = script
             .iter()
@@ -72,6 +82,140 @@ fn turn(host: &Host, req: Value, script: &[Value]) -> Vec<Value> {
     assert!(SCRIPT.with(|s| s.borrow().is_empty()), "{events:?}");
     assert_eq!(events.last().unwrap()["type"], "result", "{events:?}");
     events
+}
+#[test]
+fn owner_pack_is_frozen_and_a_repair_keeps_the_previous_failed_revision() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    fixture(|owner| {
+        let mut host = Host::open(owner.profile()).unwrap();
+        host.terminal = false;
+        host.projects = Some(Projects::default());
+        let pack = host.reader.directory.join("readers.json");
+        fs::write(&pack, include_str!("../../../../../packs/code.json")).unwrap();
+        fs::set_permissions(&pack, fs::Permissions::from_mode(0o600)).unwrap();
+        host.editor = EditorConfig::load(&pack).unwrap();
+        let alias = pack.with_extension("alias");
+        symlink(&pack, &alias).unwrap();
+        assert!(EditorConfig::load(&alias).is_err());
+        fs::set_permissions(&pack, fs::Permissions::from_mode(0o622)).unwrap();
+        assert!(EditorConfig::load(&pack).is_err());
+        fs::write(&pack, "{}").unwrap();
+        assert!(
+            host.editor
+                .ids
+                .iter()
+                .any(|id| id == "read_python_definition")
+        );
+        let source = format!("{}def cost():\n    return 40\n", "# filler\n".repeat(220));
+        let initial = turn(
+            &host,
+            request("Создай файл example.py без запуска"),
+            &[json!({"tool":"create"}), json!({"source":source})],
+        );
+        let saved = initial.last().unwrap();
+        let mut req = request("Исправь example.py измени функцию cost без запуска");
+        req["id"] = saved["id"].clone();
+        req["path"] = json!([saved["turn"]]);
+        req["selection"]["editProfile"] = json!("memory-v1");
+        let events = turn(
+            &host,
+            req,
+            &[
+                json!({"tool":"edit"}),
+                json!({"action":"replace_exact","start":0,"end":0,"old":"return 40","new":"return ("}),
+                json!({"action":"replace_exact","start":0,"end":0,"old":"return (","new":"return 42"}),
+            ],
+        );
+        assert_eq!(
+            events.last().unwrap()["execution"]["outcome"],
+            "completed",
+            "{events:?}"
+        );
+        PROMPTS.with(|p| {
+            let calls = p.borrow();
+            assert!(calls[1]["window"]["start"].as_u64().unwrap() > 200);
+            assert_eq!(calls[2]["memory"]["failedRevision"], 1);
+            assert_eq!(calls[2]["memory"]["repairsLeft"], 0);
+        });
+    });
+}
+#[test]
+fn memory_and_plan_keep_one_session_until_all_changes_are_supported() {
+    web(|host| {
+        let create = turn(
+            host,
+            request("Создай файл example.py без запуска"),
+            &[
+                json!({"tool":"create"}),
+                json!({"source":"x = 1\n# private\ny = 2\n"}),
+            ],
+        );
+        let saved = create.last().unwrap();
+        let mut req =
+            request("Исправь example.py замени x = 1 на x = 4 и y = 2 на y = 5 без запуска");
+        req["id"] = saved["id"].clone();
+        req["path"] = json!([saved["turn"]]);
+        req["selection"]["editProfile"] = json!("memory-v1");
+        let change = |old: &str, new: &str| json!({"action":"replace_exact","start":0,"end":0,"old":old,"new":new});
+        let events = turn(
+            host,
+            req,
+            &[
+                json!({"tool":"edit"}),
+                json!({"targets":[{"old":"x = 1","new":"x = 4"},{"old":"y = 2","new":"y = 5"}]}),
+                change("x = 1", "x = 4"),
+                json!({"context":false}),
+                change("y = 2", "y = 5"),
+            ],
+        );
+        let result = events.last().unwrap();
+        assert_eq!(result["execution"]["outcome"], "completed", "{events:?}");
+        PROMPTS.with(|p| {
+            let calls = p.borrow();
+            assert!(!calls[1].to_string().contains("private"));
+            assert_eq!(calls[3]["pending"].as_array().unwrap().len(), 1);
+            assert_eq!(calls[3]["memory"]["recent"][0]["old"], "x = 1");
+            assert!(calls[4]["memory"].get("recent").is_none());
+            assert_eq!(calls[4]["memory"]["changedAtByRevision"], json!([1]));
+        });
+        let mut req =
+            request("Исправь example.py увеличь первое число и измени второе число без запуска");
+        req["id"] = saved["id"].clone();
+        req["path"] = json!([saved["turn"], result["turn"]]);
+        req["selection"]["editProfile"] = json!("plan-v1");
+        let events = turn(
+            host,
+            req,
+            &[
+                json!({"tool":"edit"}),
+                json!({"goals":[{"quote":"увеличь первое число","symbol":""},{"quote":"измени второе число","symbol":""}]}),
+                change("x = 4", "x = 7"),
+                json!({"goal_1":1,"goal_2":0}),
+                change("y = 5", "y = 8"),
+                json!({"goal_1":1,"goal_2":2}),
+            ],
+        );
+        assert_eq!(
+            events.last().unwrap()["execution"]["outcome"],
+            "completed",
+            "{events:?}"
+        );
+        PROMPTS.with(|p| assert_eq!(p.borrow()[4]["pendingGoals"], json!([2])));
+        let file = host
+            .reader
+            .directory
+            .join("files")
+            .join(saved["id"].as_str().unwrap())
+            .join("root/example.py");
+        assert_eq!(
+            fs::read_to_string(file).unwrap(),
+            "x = 7\n# private\ny = 8\n"
+        );
+        assert!(
+            !json!(events).to_string().contains("# private"),
+            "{events:?}"
+        );
+    });
 }
 #[test]
 fn segmented_draft_edit_replay_and_stale_receipt() {

@@ -8,7 +8,6 @@ use crate::{
     generation::{Generation, Purpose, Request, Response, Strategy},
     instruction::FileTask,
     prompts::{DraftProfile, Style},
-    session, skills,
 };
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -19,6 +18,7 @@ pub(super) struct Draft<'a> {
     file: &'a FileTask,
     pub driver: Driver<'a>,
     last: Option<String>,
+    editor: super::editor::Editor,
 }
 
 impl<'a> Draft<'a> {
@@ -39,6 +39,7 @@ impl<'a> Draft<'a> {
                 usage: Usage::route(tokens),
             },
             last: None,
+            editor: Default::default(),
         }
     }
 
@@ -84,7 +85,15 @@ impl<'a> Draft<'a> {
             json!({"stage":if diagnostic.is_some(){"Исправляю ошибку…"}else if editing{"Готовлю правку…"}else{"Готовлю файл…"}}),
         )?;
         let source = if editing && strategy == Strategy::Repair {
-            self.edit(data, emit)?
+            let source = self.prior.source.as_deref().ok_or(super::Error::Invalid)?;
+            let at = self
+                .file
+                .traceback
+                .as_ref()
+                .and_then(|d| d.frames.last())
+                .map_or(1, |f| f.line as usize);
+            self.editor
+                .propose(&mut self.driver, source, at, data, emit)?
         } else {
             data["source"] = json!(self.last.as_ref().or(self.prior.source.as_ref()));
             let style = self.style();
@@ -103,69 +112,6 @@ impl<'a> Draft<'a> {
             self.last = source.clone()
         }
         Ok(source)
-    }
-
-    fn edit(&mut self, mut data: Value, emit: &mut Stream<'_>) -> Result<Option<String>, Failure> {
-        let catalog = skills::catalog();
-        let profile = self
-            .task
-            .selection
-            .edit_profile
-            .as_deref()
-            .unwrap_or("classic-v1");
-        let system = catalog["edit_profiles"]
-            .as_array()
-            .and_then(|rows| rows.iter().find(|row| row["id"] == profile))
-            .and_then(|row| row["instruction"].as_str())
-            .ok_or(super::Error::Invalid)?;
-        let mut session = session::Session::default();
-        let source = self
-            .last
-            .as_ref()
-            .or(self.prior.source.as_ref())
-            .unwrap()
-            .clone();
-        let at = self
-            .file
-            .traceback
-            .as_ref()
-            .and_then(|d| d.frames.last())
-            .map_or(1, |f| f.line as usize)
-            .min(source.lines().count().max(1));
-        let mut state = session.handle(session::Request::Start {
-            source,
-            at,
-            max_repairs: 0,
-        });
-        loop {
-            match state {
-                session::Response::Observe {
-                    window,
-                    revision,
-                    issue,
-                    ..
-                } => {
-                    data["window"] = json!(window);
-                    data["issue"] = json!(issue);
-                    let Some(out) =
-                        self.driver
-                            .call(system, data.clone(), catalog["input"].clone(), emit)?
-                    else {
-                        return Ok(None);
-                    };
-                    if out.reason == Some(Reason::Length) || !out.text.trim_start().starts_with('{')
-                    {
-                        return Ok(None);
-                    }
-                    let Ok(call) = serde_json::from_str::<skills::Call>(&out.text) else {
-                        return Ok(None);
-                    };
-                    state = session.handle(session::Request::Invoke { revision, call });
-                }
-                session::Response::Verify { source, .. } => return Ok(Some(source)),
-                _ => return Ok(None),
-            }
-        }
     }
 }
 
@@ -220,17 +166,28 @@ impl Driver<'_> {
         schema: Value,
         emit: &mut Stream<'_>,
     ) -> Result<Option<Output>, Failure> {
+        let requested = if schema["properties"].get("names").is_some() {
+            256
+        } else {
+            4096
+        };
+        self.limited(system, prompt, schema, requested, emit)
+    }
+    pub fn limited(
+        &mut self,
+        system: &str,
+        prompt: Value,
+        schema: Value,
+        requested: u64,
+        emit: &mut Stream<'_>,
+    ) -> Result<Option<Output>, Failure> {
         let mut plan = self.input.plan.clone();
         let admission::Decision::Allow { limit } = admission::admit(admission::Probe {
             calls: self.usage.calls,
             output: self.usage.reserved,
             max_calls: 12,
             max_output: 32768,
-            requested: if schema["properties"].get("names").is_some() {
-                256
-            } else {
-                4096
-            },
+            requested,
             power_limit: plan.limit.unwrap_or(4096).into(),
         }) else {
             return Ok(None);

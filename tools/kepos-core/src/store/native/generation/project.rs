@@ -100,7 +100,7 @@ pub(super) fn decode(mut data: Value) -> Result<(Send, Selection, String), Failu
         .ok_or(Error::Invalid)?;
     if selection.mode != "agent"
         || selection.edit_profile.as_deref().is_some_and(|p| {
-            !matches!(p, "classic-v1" | "precise-v1")
+            !matches!(p, "classic-v1" | "precise-v1" | "memory-v1" | "plan-v1")
                 || selection.strategy != crate::generation::Strategy::Repair
         })
         || selection

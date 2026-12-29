@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.5 — 2026-12-29
+
+- Keep Rust edit sessions across repairs and context pressure. Enable memory-v1 and plan-v1 with source-bound substitutions, quoted goals and revision-specific checks. Load optional local reader packs once for foreground and queued tasks.
+
 ## 0.155.4 — 2026-12-29
 
 - Verify fresh Python terminal games with a private D/Q probe in the macOS Rust sandbox. Reject static frames and check reported missing-self errors even when the short run never reaches the broken method. Existing programs receive no probe keys.

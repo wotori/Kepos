@@ -352,11 +352,13 @@ impl Queue {
         profile: Reader,
         projects: generation::Projects,
         files: super::super::workspace::Files,
+        editor: generation::EditorConfig,
         run: generation::Runner,
     ) -> Result<Self, Error> {
         let mut host = Host::attach(profile)?;
         host.projects = Some(projects);
         host.files = files;
+        host.editor = editor;
         recover(&host)?;
         let (wake, rx) = mpsc::sync_channel(1);
         let queue = Self {

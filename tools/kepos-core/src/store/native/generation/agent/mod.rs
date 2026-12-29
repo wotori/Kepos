@@ -3,6 +3,8 @@
 //! skills. Only a workflow receipt and a fresh SQLite reservation permit a save.
 mod check;
 mod draft;
+mod editor;
+pub(in crate::store::native) use editor::EditorConfig;
 mod game;
 pub(in crate::store::native) use game::available as supports_probe;
 pub(in crate::store::native) mod set;

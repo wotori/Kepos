@@ -23,6 +23,7 @@ use crate::{
         writer::{Change, NewChat, TurnTarget},
     },
 };
+pub(super) use agent::EditorConfig;
 pub(super) use agent::set::Sets;
 pub(super) use agent::supports_probe;
 pub(super) use analysis::Analysis;

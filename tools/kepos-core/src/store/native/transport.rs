@@ -162,6 +162,7 @@ pub struct Service {
     models: super::models::Models,
     files: super::workspace::Files,
     sets: generation::Sets,
+    editor: generation::EditorConfig,
 }
 
 impl Service {
@@ -175,6 +176,7 @@ impl Service {
         let mut host = self.terminal()?;
         host.terminal = false;
         host.projects = Some(self.projects.clone());
+        host.editor = self.editor.clone();
         Ok(host)
     }
 
@@ -192,6 +194,7 @@ impl Service {
 /// Call once after acquiring the fixed HTTP port. The owner directory is
 /// private and shared with the older launcher, which uses a separate socket.
 pub fn listen() -> io::Result<Service> {
+    let editor = generation::EditorConfig::local()?;
     let lease = Host::acquire().map_err(|err| {
         if err == Failure::Busy {
             io::ErrorKind::AddrInUse
@@ -233,6 +236,7 @@ pub fn listen() -> io::Result<Service> {
         reader.clone(),
         projects.clone(),
         files.clone(),
+        editor.clone(),
         generation::infer,
     )
     .ok();
@@ -248,6 +252,7 @@ pub fn listen() -> io::Result<Service> {
         models: super::models::Models::default(),
         files,
         sets: generation::Sets::default(),
+        editor,
     };
     let clients = service.clone();
     thread::Builder::new()

@@ -31,6 +31,7 @@ pub struct Host {
     models: models::Models,
     files: workspace::Files,
     sets: generation::Sets,
+    editor: generation::EditorConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +216,7 @@ impl Host {
             models: models::Models::default(),
             files: workspace::Files::default(),
             sets: generation::Sets::default(),
+            editor: generation::EditorConfig::default(),
         })
     }
 
@@ -297,7 +299,8 @@ impl Host {
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
                     catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":true,
-                        "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editVariants":["classic-v1","precise-v1"],
+                        "readers":self.editor.ids,
+                        "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editMemory":true,"editVariants":["classic-v1","precise-v1","memory-v1","plan-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                 }
                 if self.terminal {
