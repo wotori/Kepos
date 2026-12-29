@@ -60,18 +60,24 @@ impl Host {
     }
 
     pub(super) fn model_memory(&self) -> Result<Value, Failure> {
-        let observations = if self.terminal {
-            None
-        } else {
-            self.models.observations()
-        };
-        let state = Manager::local()?.snapshot(observations.as_deref());
         if self.terminal {
+            let state = Manager::local()?.snapshot(None);
             return Ok(
                 json!({"rows":state.rows.iter().map(|r|json!({"id":r.id})).collect::<Vec<_>>()}),
             );
         }
-        let busy = self.try_slot().is_err();
+        self.desktop_memory()
+    }
+
+    pub(super) fn desktop_memory(&self) -> Result<Value, Failure> {
+        self.models.memory(self.try_slot().is_err())
+    }
+}
+
+impl Models {
+    pub(super) fn memory(&self, busy: bool) -> Result<Value, Failure> {
+        let observations = self.observations();
+        let state = Manager::local()?.snapshot(observations.as_deref());
         let mut result = json!(&state);
         result["total"] = json!(process::total());
         result["busy"] = json!(busy);
@@ -95,7 +101,9 @@ impl Host {
         }
         Ok(result)
     }
+}
 
+impl Host {
     pub(super) fn control_model(
         &self,
         frame: &[u8],

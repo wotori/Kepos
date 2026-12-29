@@ -568,8 +568,7 @@ make kepos
 | `make plasma` | Окно Plasma Reactor на вкладке «Агент» |
 | `make models` | Список моделей, доступных через запущенные серверы |
 | `make memory` | Модели в памяти, оценки объёма и команды выгрузки |
-| `make memory-rust` | Прочитать состояние памяти через Rust-ядро без запуска и выгрузки моделей |
-| `make unload MODEL=llama` | Остановить проверенный свободный llama-server на порту 8080 |
+| `make unload MODEL=llama` | Остановить свободный llama-server, запущенный этим владельцем Kepos |
 | `make unload MODEL=ollama:gemma4:26b` | Пример выгрузки Gemma из Ollama. Подставьте идентификатор из `make memory` |
 | `make unload-all` | Выгрузить все модели, для которых возможна остановка |
 | `make help` или `make` | Справка без запуска моделей |

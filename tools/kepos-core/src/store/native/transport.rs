@@ -1,5 +1,6 @@
 //! Same framed private protocol for a standalone terminal and the native
 //! web host's local terminal clients. No session key crosses this socket.
+pub mod admin;
 use super::{Error, Failure, Host, Reader, background::Queue, generation};
 use crate::owner::{local_profile, socket_stamp_at};
 use serde_json::{Value, json};
@@ -86,6 +87,9 @@ fn process(
             local.get_or_insert_with(Host::local)
         };
         let result = match host {
+            Ok(host) if bytes.starts_with(b"models ") && owner.is_some() => {
+                admin::handle(host, &bytes[b"models ".len()..])
+            }
             Ok(host) => host.request(&bytes, |event| {
                 send(&mut output, json!({"event":event})).is_ok()
             }),

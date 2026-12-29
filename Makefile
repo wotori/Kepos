@@ -53,7 +53,6 @@ help:
 	  '  make airllm-web   Kepos Web с AirLLM на 127.0.0.1:8181' \
 	  '  make models   Показать доступные модели llama.cpp и Ollama' \
 	  '  make memory   Показать модели в памяти и команды выгрузки' \
-	  '  make memory-rust  Проверить загруженные модели через Kepos Core' \
 	  '  make unload MODEL=llama   Выгрузить одну модель по идентификатору' \
 	  '  make unload-all           Выгрузить все доступные для остановки модели' \
 	  '  make kepos-web      Открыть статическую версию на 127.0.0.1:4173' \
@@ -179,21 +178,8 @@ guest math:
 plasma:
 	@./Qwen-Plasma.command
 
-models:
-	@./tools/qwen-runner/Start.command --models | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("\n".join(m["name"] for m in rows) or "Серверы не предоставили моделей. Откройте Kepos → Настройки.")'
-
-memory:
-	@./tools/qwen-runner/Start.command --memory
-
-.PHONY: memory-rust
-memory-rust: kepos-core
-	@node --input-type=module -e 'import {localMemory} from "./tools/qwen-runner/kepos/local-memory.mjs"; import {describeMemory} from "./tools/qwen-runner/memory.mjs"; console.log(describeMemory(await localMemory().snapshot()))'
-
-unload:
-	@./tools/qwen-runner/Start.command --unload
-
-unload-all:
-	@./tools/qwen-runner/Start.command --unload-all
+models memory unload unload-all:
+	@/bin/bash tools/qwen-runner/start-local.sh $@
 
 kepos-bench:
 	@node tools/qwen-runner/kepos/benchmark.mjs

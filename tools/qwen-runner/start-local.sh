@@ -40,6 +40,11 @@ case "$client" in
     binary=kepos-native
     features=web-host
     ;;
+  memory|models|models-json|unload|unload-all)
+    [[ $# == 0 ]] || exit 2
+    binary=kepos-native
+    features=web-host
+    ;;
   *) exit 2 ;;
 esac
 exe="$core/target/release/$binary"
@@ -53,6 +58,7 @@ elif [[ ! -x "$exe" ]]; then
   fail 'Нужен Rust 1.88+ с Cargo или готовая сборка Kepos.'
 fi
 if [[ $client == terminal ]]; then exec python3 -B tools/kepos-terminal --native "$@"; fi
+if [[ $client != web ]]; then exec "$exe" "$client"; fi
 case "${1:-}" in
   --remote|--public|--quick)
     if [[ -x /usr/bin/caffeinate ]]; then exec /usr/bin/caffeinate -i "$exe" "$@"; fi ;;

@@ -139,7 +139,9 @@ separately. Cloudflare processes the traffic. Use one mode at a time.
 The existing commands without `-rust` retain their previous engine and pairing
 flows. Run `make kepos-remote-test` to test locally without opening a tunnel.
 
-Run `make memory-rust` to see resident models and reported memory use.
+Run `make memory` to see resident models and reported memory use.
+Use `make unload MODEL=ollama:example` with an exact ID, or `make unload-all`.
+The portable package includes `./kepos-models` and `MODEL=ollama:example ./kepos-models unload`.
 In the Rust web UI, **Память** checks the selected revision and process
 before unloading. The terminal reads the same status. Automatic summaries
 skip an unloaded model. External applications can still use the model,

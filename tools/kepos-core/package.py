@@ -72,6 +72,9 @@ def assemble(folder):
     copy(TERMINAL / "__main__.py", lib / "terminal/__main__.py")
     for path in sorted((TERMINAL / "kepos_tui").glob("*.py")):
         copy(path, lib / "terminal/kepos_tui" / path.name)
+    launcher(folder / "kepos-models",
+             'case "${1:-memory}" in models|memory|unload|unload-all) ;; *) exit 2 ;; esac\n'
+             '[ "$#" -le 1 ] || exit 2\nexec libexec/kepos-native "${1:-memory}"')
     launcher(folder / "kepos-cli", 'exec python3 -I -B libexec/terminal "$@"')
     if platform.system() == "Linux":
         launcher(folder / "kepos-lite", 'export KEPOS_LITE=1\nexec ./kepos "$@"')

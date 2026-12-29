@@ -13,6 +13,10 @@ fn main() -> ExitCode {
             (Some("stdio"), None) => transport::terminal(),
             (Some("bridge"), None) => transport::bridge(),
             (Some("relay"), None) => native_relay::run(),
+            (
+                Some(action @ ("memory" | "models" | "models-json" | "unload" | "unload-all")),
+                None,
+            ) => transport::admin::run(action).inspect_err(|e| eprintln!("Kepos · {e}")),
             _ => return ExitCode::FAILURE,
         };
         if result.is_ok() {

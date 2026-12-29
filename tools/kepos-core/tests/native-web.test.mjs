@@ -11,9 +11,36 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { boot } from './fixtures/boot.mjs'
+import { browser } from './fixtures/browser.mjs'
 
 const cwd = fileURLToPath(new URL('../../../', import.meta.url))
 const bin = join(cwd, 'tools/kepos-core/target/release')
+test('model commands share the running owner and can release only a confirmed resident', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const owner = await browser(home, () => assert.fail('unexpected inference'))
+  t.after(async () => {
+    await owner.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  owner.resident()
+  // Keep the mock provider's event loop free while the CLI calls its owner.
+  async function run(action, model, expected = 0) {
+    const child = spawn(join(bin, 'kepos-native'), [action], {
+      env: { HOME: home, PATH: '', MODEL: model },
+    })
+    let text = ''
+    child.stdout.on('data', chunk => { text += chunk })
+    assert.deepEqual(await once(child, 'close'), [expected, null])
+    return text
+  }
+  assert.match(await run('memory'), /ollama:fixture/)
+  await run('unload', '', 1)
+  await run('unload', 'ollama:incorrect', 1)
+  assert.deepEqual(owner.releases, [])
+  assert.match(await run('unload', 'ollama:fixture'), /Выгружена/)
+  assert.deepEqual(owner.releases, ['ollama:fixture'])
+  assert.doesNotMatch(await run('memory'), /ollama:fixture/)
+})
 function launch(t, name, args, home) {
   const child = spawn(join(bin, name), args, {
     cwd,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.159.5 — 2026-12-30
+
+- Route desktop model listing, memory reports and unload commands through the Rust catalog and the owner's model slot. Recheck each selected revision and refuse busy or unrelated processes. The portable package now includes kepos-models.
+
 ## 0.159.4 — 2026-12-30
 
 - Run the browser suite against the Rust owner, with an isolated model endpoint, deterministic hardware readings and real SQLite receipts. Cover both verified and unconfirmed results after losing a publication response.
