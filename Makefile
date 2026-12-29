@@ -10,6 +10,7 @@ help:
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
+	  '  make kepos-cli-rust  Локальный терминал · контекст через Rust' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \
@@ -71,10 +72,13 @@ kepos-lite:
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
 
-.PHONY: kepos-cli kepos-cli-pack
-kepos-cli: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack
+kepos-cli kepos-cli-rust: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
 kepos-cli:
 	@python3 -B tools/kepos-terminal
+
+kepos-cli-rust: kepos-core
+	@python3 -B tools/kepos-terminal --rust
 
 kepos-cli-pack:
 	@python3 tools/kepos-terminal/pack.py

@@ -11,12 +11,13 @@ import {dataDirectory} from './desktop.mjs'
 import {failureMessage} from './http.mjs'
 import {ProjectError} from './projects.mjs'
 import {modelRuntime} from './runtime.mjs'
+import {checkCore,CoreTransportError} from './core-transport.mjs'
 
-export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService()}={}){
+export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
   const chats=history(dir)
-  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false})
+  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true})
   async function request(route,data,signal,emit){
     switch(route){
       case '/sessions':return chats.sessions()
@@ -40,10 +41,19 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
 
 async function serve(){
   process.umask(0o077)
-  const bridge=terminalBridge(join(dataDirectory(),'conversations'))
+  const rust=process.argv.slice(2).includes('--rust')
+  const write=value=>process.stdout.write(JSON.stringify(value)+'\n')
+  const coreError='Ядро Rust недоступно. Выполните make kepos-core и повторите запуск.'
+  if(rust){
+    try{await checkCore()}catch{
+      write({body:{error:coreError}})
+      process.exitCode=1
+      return
+    }
+  }
+  const bridge=terminalBridge(join(dataDirectory(),'conversations'),{rust})
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity})
   const controller=new AbortController()
-  const write=value=>process.stdout.write(JSON.stringify(value)+'\n')
   lines.once('close',()=>controller.abort())
   try{
     for await(const line of lines){
@@ -52,7 +62,9 @@ async function serve(){
         const body=await bridge.request(route,data,controller.signal,event=>write({event}))
         write({body})
       }catch(error){
-        write({body:{error:error instanceof ProjectError?error.message:failureMessage(error)}})
+        const message=error instanceof CoreTransportError?coreError:
+          error instanceof ProjectError?error.message:failureMessage(error)
+        write({body:{error:message}})
       }
     }
   }finally{bridge.close()}

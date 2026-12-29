@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
+import { history } from '../../qwen-runner/history.mjs'
 import { CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
 import { fileReview } from '../../qwen-runner/kepos/file-review.mjs'
 import { prepareFileSet } from '../../qwen-runner/kepos/file-set.mjs'
@@ -128,11 +129,13 @@ test('Rust drafts cannot reset call or repair limits between files', async () =>
   }
 })
 
-test('review reports trusted Rust diagnostics and hides raw output and provider errors', async () => {
-  const chats = {
-    begin: () => ({ messages: [], maxTokens: 512 }),
-    tasks: { recorded: () => false, pending: () => false, has: () => false },
-  }
+test('review reports trusted Rust diagnostics and hides raw output and provider errors', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kepos-core-review-'))
+  const chats = history(dir)
+  t.after(() => {
+    chats.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
   for (const [failure, expected] of [
     [undefined, /Модель не вернула корректный файл/],
     [new CoreTransportError(), /Проверьте сборку Rust/],
@@ -150,6 +153,7 @@ test('review reports trusted Rust diagnostics and hides raw output and provider 
       },
     })
     const plan = await review.handle({ action: 'plan', request: request(), names }, signal)
+    assert.equal(plan.status, 200)
     const prepare = { action: 'prepare', token: plan.body.token, names, confirm: true }
     const result = await review.handle(prepare, signal)
     assert.equal(result.status, 400)

@@ -1,4 +1,4 @@
-// One private process per edit. Only the owner host can opt in. The model
+// One private process per interaction. Only the local host can opt in. The model
 // and HTTP clients never select an executable, arguments or environment.
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -132,8 +132,16 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
   }
 
   async function checkCore() {
-    const reply = await withCore(undefined, (request) => request({ type: 'ping' }))
-    if (reply.type !== 'pong' || Object.keys(reply).length !== 1) throw new CoreTransportError()
+    const reply = await withCore(undefined, (request) => request({ type: 'describe' }))
+    const required = ['edit', 'generate', 'lineage', 'reserve']
+    if (
+      reply.type !== 'capabilities' ||
+      Object.keys(reply).length !== 2 ||
+      !Array.isArray(reply.features) ||
+      !reply.features.every((feature) => typeof feature === 'string') ||
+      !required.every((feature) => reply.features.includes(feature))
+    )
+      throw new CoreTransportError()
   }
   return { withCore, checkCore }
 }

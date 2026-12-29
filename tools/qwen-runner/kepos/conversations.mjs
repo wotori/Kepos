@@ -287,7 +287,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     return view(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function begin({id,branch='root',project,model,question,replyLength,replyThinking}){
+  function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking}){
     const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     if(!id&&project!==undefined){
       projects.requireProject(project)
@@ -296,9 +296,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
-    const messages=[{role:'system',content:system},...context(chat,branch,question)]
     const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
-    return {messages,maxTokens,previous,destination:{id:chat.id,branch},finish(answer,energy,execution=undefined){
+    return {snapshot:{chat,branch,question,system,turns},maxTokens,previous,destination:{id:chat.id,branch},finish(answer,energy,execution=undefined){
       // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
       const latest=id?load(id):chat
       const current=path(latest,branch)
@@ -318,6 +317,10 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       save(latest)
       return {id:latest.id,turn:turn.id,...(energy?{energy}:{}),...(execution?{execution:turn.execution}:{})}
     }}
+  }
+  function begin(data){
+    const {snapshot:{chat,branch,question,system},...job}=prepareTurn(data)
+    return {...job,messages:[{role:'system',content:system},...context(chat,branch,question)]}
   }
   function titleRequest({id,branch='root',turn}){
     function pending(chat){
@@ -342,7 +345,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         return title
       }}
   }
-  return {list,sessions,project:projects.change,edit,begin,titleRequest,graph,
+  return {list,sessions,project:projects.change,edit,prepareTurn,begin,titleRequest,graph,
     saveTemporary:turns=>{
       const chat=temporaryConversation(turns,randomUUID)
       save(chat)

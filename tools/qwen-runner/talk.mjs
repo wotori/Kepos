@@ -320,7 +320,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
         return
       }
       console.log('Kepos · http://127.0.0.1:'+app.server.address().port+'/ · Открываю браузер. Для выхода нажмите Ctrl+C.')
-      if(rust)console.log('Kepos Core · Rust · создание и правки файлов в режиме «Агент».')
+      if(rust)console.log('Kepos Core · Rust · контекст чата, создание и правки файлов в режиме «Агент».')
       if(!process.stdin.isTTY)process.stdin.on('data',()=>open())
       else if(!view){
         console.log('Enter снова откроет Kepos. Можно вставить ссылку на беседу и нажать Enter.')

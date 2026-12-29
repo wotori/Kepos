@@ -12,15 +12,19 @@ from kepos_tui.library import model_choices
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Kepos · чат в терминале")
-    parser.add_argument("--server", default=os.environ.get("KEPOS_SERVER"),
+    parser = argparse.ArgumentParser(description="Kepos · чат в терминале", allow_abbrev=False)
+    parser.add_argument("--server", default=os.environ.get("KEPOS_SERVER") or None,
                         help="личный адрес Tailscale из make kepos-remote")
+    parser.add_argument("--rust", action="store_true",
+                        help="локальный расчёт окна контекста через ядро Rust")
     parser.add_argument("--check", action="store_true", help="проверить связь без генерации")
     args = parser.parse_args()
+    if args.rust and args.server is not None:
+        parser.error("--rust доступен только локально. Уберите --server и сбросьте KEPOS_SERVER.")
     locale.setlocale(locale.LC_ALL, "")
     if not args.check and not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise Problem("Нужен интерактивный терминал.")
-    client = Remote(args.server) if args.server else Local()
+    client = Remote(args.server) if args.server else Local(rust=args.rust)
     try:
         if args.server:
             with warnings.catch_warnings():

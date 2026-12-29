@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.103.2 — 2026-12-29
+
+- Local owners using `make kepos-rust` and terminal readers using `make kepos-cli-rust` now share Rust selection of fork history, opening quotes and the reply token allowance. The context protocol carries topology and counters only. The host still tokenizes, validates the path and commits to SQLite.
+- Both launchers verify the required Rust commands before opening history. Standard and remote startup remain unchanged. The terminal keeps its chat-only permissions.
+
 ## 0.103.1 — 2026-12-29
 
 - The local Rust option now manages complete file generation, including the single-attempt strategy, continuation across up to four parts, repair decisions and draft assembly for reviewed file sets. The host still owns permissions, model calls, verification and publishing. Chat and remote sessions keep their existing execution path.

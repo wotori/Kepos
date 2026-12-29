@@ -4,6 +4,8 @@ import {applyAttachment} from './attachments.mjs'
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
+import {reserveNative} from './core-context.mjs'
+import {beginNative} from './core-history.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
 import {fileReview} from './file-review.mjs'
@@ -51,7 +53,11 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,attachments=false,memory,generate,invite,discover,launcher,desktop,rust=false}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false}){
+  // Only opted-in local hosts pass native context selection to their provider.
+  const generate = rust
+    ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,reserveNative)
+    : provider
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   // Only a failed create on the immediately preceding turn of this branch
@@ -86,7 +92,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     extracting?.abort()
     busy=true
     try{
-      guest=await invite({model,generate,memory,ownerBusy:()=>busy})
+      guest=await invite({model,generate:provider,memory,ownerBusy:()=>busy})
       if(stopped)guest.close()
       return guest.status()
     }finally{busy=false}
@@ -222,7 +228,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     signal.throwIfAborted()
     const deadline=Date.now()+300000
     const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
-    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):chats.begin({...data,replyThinking})
+    const input={...data,replyThinking}
+    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):
+      rust?await beginNative(chats,input,signal):chats.begin(input)
     if(data.attachment!==undefined){
       try{await applyAttachment(data.attachment,messages,signal)}
       catch(error){return {status:400,error:error.message}}

@@ -43,12 +43,14 @@ def decode(raw):
 
 
 class Local:
-    name = "локально"
-
-    def __init__(self):
+    def __init__(self, *, rust=False):
         self.path = Path(__file__).resolve().parents[2] / "qwen-runner/kepos/terminal.mjs"
         if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
+            if rust:
+                raise Problem("Для локального режима Rust запустите make kepos-cli-rust из репозитория.")
             raise Problem("Укажите --server с адресом из make kepos-remote.")
+        self.name = "локально · Rust" if rust else "локально"
+        self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
 
@@ -58,7 +60,7 @@ class Local:
                 raise Problem("Остановлено.")
             if not self.child or self.child.poll() is not None:
                 self.child = subprocess.Popen(
-                    ["node", str(self.path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                 )
             child = self.child

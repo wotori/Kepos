@@ -6,6 +6,7 @@ import { FileError } from './workspace.mjs'
 import { planFileSet, prepareFileSet, validFileNames } from './file-set.mjs'
 import { taskBudget, BudgetError } from './task-budget.mjs'
 import { CoreTransportError } from './core-transport.mjs'
+import { beginNative } from './core-history.mjs'
 import { GenerationError } from './strategies/rust-generate.mjs'
 import { validTurn } from './turn-protocol.mjs'
 import { budget } from './power.mjs'
@@ -59,16 +60,17 @@ export function fileReview({ chats, files, generate, shutdown, rust = false }) {
           return fail(400, 'Проверьте список файлов и режим агента.')
         if (duplicate(data.requestId) || has(data.requestId)) return repeated()
         if (previews.size >= 8) return fail(409, 'Закройте предыдущие планы или дождитесь их истечения.')
-        const job = chats.begin(data)
-        const power = budget(data.power, job.maxTokens)
         cancel = new AbortController()
         running = { data, cancel }
         const deadline = Date.now() + 300000
+        const signal = AbortSignal.any([shutdown, cancel.signal])
+        const job = rust ? await beginNative(chats, data, signal) : chats.begin(data)
+        const power = budget(data.power, job.maxTokens)
         const work = taskBudget({
           generate,
           model: data.model,
           power,
-          signal: AbortSignal.any([shutdown, cancel.signal]),
+          signal,
           deadline,
         })
         const names = input.names ?? (await planFileSet({ data, budget: work }))

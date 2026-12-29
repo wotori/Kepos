@@ -33,8 +33,10 @@ for the current tab or terminal session.
 
 ## Kepos Core on Rust
 
-Run `make kepos-rust` to try bounded, exact file edits in the local owner's
-agent repair mode. Stop the previous owner with Ctrl+C before switching.
+Run `make kepos-rust` for the local web UI or `make kepos-cli-rust` for the
+local terminal. Both use Rust for branch history and reply token reservation.
+The web agent also uses Rust for file generation and bounded exact edits.
+Stop the previous web owner with Ctrl+C before switching web modes.
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models.

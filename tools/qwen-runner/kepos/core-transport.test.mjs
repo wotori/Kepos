@@ -8,6 +8,8 @@ import { createCoreTransport, CoreTransportError } from './core-transport.mjs'
 
 const ping = { type: 'ping' }
 const pong = { type: 'pong' }
+const features = ['edit', 'generate', 'lineage', 'reserve']
+const capabilities = { type: 'capabilities', features }
 const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + '\n'
 const limit = 256 * 1024
 
@@ -79,11 +81,17 @@ test('sequence starts at one, split multibyte output and exact limit are accepte
   assert.deepEqual(lines, [frame(event), frame(ping, 2)])
 })
 
-test('probe accepts only the expected pong and never includes diagnostics in errors', async () => {
-  const good = fixture(({ stdout }) => stdout.write(frame()))
+test('probe requires the commands used by this host and hides diagnostics', async () => {
+  const good = fixture(({ stdout }) =>
+    stdout.write(frame({ ...capabilities, features: [...features, 'next'] })),
+  )
   await good.checkCore()
-  assert.deepEqual(good.lines, [frame(ping)])
+  assert.deepEqual(good.lines, [frame({ type: 'describe' })])
   for (const data of [
+    frame(),
+    frame({ ...capabilities, features: ['edit', 'generate'] }),
+    frame({ ...capabilities, features: [...features, 42] }),
+    frame({ ...capabilities, text: 'private' }),
     frame({ type: 'pong', text: 'private' }),
     frame(ping),
     frame(pong, 2),
@@ -124,7 +132,7 @@ test('a trailing reply, nonzero exit or broken pipe invalidates the run', async 
     ({ stdin }) => stdin.emit('error', Error('private')),
     ({ stdout }) => stdout.emit('error', Error('private')),
   ]) {
-    const core = fixture(({ stdout }) => stdout.write(frame()), { close })
+    const core = fixture(({ stdout }) => stdout.write(frame(capabilities)), { close })
     await assert.rejects(core.checkCore(), CoreTransportError)
   }
   const unavailable = createCoreTransport(() => {

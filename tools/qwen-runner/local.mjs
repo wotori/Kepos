@@ -65,7 +65,7 @@ export async function ollamaCompletion(body,features,timeout) {
   return {choices:[{message:out.message,finish_reason:out.done_reason||'stop'}]}
 }
 
-export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter,schema) {
+export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTokens(id),meter,schema,reserve=reserveContext) {
   signal.throwIfAborted()
   const isOllama=id.startsWith('ollama:')
   const thinking=!schema?meter?.thinking:undefined
@@ -74,7 +74,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     const model=id.slice(7)
     url=ollama+'/api/chat'
     capacity=8192
-    window=await reserveContext(messages,capacity,maxTokens)
+    window=await reserve(messages,capacity,maxTokens,undefined,signal)
     body={model,messages:window.messages,stream:true,...await localModel(model,signal,meter?.bindModel,!!messages.at(-1)?.images),options:{num_ctx:capacity,num_predict:window.limit}}
     if(thinking&&window.limit>=minThinkingTokens&&'think' in body)body.think=true
     if(schema){body.format=schema;body.options.temperature=0}
@@ -87,7 +87,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
     meter?.bindModel?.(llamaDescriptor(model).id)
     capacity=(await localRequest('/props',null,15000,signal)).default_generation_settings.n_ctx
     const count=async(prompt)=> (await localRequest('/tokenize',{content:prompt.map(m=>m.content).join('\n')},15000,signal)).tokens.length+16*prompt.length+80
-    window=await reserveContext(messages,capacity,maxTokens,count)
+    window=await reserve(messages,capacity,maxTokens,count,signal)
     url=llama+'/v1/chat/completions'
     const enable=!!thinking&&window.limit>=minThinkingTokens
     body={model,messages:window.messages,stream:true,max_tokens:window.limit,chat_template_kwargs:{enable_thinking:enable}}

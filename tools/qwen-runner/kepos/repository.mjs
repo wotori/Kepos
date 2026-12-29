@@ -39,6 +39,7 @@ export function conversationRepository(storage, uuid) {
     project: wrap(service.project, true),
     edit: (route, data) => run(route !== '/read', () => service.edit(route, data)),
     begin: job(service.begin, 'finish'),
+    prepareTurn: job(service.prepareTurn, 'finish'),
     titleRequest: job(service.titleRequest, 'apply'),
     reflectionRequest: job(service.reflectionRequest, 'apply'),
     ideaRequest: job(service.ideaRequest, 'apply'),

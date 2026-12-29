@@ -172,6 +172,21 @@ export function path(chat, branch) {
  */
 export function context(chat, branch, question) {
   const turns = path(chat, branch)
+  const retained = turns.slice(-12)
+  const quotes = retained.map((t) => turns.find((x) => x.branch === t.branch) === t)
+  quotes.push(!turns.some((t) => t.branch === branch))
+  return formatContext(chat, branch, question, retained, quotes)
+}
+
+/** Format an already selected path. Keep user text and quote wording on the host.
+ * @param {Pick<TreeDocument,'branches'>} chat
+ * @param {string} branch
+ * @param {string} question
+ * @param {TreeDocument['turns']} retained
+ * @param {boolean[]} quotes
+ * @returns {{role:'user'|'assistant',content:string}[]}
+ */
+export function formatContext(chat, branch, question, retained, quotes) {
   const messages = []
   function user(content, branch, first) {
     const b = first && chat.branches.find((b) => b.id === branch)
@@ -181,12 +196,12 @@ export function context(chat, branch, question) {
       content: b && !b.variant ? 'Цитата из беседы для уточнения: «' + b.quote + '»\n\n' + content : content,
     }
   }
-  for (const t of turns.slice(-12))
-    messages.push(user(t.question, t.branch, turns.find((x) => x.branch === t.branch) === t), {
+  for (const [i, t] of retained.entries())
+    messages.push(user(t.question, t.branch, quotes[i]), {
       role: 'assistant',
       content: t.answer,
     })
-  messages.push(user(question, branch, !turns.some((t) => t.branch === branch)))
+  messages.push(user(question, branch, quotes[retained.length]))
   return messages
 }
 

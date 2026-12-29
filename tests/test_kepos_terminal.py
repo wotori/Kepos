@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -154,6 +155,36 @@ class TerminalFormulaTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_rust_is_local_only_before_pairing_or_opening_history(self):
+        server = "https://home.example.ts.net:8787"
+        with tempfile.TemporaryDirectory() as home:
+            for args, default in [(["--server", server], ""), ([], server), (["--server", ""], server)]:
+                with self.subTest(args=args, default=default):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(SOURCE), "--check", "--rust", *args],
+                        env={"HOME": home, "KEPOS_SERVER": default, "PYTHONUTF8": "1"},
+                        input="", capture_output=True, encoding="utf-8", timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("--rust доступен только локально", result.stderr)
+                    self.assertEqual(list(Path(home).iterdir()), [])
+
+    def test_local_rust_opt_in_only_changes_the_child_command(self):
+        for rust in (False, True):
+            with self.subTest(rust=rust), patch("kepos_tui.client.subprocess.Popen") as popen:
+                local = client.Local(rust=rust)
+                child = popen.return_value
+                child.stdout.readline.return_value = b'{"body":{"chats":[]}}\n'
+                try:
+                    self.assertEqual(client.call(local, "/sessions"), {"chats": []})
+                    command = popen.call_args.args[0]
+                    self.assertEqual(command[2:], ["--rust"] if rust else [])
+                    self.assertEqual("Rust" in local.name, rust)
+                    self.assertEqual(json.loads(child.stdin.write.call_args.args[0]),
+                                     {"route": "/sessions", "data": {}})
+                finally:
+                    local.close()
+
     def test_reject_lookalike_origins_and_non_tailnet_peers(self):
         for url in ["http://localhost:8787", "https://x.y.ts.net:8787/?token=foo",
                     "https://x.y.ts.net:8787@foo", "http://x.y.ts.net.example:8787"]:
