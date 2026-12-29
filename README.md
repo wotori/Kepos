@@ -84,6 +84,12 @@ for the current tab or terminal session.
 
 ## Kepos Core on Rust
 
+The local Rust agent parses single-file requests in Russian and English before
+calling the model. For example, “Fix demo.py without running” allows an edit
+and keeps execution disabled. For a Python traceback, include the change you
+want outside the log. Only the entry script can be selected. The owner checks
+the file and permissions independently. See the [embedding API](tools/kepos-core/README.md#выбор-действия-до-обращения-к-модели).
+
 **Local startup.** Run `make kepos-core` once to build the full host in this checkout.
 With Cargo on PATH and the release `kepos-writer` present, `make kepos`,
 `Kepos.command`, `make chat` and `make kepos-cli` select Rust and check the build

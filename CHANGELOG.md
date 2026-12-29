@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.138.0 — 2026-12-29
+
+- Parse current Russian and English single-file agent instructions in Kepos Core 0.47.0. Embedded hosts can call `instruction::parse` with the `library` feature. The local web host uses a one-shot `parse_instruction` channel before model routing.
+- Preserve explicit no-run requests, reply preferences, conditional repairs and Python entry-script diagnostics. The owner independently checks the requested scope before looking up a file. Only action facts reach the task controller.
+- Share language cases with the legacy host, including pasted logs with a leading byte order mark. Exercise forged responses and a real two-location edit on synthetic source with local Gemma 4 26B. Queue dependency detection and browser previews still use the JavaScript grammar.
+
 ## 0.137.0 — 2026-12-29
 
 - Prefer the installed Rust host for local `make kepos`, `make chat`, `Kepos.command` and `make kepos-cli` when the release SQLite writer and Cargo are available. Refresh the build offline. A fresh checkout, the art-only build, Lite and remote sessions keep their existing launch paths.

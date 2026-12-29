@@ -32,6 +32,8 @@ pub mod edit_memory;
 pub mod generation;
 pub mod handoff;
 pub mod inference;
+#[cfg(feature = "library")]
+pub mod instruction;
 pub mod intent;
 pub mod jobs;
 #[cfg(feature = "library")]

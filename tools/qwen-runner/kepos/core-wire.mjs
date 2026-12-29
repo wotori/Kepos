@@ -46,6 +46,7 @@ export function verifyFeatures(reply, sessions = false) {
     'workflow',
     'review_workflow',
     'intent',
+    'parse_instruction',
     'adaptive_context',
     'skills',
     'reader_packs',

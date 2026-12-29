@@ -1,6 +1,8 @@
-// Paths, diagnostics and the live retry handle belong to this owner only.
+// The parser sees only the current instruction on a disposable local channel.
+// The owner independently checks its scope and retains the live retry handle.
+import { isDeepStrictEqual } from 'node:util'
 import { actionIntent } from './action-intent.mjs'
-import { CoreTransportError } from './core-transport.mjs'
+import { CoreTransportError, withCore } from './core-transport.mjs'
 
 const list =
   /^(?:покажи|перечисли|какие|список) (?:мне )?файл(?:ы|ов)(?: есть)? (?:в (?:этой |текущей )?(?:ветке|папке чата)|этой ветки|чата)[?.!]?$/iu
@@ -47,8 +49,7 @@ export function candidate(data, previous, retry) {
   return intent
 }
 
-// The grammar is local to the language adapter. Give Rust only typed facts,
-// never a string originating in the transcript or an attached file.
+// Independent ceiling on the facts sent to the long-lived controller.
 function facts(intent) {
   if (!intent) return { kind: 'unclear' }
   const named = !!intent.name
@@ -72,9 +73,22 @@ function facts(intent) {
   }
 }
 
-export async function resolveIntent(request, data, previous, retry, agent, files) {
-  const intent = clause(data)
-  const action = facts(intent)
+export async function inspectInstruction(question, signal) {
+  const parsed = await withCore(signal, (send) => send({ type: 'parse_instruction', question }))
+  if (parsed.type !== 'instruction') throw new CoreTransportError()
+  // Serialized diagnostics omit optional stack-frame fields. Never grant a
+  // file or a launch on disagreement, or silently retry using the other parser.
+  const intent = parsed.intent === null ? undefined : clause({ question })
+  if (
+    !isDeepStrictEqual(parsed.intent, JSON.parse(JSON.stringify(intent ?? null))) ||
+    !isDeepStrictEqual(parsed.action, facts(intent))
+  )
+    throw new CoreTransportError()
+  return { intent, action: parsed.action }
+}
+
+export async function resolveIntent(request, data, previous, retry, agent, files, signal) {
+  const { intent, action } = await inspectInstruction(data.question, signal)
   const active = data.activeFile
   const matches =
     !intent?.name ||

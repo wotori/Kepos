@@ -19,8 +19,16 @@ pub enum Meta {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
-    CompareScreen { sample: screen::Sample },
-    Shape { tree: lineage::Tree },
+    #[cfg(feature = "library")]
+    ParseInstruction {
+        question: String,
+    },
+    CompareScreen {
+        sample: screen::Sample,
+    },
+    Shape {
+        tree: lineage::Tree,
+    },
 }
 
 #[derive(Serialize)]
@@ -85,6 +93,8 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Response {
+    #[cfg(feature = "library")]
+    Instruction(Box<crate::instruction::Response>),
     Chat(ChatResponse),
     RoutePrompt(crate::prompts::Route),
     Reduction(Reduction),
@@ -160,6 +170,8 @@ impl Engine {
                             "workflow",
                             "review_workflow",
                             "intent",
+                            #[cfg(feature = "library")]
+                            "parse_instruction",
                             "adaptive_context",
                             "skills",
                             "reader_packs",
@@ -182,6 +194,13 @@ impl Engine {
                             "partition",
                         ],
                     }));
+                }
+                #[cfg(feature = "library")]
+                Request::Probe(Probe::ParseInstruction { question }) => {
+                    *self = Self::Inspected;
+                    return Some(Response::Instruction(Box::new(
+                        crate::instruction::inspect(&question),
+                    )));
                 }
                 Request::Probe(Probe::CompareScreen { sample }) => {
                     *self = Self::Inspected;

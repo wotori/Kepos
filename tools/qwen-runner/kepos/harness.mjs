@@ -651,7 +651,7 @@ export async function harness({
   try {
     const prepared = await withTaskPolicy(rust, budget, async (work, decide, request) => {
       const scope = rust
-        ? await resolveIntent(request, data, previous, retry, agent, files)
+        ? await resolveIntent(request, data, previous, retry, agent, files, work.signal)
         : { intent: supplied ?? candidate(data, previous, retry) }
       work.check()
       const intent = authorizeAction(scope, data, files, rust)

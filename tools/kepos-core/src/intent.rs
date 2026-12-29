@@ -20,7 +20,7 @@ pub enum Reply {
 
 /// An explicit normalized clause, separated from any presentation preference.
 /// Check is an upper bound. An unavailable runtime can narrow it further.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Unclear {},
