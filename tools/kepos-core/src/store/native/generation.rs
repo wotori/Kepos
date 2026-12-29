@@ -62,6 +62,7 @@ fn root() -> String {
 }
 
 pub(super) struct Input {
+    checkpoint: Option<super::requests::parts::Checkpoint>,
     history: Option<memory::Source>,
     schema: Option<Value>,
     model: String,
@@ -362,8 +363,23 @@ impl Host {
         }
         let begin = Instant::now();
         let mut output = Output::default();
-        run(
+        let turn = uuid()?;
+        let mut data = json!({
+            "id":turn, "branch":branch, "model":model, "question":question,
+            "replyThinking":reply_thinking
+        });
+        let target = TurnTarget {
+            id: id.clone(),
+            branch: branch.clone(),
+            path: path.clone(),
+            turn: turn.clone(),
+            create,
+        };
+        let result = run(
             Input {
+                checkpoint: identity
+                    .as_ref()
+                    .and_then(|i| i.checkpoint(self, &target, &data)),
                 history: (!path.is_empty()).then(|| memory::Source {
                     reader: self.reader.clone(),
                     id: id.clone(),
@@ -380,9 +396,12 @@ impl Host {
             },
             &mut output,
             emit,
-        )?;
-        if !output.complete {
-            return Err(local_http::Error::Interrupted.into());
+        );
+        if result.is_err() || !output.complete {
+            if let Some(identity) = identity {
+                identity.restore(self)?;
+            }
+            return result.and(Err(local_http::Error::Interrupted.into()));
         }
         let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
         if let Some(tokens) = output.tokens {
@@ -391,11 +410,8 @@ impl Host {
         if let Some(usage) = output.usage {
             energy["generation"] = usage;
         }
-        let turn = uuid()?;
-        let mut data = json!({
-            "id":turn, "branch":branch, "model":model, "question":question,
-            "answer":output.text, "energy":energy, "replyThinking":reply_thinking
-        });
+        data["answer"] = Value::String(output.text);
+        data["energy"] = energy.clone();
         let mut pending = self.writer.begin()?;
         if let Some(execution) = &output.execution {
             data["execution"] = execution.clone();
@@ -410,20 +426,12 @@ impl Host {
             None
         };
         let data = data.to_string();
-        pending
-            .prepare_turn(TurnTarget {
-                id: id.clone(),
-                branch,
-                path,
-                turn: turn.clone(),
-                create,
-            })
-            .map_err(|e| match e {
-                // The low-level reservation treats path mismatches as invalid
-                // targets. This target was already checked before inference.
-                Error::Invalid => Error::Stale,
-                other => other,
-            })?;
+        pending.prepare_turn(target).map_err(|e| match e {
+            // The low-level reservation treats path mismatches as invalid
+            // targets. This target was already checked before inference.
+            Error::Invalid => Error::Stale,
+            other => other,
+        })?;
         pending.commit(
             Some(Change::Append {
                 data,

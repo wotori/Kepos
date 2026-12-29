@@ -6,6 +6,7 @@ use crate::store::journal::Job;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+pub(super) mod parts;
 
 const RETENTION: i64 = 7 * 86400000;
 
@@ -25,10 +26,12 @@ pub(super) fn initialize(host: &Host) -> Result<(), Error> {
              DELETE FROM owner_runs WHERE request=old.request;
          END;",
     )?;
+    parts::initialize(pending.journal())?;
     pending.finish()
 }
 
 pub(super) struct Identity {
+    plain_text: bool,
     key: String,
     hash: [u8; 32],
 }
@@ -50,7 +53,11 @@ impl Identity {
             .chain_update(serde_json::to_vec(&canonical)?)
             .finalize()
             .into();
-        Ok(Self { key, hash })
+        Ok(Self {
+            key,
+            hash,
+            plain_text: route == "/send",
+        })
     }
 
     /// Called under the model slot after validation but before any provider or

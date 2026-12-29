@@ -273,6 +273,14 @@ pub(super) fn run(
         if input.schema.is_some() {
             return Err(local_http::Error::Generation.into());
         }
+        if let Some(checkpoint) = &input.checkpoint {
+            let mut energy = json!({"mode":input.plan.power,"seconds":started.elapsed().as_secs_f64(),"samples":0,
+                "generation":{"calls":stats,"capacity":capacity,"stop":"interrupted"}});
+            if let Some(tokens) = known {
+                energy["tokens"] = json!(tokens);
+            }
+            checkpoint.save(&output.text, energy, stats.len())?;
+        }
         if !input.auto_continue {
             stop = "manual";
             break;

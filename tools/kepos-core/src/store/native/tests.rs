@@ -245,6 +245,137 @@ fn strict_limits_and_manual_mode_never_force_a_continuation() {
 }
 
 #[test]
+fn confirmed_parts_recover_once_after_disconnect_or_process_loss() {
+    for mode in ["disconnect", "crash", "advanced", "deleted", "normal"] {
+        fixture(|host| {
+            let existing = matches!(mode, "advanced" | "deleted").then(|| first(host));
+            let id = existing
+                .as_ref()
+                .and_then(|v| v["id"].as_str())
+                .unwrap_or_default();
+            let path = existing
+                .iter()
+                .map(|v| v["turn"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            let key = uuid().unwrap();
+            let data = json!({"id":id,"path":path,"requestId":key,"question":"Тест","model":"ollama:fixture"});
+            let mut request = input(id, &path);
+            request.identity = Some(requests::Identity::new("/send", &data).unwrap());
+            let mut replies = vec![
+                "{\"message\":{\"content\":\"Первая\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":21}\n",
+                "{\"message\":{\"content\":\" часть\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":5}\n",
+            ];
+            if mode == "normal" {
+                replies.push("{\"message\":{\"content\":\".\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":1}\n");
+            }
+            let (session, wire) = local_http::text_fixture(&replies);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                host.send(
+                    request,
+                    &mut |event| {
+                        if event["stage"].as_str().is_some_and(|s| s.ends_with("3/3")) {
+                            match mode {
+                                "normal" => (),
+                                "disconnect" => return false,
+                                _ => panic!("simulated process loss"),
+                            }
+                        }
+                        true
+                    },
+                    |i, o, e| generation::infer_session(i, o, e, session),
+                )
+            }));
+            assert_eq!(wire.join().unwrap().len(), replies.len() + 1);
+            let count = || {
+                host.writer
+                    .begin()
+                    .unwrap()
+                    .journal()
+                    .query_row("SELECT count(*) FROM owner_parts", [], |row| {
+                        row.get::<_, usize>(0)
+                    })
+                    .unwrap()
+            };
+            match mode {
+                "disconnect" => assert_eq!(result.unwrap(), Err(Failure::Disconnected)),
+                "normal" => assert!(result.unwrap().is_ok()),
+                _ => {
+                    assert!(result.is_err());
+                    assert_eq!(count(), 1);
+                    assert_eq!(
+                        call(host, "/receipt", json!({"requestId":key})).unwrap()["state"],
+                        "unconfirmed"
+                    );
+                }
+            }
+            if mode == "advanced" {
+                host.send(input(id, &path), &mut |_| true, |_, out, e| {
+                    out.receive(reply(), e)
+                })
+                .unwrap();
+            } else if mode == "deleted" {
+                let pending = host.writer.begin().unwrap();
+                pending
+                    .journal()
+                    .execute("DELETE FROM chats WHERE id=?", [id])
+                    .unwrap();
+                pending.finish().unwrap();
+            }
+            let other = Host::open(host.profile()).unwrap();
+            requests::parts::recover(&other).unwrap();
+            requests::parts::recover(&other).unwrap();
+            assert_eq!(count(), 0);
+            let status = call(&other, "/receipt", json!({"requestId":key})).unwrap();
+            if mode == "deleted" || mode == "advanced" {
+                assert_eq!(
+                    status["state"],
+                    if mode == "deleted" {
+                        "missing"
+                    } else {
+                        "unconfirmed"
+                    }
+                );
+                return;
+            }
+            assert_eq!(status["state"], "saved");
+            let saved = &status["result"];
+            let chat = call(&other, "/read", json!({"id":saved["id"],"branch":"root"})).unwrap();
+            assert_eq!(chat["turns"].as_array().unwrap().len(), 1);
+            let turn = &chat["turns"][0];
+            assert_eq!(turn["id"], saved["turn"]);
+            assert_eq!(
+                turn["answer"],
+                if mode == "normal" {
+                    "Первая часть."
+                } else {
+                    "Первая часть"
+                }
+            );
+            assert_eq!(
+                turn["energy"]["tokens"],
+                if mode == "normal" { 27 } else { 26 }
+            );
+            assert_eq!(
+                turn["energy"]["generation"]["stop"],
+                if mode == "normal" {
+                    "stop"
+                } else {
+                    "interrupted"
+                }
+            );
+            let mut tracked = input("", &[]);
+            tracked.identity = Some(requests::Identity::new("/send", &data).unwrap());
+            assert_eq!(
+                other
+                    .send(tracked, &mut |_| true, |_, _, _| panic!())
+                    .unwrap()["turn"],
+                turn["id"]
+            );
+        })
+    }
+}
+
+#[test]
 fn continue_tip_updates_one_answer_and_preserves_anchors_and_receipts() {
     fixture(|host| {
         let (session, wire) = local_http::text_fixture(&[

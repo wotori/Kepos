@@ -157,6 +157,7 @@ impl Host {
         let begin = Instant::now();
         run(
             Input {
+                checkpoint: None,
                 history: Some(memory::Source {
                     reader: self.reader.clone(),
                     id: id.clone(),

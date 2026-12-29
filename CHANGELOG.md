@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.150.3 — 2026-12-29
+
+- The Rust owner checkpoints confirmed text parts of tracked foreground chat requests in SQLite. An interruption between calls or owner restart can restore the last checkpoint as an interrupted answer, without repeating inference.
+- The final receipt removes the checkpoint atomically. Changing the source or advancing the same branch invalidates pending recovery. Temporary chats, agent operations and background queue records are excluded.
+
 ## 0.150.2 — 2026-12-29
 
 - The standalone Rust web host can extend an incomplete text answer in place. Each click requests one more call on the original model with the current reply limit and power profile.

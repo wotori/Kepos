@@ -179,7 +179,9 @@ impl Host {
         }
         let reader = Reader::local()?;
         Bootstrap::open(&reader.directory, reader.expected.clone())?.initialize()?;
-        Self::open(reader)
+        let host = Self::open(reader)?;
+        requests::parts::recover(&host)?;
+        Ok(host)
     }
 
     /// The embedding application authorizes the profile. No client command
