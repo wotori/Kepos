@@ -153,6 +153,7 @@ export type CoreCapabilities = {
   recovery: boolean
   gameProbe: boolean
   fileSets?: boolean
+  programPicker?: boolean
   conditionalRepair?: boolean
   outputCheck?: boolean
   readers?: string[]
@@ -209,6 +210,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
     typeof core.recovery === 'boolean' &&
     typeof core.gameProbe === 'boolean' &&
     (core.fileSets === undefined || core.fileSets === true) &&
+    (core.programPicker === undefined || typeof core.programPicker === 'boolean') &&
     (core.editProfiles === undefined || core.editProfiles === true) &&
     (core.editMemory === undefined || (core.editMemory === true && core.editProfiles === true)) &&
     (core.editVariants === undefined ||

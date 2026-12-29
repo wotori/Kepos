@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.7 — 2026-12-29
+
+- Keep the last failed file creation available for one scoped retry in the Rust owner. Allow explicit desktop selection of a traceback's Python file after validating the exact path and identity. Release the model lock explicitly across concurrent child launches.
+
 ## 0.155.6 — 2026-12-29
 
 - Add optional serial and parallel Rust edit reviews with a shared task budget. Keep both reviewers read-only and use serial calls on lower-power presets. Pin provider name and available model digest across routing, generation and review.

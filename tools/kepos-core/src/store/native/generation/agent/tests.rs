@@ -84,6 +84,117 @@ fn turn(host: &Host, req: Value, script: &[Value]) -> Vec<Value> {
     events
 }
 #[test]
+fn retry_is_live_only_and_cannot_raise_the_launch_ceiling() {
+    web(|host| {
+        let mut req = request("Создай файл example.py на Python без запуска");
+        req["selection"]["strategy"] = json!("once");
+        let first = turn(
+            host,
+            req,
+            &[json!({"tool":"create"}), json!({"source":"bad("})],
+        );
+        let receipt = first.last().unwrap();
+        assert_eq!(receipt["execution"]["outcome"], "failed");
+        let mut repeat = request("Попробуй ещё раз");
+        repeat["id"] = receipt["id"].clone();
+        repeat["path"] = json!([receipt["turn"]]);
+        let mut other = Host::open(host.profile()).unwrap();
+        other.projects = Some(Projects::default());
+        other.terminal = false;
+        let expired = turn(&other, repeat.clone(), &[]);
+        assert_eq!(
+            expired.last().unwrap()["execution"]["outcome"],
+            "needs_input"
+        );
+        let next = turn(
+            host,
+            {
+                let mut fresh = request("Создай файл example.py на Python без запуска");
+                fresh["selection"]["strategy"] = json!("once");
+                fresh
+            },
+            &[json!({"tool":"create"}), json!({"source":"bad("})],
+        );
+        let receipt = next.last().unwrap();
+        repeat["id"] = receipt["id"].clone();
+        repeat["path"] = json!([receipt["turn"]]);
+        repeat["requestId"] = json!(uuid().unwrap());
+        let events = turn(
+            host,
+            repeat,
+            &[json!({"tool":"create"}), json!({"source":"print(42)"})],
+        );
+        assert_eq!(
+            events.last().unwrap()["execution"]["check"],
+            "skipped",
+            "{events:?}"
+        );
+        PROMPTS.with(|p| {
+            assert_eq!(
+                p.borrow()[1]["request"],
+                "Создай файл example.py на Python без запуска"
+            )
+        });
+        let file = host
+            .reader
+            .directory
+            .join("files")
+            .join(receipt["id"].as_str().unwrap())
+            .join("root/example.py");
+        assert_eq!(fs::read_to_string(file).unwrap(), "print(42)");
+    });
+}
+#[test]
+fn traceback_picker_requires_exact_owner_choice_and_unchanged_file() {
+    web(|host| {
+        let home = host.reader.directory.join("temporary-home");
+        fs::create_dir(&home).unwrap();
+        let name = format!("kepos-test-{}.py", uuid().unwrap());
+        let path = home.join(&name);
+        fs::write(&path, "print('private-data')").unwrap();
+        let trace = format!(
+            "python3 ~/{name}\nTraceback (most recent call last):\n  File \"/Users/demo/{name}\", line 7, in main\n    self.check()\nTypeError: check() takes 0 positional arguments but 1 was given\n\nисправь ошибку"
+        );
+        let events = turn(host, request(&trace), &[json!({"tool":"edit"})]);
+        let result = events.last().unwrap();
+        assert_eq!(result["execution"]["outcome"], "needs_input");
+        let scope = Scope::new(result["id"].as_str().unwrap(), "root").unwrap();
+        let key = result["turn"].as_str().unwrap();
+        assert!(
+            host.choose_program(scope.clone(), "missing", &home, &|| true, |_| panic!())
+                .is_err()
+        );
+        assert!(
+            host.choose_program(scope.clone(), key, &home, &|| true, |_| Ok(
+                home.join("other.py")
+            ))
+            .is_err()
+        );
+        assert!(
+            host.choose_program(scope.clone(), key, &home, &|| true, |actual| {
+                fs::rename(actual, home.join("old.py")).unwrap();
+                fs::write(actual, "print('private-data')").unwrap();
+                Ok(actual.into())
+            })
+            .is_err()
+        );
+        assert_eq!(host.list_files(&scope).unwrap()["names"], json!([]));
+        let selected = host
+            .choose_program(scope.clone(), key, &home, &|| true, |actual| {
+                assert_eq!(actual, path);
+                Ok(actual.into())
+            })
+            .unwrap();
+        assert_eq!(selected["file"]["managed"], true);
+        assert!(selected["file"]["source"].is_null());
+        assert!(!selected.to_string().contains("private-data"));
+        assert_eq!(
+            host.list_files(&scope).unwrap()["names"],
+            json!([format!("~/{name}")])
+        );
+    });
+}
+#[test]
 fn specialists_veto_before_publication_and_share_the_edit_budget() {
     fn reviewer(input: Input, out: &mut Output, emit: &mut Stream<'_>) -> Result<(), Failure> {
         let schema = input.schema.as_ref().unwrap();

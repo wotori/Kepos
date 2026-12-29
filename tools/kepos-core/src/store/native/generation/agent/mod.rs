@@ -94,6 +94,16 @@ pub(super) struct Task<'a> {
     pub run: Runner,
 }
 
+/// A checked but unpublished destination. Held only in this owner's memory
+/// and usable only from the immediately following turn on the same branch.
+#[derive(Clone)]
+pub(super) struct Retry {
+    name: String,
+    question: String,
+    check: bool,
+    expected: Option<String>,
+}
+
 type Stream<'a> = dyn FnMut(Value) -> bool + 'a;
 
 fn send(emit: &mut Stream<'_>, event: Value) -> Result<(), Failure> {
@@ -120,6 +130,8 @@ impl Task<'_> {
         input: Input,
         output: &mut Output,
         emit: &mut Stream<'_>,
+        previous: Option<Retry>,
+        retry: &mut Option<Retry>,
     ) -> Result<(), Failure> {
         let scope = Scope::new(&output.chat_id, self.branch)?;
         let clause = instruction::parse(self.question).ok_or(Error::Invalid)?;
@@ -131,14 +143,26 @@ impl Task<'_> {
         let name = file.map_or("", |f| f.name.as_str());
         let target = match &selected {
             None => Target::None,
-            Some(t) if name.is_empty() || name == t.name => Target::Matched,
+            Some(t)
+                if name.is_empty()
+                    || name == t.name
+                    || (file.is_some_and(|f| f.traceback.is_some())
+                        && workspace::same_home(name, &t.name)) =>
+            {
+                Target::Matched
+            }
             _ => Target::Conflict,
         };
+        let previous = previous.filter(|r| name.is_empty() || name == r.name);
         let Some(Resolution::IntentReady { intent }) = intent::resolve(Probe {
             action: clause.action(),
             target,
-            recovery: Recovery::Absent,
-            previous: false,
+            recovery: match &previous {
+                None => Recovery::Absent,
+                Some(r) if r.check => Recovery::CheckAllowed,
+                Some(_) => Recovery::DraftOnly,
+            },
+            previous: previous.is_some(),
             strategy: self.selection.strategy,
             max_repairs: self.selection.max_repairs,
         }) else {
@@ -237,14 +261,53 @@ impl Task<'_> {
             output.complete = true;
             return output.push(answer, emit);
         }
-        let file = file.ok_or(Error::Invalid)?;
+        let resumed;
+        let file = if intent.is_retry() {
+            let old = previous.as_ref().ok_or(Error::Invalid)?;
+            let expected = file
+                .and_then(|f| f.expected.clone())
+                .or_else(|| old.expected.clone());
+            if expected.is_some() && !intent.check() {
+                return clarify(
+                    output,
+                    emit,
+                    "Для сверки вывода нужен запуск. Повторите исходную задачу с нужными условиями.",
+                );
+            }
+            let instruction = if matches!(clause, Clause::Repeat { .. }) {
+                old.question.clone()
+            } else {
+                format!("{}\nУточнение к заданию: {}", old.question, self.question)
+            };
+            if instruction.encode_utf16().count() > 8000 {
+                return clarify(
+                    output,
+                    emit,
+                    "Сформулируйте задание заново в одном сообщении.",
+                );
+            }
+            resumed = instruction::FileTask {
+                name: old.name.clone(),
+                explicit: true,
+                run: intent.check(),
+                condition: None,
+                reply: Some(intent.reply()),
+                instruction: Some(instruction),
+                traceback: None,
+                expected,
+            };
+            &resumed
+        } else {
+            file.ok_or(Error::Invalid)?
+        };
+        let name = &file.name;
         let create = intent.operation() == Operation::Create;
         let prior = match selected {
             Some(s) => self.host.snapshot_file(&scope, s),
             None if create => self.host.snapshot_file(
                 &scope,
                 workspace::Selection {
-                    name: name.into(),
+                    name: name.clone(),
                     version: None,
                 },
             ),
@@ -391,6 +454,19 @@ impl Task<'_> {
             // Success is visible only after publication and SQLite commit.
             output.text = text;
         } else {
+            if create {
+                *retry = Some(Retry {
+                    name: prior.name,
+                    question: file
+                        .instruction
+                        .as_deref()
+                        .unwrap_or(self.question)
+                        .to_owned(),
+                    check: intent.check(),
+                    expected: file.expected.clone(),
+                });
+                text.push_str(" Можно написать «Попробуй ещё раз» в этой ветке.");
+            }
             output.push(text, emit)?;
         }
         output.execution = Some(execution);

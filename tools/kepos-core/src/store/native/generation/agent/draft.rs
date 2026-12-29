@@ -46,7 +46,13 @@ impl<'a> Draft<'a> {
     pub fn style(&self) -> Style {
         if self.file.traceback.is_some() {
             Style::Traceback
-        } else if super::game::terminal(&self.prior.name, self.task.question) {
+        } else if super::game::terminal(
+            &self.prior.name,
+            self.file
+                .instruction
+                .as_deref()
+                .unwrap_or(self.task.question),
+        ) {
             if self.prior.source.is_none()
                 && self.file.run
                 && self.file.expected.is_none()

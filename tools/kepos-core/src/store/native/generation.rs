@@ -339,13 +339,33 @@ impl Send {
 pub(super) type Runner =
     fn(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>;
 
+/// During a concurrent fork, a child can hold a duplicate until exec.
+/// Release the lock at task completion even if that copy is still open.
+pub(super) struct ModelSlot(File);
+impl Drop for ModelSlot {
+    fn drop(&mut self) {
+        let _ = flock(&self.0, FlockOperation::Unlock);
+    }
+}
+
+#[test]
+fn completed_slot_is_free_before_a_forked_child_execs() {
+    super::tests::fixture(|host| {
+        let slot = host.try_slot().unwrap();
+        let _inherited = slot.0.try_clone().unwrap();
+        assert!(matches!(host.try_slot(), Err(Failure::Busy)));
+        drop(slot);
+        assert!(host.try_slot().is_ok());
+    });
+}
+
 impl Host {
-    pub(super) fn acquire_slot(&self) -> Result<File, Failure> {
+    pub(super) fn acquire_slot(&self) -> Result<ModelSlot, Failure> {
         self.analysis.interrupt();
         self.try_slot()
     }
 
-    pub(super) fn try_slot(&self) -> Result<File, Failure> {
+    pub(super) fn try_slot(&self) -> Result<ModelSlot, Failure> {
         // Same directory lock as the web and terminal owners. Dropping this
         // descriptor releases it on failure, cancellation or process death.
         self.reader.check()?;
@@ -357,7 +377,7 @@ impl Host {
                 Failure::Store(Error::Unavailable)
             }
         })?;
-        Ok(slot)
+        Ok(ModelSlot(slot))
     }
     pub(super) fn send(
         &self,

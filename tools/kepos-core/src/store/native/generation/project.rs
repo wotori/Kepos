@@ -60,6 +60,7 @@ pub(super) fn choose(
 #[derive(Default)]
 struct State {
     roots: HashMap<(String, String), (String, Binding)>,
+    retries: HashMap<(String, String), (String, super::agent::Retry)>,
 }
 #[derive(Clone, Default)]
 pub(in crate::store::native) struct Projects(Arc<Mutex<State>>);
@@ -68,6 +69,7 @@ impl Projects {
     pub(in crate::store::native) fn forget(&self, id: &str) {
         if let Ok(mut state) = self.0.lock() {
             state.roots.retain(|(chat, _), _| chat != id);
+            state.retries.retain(|(chat, _), _| chat != id);
         }
     }
 }
@@ -178,6 +180,7 @@ impl Host {
         let mut binding = None;
         let mut started = false;
         let mut reset = false;
+        let mut retry = None;
         let plan = input.plan()?;
         if let Some(identity) = &identity
             && let Some(saved) = identity.replay(self, &mut write)?
@@ -319,9 +322,12 @@ impl Host {
                 }
                 Review::Other => {
                     started = true;
+                    let previous=projects.0.lock().map_err(|_|Error::Unavailable)?
+                        .retries.get(&key).filter(|(at,_)|Some(at)==path.last())
+                        .map(|(_,r)|r.clone());
                     return super::agent::Task {
                         host: self, branch: &key.1, question: &question, selection, run,
-                    }.execute(input, output, write);
+                    }.execute(input, output, write,previous,&mut retry);
                 }
             };
             if !text.is_empty() && output.units + text.encode_utf16().count() <= 64000 {
@@ -363,6 +369,24 @@ impl Host {
         receipt["branch"] = json!(key.1);
         {
             let mut state = projects.0.lock().map_err(|_| Error::Unavailable)?;
+            state.retries.remove(&key);
+            if let Some(retry) = retry {
+                if state.retries.len() >= 64
+                    && let Some(old) = state.retries.keys().next().cloned()
+                {
+                    state.retries.remove(&old);
+                }
+                state.retries.insert(
+                    (
+                        receipt["id"].as_str().ok_or(Error::Invalid)?.into(),
+                        key.1.clone(),
+                    ),
+                    (
+                        receipt["turn"].as_str().ok_or(Error::Invalid)?.into(),
+                        retry,
+                    ),
+                );
+            }
             if let Some(grant) = binding {
                 if state.roots.len() >= 64
                     && let Some(old) = state.roots.keys().next().cloned()

@@ -20,7 +20,7 @@ use std::sync::{
 #[derive(Clone, Default)]
 pub(in crate::store::native) struct Analysis(Arc<Mutex<Weak<AtomicBool>>>);
 struct Slot {
-    _file: File,
+    _file: ModelSlot,
     cancel: Arc<AtomicBool>,
 }
 impl Slot {

@@ -3,6 +3,8 @@
 //! are bound to a single live owner, chat, branch, name and disk identity.
 mod disk;
 mod managed;
+mod picker;
+pub(super) use picker::available as picker_available;
 pub(super) mod publication;
 use super::{Error, Failure, Host, background, browse, uuid};
 use disk::Folder;
@@ -76,6 +78,10 @@ struct Operation {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
+    #[serde(rename = "chooseProgram")]
+    ChooseProgram {
+        turn: String,
+    },
     List,
     Show {
         name: Option<String>,
@@ -97,6 +103,12 @@ enum Action {
         #[serde(rename = "confirmHome")]
         confirm_home: Option<String>,
     },
+}
+
+pub(super) fn same_home(left: &str, right: &str) -> bool {
+    std::env::home_dir().is_some_and(
+        |home| matches!((home_name(&home,left),home_name(&home,right)),(Ok(a),Ok(b)) if a==b),
+    )
 }
 
 fn home_name(home: &Path, name: &str) -> Result<(Vec<String>, String), Error> {
@@ -123,6 +135,22 @@ fn home_name(home: &Path, name: &str) -> Result<(Vec<String>, String), Error> {
         return Err(Error::Invalid);
     }
     Ok((parts, leaf))
+}
+
+fn home_location(home: &Path, name: &str) -> Result<Location, Error> {
+    let (parents, leaf) = home_name(home, name)?;
+    let mut folder = Folder::open(home)?;
+    for p in parents {
+        if !folder.descend(&p, false)? {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(Location {
+        path: folder.path.clone(),
+        folder: Some(folder),
+        leaf,
+        external: true,
+    })
 }
 
 pub(super) struct Location {
@@ -154,19 +182,7 @@ impl Host {
             let home = std::env::home_dir()
                 .filter(|p| p.is_absolute())
                 .ok_or(Error::Unavailable)?;
-            let (parents, leaf) = home_name(&home, name)?;
-            let mut folder = Folder::open(&home)?;
-            for p in parents {
-                if !folder.descend(&p, false)? {
-                    return Err(Error::Invalid);
-                }
-            }
-            return Ok(Location {
-                path: folder.path.clone(),
-                folder: Some(folder),
-                leaf,
-                external: true,
-            });
+            return home_location(&home, name);
         }
         if !disk::supported(name) || (create && scope.id.is_empty()) {
             return Err(Error::Invalid);
@@ -283,18 +299,30 @@ impl Host {
         Ok(json!({"path":place.path,"names":names}))
     }
 
-    pub(super) fn file_request(&self, data: Value) -> Result<Value, Failure> {
+    pub(super) fn file_request(
+        &self,
+        data: Value,
+        connected: impl Fn() -> bool,
+    ) -> Result<Value, Failure> {
         let Operation { id, branch, action } =
             serde_json::from_value(data).map_err(|_| Error::Invalid)?;
         let scope = Scope::new(&id, &branch)?;
         if id.is_empty() && !matches!(action, Action::Open { .. }) {
             return Err(Error::Invalid.into());
         }
-        let _slot = matches!(action, Action::Save { .. })
+        let _slot = matches!(action, Action::Save { .. } | Action::ChooseProgram { .. })
             .then(|| self.acquire_slot())
             .transpose()?;
         self.check_scope(&scope)?;
         let file = match action {
+            Action::ChooseProgram { turn } => {
+                let home = std::env::home_dir()
+                    .filter(|p| p.is_absolute())
+                    .ok_or(Error::Unavailable)?;
+                return self.choose_program(scope, &turn, &home, &connected, |expected| {
+                    picker::select(expected, &connected)
+                });
+            }
             Action::List => return Ok(self.list_files(&scope)?),
             Action::Read { name } => self.read_file(&scope, &name)?,
             Action::Open {

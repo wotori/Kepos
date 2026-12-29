@@ -232,7 +232,7 @@ function Kepos({ credential }: { credential: string }) {
     model,
     allowMultiple,
     canAct ? transfer : undefined,
-    localFiles && !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
+    (localFiles || hub.capabilities?.core?.programPicker) && !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
   )
   function sendMessage() {
     void threads.send({ model, allowMultiple })

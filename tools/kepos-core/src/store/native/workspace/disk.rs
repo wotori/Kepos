@@ -103,6 +103,9 @@ impl Folder {
         }
     }
     fn identity(&self, leaf: &str) -> Result<(u64, u64), Error> {
+        self.stamp(leaf).map(|s| (s.0, s.1))
+    }
+    pub(super) fn stamp(&self, leaf: &str) -> Result<(u64, u64, i64, i64), Error> {
         if !supported(leaf) {
             return Err(Error::Invalid);
         }
@@ -114,7 +117,12 @@ impl Folder {
         {
             return Err(Error::Invalid);
         }
-        Ok((st.st_dev as u64, st.st_ino as u64))
+        Ok((
+            st.st_dev as u64,
+            st.st_ino as u64,
+            st.st_ctime as i64,
+            st.st_ctime_nsec as i64,
+        ))
     }
     pub fn read(&self, name: &str, leaf: &str) -> Result<Snapshot, Error> {
         let identity = self.identity(leaf)?;

@@ -299,7 +299,7 @@ impl Host {
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
                     catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":true,
-                        "readers":self.editor.ids,
+                        "readers":self.editor.ids,"programPicker":workspace::picker_available(),
                         "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editMemory":true,"editVariants":["classic-v1","precise-v1","memory-v1","plan-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                     if let Some(mode) = self.editor.review {
@@ -319,7 +319,7 @@ impl Host {
                 Ok(catalog)
             }
             "/settings" if !self.terminal => self.settings(data),
-            "/files" if !self.terminal => self.file_request(data),
+            "/files" if !self.terminal => self.file_request(data, connected),
             "/file-set" if !self.terminal && self.projects.is_some() => {
                 self.file_set(data, connected, generation::infer)
             }
