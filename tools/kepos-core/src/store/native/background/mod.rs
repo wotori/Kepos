@@ -1,4 +1,4 @@
-//! Durable chat queue for the shared native owner. Only a fresh admission
+//! Durable chat and agent queue for the shared native owner. Only a fresh admission
 //! or confirmed resume can schedule work. A worker never holds a database
 //! transaction while waiting for the model. The same transaction commits
 //! answer, receipt, completed state and all dependent branch cursors.
@@ -102,6 +102,7 @@ fn submitted(row: &Record, terminal: bool) -> Value {
 }
 
 fn enqueue(
+    host: &Host,
     db: &Connection,
     rows: &[Record],
     mut job: Record,
@@ -135,7 +136,8 @@ fn enqueue(
     if let Some(group) = job.group.as_ref() {
         let mut foreign = db.prepare_cached(
             "SELECT 1 FROM owner_jobs WHERE json_extract(data,'$.group')=?
-             AND json_extract(data,'$.request.selection.mode') IS NOT 'chat'",
+             AND json_extract(data,'$.request.selection.mode') IS NOT 'chat'
+             AND length(json_extract(data,'$.nativeRun')) IS NOT 36",
         )?;
         if foreign.exists([group])? {
             return Err(Error::Stale.into());
@@ -155,7 +157,12 @@ fn enqueue(
                 }
                 job.id = prior.id.clone();
             }
-            if prior.state == State::Completed {
+            if prior.turn.is_some()
+                && matches!(
+                    prior.state,
+                    State::Completed | State::Failed | State::NeedsInput
+                )
+            {
                 if prior.path != job.path {
                     return Err(Error::Stale.into());
                 }
@@ -163,24 +170,45 @@ fn enqueue(
             }
         }
     }
-    let previous = rows
+    let (operation, name) = job.operation();
+    let related: Vec<_> = rows.iter().filter(|row| row.same(&job)).collect();
+    let mut names = std::collections::HashMap::new();
+    let previous = related
         .iter()
-        .filter(|row| row.same(&job))
-        .map(|r| queue::Prior {
-            state: r.state,
-            operation: queue::Operation::Other,
-            matches: false,
+        .map(|r| {
+            let (operation, mut prior) = r.operation();
+            if prior.is_empty()
+                && let Some(dep) = r.depends_on.as_ref().and_then(|k| names.get(k))
+            {
+                prior = String::clone(dep)
+            }
+            let matches = name.is_empty() || name == prior;
+            names.insert(r.request_id.clone(), prior);
+            queue::Prior {
+                state: r.state,
+                operation,
+                matches,
+            }
         })
         .collect();
-    let action = queue::decide(Command::Submit {
+    let decision = queue::decide(Command::Submit {
         rows: previous,
-        operation: queue::Operation::Other,
-        attached: false,
+        operation,
+        attached: job.request["selection"].get("target").is_some(),
         explicit: None,
     })
-    .ok_or(Error::Invalid)?
-    .action;
-    match action {
+    .ok_or(Error::Invalid)?;
+    job.depends_on = decision.previous.map(|i| related[i].request_id.clone());
+    if job.depends_on.is_none()
+        && !name.is_empty()
+        && job.request["selection"].get("target").is_none()
+        && matches!(operation, queue::Operation::Edit | queue::Operation::Run)
+    {
+        let scope = super::workspace::Scope::new(&job.id, &job.branch)?;
+        let file = host.read_file(&scope, &name).map_err(|_| Error::Stale)?;
+        job.pinned = Some(json!({"name":name,"version":file.version}));
+    }
+    match decision.action {
         Action::Enqueue => job.status(db, State::Queued, None, true)?,
         Action::Hold => job.status(db, State::Paused, Some(AFTER), true)?,
         _ => return Err(Error::Invalid.into()),
@@ -234,6 +262,7 @@ impl Queue {
                 group,
                 path,
             } => enqueue(
+                host,
                 db,
                 &rows,
                 Record::new(request, group, path, &self.epoch)?,
@@ -285,7 +314,7 @@ impl Queue {
                 .filter(|r| r.same(row))
                 .map(|r| queue::Entry {
                     state: r.state,
-                    dependent: false,
+                    dependent: r.depends_on.as_ref() == Some(id),
                 })
                 .collect()
         };
@@ -300,7 +329,14 @@ impl Queue {
                 rows: entries(),
                 index,
                 confirmed: confirm,
-                available: true,
+                available: row.native_run == self.epoch
+                    || !row.agent()
+                    || row.depends_on.is_some()
+                    || (row.request["selection"].get("target").is_none()
+                        && !matches!(
+                            row.operation().0,
+                            queue::Operation::Edit | queue::Operation::Run
+                        )),
             },
             _ => return Err(Error::Invalid),
         };

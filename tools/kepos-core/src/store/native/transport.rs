@@ -225,7 +225,15 @@ pub fn listen() -> io::Result<Service> {
     let listener = UnixListener::bind(path)?;
     socket_stamp_at(profile, SOCKET)?;
     // A damaged or incompatible job journal must not hide valid conversations.
-    let queue = Queue::start(reader.clone(), generation::infer).ok();
+    let projects = generation::Projects::default();
+    let files = super::workspace::Files::default();
+    let queue = Queue::start(
+        reader.clone(),
+        projects.clone(),
+        files.clone(),
+        generation::infer,
+    )
+    .ok();
     if queue.is_none() {
         eprintln!("Фоновая очередь недоступна. Проверьте журнал заданий. Чат продолжает работать.");
     }
@@ -233,10 +241,10 @@ pub fn listen() -> io::Result<Service> {
         _lease: Arc::new(lease),
         profile: reader,
         queue,
-        projects: generation::Projects::default(),
+        projects,
         analysis: generation::Analysis::default(),
         models: super::models::Models::default(),
-        files: super::workspace::Files::default(),
+        files,
     };
     let clients = service.clone();
     thread::Builder::new()

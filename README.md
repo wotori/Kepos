@@ -280,7 +280,7 @@ make kepos-native-web
 
 This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
 
-Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection and idea extraction. The native web Agent supports read-only project inspection and foreground work on one file. Use `make kepos` for background agent jobs, multi-file review, voice and attachments. The native host offers no remote or guest access.
+Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection and idea extraction. The native web Agent supports read-only project inspection and single-file tasks. Use `make kepos` for multi-file review, voice and attachments. The native host offers no remote or guest access.
 
 **One-file agent.** Choose **Агент** and try the following in a new branch.
 
@@ -295,7 +295,7 @@ Unless the request specifies a new file under `~/`, files live in `conversations
 
 **Models on the standalone host.** Open Settings to check GGUF folders or add one per line. Kepos reuses the saved folder list and also checks the configured Qwen launcher for its matching GGUF and LoRA. Select the model in the composer. Loading requires an installed llama.cpp server or a matching launcher. The memory panel can unload a verified Ollama runner or an idle llama.cpp child launched by this host. Stop independently launched llama.cpp servers in their original terminal. Allowing multiple models applies to foreground requests in this tab only.
 
-**Let the server finish a question.** In the browser open **Задачи → Выполнить в фоне**. In the connected terminal press Ctrl+T or F6 while composing. Wait for acceptance before closing the client. Keep the computer awake and the server running. Reopen **Задачи** or press **O** in the terminal to find the saved answer. Use the browser to cancel or resume work. If the server restarts, review and confirm the interrupted jobs in order. A normal Enter or a follow-up queued only in the tab still needs that tab.
+**Let the server finish a question.** In the browser open **Задачи**, choose **Чат** or **Агент** and select **Выполнить в фоне**. A follow-up edit can depend on a queued creation in that branch. Keep the same server running for the file permission to remain valid. After a crash, inspect any agent job marked **Результат неизвестен** before issuing a new request. In the connected terminal press Ctrl+T or F6 while composing. Wait for acceptance before closing the client. Keep the computer awake and the server running. Reopen **Задачи** or press **O** in the terminal to find the saved answer. Use the browser to cancel or resume work. If the server restarts, review and confirm the interrupted jobs in order. A normal Enter or a follow-up queued only in the tab still needs that tab.
 
 ## Kepos in the terminal
 

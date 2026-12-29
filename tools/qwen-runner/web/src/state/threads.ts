@@ -880,8 +880,10 @@ export class Threads {
     const question = draft.trim()
     if (this.state.attachment) throw Error(tr('Вложения можно отправить только в чате.'))
     if (!model || !question) throw Error(tr('Выберите модель и напишите задачу.'))
-    if (nativeHost) {
-      if (mode !== 'chat' || file || files || this.deletingTurn || allowMultiple)
+    if (nativeHost && (this.deletingTurn || allowMultiple || files))
+      throw Error(tr('Локальные задачи недоступны.'))
+    if (nativeHost && mode === 'chat') {
+      if (file && !file.managed)
         throw Error(tr('Локальные задачи недоступны.'))
       return {
         protocol: turnProtocol,

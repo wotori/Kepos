@@ -85,46 +85,70 @@ pub(super) struct Selection {
     pub preview: bool,
 }
 
+fn decode(mut data: Value) -> Result<(Send, Selection, String), Failure> {
+    let map = data.as_object_mut().ok_or(Error::Invalid)?;
+    let mut selection: Selection =
+        serde_json::from_value(map.remove("selection").ok_or(Error::Invalid)?)
+            .map_err(|_| Error::Invalid)?;
+    let request = map
+        .remove("requestId")
+        .and_then(|v| v.as_str().map(String::from))
+        .ok_or(Error::Invalid)?;
+    selection.preview = map
+        .remove("thinking")
+        .and_then(|v| v.as_bool())
+        .ok_or(Error::Invalid)?;
+    if selection.mode != "agent"
+        || selection.edit_profile.as_deref().is_some_and(|p| {
+            !matches!(p, "classic-v1" | "precise-v1")
+                || selection.strategy != crate::generation::Strategy::Repair
+        })
+        || selection
+            .target
+            .as_ref()
+            .is_some_and(|t| t.version.is_none())
+        || !(1..=5).contains(&selection.max_repairs)
+        || !matches!(selection.check_seconds, 1 | 2 | 3 | 5)
+        || map.remove("protocol") != Some(json!(1))
+        || map.contains_key("replyThinking")
+        || !map.contains_key("branch")
+        || !map.contains_key("id")
+    {
+        return Err(Error::Invalid.into());
+    }
+    let input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+    Ok((input, selection, request))
+}
+
+pub(in crate::store::native) fn validate(data: Value) -> Result<Send, Failure> {
+    let (input, _, _) = decode(data)?;
+    input.plan()?;
+    Ok(input)
+}
+
 impl Host {
     pub(in crate::store::native) fn project_turn(
         &self,
-        mut data: Value,
+        data: Value,
         emit: &mut dyn FnMut(Value) -> bool,
         run: Runner,
     ) -> Result<Value, Failure> {
+        self.agent_turn(data, emit, run, None)
+    }
+
+    pub(in crate::store::native) fn agent_turn(
+        &self,
+        data: Value,
+        emit: &mut dyn FnMut(Value) -> bool,
+        run: Runner,
+        ticket: Option<&super::super::background::Ticket>,
+    ) -> Result<Value, Failure> {
         let projects = self.projects.as_ref().ok_or(Error::Invalid)?;
-        let identity = super::super::requests::Identity::new("/turn", &data)?;
-        let map = data.as_object_mut().ok_or(Error::Invalid)?;
-        let mut selection: Selection =
-            serde_json::from_value(map.remove("selection").ok_or(Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
-        let request = map
-            .remove("requestId")
-            .and_then(|v| v.as_str().map(String::from))
-            .ok_or(Error::Invalid)?;
-        selection.preview = map
-            .remove("thinking")
-            .and_then(|v| v.as_bool())
-            .ok_or(Error::Invalid)?;
-        if selection.mode != "agent"
-            || selection.edit_profile.as_deref().is_some_and(|p| {
-                !matches!(p, "classic-v1" | "precise-v1")
-                    || selection.strategy != crate::generation::Strategy::Repair
-            })
-            || selection
-                .target
-                .as_ref()
-                .is_some_and(|t| t.version.is_none())
-            || !(1..=5).contains(&selection.max_repairs)
-            || !matches!(selection.check_seconds, 1 | 2 | 3 | 5)
-            || map.remove("protocol") != Some(json!(1))
-            || map.contains_key("replyThinking")
-            || !map.contains_key("branch")
-            || !map.contains_key("id")
-        {
-            return Err(Error::Invalid.into());
-        }
-        let mut input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        let identity = ticket
+            .is_none()
+            .then(|| super::super::requests::Identity::new("/turn", &data))
+            .transpose()?;
+        let (mut input, selection, request) = decode(data)?;
         let key = (input.id.clone(), input.branch.clone());
         let question = input.question.clone();
         let path = input.path.clone();
@@ -154,16 +178,18 @@ impl Host {
         let mut started = false;
         let mut reset = false;
         let plan = input.plan()?;
-        if let Some(saved) = identity.replay(self, &mut write)? {
+        if let Some(identity) = &identity
+            && let Some(saved) = identity.replay(self, &mut write)?
+        {
             return if write(saved) {
                 Ok(json!({}))
             } else {
                 Err(Failure::Disconnected)
             };
         }
-        input.identity = Some(identity);
-        let _slot = self.acquire_slot()?;
-        let result = self.generate(input, plan, None, &mut write, |mut input, output, write| {
+        input.identity = identity;
+        let _slot = ticket.is_none().then(|| self.acquire_slot()).transpose()?;
+        let result = self.generate(input, plan, ticket, &mut write, |mut input, output, write| {
             // The caller has already checked the complete path against SQLite.
             let prior = {
                 let state = projects.0.lock().map_err(|_| Error::Unavailable)?;
@@ -313,7 +339,9 @@ impl Host {
         });
         let mut receipt = match result {
             Ok(saved) => saved,
-            Err(error) if !started || error == Failure::Disconnected => return Err(error),
+            Err(error) if ticket.is_some() || !started || error == Failure::Disconnected => {
+                return Err(error);
+            }
             Err(Failure::Store(Error::Stale | Error::Invalid)) => {
                 write(
                     json!({"error":"Проверьте имя и версию файла. Обновите беседу перед повтором."}),

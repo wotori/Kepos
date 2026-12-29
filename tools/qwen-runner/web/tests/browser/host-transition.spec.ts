@@ -42,6 +42,49 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('standalone agent accepts a background project inspection from the task center', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  mkdirSync(join(home, 'example'))
+  writeFileSync(join(home, 'example/Cargo.toml'), '[package]')
+  try {
+    await standalone(home, async (url) => {
+      await page.route('**/catalog', async (route) => {
+        const response = await route.fetch()
+        const json = await response.json()
+        json.models = [{ id: 'llama', name: 'fixture' }]
+        await route.fulfill({ json })
+      })
+      await page.goto(url.href)
+      await page.click('#openTasks')
+      const panel = page.locator('#taskCenter')
+      await panel.getByRole('button', { name: 'Выбрать «Агент»' }).click()
+      await panel.getByLabel('Текст задачи').fill('а теперь видишь проект?\n~/example')
+      await panel.getByRole('button', { name: 'Выполнить в фоне' }).click()
+      await expect(panel).toContainText('Задание принято.')
+      await page.goto('about:blank')
+      const post = async (path: string, data: object) => {
+        const response = await page.request.post(url.origin + path, {
+          headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
+          data,
+        })
+        expect(response.status()).toBe(200)
+        return response.json()
+      }
+      const job = async () => (await post('/jobs', { action: 'list' })).jobs[0]
+      await expect.poll(async () => (await job()).state).toBe('completed')
+      const { id, turn, execution } = await job()
+      expect(execution).toMatchObject({ mode: 'agent', operation: 'inspect' })
+      const chat = await post('/read', { id, branch: 'root' })
+      expect(chat.turns).toHaveLength(1)
+      expect(chat.turns[0].id).toBe(turn)
+      expect(chat.turns[0].answer).toContain('Cargo.toml')
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('standalone temporary chat reaches history only after explicit save', async ({ page }) => {
   test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')

@@ -12,6 +12,7 @@ import { Cost, HostQueue, type QueueView } from './HostQueue'
 import './task-center.css'
 
 type Props = {
+  agentQueue?: boolean
   threads: Threads
   queue: QueueView
   model: string
@@ -68,7 +69,7 @@ function FilePreview({ preview }: { preview: Review }) {
   )
 }
 
-export function TaskCenter({ threads, queue, model, allowMultiple, group, close, visit }: Props) {
+export function TaskCenter({ threads, queue, model, allowMultiple, group, close, visit, agentQueue }: Props) {
   const { api } = queue
   const { chat, draft, mode, file, activity, uncertain, revision } = threads.snapshot()
   const [files, choose] = useState(false)
@@ -317,7 +318,7 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
                 <button className="primary" disabled={!ready || !!busy} onClick={() => void run('submit')}>
                   {tr('Выполнить в фоне')}
                 </button>
-                {!nativeHost && (
+                {(!nativeHost || agentQueue) && (
                   <button
                     disabled={!!busy}
                     onClick={() => threads.setMode(mode === 'chat' ? 'agent' : 'chat')}

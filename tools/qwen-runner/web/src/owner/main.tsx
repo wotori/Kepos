@@ -684,6 +684,7 @@ function Kepos({ credential }: { credential: string }) {
       )}
       {panel === 'tasks' && hasTasks && (
         <TaskCenter
+          agentQueue={canAct && hub.capabilities?.core?.tools}
           key={revision}
           group={taskGroup}
           {...{ threads, model, queue, allowMultiple, close }}

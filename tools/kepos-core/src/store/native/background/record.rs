@@ -1,5 +1,5 @@
-//! Durable owner_jobs representation. Leave agent rows and their permissions
-//! with the full owner. Only a verified chat receipt links to a saved answer.
+//! Shared owner_jobs representation. A row never contains a live output
+//! grant. Earlier owners' agent jobs remain viewable in the terminal.
 use super::{Error, Failure, Send, State, now};
 use crate::store::journal::{self, Job};
 use rusqlite::Connection;
@@ -41,6 +41,12 @@ pub(super) struct Record {
     pub execution: Option<Value>,
     #[serde(default)]
     pub native_run: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<String>,
+    /// An explicitly named edit must still see the admitted file. Only a
+    /// live receipt may supply a target for work chained to an earlier job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<Value>,
     #[serde(flatten)]
     extra: serde_json::Map<String, Value>,
 }
@@ -90,6 +96,8 @@ impl Record {
             turn: None,
             execution: None,
             native_run: epoch.into(),
+            depends_on: None,
+            pinned: None,
             extra: Default::default(),
         })
     }
@@ -101,14 +109,52 @@ impl Record {
                 self.id == other.id
             }
     }
-    /// Project only a strict v1 text request. File fields cannot be smuggled
-    /// into the generation endpoint through a job or a restored row.
-    pub fn input(&self) -> Result<Send, Failure> {
+    pub fn agent(&self) -> bool {
+        self.request["selection"]["mode"] == "agent"
+    }
+
+    pub fn operation(&self) -> (crate::queue::Operation, String) {
+        use crate::{
+            instruction::{Clause, parse},
+            queue::Operation,
+        };
+        let clause = self
+            .agent()
+            .then(|| self.request["question"].as_str().and_then(parse))
+            .flatten();
+        let attached = || {
+            self.request["selection"]["target"]["name"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+        };
+        match clause {
+            Some(Clause::Create(f)) => (Operation::Create, f.name),
+            Some(Clause::Edit(f)) => (
+                Operation::Edit,
+                if f.name.is_empty() {
+                    attached()
+                } else {
+                    f.name
+                },
+            ),
+            Some(Clause::Run(f)) => (
+                Operation::Run,
+                if f.name.is_empty() {
+                    attached()
+                } else {
+                    f.name
+                },
+            ),
+            _ => (Operation::Other, String::new()),
+        }
+    }
+
+    pub fn payload(&self) -> Result<Value, Failure> {
         let mut data = self.request.clone();
         let fields = data.as_object_mut().ok_or(Error::Invalid)?;
-        if fields.remove("protocol") != Some(json!(1))
-            || fields.remove("selection") != Some(json!({"mode":"chat"}))
-            || fields.remove("requestId") != Some(json!(self.request_id))
+        if fields.get("protocol") != Some(&json!(1))
+            || fields.get("requestId") != Some(&json!(self.request_id))
             || fields.get("branch") != Some(&json!(self.branch))
             || fields
                 .get("id")
@@ -131,25 +177,54 @@ impl Record {
                 .get("allowMultiple")
                 .is_some_and(|value| value != false)
             || fields.contains_key("path")
-            || self.extra.contains_key("dependsOn")
+            || (self.depends_on.is_some()
+                && (!self.agent() || fields["selection"].get("target").is_some()))
         {
             return Err(Error::Invalid.into());
         }
-        let thinking = fields.remove("thinking").ok_or(Error::Invalid)?;
-        fields.insert("replyThinking".into(), thinking);
         fields.insert("path".into(), json!(self.path));
+        if let Some(target) = &self.pinned {
+            if self.depends_on.is_some()
+                || !self.agent()
+                || fields["selection"].get("target").is_some()
+            {
+                return Err(Error::Invalid.into());
+            }
+            fields["selection"]["target"] = target.clone();
+        }
         fields.insert("id".into(), json!(self.id));
         if !self.id.is_empty() {
             fields.remove("project");
         }
+        Ok(data)
+    }
+    pub fn input(&self) -> Result<Send, Failure> {
+        let mut data = self.payload()?;
+        if self.agent() {
+            return super::generation::project::validate(data);
+        }
+        let fields = data.as_object_mut().ok_or(Error::Invalid)?;
+        if fields.remove("selection") != Some(json!({"mode":"chat"})) {
+            return Err(Error::Invalid.into());
+        }
+        fields.remove("requestId");
+        fields.remove("protocol");
+        let thinking = fields.remove("thinking").ok_or(Error::Invalid)?;
+        fields.insert("replyThinking".into(), thinking);
         let input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
         input.plan()?;
         Ok(input)
     }
     pub fn summary(&self, terminal: bool) -> Value {
         let mut v = json!({"state":self.state,"question":self.request["question"],"model":self.request["model"],
-            "mode":"chat","updatedAt":self.updated_at});
+            "mode":self.request["selection"]["mode"],"updatedAt":self.updated_at});
         if !terminal {
+            if let Some(id) = &self.depends_on {
+                v["dependsOn"] = json!(id);
+            }
+            if let Some(execution) = &self.execution {
+                v["execution"] = execution.clone();
+            }
             v["requestId"] = json!(self.request_id);
             v["seq"] = json!(self.seq);
             v["createdAt"] = json!(self.created_at);
@@ -160,7 +235,10 @@ impl Record {
                 v["group"] = json!(group);
             }
         }
-        let linked = self.state == State::Completed && self.turn.is_some();
+        let linked = matches!(
+            self.state,
+            State::Completed | State::NeedsInput | State::Failed
+        ) && self.turn.is_some();
         if !terminal || linked {
             v["id"] = json!(self.id);
             v["branch"] = json!(self.branch);
@@ -200,12 +278,12 @@ impl Record {
 
 pub(super) fn read(db: &Connection) -> Result<Vec<Record>, Error> {
     let mut statement = db.prepare_cached(
-        "SELECT j.request,j.data,t.id IS NOT NULL AND json_extract(t.data,'$.execution.mode')='chat'
-         AND json_extract(t.data,'$.execution.outcome')='completed'
+        "SELECT j.request,j.data,json_extract(t.data,'$.execution')
          FROM owner_jobs j LEFT JOIN owner_receipts r ON r.request=j.request AND r.chat=j.chat
            AND r.branch=j.branch AND r.turn=j.turn
          LEFT JOIN turns t ON t.chat=r.chat AND t.id=r.turn AND t.branch=r.branch
          WHERE json_extract(j.data,'$.request.selection.mode')='chat'
+         OR (json_extract(j.data,'$.request.selection.mode')='agent' AND length(json_extract(j.data,'$.nativeRun'))=36)
          ORDER BY json_extract(j.data,'$.order'),j.rowid LIMIT 65")?;
     let mut cursor = statement.query([])?;
     let mut rows = vec![];
@@ -222,10 +300,16 @@ pub(super) fn read(db: &Connection) -> Result<Vec<Record>, Error> {
         {
             return Err(Error::Incompatible);
         }
-        if row.get::<_, Option<bool>>(2)? == Some(true) {
-            record.state = State::Completed;
+        if let Some(raw) = row.get::<_, Option<String>>(2)?
+            && let Ok(execution) = serde_json::from_str::<Value>(&raw)
+            && crate::library::view::valid_execution(&execution)
+            && execution["mode"] == record.request["selection"]["mode"]
+        {
+            record.state = serde_json::from_value(execution["outcome"].clone())?;
+            record.execution = Some(execution);
         } else if record.turn.is_some() || record.state == State::Completed {
             record.state = State::Unknown;
+            record.execution = None;
         }
         rows.push(record);
     }

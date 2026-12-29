@@ -2,7 +2,7 @@ mod agent;
 mod analysis;
 mod continuation;
 pub(super) mod memory;
-mod project;
+pub(super) mod project;
 mod resume;
 mod temporary;
 use super::{Failure, Host, now, uuid};
@@ -505,8 +505,10 @@ impl Host {
             data.as_object_mut().unwrap().remove("replyThinking");
         }
         let receipt = if let Some(ticket) = job {
-            data["execution"] = json!({"mode":"chat","outcome":"completed"});
-            Some(ticket.confirm(pending.journal(), &id, &turn)?)
+            if output.execution.is_none() {
+                data["execution"] = json!({"mode":"chat","outcome":"completed"});
+            }
+            Some(ticket.confirm(pending.journal(), &id, &turn, &data["execution"])?)
         } else if let Some(identity) = identity {
             Some(identity.confirm(pending.journal(), &id, &branch, &turn)?)
         } else {

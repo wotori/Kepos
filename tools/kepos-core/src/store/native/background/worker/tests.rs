@@ -2,7 +2,7 @@
 use super::*;
 use crate::store::native::tests::{fixture, reply};
 
-fn setup(host: &Host, test: impl FnOnce(&Queue, &Worker)) {
+fn setup(host: &Host, test: impl FnOnce(&Queue, &mut Worker)) {
     recover(host).unwrap();
     let (wake, _rx) = mpsc::sync_channel(1);
     let queue = Queue {
@@ -10,13 +10,15 @@ fn setup(host: &Host, test: impl FnOnce(&Queue, &Worker)) {
         live: Default::default(),
         epoch: uuid().unwrap(),
     };
-    let worker = Worker {
+    let mut worker = Worker {
         host: Host::open(host.profile()).unwrap(),
         epoch: queue.epoch.clone(),
         live: queue.live.clone(),
         run: |_, output, emit| output.receive(reply(), emit),
     };
-    test(&queue, &worker)
+    worker.host.projects = Some(generation::Projects::default());
+    worker.host.files = host.files.clone();
+    test(&queue, &mut worker)
 }
 fn request(group: &str, question: &str) -> Value {
     json!({"action":"submit","path":[],"group":group,"request":{
@@ -196,6 +198,147 @@ fn private_transport_admits_only_explicit_text_and_preserves_receipts() {
                 "completed"
             );
             assert_eq!(count(host), 1);
+        })
+    })
+}
+
+fn action(group: &str, question: &str) -> Value {
+    let mut req = request(group, question);
+    req["request"]["selection"] =
+        json!({"mode":"agent","strategy":"repair","maxRepairs":1,"checkSeconds":1});
+    req
+}
+
+fn script() -> generation::Runner {
+    use crate::provider::{Event, Outcome, Reason, Response};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    STEP.store(0, Ordering::SeqCst);
+    |_, out, emit| {
+        let text = match STEP.fetch_add(1, Ordering::SeqCst) {
+            0 => json!({"tool":"create"}),
+            1 => json!({"source":"first line"}),
+            2 => json!({"tool":"edit"}),
+            3 => json!({"action":"replace_exact","start":0,"end":0,"old":"first","new":"second"}),
+            _ => panic!("unexpected repeat"),
+        }
+        .to_string();
+        out.receive(
+            Response::ProviderEvents {
+                events: vec![Event::Text { text }],
+                outcome: Some(Outcome::Done {
+                    reason: Reason::Stop,
+                    prompt: Some(80),
+                    tokens: Some(10),
+                }),
+            },
+            emit,
+        )
+    }
+}
+
+#[test]
+fn queued_edits_bind_the_actual_output_and_receipt_then_continue_as_chat() {
+    fixture(|host| {
+        setup(host, |q, w| {
+            let group = uuid().unwrap();
+            let create = action(&group, "Создай файл note.txt");
+            let edit = action(&group, "Исправь note.txt замени первое слово");
+            let first = handle(host, q, create.clone()).unwrap();
+            let second = handle(host, q, edit.clone()).unwrap();
+            assert_eq!(second["job"]["dependsOn"], first["job"]["requestId"]);
+            let text = request(&group, "Обсудим решение");
+            handle(host, q, text).unwrap();
+            let ordinary = w.run;
+            w.run = script();
+            assert!(w.step().unwrap());
+            let state = rows(host);
+            assert_eq!(state[0].state, State::Completed, "{:?}", state[0].message);
+            assert!(
+                handle(
+                    host,
+                    q,
+                    json!({"action":"remove","requestId":state[0].request_id})
+                )
+                .is_err()
+            );
+            let path = host
+                .reader
+                .directory
+                .join("files")
+                .join(&state[0].id)
+                .join("root/note.txt");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "first line");
+            assert!(w.step().unwrap());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "second line");
+            let result = handle(host, q, edit).unwrap();
+            assert_eq!(result["job"]["execution"]["operation"], "edit");
+            assert_eq!(result["job"]["mode"], "agent");
+            w.run = ordinary;
+            assert!(w.step().unwrap());
+            assert_eq!(count(host), 3);
+            assert!(rows(host).iter().all(|r| r.state == State::Completed));
+            assert_eq!(
+                handle(host, q, create).unwrap()["job"]["state"],
+                "completed"
+            );
+            assert!(!w.step().unwrap());
+            let extra = action(&group, "Исправь note.txt замени первое слово");
+            handle(host, q, extra).unwrap();
+            std::fs::write(&path, "external changes").unwrap();
+            w.run = |_, out, emit| {
+                use crate::provider::{Event, Outcome, Reason, Response};
+                out.receive(
+                    Response::ProviderEvents {
+                        events: vec![Event::Text {
+                            text: json!({"tool":"edit"}).to_string(),
+                        }],
+                        outcome: Some(Outcome::Done {
+                            reason: Reason::Stop,
+                            prompt: Some(80),
+                            tokens: Some(10),
+                        }),
+                    },
+                    emit,
+                )
+            };
+            w.step().unwrap();
+            assert_eq!(rows(host)[3].state, State::NeedsInput);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "external changes");
+        })
+    })
+}
+
+#[test]
+fn interrupted_agent_is_unknown_and_cannot_replay_or_lend_an_attachment() {
+    fixture(|host| {
+        let group = uuid().unwrap();
+        setup(host, |q, w| {
+            handle(host, q, action(&group, "Создай файл note.txt")).unwrap();
+            handle(
+                host,
+                q,
+                action(&group, "Исправь note.txt замени первое слово"),
+            )
+            .unwrap();
+            w.take().unwrap().unwrap();
+        });
+        setup(host, |q, w| {
+            let state = rows(host);
+            assert_eq!(state[0].state, State::Unknown);
+            assert_eq!(state[1].state, State::Paused);
+            for row in state {
+                assert!(
+                    handle(
+                        host,
+                        q,
+                        json!({"action":"resume","requestId":row.request_id,"confirm":true})
+                    )
+                    .is_err()
+                );
+            }
+            assert!(!w.step().unwrap());
+            assert_eq!(count(host), 0);
         })
     })
 }

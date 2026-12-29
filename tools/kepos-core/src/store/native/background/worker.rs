@@ -16,13 +16,17 @@ impl Live {
         if self.cancelled {
             return false;
         }
-        if let Some(text) = chunk["text"].as_str() {
+        if chunk["text"].is_string() || chunk["stage"].is_string() {
             self.seq += 1;
             if self.deltas.len() == 128 {
                 self.deltas.pop_front();
             }
             self.deltas
-                .push_back(json!({"type":"delta","seq":self.seq,"text":text}));
+                .push_back(if let Some(stage) = chunk["stage"].as_str() {
+                    json!({"type":"stage","seq":self.seq,"stage":stage})
+                } else {
+                    json!({"type":"delta","seq":self.seq,"text":chunk["text"]})
+                });
         }
         true
     }
@@ -58,6 +62,8 @@ impl Ticket {
                     && r.state == State::Running
                     && r.native_run == old.native_run
                     && r.request == old.request
+                    && r.depends_on == old.depends_on
+                    && r.pinned == old.pinned
                     && r.id == old.id
                     && r.branch == old.branch
                     && r.path == old.path
@@ -73,17 +79,28 @@ impl Ticket {
         db: &Connection,
         id: &str,
         turn: &str,
+        execution: &Value,
     ) -> Result<Job, Error> {
         let mut rows = read(db)?;
         let i = self.index(&rows)?;
         let (row, following) = rows[i..].split_first_mut().ok_or(Error::Stale)?;
-        row.execution = Some(json!({"mode":"chat","outcome":"completed"}));
-        row.status(db, State::Completed, None, false)?;
+        if !crate::library::view::valid_execution(execution)
+            || execution["mode"] != row.request["selection"]["mode"]
+        {
+            return Err(Error::Invalid);
+        }
+        let state: State = serde_json::from_value(execution["outcome"].clone())?;
+        row.execution = Some(execution.clone());
+        row.status(db, state, None, false)?;
         for next in following
             .iter_mut()
             .filter(|r| r.same(row) && queue::active(r.state) && r.path == row.path)
         {
             next.path.push(turn.into());
+            if state != State::Completed && next.state == State::Queued {
+                next.status(db, State::Paused, Some(AFTER), false)?;
+                continue;
+            }
             if journal::apply(
                 db,
                 Job::Update {
@@ -110,7 +127,7 @@ fn recover(host: &Host) -> Result<(), Error> {
     let db = pending.journal();
     let before = now()? - super::LIFETIME;
     db.execute(
-        "DELETE FROM owner_jobs WHERE json_extract(data,'$.request.selection.mode')='chat'
+        "DELETE FROM owner_jobs WHERE (json_extract(data,'$.request.selection.mode')='chat' OR length(json_extract(data,'$.nativeRun'))=36)
          AND json_extract(data,'$.updatedAt')<=?",
         [before],
     )?;
@@ -142,9 +159,8 @@ fn recover(host: &Host) -> Result<(), Error> {
                 false,
             )?,
             jobs::Action::Unknown if row.state == State::Running => {
-                // Only our chat-only worker publishes state and receipt atomically.
-                // Interrupted full-owner work may have external effects.
-                if row.native_run.is_empty() {
+                // A file may already have been renamed at process death.
+                if row.native_run.is_empty() || row.agent() {
                     row.status(
                         db,
                         State::Unknown,
@@ -179,16 +195,35 @@ impl Worker {
         let mut rows = read(db)?;
         let decisions = rows
             .iter()
-            .map(|row| schedule::Row {
+            .enumerate()
+            .map(|(i, row)| schedule::Row {
                 state: row.state,
-                output: false,
-                source: schedule::Source::None {},
+                output: row.native_run == self.epoch
+                    && row.turn.is_some()
+                    && row.execution.as_ref().is_some_and(|e| {
+                        matches!(e["operation"].as_str(), Some("create" | "edit"))
+                    }),
+                source: match &row.depends_on {
+                    Some(key) if row.state == State::Queued => rows[..i]
+                        .iter()
+                        .position(|r| &r.request_id == key && r.same(row))
+                        .map_or(schedule::Source::Stale {}, |index| {
+                            schedule::Source::Previous { index }
+                        }),
+                    _ => schedule::Source::None {},
+                },
             })
             .collect();
         let choice = schedule::decide(schedule::Request::Schedule { rows: decisions })
             .ok_or(Error::Invalid)?;
-        let schedule::Response::Dispatch { index, .. } = choice else {
-            return Ok(None);
+        let index = match choice {
+            schedule::Response::Dispatch { index, .. } => index,
+            schedule::Response::Idle {} => return Ok(None),
+            schedule::Response::PauseDependency { index } => {
+                settle(db, &mut rows, index, State::Paused, AFTER)?;
+                guard.finish()?;
+                return self.take();
+            }
         };
         let row = &mut rows[index];
         if row.native_run != self.epoch {
@@ -225,6 +260,9 @@ impl Worker {
             return Err(Error::Invalid);
         };
         let (state, message) = match action {
+            _ if ticket.0.agent() && matches!(err, Failure::Store(Error::Unavailable)) => {
+                (State::Unknown, "Сверьте историю и файл перед повтором.")
+            }
             jobs::Action::Pause if err == Failure::AnotherModel => (
                 State::Paused,
                 "Другая модель уже в памяти. Проверьте настройки загрузки.",
@@ -257,6 +295,34 @@ impl Worker {
         };
         let ticket = Ticket(row);
         let result = ticket.0.input().and_then(|input| {
+            if ticket.0.agent() {
+                let mut payload = ticket.0.payload()?;
+                if let Some(key) = &ticket.0.depends_on {
+                    let reader = self.host.reader.connect(false)?;
+                    self.host.reader.verify(&reader)?;
+                    let previous = read(&reader)?
+                        .into_iter()
+                        .find(|r| {
+                            r.request_id == *key
+                                && r.state == State::Completed
+                                && r.native_run == self.epoch
+                                && r.same(&ticket.0)
+                        })
+                        .ok_or(Error::Stale)?;
+                    let view = self.host.reopen_file(
+                        json!({"id":previous.id,"branch":previous.branch,"fileTurn":previous.turn}),
+                    )?;
+                    let file = view.get("activeFile").ok_or(Error::Stale)?;
+                    payload["selection"]["target"] =
+                        json!({"name":file["name"],"version":file["version"]});
+                }
+                return self.host.agent_turn(
+                    payload,
+                    &mut |event| self.live.lock().is_ok_and(|mut l| l.emit(event)),
+                    self.run,
+                    Some(&ticket),
+                );
+            }
             let plan = input.plan()?;
             self.host.generate(
                 input,
@@ -277,9 +343,13 @@ impl Worker {
 impl Queue {
     pub(in crate::store::native) fn start(
         profile: Reader,
+        projects: generation::Projects,
+        files: super::super::workspace::Files,
         run: generation::Runner,
     ) -> Result<Self, Error> {
-        let host = Host::attach(profile)?;
+        let mut host = Host::attach(profile)?;
+        host.projects = Some(projects);
+        host.files = files;
         recover(&host)?;
         let (wake, rx) = mpsc::sync_channel(1);
         let queue = Self {
