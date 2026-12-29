@@ -284,6 +284,94 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   expect(app.count()).toBe(0)
 })
 
+for (const existing of [false, true]) {
+  test(`reload during model checks restores a ${existing ? 'saved' : 'new'} chat question without replay`, async ({
+    page,
+    app,
+  }) => {
+    const id = app.seed(1, 'История')
+    await enter(page, app.url)
+    if (existing) {
+      await page.getByText('История', { exact: true }).first().click()
+      await expect(page.locator('article.user')).toHaveCount(1)
+    }
+    let attempts = 0
+    await page.route('**/turn', (route) => {
+      attempts++
+      if (attempts > 1) return route.continue()
+      // Simulate a model load before the server has sent even the headers.
+    })
+    const prompt = 'Сохрани перенос строки\n' + 'важный фрагмент '.repeat(130).trim()
+    await ask(page, prompt)
+    await expect.poll(() => attempts).toBe(1)
+    const field = page.locator('#input')
+    await expect(field).toHaveValue('')
+    await expect(page.locator('article.user .content').last()).toHaveText(prompt)
+    await expect(page.getByRole('status', { name: 'Проверяю модель…' })).toBeVisible()
+    await page.reload()
+    await expect(field).toHaveValue(prompt)
+    await expect(page.locator('#notice')).toContainText('Восстановлен текст запроса')
+    await expect(page.locator('article.user')).toHaveCount(existing ? 1 : 0)
+    expect(attempts).toBe(1)
+    if (existing) expect(page.url()).toContain(id)
+    await field.press('Enter')
+    await expect(page.locator('article.user .content').last()).toHaveText(prompt)
+    await expect(page.locator('article.answer .content').last()).toHaveAttribute(
+      'data-at',
+      /^(?!pending|unsaved).+/,
+    )
+    expect(attempts).toBe(2)
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('важный фрагмент')
+    await page.reload()
+    await expect(field).toHaveValue('')
+    await expect(page.locator('article.user')).toHaveCount(existing ? 2 : 1)
+  })
+}
+
+test('stopping before headers restores the question even without storage', async ({ page, app }) => {
+  await enter(page, app.url)
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('kepos.unconfirmed.')) throw new DOMException('Full', 'QuotaExceededError')
+      save.call(this, key, value)
+    }
+  })
+  await page.route('**/turn', () => {})
+  await ask(page, 'Длинный вопрос')
+  await expect(page.locator('#notice')).toContainText('Не перезагружайте вкладку')
+  await expect(page.locator('article.user .content')).toHaveText('Длинный вопрос')
+  await page.getByRole('button', { name: 'Стоп', exact: true }).click()
+  await expect(page.locator('#input')).toHaveValue('Длинный вопрос')
+  await expect(page.locator('article.answer')).toContainText('[не сохранено]')
+  await expect(page.locator('#notice')).toContainText('Генерация остановлена.')
+  expect(app.count()).toBe(0)
+})
+
+test('a failed model check leaves the submitted text visible alongside a newer draft', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  const pending = page.waitForRequest('**/turn')
+  let release!: () => void
+  const gate = new Promise<void>((done) => {
+    release = done
+  })
+  await page.route('**/turn', async (route) => {
+    await gate
+    await route.abort()
+  })
+  await ask(page, 'Сложный вопрос')
+  await pending
+  await page.fill('#input', 'Следующий вопрос')
+  release()
+  await expect(page.locator('article.answer')).toContainText('[не сохранено]')
+  await expect(page.locator('article.user .content')).toHaveText('Сложный вопрос')
+  await expect(page.locator('#input')).toHaveValue('Следующий вопрос')
+  expect(app.count()).toBe(0)
+})
+
 for (const temporary of [false, true]) {
   test(`streaming follows live text at the bottom of a ${temporary ? 'temporary' : 'saved'} chat`, async ({
     page,
@@ -298,6 +386,7 @@ for (const temporary of [false, true]) {
     } else await ask(page, 'Поток')
     const waiting = feed.getByRole('status', { name: 'Модель готовит ответ…' })
     await expect(waiting).toBeVisible()
+    if (temporary) expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('Поток')
     const content = feed.locator('.answer .content')
     await expect(content).toHaveText('')
     app.chunk('Первая часть')

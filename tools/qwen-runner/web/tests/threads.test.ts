@@ -199,6 +199,34 @@ async function ownerFixture(t: import('node:test').TestContext, profiles = false
   return { threads, calls, pending, prefs }
 }
 
+test('the draft hands off to a single live row before headers and never disappears between snapshots', async (t) => {
+  const { threads, pending } = await ownerFixture(t)
+  threads.type('Первый вопрос')
+  const snapshots = [threads.snapshot()]
+  const unsubscribe = threads.subscribe(() => snapshots.push(threads.snapshot()))
+  const first = threads.send(opts)
+  const row = threads.snapshot().pending
+  assert.ok(row?.preparing)
+  assert.equal(threads.snapshot().draft, '')
+  threads.type('Второй вопрос')
+  const second = threads.send(opts, 'queue')
+  threads.type('Следующий черновик')
+  pending[0]()
+  await first
+  assert.equal(threads.snapshot().pending?.question, 'Второй вопрос')
+  assert.equal(threads.snapshot().draft, 'Следующий черновик')
+  pending[1]()
+  await second
+  unsubscribe()
+  for (const { chat, draft, pending } of snapshots) {
+    const copies = [draft, pending?.question, ...chat.turns.map((t) => t.question)]
+    assert.equal(copies.filter((question) => question === 'Первый вопрос').length, 1)
+    if (pending?.question === 'Первый вопрос') assert.equal(pending.rowKey, row.rowKey)
+  }
+  assert.equal(threads.snapshot().draft, 'Следующий черновик')
+  assert.equal(threads.snapshot().chat.turns.length, 2)
+})
+
 test('mode, draft and file scope belong to the branch while a fork starts in Chat', async (t) => {
   const { threads, calls, pending } = await ownerFixture(t)
   const root = { id: 'one', branch: 'root' }

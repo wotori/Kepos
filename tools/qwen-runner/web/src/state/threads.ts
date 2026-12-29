@@ -26,6 +26,7 @@ import type {
 import { describe, readAnswer, RequestError, InterruptedTurnError } from '../api/transport'
 import type { MapView } from './graph'
 import { Answer, type Trace } from './answer'
+import type { questionRecovery } from './questionRecovery'
 
 export const empty = (): Conversation => ({ id: '', branch: 'root', turns: [], branches: [], notes: [] })
 const key = ({ id, branch }: Target) => id + '/' + branch
@@ -45,7 +46,13 @@ function fileTurn(target: Target, value?: string | null) {
 type Temporary = Anchor & { insight?: boolean; marker?: Marker; text: string; waiting: boolean }
 type Saved = { id: string; turn: string }
 export type Mode = Selection['mode']
-export type Pending = Turn & { mode?: Mode; stream?: Answer; trace?: Trace; rowKey?: string }
+export type Pending = Turn & {
+  mode?: Mode
+  stream?: Answer
+  trace?: Trace
+  rowKey?: string
+  preparing?: boolean
+}
 export type ThreadState = {
   chats: Summary[]
   projects: Project[]
@@ -224,7 +231,6 @@ export class Threads {
   private jobs: Job[] = []
   private jobSequence = 0
   private deletingTurn = false
-  private rowSequence = 0
   private analysis?: AbortController
   private writes = 0
   private reading = 0
@@ -234,7 +240,18 @@ export class Threads {
     readonly api: OwnerApi,
     private onFailure: (error: unknown) => void = () => {},
     private readonly agent?: (mode: Mode) => AgentSettings | undefined,
-  ) {}
+    private readonly recovery?: typeof questionRecovery,
+  ) {
+    Object.assign(this.state, this.recover(this.state.chat))
+  }
+  private recover(chat: Conversation) {
+    const draft = this.recovery?.read(chat)
+    if (draft)
+      return {
+        draft,
+        notice: tr('Восстановлен текст запроса. Перед повторной отправкой проверьте историю и вложения.'),
+      }
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {
@@ -296,7 +313,14 @@ export class Threads {
       focus: this.state.focus + 1,
     })
   }
-  type = (draft: string) => this.update({ draft })
+  type = (draft: string) => {
+    const { busy, chat, draft: previous, notice, pending } = this.state
+    if (!busy && previous && (notice || pending) && this.recovery?.read(chat) === previous) {
+      this.recovery.forget(chat)
+      if (!pending) return this.update({ draft, notice: '' })
+    }
+    this.update({ draft })
+  }
   prefill = (draft: string) => this.update({ draft, focus: this.state.focus + 1 })
   private target(): Target {
     const { id, branch } = this.state.chat
@@ -332,6 +356,7 @@ export class Threads {
       paused: restored?.paused,
       file: restored?.file,
       temporary: restored?.temporary ?? [],
+      ...(!restored && this.recover(chat)),
       revision: this.state.revision + 1,
       focus: focus ? this.state.focus + 1 : this.state.focus,
     })
@@ -403,6 +428,7 @@ export class Threads {
         for (const branch of chat.branches) keys.add(chat.id + '/' + branch.id)
       }
       for (const id of this.mapViews.keys()) if (!keys.has(id + '/root')) this.mapViews.delete(id)
+      this.recovery?.prune(keys)
       for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.discardBranch(draft)
       for (const [id, entry] of this.traces) if (!keys.has(entry.source)) this.traces.delete(id)
       const active = this.state.chat
@@ -780,6 +806,7 @@ export class Threads {
   }
   private placeholder(job: Job): Pending {
     return {
+      rowKey: 'live:' + job.id,
       id: 'unsaved',
       branch: job.target.branch,
       question: withAttachment(job.question, job.attachment),
@@ -902,10 +929,9 @@ export class Threads {
     }
     this.analysis?.abort()
     this.jobs.push(job)
-    if (active || this.jobs.length === 1) {
-      this.update({ draft: '', attachment: undefined })
-      if (!active) void this.run(job)
-    } else
+    if (this.jobs.length === 1) void this.run(job)
+    else if (active) this.update({ draft: '', attachment: undefined })
+    else
       this.update({
         draft: '',
         attachment: undefined,
@@ -924,7 +950,7 @@ export class Threads {
     const stream = new Answer()
     // Preserve an open disclosure from streaming to completion, but never
     // transfer it to a different reply when an earlier row is removed.
-    const rowKey = 'live:' + ++this.rowSequence
+    const rowKey = 'live:' + job.id
     let saved: Saved | undefined
     let completed = false
     let output: FileRef | undefined
@@ -941,9 +967,14 @@ export class Threads {
       this.advance()
       return
     }
+    // Publish the row and clear the input in one snapshot, before waiting for
+    // headers. A queued job must never clear the next draft in its branch.
+    const destination = { ...target, project: job.project }
+    const backedUp = this.recovery?.save(destination, job.question)
     this.patch(target, {
-      notice: tr('Проверяю модель…'),
-      pending: queued ? { ...this.placeholder(job), answer: tr('Отправляю…') } : undefined,
+      ...(!queued && { draft: '', attachment: undefined }),
+      notice: backedUp === false ? tr('Не удалось сохранить копию вопроса. Не перезагружайте вкладку.') : '',
+      pending: { ...this.placeholder(job), preparing: true, answer: '' },
     })
     try {
       const response = await this.api.send(
@@ -970,7 +1001,6 @@ export class Threads {
       }
       this.patch(target, {
         pending,
-        notice: '',
       })
       const result = await readAnswer(
         response,
@@ -984,6 +1014,8 @@ export class Threads {
       if (!result.saved.turn) throw Error(tr('Ответ прерван.'))
       if (job.request.protocol && target.id && result.saved.id !== target.id) throw new InterruptedTurnError()
       saved = { id: result.saved.id, turn: result.saved.turn }
+      this.recovery?.forget(destination)
+      if (backedUp === false) this.patch(target, { notice: '' })
       completed = !job.request.protocol || result.saved.execution?.outcome === 'completed'
       this.remember(saved, target.branch, stream.trace())
       const { chat } = this.state
@@ -1053,6 +1085,7 @@ export class Threads {
           ? {
               ...pending,
               id: 'unsaved',
+              preparing: false,
               stream: undefined,
               trace: stream.trace(),
               answer: unknown

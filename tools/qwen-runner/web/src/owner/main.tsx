@@ -50,6 +50,7 @@ import { AgentPanel, agentPreferences } from './AgentSettings'
 import { ModePicker } from './ModePicker'
 import { SettingsDialog } from './Appearance'
 import { useTypography } from './useTypography'
+import { questionRecovery } from '../state/questionRecovery'
 import '../style.css'
 import './style.css'
 
@@ -58,7 +59,10 @@ const start = new URLSearchParams(location.search).get('view')
 const privateGpu = document.documentElement.dataset.privateGpu === 'true'
 const remote = document.documentElement.dataset.remote === 'true'
 const launch = !remote && /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
-if (launch) sessionStorage.setItem('token', launch)
+if (launch) {
+  if (sessionStorage.getItem('token') !== launch) questionRecovery.prune()
+  sessionStorage.setItem('token', launch)
+}
 const resumeKey = ekzaTransport()?.resumeKey
 const cursor = restoreCursor(resumeKey)
 history.replaceState(
@@ -132,7 +136,8 @@ function Kepos({ credential }: { credential: string }) {
   )
   const [dialog, openFile] = useState<{ snippet?: Snippet }>()
   const writeCode = useCallback((snippet: Snippet) => openFile({ snippet }), [])
-  const localFiles = !nativeHost && !remote && !privateGpu && !ekzaTransport()
+  const localOwner = !remote && !privateGpu && !ekzaTransport()
+  const localFiles = !nativeHost && localOwner
   const voice = useVoiceSupport(localFiles || ekzaTransport() ? api.voice : undefined)
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
@@ -150,6 +155,7 @@ function Kepos({ credential }: { credential: string }) {
         },
         // Keep ordinary Ekza chat on /send, including older personal hosts.
         agent && ((mode) => (localFiles || mode === 'agent' ? agent.read() : undefined)),
+        localOwner ? questionRecovery : undefined,
       ),
   )
   const {

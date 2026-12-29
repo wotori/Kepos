@@ -151,6 +151,11 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
         <div ref={host} className="content" data-at={turn.id} data-side={side}>
           {user ? (
             turn.question
+          ) : turn.preparing ? (
+            <>
+              <span className="stream-wait" role="status" aria-label={tr('Проверяю модель…')} />
+              <span className="stream-caret" aria-hidden="true" />
+            </>
           ) : turn.stream ? (
             <Streaming answer={turn.stream} />
           ) : (

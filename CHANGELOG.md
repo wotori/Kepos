@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.146.1 — 2026-12-29
+
+- Sending a question now displays it immediately while Kepos checks the model. The same row stays visible through streaming and confirmation. A failed check keeps the submitted question available even if a newer draft occupies the composer.
+- The local owner interface can recover the active question as text after a same-tab reload. Kepos clears the copy on confirmation and never automatically replays a request. Attachments, waiting queue items, temporary chats and remote sessions are excluded.
+
 ## 0.146.0 — 2026-12-29
 
 - `make kepos-native-web` can now finish text questions after a client disconnects. Choose **Задачи → Выполнить в фоне** in the browser or press Ctrl+T / F6 in a connected `make kepos-native` terminal. Enter still streams an ordinary foreground reply.
