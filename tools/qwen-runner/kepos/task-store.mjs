@@ -9,7 +9,8 @@ export const jobCapacity = 64
 const digest = (value) => (value === null ? null : createHash('sha256').update(value).digest('hex'))
 
 export function taskStore(db, writer) {
-  db.exec(`
+  if (!writer)
+    db.exec(`
     CREATE TABLE IF NOT EXISTS owner_jobs(
       request TEXT PRIMARY KEY, data TEXT NOT NULL,
       chat TEXT AS (json_extract(data,'$.id')),

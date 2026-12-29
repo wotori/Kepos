@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.110.0 — 2026-12-29
+
+- Local `make kepos-rust` and `make kepos-cli-rust` now initialize history through Kepos Core 0.20.0. Rust creates SQLite schema v1, the search index and task tables, imports legacy conversations and projects atomically and checks the result before marking migration complete. Node opens SQLite read-only and still decodes legacy documents and computes navigation summaries.
+- A failed or interrupted initial import leaves the JSON sources intact. An existing v1 database remains compatible with the standard launcher. No production database upgrade is required.
+
 ## 0.109.0 — 2026-12-29
 
 - Kepos now has Russian and Simplified Chinese interfaces. Change the language in Settings → Appearance or on the welcome, pairing and guest screens. The browser remembers the choice locally when storage is available. Switching languages preserves the current branch, drafts, model and message text.

@@ -1,5 +1,5 @@
 import { taskStore } from './task-store.mjs'
-import { createHistoryWriter } from './core-writer.mjs'
+import { createHistoryWriter, initializeHistory } from './core-writer.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -81,6 +81,31 @@ function migrate(dir, db, store) {
     throw Error('Проверка базы не пройдена')
   db.exec("INSERT INTO messages(messages,rank) VALUES('integrity-check',1)")
   db.exec(`PRAGMA application_id=${application}; PRAGMA user_version=${version}`)
+}
+
+// The compatibility decoder preserves old IDs, estimated dates and JS-only
+// extension values. Rust receives one normalized document at a time. Never
+// read stale JSON on upgrade or rewrite the existing chat to refresh a label.
+function populate(dir, db, fresh, apply) {
+  if (fresh) {
+    const rows = projectCatalog({ read: () => legacyProjects(dir) }).list()
+    apply({ type: 'projects', rows })
+    for (const name of readdirSync(dir)) {
+      if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue
+      const { chat, modified } = legacyChat(dir, name)
+      apply({
+        type: 'document',
+        data: JSON.stringify(chat),
+        updated: modified,
+        summary: JSON.stringify(indexChat(chat)),
+      })
+    }
+    return
+  }
+  const missing = db.prepare("SELECT id FROM chats WHERE json_type(summary,'$.directions') IS NULL").all()
+  if (!missing.length) return
+  const { load } = records(db)
+  for (const { id } of missing) apply({ type: 'refresh', id, summary: JSON.stringify(indexChat(load(id))) })
 }
 
 function records(db) {
@@ -199,7 +224,7 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     }
   }
   const identity = lstatSync(path, { bigint: true })
-  const db = new DatabaseSync(path)
+  const db = new DatabaseSync(path, { readOnly: rust === true })
   let writer
   function checkIdentity() {
     const now = lstatSync(path, { bigint: true })
@@ -225,7 +250,8 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     db.exec(
       'PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY;',
     )
-    const store = transaction(true, () => {
+    const file = { dev: String(identity.dev), ino: String(identity.ino) }
+    function bootstrapNode() {
       const app = db.prepare('PRAGMA application_id').get().application_id
       const current = db.prepare('PRAGMA user_version').get().user_version
       if (app === application && current === version) {
@@ -247,21 +273,26 @@ export function sqliteRepository(dir, { rust = false } = {}) {
       const created = records(db)
       migrate(dir, db, created)
       return created
-    })
-    if (!stat(marker)) {
-      try {
-        closeSync(openSync(marker, 'wx', 0o600))
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error
-      }
     }
-    const file = { dev: String(identity.dev), ino: String(identity.ino) }
-    if (rust === true) writer = createHistoryWriter(dir, file, checkIdentity)
-    const tasks = transaction(true, () => taskStore(db, writer))
-    if (writer) {
-      // Only bootstrap/migration may modify SQLite from this connection.
+    let store, tasks
+    if (rust === true) {
       db.exec('PRAGMA query_only=ON')
+      initializeHistory(dir, file, checkIdentity, missing, (fresh, apply) => populate(dir, db, fresh, apply))
+      checkIdentity()
+      store = records(db)
+      writer = createHistoryWriter(dir, file, checkIdentity)
+      tasks = taskStore(db, writer)
       tasks.purge()
+    } else {
+      store = transaction(true, bootstrapNode)
+      if (!stat(marker)) {
+        try {
+          closeSync(openSync(marker, 'wx', 0o600))
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error
+        }
+      }
+      tasks = transaction(true, () => taskStore(db))
     }
     // data_version observes other connections, total_changes our own.
     // The pair is an invalidation hint, not a durable conversation version.

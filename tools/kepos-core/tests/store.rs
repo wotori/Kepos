@@ -119,3 +119,64 @@ fn native_reader_follows_the_fork_and_observes_only_committed_changes() {
     fs::remove_file(file).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn native_bootstrap_rolls_back_a_changed_source_and_reopens_without_importing_twice() {
+    use kepos_core::store::bootstrap::{Bootstrap, Step};
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("kepos-bootstrap-test-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let file = dir.join("kepos.sqlite");
+    fs::File::create_new(&file).unwrap();
+    let identity = || {
+        let meta = fs::symlink_metadata(&file).unwrap();
+        Identity {
+            dev: meta.dev().to_string(),
+            ino: meta.ino().to_string(),
+        }
+    };
+    let id = "a".repeat(36);
+    let source = dir.join(format!("{id}.json"));
+    let data = json!({
+        "id":id, "createdAt":7, "notes":[], "branches":[], "topics":[],
+        "turns":[{"id":"q", "branch":"root", "question":"first", "answer":"last"}],
+        "custom":{"nested":{"text":"树"}}
+    });
+    fs::write(&source, data.to_string()).unwrap();
+    let bootstrap = Bootstrap::open(&dir, identity()).unwrap();
+    let load = || {
+        let tx = bootstrap.begin().unwrap();
+        assert!(tx.is_new());
+        tx.apply(Step::Projects { rows: vec![] })
+            .unwrap()
+            .apply(Step::Document {
+                data: data.to_string(),
+                summary: json!({"row":{"id":id,"questions":1},"directions":{}}).to_string(),
+                updated: 10,
+            })
+            .unwrap()
+    };
+    let tx = load();
+    fs::write(&source, "changed").unwrap();
+    assert_eq!(tx.finish(), Err(Error::Invalid));
+    let marker = dir.join("kepos.sqlite.migrated");
+    assert!(!marker.exists());
+    fs::write(&source, data.to_string()).unwrap();
+    load().finish().unwrap();
+    assert!(marker.exists());
+    fs::remove_file(source).unwrap();
+    let tx = bootstrap.begin().unwrap();
+    assert!(!tx.is_new());
+    tx.finish().unwrap();
+    drop(bootstrap);
+    let reader = Reader::open(&dir, identity()).unwrap();
+    let Snapshot::Chat { chat, .. } = reader.snapshot(Query::Load { id, branch: None }).unwrap()
+    else {
+        panic!("expected chat")
+    };
+    assert_eq!(chat, data);
+    drop(reader);
+    fs::remove_file(marker).unwrap();
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}

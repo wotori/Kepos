@@ -5,6 +5,8 @@
 #[path = "../framing.rs"]
 mod framing;
 
+use kepos_core::store::Error;
+use kepos_core::store::bootstrap::{Bootstrap, Step};
 use kepos_core::store::writer::{Change, Job, Writer};
 use kepos_core::store::{Identity, MAX_BYTES, SCHEMA};
 use serde::Deserialize;
@@ -15,10 +17,10 @@ use std::process::ExitCode;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
+struct Input<T> {
     v: u8,
     seq: u32,
-    command: Command,
+    command: T,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +49,9 @@ fn run() -> io::Result<()> {
     else {
         return Err(invalid());
     };
+    if mode == "bootstrap" {
+        return initialize(Identity { dev, ino });
+    }
     if mode != "serve" {
         return Err(invalid());
     }
@@ -62,7 +67,7 @@ fn run() -> io::Result<()> {
                 v,
                 seq: actual,
                 command,
-            } = serde_json::from_slice(raw).map_err(|_| invalid())?;
+            }: Input<Command> = serde_json::from_slice(raw).map_err(|_| invalid())?;
             if v != 1 || seq != actual {
                 return Err(invalid());
             }
@@ -95,4 +100,67 @@ fn main() -> ExitCode {
         eprintln!("Kepos Writer: unavailable or invalid stream");
         ExitCode::FAILURE
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum Startup {
+    Inspect {},
+    Apply { step: Step },
+    Finish {},
+    Abort {},
+}
+
+// Separate process mode. A live history writer cannot re-enter migration,
+// and a bootstrap stream cannot delete or edit an existing conversation.
+fn initialize(expected: Identity) -> io::Result<()> {
+    let profile = Bootstrap::open(Path::new("."), expected).map_err(|_| invalid())?;
+    let mut pending = None;
+    framing::exchange(
+        MAX_BYTES as u64,
+        512,
+        io::stdin().lock(),
+        io::stdout().lock(),
+        |seq, raw| {
+            let Input {
+                v,
+                seq: actual,
+                command,
+            }: Input<Startup> = serde_json::from_slice(raw).map_err(|_| invalid())?;
+            if v != 1 || seq != actual {
+                return Err(invalid());
+            }
+            let (status, value) = match (seq, command, pending.take()) {
+                (1, Startup::Inspect {}, None) => match profile.begin() {
+                    Ok(tx) => {
+                        let new = u8::from(tx.is_new());
+                        pending = Some(tx);
+                        ("profile", new)
+                    }
+                    Err(Error::Missing) => ("profile", 2),
+                    Err(Error::Invalid) => ("profile", 3),
+                    Err(_) => ("problem", 0),
+                },
+                (_, Startup::Apply { step }, Some(tx)) => match tx.apply(step) {
+                    Ok(tx) => {
+                        pending = Some(tx);
+                        ("applied", 0)
+                    }
+                    Err(_) => ("problem", 0),
+                },
+                (_, Startup::Abort {}, Some(tx)) => {
+                    drop(tx);
+                    ("aborted", 0)
+                }
+                (_, Startup::Finish {}, Some(tx)) => match tx.finish() {
+                    Ok(()) => ("initialized", SCHEMA as u8),
+                    Err(_) => ("problem", 0),
+                },
+                _ => return Err(invalid()),
+            };
+            Ok(serde_json::to_vec(
+                &json!({"v":1,"seq":seq,"status":status,"value":value}),
+            )?)
+        },
+    )
 }

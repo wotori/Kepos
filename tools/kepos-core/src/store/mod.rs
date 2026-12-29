@@ -3,6 +3,7 @@
 //! A host supplies an already authorized profile and pins the same database
 //! file for the lifetime of the reader. No path, SQL or pragma comes from a client.
 
+pub mod bootstrap;
 mod journal;
 mod records;
 pub mod writer;

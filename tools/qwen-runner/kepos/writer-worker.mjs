@@ -5,9 +5,9 @@ import { spawn } from 'node:child_process'
 import { parentPort, workerData } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
 
-const { dir, dev, ino, state } = workerData
+const { dir, dev, ino, state, bootstrap } = workerData
 const binary = fileURLToPath(new URL('../../kepos-core/target/release/kepos-writer', import.meta.url))
-const child = spawn(binary, ['serve', dev, ino], {
+const child = spawn(binary, [bootstrap ? 'bootstrap' : 'serve', dev, ino], {
   cwd: dir,
   shell: false,
   env: {},

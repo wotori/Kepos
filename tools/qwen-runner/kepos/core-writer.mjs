@@ -11,11 +11,11 @@ export function checkWriterBinary() {
   accessSync(new URL('../../kepos-core/target/release/kepos-writer', import.meta.url), constants.X_OK)
 }
 
-function connect(dir, { dev, ino }) {
+function connect(dir, { dev, ino }, bootstrap = false) {
   // The only shared fields are acknowledgement, affected rows and exit flag.
   const state = new Int32Array(new SharedArrayBuffer(12))
   const worker = new Worker(new URL('./writer-worker.mjs', import.meta.url), {
-    workerData: { dir, dev, ino, state },
+    workerData: { dir, dev, ino, state, bootstrap },
     execArgv: [],
     env: {},
   })
@@ -44,7 +44,7 @@ function connect(dir, { dev, ino }) {
     if (Buffer.byteLength(line) > maxBytes) throw Error('context')
     Atomics.store(state, 0, 0)
     if (Atomics.load(state, 2)) fail()
-    const writes = command.type === 'commit' || command.type === 'job'
+    const writes = command.type === 'commit' || command.type === 'job' || command.type === 'finish'
     worker.postMessage({ line, seq: ++seq, expected })
     Atomics.wait(state, 0, 0, 15000)
     const outcome = Atomics.load(state, 0)
@@ -53,12 +53,39 @@ function connect(dir, { dev, ino }) {
     return Atomics.load(state, 1)
   }
   try {
-    if (call({ type: 'describe' }, 'ready') !== 1) fail()
+    if (!bootstrap && call({ type: 'describe' }, 'ready') !== 1) fail()
   } catch (error) {
     stop()
     throw error
   }
   return { call, stop, alive: () => !closed && !Atomics.load(state, 2) }
+}
+
+// A bootstrap process holds a single transaction. It can only import a new
+// profile or backfill missing projections. Its lifetime ends before serve.
+export function initializeHistory(dir, identity, checkIdentity, missing, populate) {
+  checkIdentity()
+  const { call, stop } = connect(dir, identity, true)
+  let pending = false
+  try {
+    const profile = call({ type: 'inspect' }, 'profile')
+    if (profile === 2) throw Error(missing)
+    if (profile !== 0 && profile !== 1) throw Error('Неизвестная версия базы Kepos')
+    pending = true
+    populate(profile === 1, (step) => call({ type: 'apply', step }, 'applied'))
+    checkIdentity()
+    pending = false
+    if (call({ type: 'finish' }, 'initialized') !== 1) throw new CoreTransportError()
+  } finally {
+    if (pending) {
+      try {
+        call({ type: 'abort' }, 'aborted')
+      } catch {
+        // A rejected step or a closed stream has already dropped the guard.
+      }
+    }
+    stop()
+  }
 }
 
 export function createHistoryWriter(dir, identity, checkIdentity) {
