@@ -26,11 +26,14 @@ export function contextMeter(report, capacity, input, limit, omitted, recalled) 
     return { input: point.input, output: point.output, estimated: point.estimated }
   }
   publish()
+  function addBytes(amount) {
+    if (!valid(amount)) throw Error('context')
+    bytes += amount
+    if (performance.now() >= next) publish()
+  }
   return {
-    add(chunk) {
-      bytes += Buffer.byteLength(chunk)
-      if (performance.now() >= next) publish()
-    },
+    add: chunk => addBytes(Buffer.byteLength(chunk)),
+    addBytes,
     finish: publish,
   }
 }

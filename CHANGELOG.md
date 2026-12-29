@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.104.1 — 2026-12-29
+
+- Both local Rust clients now use Kepos Core 0.9.0 to configure generation and decode streaming responses from Ollama and llama.cpp. The host still owns model selection, credentials, HTTP, tokenization and SQLite. Default, guest and remote launches require no Rust binary.
+- Both engines now handle a complete final record without a trailing newline and keep late usage counters without appending text after the provider's stop signal. An interrupted response cannot be committed as a completed turn.
+- The native decoder bounds record and stream sizes. Unrequested auxiliary text contributes only to the output estimate. Integration tests exercise real local adapters with simulated provider responses.
+
 ## 0.104.0 — 2026-12-29
 
 - The project is now [Kepos](https://github.com/wotori/Kepos). Update bookmarks to [Kepos Web](https://wotori.github.io/Kepos/). Existing checkout paths and local conversations stay in place.

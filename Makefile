@@ -11,7 +11,7 @@ help:
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
-	  '  make kepos-core-bench   Сравнить подготовку контекста JS и Rust без модели' \
+	  '  make kepos-core-bench   Сравнить подготовку контекста и поток JS и Rust без модели' \
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \

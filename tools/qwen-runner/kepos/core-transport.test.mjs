@@ -20,6 +20,8 @@ const features = [
   'compare_screen',
   'recover',
   'resolve',
+  'inference',
+  'provider_stream',
 ]
 const capabilities = { type: 'capabilities', features }
 const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + '\n'

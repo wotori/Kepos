@@ -1,8 +1,8 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
-    admission, batch, control, generation, jobs, lineage, policy, recall, reservation, screen,
-    session,
+    admission, batch, control, generation, inference, jobs, lineage, policy, provider, recall,
+    reservation, screen, session,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,8 @@ pub enum ContextRequest {
 #[serde(untagged)]
 pub enum Request {
     Meta(Meta),
+    Inference(inference::Request),
+    Provider(provider::Request),
     Probe(Probe),
     Jobs(jobs::Request),
     Context(ContextRequest),
@@ -52,6 +54,8 @@ pub enum Request {
 #[serde(untagged)]
 pub enum Response {
     Meta(Description),
+    Inference(inference::Response),
+    Provider(provider::Response),
     Probe(screen::Observation),
     Jobs(jobs::Response),
     Context(reservation::Decision),
@@ -69,6 +73,7 @@ pub enum Engine {
     #[default]
     Idle,
     Inspected,
+    Provider(provider::Stream),
     Context(control::Controller),
     Edit(session::Session),
     Generate(generation::Generation),
@@ -93,6 +98,8 @@ impl Engine {
                             "compare_screen",
                             "recover",
                             "resolve",
+                            "inference",
+                            "provider_stream",
                         ],
                     }));
                 }
@@ -104,6 +111,21 @@ impl Engine {
                     *self = Self::Inspected;
                     return jobs::decide(event).map(Response::Jobs);
                 }
+                Request::Inference(inference::Request::Inference { settings }) => {
+                    let provider = settings.provider;
+                    let ready = inference::configure(settings)?;
+                    let inference::Response::InferenceReady { thinking, .. } = ready;
+                    let mut stream = provider::Stream::default();
+                    stream.handle(provider::Request::ProviderStart {
+                        provider,
+                        preview: thinking == Some(true),
+                    })?;
+                    *self = Self::Provider(stream);
+                    return Some(Response::Inference(ready));
+                }
+                // Standalone parsers may use provider_start via the Rust API.
+                // The wire always starts with the bounded inference settings.
+                Request::Provider(_) => return None,
                 Request::Context(_) | Request::Batch(_) => {
                     Self::Context(control::Controller::default())
                 }
@@ -115,6 +137,9 @@ impl Engine {
             }
         }
         match (self, req) {
+            (Self::Provider(stream), Request::Provider(event)) => {
+                stream.handle(event).map(Response::Provider)
+            }
             (Self::Context(controller), Request::Context(event)) => controller.handle(event),
             (Self::Context(controller), Request::Batch(event)) => controller.batch(event),
             (Self::Edit(editor), Request::Edit(event)) => {

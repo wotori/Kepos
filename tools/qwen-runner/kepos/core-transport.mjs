@@ -145,6 +145,8 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs 
       'compare_screen',
       'recover',
       'resolve',
+      'inference',
+      'provider_stream',
     ]
     if (
       reply.type !== 'capabilities' ||

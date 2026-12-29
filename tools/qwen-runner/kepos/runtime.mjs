@@ -5,6 +5,7 @@ import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {candidate,harness} from './harness.mjs'
 import {reserveNative} from './core-context.mjs'
+import {nativeProvider} from './core-provider.mjs'
 import {beginNative} from './core-history.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
@@ -57,7 +58,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
 export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false}){
   // Only opted-in local hosts pass native context selection to their provider.
   const generate = rust
-    ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative)
+    ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative,nativeProvider)
     : provider
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()

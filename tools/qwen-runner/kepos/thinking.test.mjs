@@ -15,6 +15,7 @@ function adapter(t) {
     tokens = 2048,
     messages = [],
     schema,
+    stream,
   } = {}) => {
     const context = [],
       answer = [],
@@ -27,6 +28,7 @@ function adapter(t) {
       if (path === '/props') return Response.json({ default_generation_settings: { n_ctx: 8192 } })
       if (path === '/tokenize') return Response.json({ tokens: [42] })
       bodies.push(JSON.parse(opts.body))
+      if (stream !== undefined) return new Response(stream)
       if (path === '/api/chat')
         return new Response(
           [
@@ -71,6 +73,18 @@ function adapter(t) {
   }
   return run
 }
+
+test('default providers consume the last record at EOF but require an explicit stop', async (t) => {
+  const run = adapter(t)
+  await run({ stream: '{"message":{"content":"Готово"},"done":true}' })
+  const text = 'data: {"choices":[{"delta":{"content":"Готово"}}]}\n'
+  await run({ llama: true, stream: text + 'data: [DONE]' })
+  const stop = 'data: {"choices":[{"finish_reason":"stop"}]}\n'
+  await run({ llama: true, stream: text + stop + text + 'data: {"usage":{"completion_tokens":9}}' })
+  await assert.rejects(run({ llama: true, stream: text }), { message: 'interrupted' })
+  await assert.rejects(run({ stream: '{"message":{"content":"Готово"}}' }), { message: 'interrupted' })
+  await assert.rejects(run({ stream: '{"private_record":' }), { message: 'generation' })
+})
 
 test('Ollama and llama.cpp keep public reasoning deltas separate even in a mixed chunk', async (t) => {
   const run = adapter(t)

@@ -37,6 +37,8 @@ export function failure(res,error){
 export function failureMessage(error){
   return ['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
     error.message==='context'?'Сократите вопрос или начните новую беседу.':
+    error.message==='stream_limit'?'Сервер модели превысил лимит потоковых данных. Уменьшите длину ответа.':
+    error.message==='interrupted'?'Соединение с моделью прервалось до завершения ответа.':
     error.message==='thinking_only'?'Модель завершила размышления без ответа. Увеличьте лимит токенов или отключите размышления в настройках агента.':
     error.message==='model_changed'?'Модель llama.cpp была выгружена или заменена. Обновите список и выберите модель заново.':
     error.message==='vision'?'Модель не поддерживает изображения. Выберите модель с поддержкой зрения, например Gemma 4.':
