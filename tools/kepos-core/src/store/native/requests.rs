@@ -44,6 +44,9 @@ fn key(data: &Value) -> Result<&str, Error> {
 }
 
 impl Identity {
+    pub(super) fn key(&self) -> &str {
+        &self.key
+    }
     pub(super) fn new(route: &str, data: &Value) -> Result<Self, Error> {
         let key = key(data)?.to_owned();
         let mut canonical = data.clone();
@@ -83,8 +86,8 @@ impl Identity {
         pending.finish()
     }
 
-    /// The empty reservation and its final receipt are only visible together
-    /// with the append. A rollback leaves no file publication intent.
+    /// Ordinary confirmations insert an empty receipt. A file publication
+    /// must keep its earlier durable evidence until the final append commits.
     pub(super) fn confirm(
         &self,
         db: &Connection,
@@ -93,14 +96,19 @@ impl Identity {
         turn: &str,
     ) -> Result<Job, Error> {
         let stamp = now()?;
-        if db.execute(
+        let inserted = db.execute(
             "INSERT OR IGNORE INTO owner_receipts(request,chat,branch,stamp)
              SELECT request,chat,branch,?5 FROM owner_runs
              WHERE request=?1 AND digest=?2 AND chat=?3 AND branch=?4
              AND NOT EXISTS(SELECT 1 FROM owner_jobs WHERE request=?1)",
             params![self.key, self.hash, id, branch, stamp],
-        )? != 1
-        {
+        )?;
+        if inserted != 1 && !db.prepare_cached(
+            "SELECT 1 FROM owner_receipts r JOIN owner_runs a USING(request,chat,branch)
+             WHERE r.request=?1 AND a.digest=?2 AND r.chat=?3 AND r.branch=?4
+             AND r.turn IS NULL AND r.paths IS NOT NULL
+             AND NOT EXISTS(SELECT 1 FROM owner_jobs WHERE request=?1)"
+        )?.exists(params![self.key,self.hash,id,branch])? {
             return Err(Error::Stale);
         }
         Ok(Job::Receipt {

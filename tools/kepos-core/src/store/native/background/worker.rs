@@ -54,6 +54,9 @@ impl Live {
 
 pub(in crate::store::native) struct Ticket(Record);
 impl Ticket {
+    pub(in crate::store::native) fn key(&self) -> &str {
+        &self.0.request_id
+    }
     fn index(&self, rows: &[Record]) -> Result<usize, Error> {
         let old = &self.0;
         rows.iter()
@@ -246,9 +249,12 @@ impl Worker {
         let Ok(i) = ticket.index(&rows) else {
             return Ok(());
         };
+        let pending = db
+            .prepare_cached("SELECT 1 FROM owner_receipts WHERE request=? AND turn IS NULL")?
+            .exists([ticket.key()])?;
         let facts = jobs::Facts {
             receipt: false,
-            pending: false,
+            pending,
             ambiguous: false,
             aborted: false,
             error: true,
@@ -260,6 +266,7 @@ impl Worker {
             return Err(Error::Invalid);
         };
         let (state, message) = match action {
+            jobs::Action::Unknown => (State::Unknown, "Сверьте историю и файл перед повтором."),
             _ if ticket.0.agent() && matches!(err, Failure::Store(Error::Unavailable)) => {
                 (State::Unknown, "Сверьте историю и файл перед повтором.")
             }

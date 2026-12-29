@@ -27,7 +27,7 @@ const versions = {
 
 // Reading status never restarts work. Poll only while active or while the
 // panel is open. An owner can also return to a job from a different tab.
-export function useHostQueue(api: TaskClient, threads: Threads, enabled: boolean, open: boolean) {
+export function useHostQueue(api: TaskClient, threads: Threads, enabled: boolean, open: boolean, recoveryEnabled = !nativeHost) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [recovery, setRecovery] = useState<Recovery[]>([])
   const [error, setError] = useState('')
@@ -40,7 +40,7 @@ export function useHostQueue(api: TaskClient, threads: Threads, enabled: boolean
       try {
         const [list, report] = await Promise.all([
           api.list(),
-          inspect && !nativeHost ? api.inspect() : undefined,
+          inspect && recoveryEnabled ? api.inspect() : undefined,
         ])
         if (seq !== listing.current) return
         if (list.jobs.some((j) => j.turn && last.current.has(j.requestId))) void threads.refresh()
@@ -52,7 +52,7 @@ export function useHostQueue(api: TaskClient, threads: Threads, enabled: boolean
         if (seq === listing.current) setError(describe(err))
       }
     },
-    [api, enabled, threads],
+    [api, enabled, threads, recoveryEnabled],
   )
   const pending = jobs.filter(active).length
   useEffect(() => {

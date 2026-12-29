@@ -3,6 +3,7 @@
 //! are bound to a single live owner, chat, branch, name and disk identity.
 mod disk;
 mod managed;
+pub(super) mod publication;
 use super::{Error, Failure, Host, background, browse, uuid};
 use disk::Folder;
 pub(super) use disk::Snapshot;

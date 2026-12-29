@@ -207,7 +207,7 @@ function Kepos({ credential }: { credential: string }) {
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
     [hasTasks, revision, chat.id],
   )
-  const queue = useHostQueue(api.tasks, threads, hasTasks, panel === 'tasks')
+  const queue = useHostQueue(api.tasks, threads, hasTasks, panel === 'tasks', !nativeHost || !!hub.capabilities?.core?.recovery)
   const transfer = useCallback(
     (question: string, next: 'chat' | 'agent') => {
       const state = threads.snapshot()

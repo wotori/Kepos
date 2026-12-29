@@ -43,6 +43,11 @@ pub(super) struct Queue {
     deny_unknown_fields
 )]
 enum Request {
+    Inspect {},
+    Checked {
+        request_id: String,
+        confirm: bool,
+    },
     Submit {
         request: Value,
         group: Option<String>,
@@ -249,6 +254,15 @@ impl Queue {
             ("/jobs", false) => serde_json::from_value(data).map_err(|_| Error::Invalid)?,
             _ => return Err(Error::Invalid.into()),
         };
+        match &action {
+            Request::Inspect {} => return host.inspect_files(),
+            Request::Checked {
+                request_id,
+                confirm: true,
+            } if uuid_key(request_id) => return host.checked_files(request_id),
+            Request::Checked { .. } => return Err(Error::Invalid.into()),
+            _ => (),
+        }
         let wake = matches!(action, Request::Submit { .. } | Request::Resume { .. });
         let pending = host.writer.begin()?;
         let db = pending.journal();

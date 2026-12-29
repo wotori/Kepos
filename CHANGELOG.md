@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.2 — 2026-12-29
+
+- The native owner records file names and before/after hashes ahead of publication. After a crash the task center compares those hashes with the current files, including evidence left by the hybrid host. Confirmation dismisses the report without reissuing a write or granting file access.
+
 ## 0.155.1 — 2026-12-29
 
 - On the standalone Rust server, the local task center can queue agent requests and dependent edits. The worker shares the foreground harness, pins named inputs and requires the exact live output of a predecessor. Interrupted actions with an uncertain result cannot be replayed automatically. The terminal still only submits chat jobs.

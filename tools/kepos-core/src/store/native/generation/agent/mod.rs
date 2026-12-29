@@ -23,6 +23,16 @@ pub(super) struct Artifact {
     source: Option<String>,
 }
 impl Artifact {
+    pub fn prepare(&self, host: &Host, request: &str) -> Result<(), Error> {
+        if let Some(source) = &self.source {
+            host.prepare_files(
+                request,
+                &self.scope,
+                vec![workspace::publication::change(&self.prior, source)],
+            )?;
+        }
+        Ok(())
+    }
     pub fn publish(self, host: &Host) -> Result<(Scope, Snapshot), Error> {
         let file = if let Some(source) = self.source {
             host.publish_file(&self.scope, &self.prior, &source)

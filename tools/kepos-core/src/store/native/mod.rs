@@ -294,7 +294,7 @@ impl Host {
                     catalog["turnProtocol"] = json!(1);
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
-                    catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":false,
+                    catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":true,
                         "gameProbe":false,"draftProfiles":true,"editProfiles":true,"editVariants":["classic-v1","precise-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                 }

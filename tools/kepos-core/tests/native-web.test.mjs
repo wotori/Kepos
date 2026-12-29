@@ -143,6 +143,13 @@ test(
       seq: 0,
       log: [],
     })
+    const interrupted = randomUUID()
+    library.tasks.prepare(interrupted, { id, branch: 'root' }, [
+      { name: 'hello.txt', before: null, after: 'private' },
+      { name: 'other.txt', before: null, after: 'missing' },
+    ])
+    mkdirSync(join(dir, 'files', id, 'root'), { recursive: true, mode: 0o700 })
+    writeFileSync(join(dir, 'files', id, 'root', 'hello.txt'), 'private')
     library.close()
     const host = launch(t, 'kepos-web-host', ['--pipe'], home)
     const { origin, hash, hostname } = new URL((await host.next()).url)
@@ -203,6 +210,19 @@ test(
     assert.equal((await post('/release', { id: 'llama', key: 'stale', confirm: false })).status, 400)
     const catalog = await (await post('/catalog')).json()
     assert.equal(catalog.core.tools, true)
+    assert.equal(catalog.core.recovery, true)
+    const inspect = { action: 'inspect' }
+    assert.equal((await post('/jobs', inspect, { 'X-Session': '' })).status, 403)
+    const evidence = await (await post('/jobs', inspect)).json()
+    assert.deepEqual(evidence.items[0].files, [
+      { name: 'hello.txt', state: 'published' },
+      { name: 'other.txt', state: 'original' },
+    ])
+    const checked = { action: 'checked', requestId: interrupted }
+    assert.equal((await post('/jobs', checked)).status, 400)
+    assert.equal((await post('/jobs', { ...checked, confirm: false })).status, 400)
+    assert.equal((await post('/jobs', { ...checked, confirm: true })).status, 200)
+    assert.deepEqual(await (await post('/jobs', inspect)).json(), { items: [] })
     assert.deepEqual(catalog.core.editVariants, ['classic-v1', 'precise-v1'])
     const disk = catalog.models.find((m) => m.load === settings.models[0].id)
     assert.equal(disk.id, 'gguf:' + settings.models[0].id)

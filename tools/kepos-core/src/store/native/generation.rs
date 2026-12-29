@@ -499,6 +499,14 @@ impl Host {
         let energy = output.energy(power, begin);
         data["answer"] = Value::String(output.text);
         data["energy"] = energy.clone();
+        if let Some(artifact) = &output.artifact {
+            let key = identity
+                .as_ref()
+                .map(|i| i.key())
+                .or_else(|| job.map(|j| j.key()))
+                .ok_or(Error::Invalid)?;
+            artifact.prepare(self, key)?;
+        }
         let mut pending = self.writer.begin()?;
         if let Some(execution) = &output.execution {
             data["execution"] = execution.clone();
