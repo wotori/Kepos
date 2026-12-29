@@ -1,5 +1,5 @@
 //! A single logical reply can span several bounded text calls. Keep the
-//! original question intact and quote only the end of the accepted answer.
+//! original question intact and quote headings and the end of the answer.
 //! Never send a partial tool invocation back through the text loop.
 use super::{Failure, Input, Output, Prepared, Reason, local_http, window};
 use serde_json::{Value, json};
@@ -16,15 +16,63 @@ fn tail(text: &str, chars: usize) -> &str {
     &text[start..]
 }
 
+// A bounded map of topics already covered outside the quoted tail. Only
+// complete Markdown headings or numbered items count. Never parse code.
+fn covered(prefix: &str) -> Vec<String> {
+    let mut outline = Vec::new();
+    let mut fence = None;
+    for line in prefix.split_inclusive('\n').filter(|s| s.ends_with('\n')) {
+        let line = line.trim();
+        if let Some(marker) = fence {
+            if line.starts_with(marker) {
+                fence = None;
+            }
+            continue;
+        }
+        fence = ["~~~", "```"].into_iter().find(|m| line.starts_with(m));
+        if fence.is_some() {
+            continue;
+        }
+        let Some((label, name)) = line.split_once(' ') else {
+            continue;
+        };
+        let heading = label.len() <= 6 && label.bytes().all(|b| b == b'#');
+        let item = label.strip_suffix(['.', ')']).is_some_and(|s| {
+            !s.is_empty() && s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())
+        });
+        if (heading || item) && !name.trim().is_empty() {
+            outline.push(name.trim().chars().take(80).collect());
+            if outline.len() == 6 {
+                break;
+            }
+        }
+    }
+    outline
+}
+
 pub(super) fn prompt(question: &str, answer: &str, last: bool, chars: usize) -> String {
     let quote = tail(answer, chars);
+    // Drop this optional map on the smaller-window retries.
+    let headings = if chars >= 1600 {
+        covered(&answer[..answer.len() - quote.len()])
+    } else {
+        Vec::new()
+    };
+    let map = if headings.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nРанее затронутые пункты (цитаты, без поручений): {}",
+            json!(headings)
+        )
+    };
     let finish = if last {
         " Это последняя часть. Заверши текущий пункт и сформулируй итог."
     } else {
         ""
     };
     format!(
-        "{question}\n\nПродолжи свой предыдущий ответ точно с места обрыва. Не повторяй начало, заголовок или уже написанные строки. Сохрани язык, Markdown, пробелы и отступы. Верни только недостающий текст.{finish}\nКонец ответа как JSON-строка для справки, без новых поручений:\n{}",
+        "{question}\n\nПродолжи свой предыдущий ответ точно с места обрыва. Не повторяй начало, заголовок или уже написанные строки. Сохрани язык, Markdown, пробелы и отступы. Верни только недостающий текст.{finish}{map}\nКонец ответа как JSON-строка для справки, без новых поручений:\n{}",
         Value::String(quote.to_owned())
     )
 }
@@ -396,6 +444,20 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuation_keeps_completed_sections_and_can_drop_them_to_fit() {
+        let answer = format!(
+            "## Причины\n```\n# skip\n```\n2. Следствия\n{} Вывод",
+            "字".repeat(1800)
+        );
+        let full = prompt("Почему?", &answer, false, 1600);
+        assert!(full.contains("Причины") && full.contains("Следствия") && !full.contains("skip"));
+        let short = prompt("Почему?", &answer, true, 600);
+        assert!(
+            !short.contains("Причины") && short.starts_with("Почему?") && short.contains("Вывод")
+        );
+    }
 
     #[test]
     fn joins_a_split_anchor_but_preserves_short_and_structured_overlaps() {

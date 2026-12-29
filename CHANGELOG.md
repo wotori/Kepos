@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.160.1 — 2026-12-30
+
+- Keep speaker-attributed evidence, user corrections and goals in compacted history. Look up matching answer passages on the visible branch, repair invalid cached excerpts and retain earlier Markdown section titles during continuation when space permits.
+
 ## 0.160.0 — 2026-12-30
 
 - Retired the previous JavaScript owner, its subprocess adapters and duplicate launch targets. Web, terminal, Lite and private remote launches use the Rust profile owner. Kept the Ekza transport and static browser client separate.
