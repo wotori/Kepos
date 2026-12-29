@@ -276,7 +276,7 @@ make kepos-native-web
 
 This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
 
-Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. Use `make kepos` for the agent, voice, attachments, model management, reflection, transfers and deletion. The native host offers no remote or guest access.
+Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The native web Agent can inspect a local project read-only. Use `make kepos` for file changes, program checks, voice, attachments, model management, reflection, transfers and deletion. The native host offers no remote or guest access.
 
 **Let the server finish a question.** In the browser open **Задачи → Выполнить в фоне**. In the connected terminal press Ctrl+T or F6 while composing. Wait for acceptance before closing the client. Keep the computer awake and the server running. Reopen **Задачи** or press **O** in the terminal to find the saved answer. Use the browser to cancel or resume work. If the server restarts, review and confirm the interrupted jobs in order. A normal Enter or a follow-up queued only in the tab still needs that tab.
 
@@ -503,6 +503,8 @@ Use **Основная беседа** above the input to continue the original t
 a branch to resume it. You can switch during a reply. Questions for another
 branch wait for the model, and each branch keeps its own draft in this tab.
 Kepos sends the question immediately and suggests a short title automatically.
+
+**Inspect a project.** Choose **Агент** in a local Rust-backed web session and send `Review project ~/git/my-app`. The folder must be under your home directory and contain a supported project manifest or a .git directory. To check access first, ask `Can you see project ~/git/my-app?`. Follow up with `Review project` in the same branch. The binding expires on restart. The scanner samples paths and excerpts, skips hidden entries, symbolic links and common build folders, and never executes project code. Only inspect projects suitable for your local model. Filtering cannot catch every secret. Your prompt and the response remain in history.
 
 **If sending is interrupted.** Your question appears in the feed while Kepos checks the model. On failure it returns to the composer if the field is empty. If you already started another message, both texts stay visible. The local owner UI keeps a temporary text copy of the active request in the tab's session storage until the server confirms the save. Reload the same tab and open the same branch to recover the text. Check the history and reattach any files before sending again. Kepos never retries an interrupted action automatically. Temporary chats, remote clients and questions still waiting in the queue have no such backup.
 

@@ -22,6 +22,7 @@ pub struct Host {
     writer: Writer,
     queue: Option<background::Queue>,
     terminal: bool,
+    projects: Option<generation::Projects>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +148,7 @@ impl Host {
             writer,
             queue: None,
             terminal: true,
+            projects: None,
         })
     }
 
@@ -178,6 +180,11 @@ impl Host {
             }
             "/catalog" if data == json!({}) => {
                 let mut catalog = json!({"models":catalog::discover()?,"replyThinking":true});
+                if self.projects.is_some() && !self.terminal {
+                    catalog["turnProtocol"] = json!(1);
+                    catalog["projectReview"] = json!(1);
+                    catalog["agentAvailable"] = json!(true);
+                }
                 if self.queue.is_some() {
                     if self.terminal {
                         catalog["jobMonitor"] = json!(1);
@@ -194,6 +201,7 @@ impl Host {
                     json!({"rows":snapshot.rows.iter().map(|r|json!({"id":r.id})).collect::<Vec<_>>()}),
                 )
             }
+            "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
             "/send" => {
                 let input = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
                 let saved = self.send(input, &mut emit, generation::infer)?;

@@ -10,6 +10,8 @@ type Props = {
   file?: string
   computer?: string
   conditionalRepair?: boolean
+  projectReview?: boolean
+  reviewOnly?: boolean
   outputCheck?: boolean
   detach?: () => void
 }
@@ -24,6 +26,8 @@ export function ModePicker({
   computer,
   detach,
   conditionalRepair,
+  projectReview,
+  reviewOnly,
   outputCheck,
 }: Props) {
   // Preview only. A path is never submitted as authority based on this hint.
@@ -32,17 +36,19 @@ export function ModePicker({
   const destination =
     computer && target?.includes('/') ? tr('Укажите имя без пути') : target || tr('Папка ветки')
   const scope =
-    intent && 'expected' in intent && intent.expected
-      ? outputCheck
-        ? tr('Сверка вывода ·') + ' ' + destination
-        : tr('Сверка вывода недоступна')
-      : computer
-        ? computer + ' · ' + destination
-        : intent?.condition === 'on_failure'
-          ? conditionalRepair
-            ? tr('При сбое ·') + ' ' + (target || tr('Выберите файл'))
-            : tr('Условная правка недоступна')
-          : destination
+    reviewOnly || (projectReview && !intent && /проект|репозитор|репу|папку|project|repo/iu.test(draft))
+      ? tr('Обзор проекта · только чтение')
+      : intent && 'expected' in intent && intent.expected
+        ? outputCheck
+          ? tr('Сверка вывода ·') + ' ' + destination
+          : tr('Сверка вывода недоступна')
+        : computer
+          ? computer + ' · ' + destination
+          : intent?.condition === 'on_failure'
+            ? conditionalRepair
+              ? tr('При сбое ·') + ' ' + (target || tr('Выберите файл'))
+              : tr('Условная правка недоступна')
+            : destination
   return (
     <div className="turn-picker" data-mode={mode}>
       <div className="turn-modes" role="group" aria-label={tr(label)}>
@@ -57,7 +63,7 @@ export function ModePicker({
         <button
           type="button"
           aria-pressed={mode === 'agent'}
-          title={tr('Создать, изменить или проверить файл')}
+          title={reviewOnly ? tr('Изучи проект ~/git/my-app') : tr('Создать, изменить или проверить файл')}
           onClick={() => change('agent')}
         >
           {tr('Агент')}

@@ -202,6 +202,7 @@ impl Server {
                 | "/branch"
                 | "/note"
                 | "/rename"
+                | "/turn"
                 | "/send"
         ) {
             return problem(403);

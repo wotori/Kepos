@@ -26,6 +26,7 @@ export function useModels(
   const [capabilities, setCapabilities] = useState<{
     protocol: boolean
     agent: boolean
+    projectReview: boolean
     tasks: boolean
     core?: CoreCapabilities
     attachments?: { pdf: boolean }
@@ -83,6 +84,7 @@ export function useModels(
         protocol: catalog.turnProtocol === 1,
         tasks: catalog.ownerTasks === 1,
         agent: catalog.turnProtocol === 1 && catalog.agentAvailable === true,
+        projectReview: catalog.projectReview === 1,
       })
       setModels(catalog.models)
       setSelection((prior) => {

@@ -1,7 +1,7 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.54.0"
+version = "0.55.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
@@ -18,6 +18,11 @@ web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-bod
 local-http = ["dep:reqwest", "dep:sha2"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
+
+[[bin]]
+name = "kepos-project"
+path = "src/bin/kepos-project.rs"
+required-features = ["library"]
 
 [[bin]]
 name = "kepos-web-host"

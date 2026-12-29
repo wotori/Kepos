@@ -145,7 +145,7 @@ function Kepos({ credential }: { credential: string }) {
     setPanel('memory')
   }, [])
   const ekza = ekzaTransport()
-  const [agent] = useState(() => (localFiles || ekza ? agentPreferences() : undefined))
+  const [agent] = useState(() => (localOwner || ekza ? agentPreferences() : undefined))
   const [threads] = useState(
     () =>
       new Threads(
@@ -199,7 +199,7 @@ function Kepos({ credential }: { credential: string }) {
     support && !manual && mode === 'chat' && model.startsWith('ollama:')
       ? (file: File) => void threads.pickAttachment(file, support.pdf)
       : undefined
-  const canAct = !!agent && !!hub.capabilities?.agent
+  const canAct = !!agent && !!hub.capabilities?.agent && (!nativeHost || hub.capabilities.projectReview)
   const hasTasks = (nativeHost || (localFiles && canAct)) && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
@@ -541,6 +541,8 @@ function Kepos({ credential }: { credential: string }) {
               </button>
             ) : canAct && !manual ? (
               <ModePicker
+                projectReview={hub.capabilities?.projectReview}
+                reviewOnly={nativeHost}
                 outputCheck={localFiles && hub.capabilities?.core?.outputCheck}
                 conditionalRepair={localFiles && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}
@@ -690,7 +692,9 @@ function Kepos({ credential }: { credential: string }) {
           appearance={appearance}
           close={close}
           working={working}
-          agent={agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />}
+          agent={
+            !nativeHost && agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />
+          }
         >
           {nativeHost ? (
             <p>{tr('На этом компьютере')} · Rust</p>

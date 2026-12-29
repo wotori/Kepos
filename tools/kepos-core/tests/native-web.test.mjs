@@ -99,8 +99,35 @@ test(
     const [rejected] = await result
     assert.equal(rejected.statusCode, 403)
     rejected.resume()
-    for (const path of ['/delete', '/queue-chat', '/turn', '/file', '/unload', '/sessions?override'])
+    for (const path of ['/delete', '/queue-chat', '/file', '/unload', '/sessions?override'])
       assert.equal((await post(path)).status, 403)
+    assert.equal((await post('/turn', {})).status, 400)
+    const root = join(home, 'git', 'demo')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'Cargo.toml'), '[package]')
+    const inspection = {
+      ...requestData,
+      id: '',
+      path: [],
+      requestId: randomUUID(),
+      selection: { mode: 'agent', strategy: 'once', maxRepairs: 1, checkSeconds: 1 },
+      question: 'а теперь видишь проект?\n' + root,
+    }
+    assert.equal((await post('/turn', inspection, { 'X-Session': '' })).status, 403)
+    assert.equal((await post('/turn', { ...inspection, prior: { root } })).status, 400)
+    const reviewed = await post('/turn', inspection)
+    assert.equal(reviewed.status, 200)
+    const events = (await reviewed.text())
+      .trim()
+      .split('\n')
+      .map((row) => JSON.parse(row))
+    assert.deepEqual(
+      events.map((e) => e.type),
+      ['delta', 'result'],
+    )
+    assert.match(events[0].text, /Cargo.toml/)
+    assert.equal(events[1].execution.operation, 'inspect')
+    assert.equal((await post('/turn', inspection)).status, 409)
     assert.equal((await post('/sessions', { path: '/tmp' })).status, 400)
     assert.equal(
       (
@@ -130,7 +157,8 @@ test(
       cli.child.stdin.write(JSON.stringify({ route, data }) + '\n')
       return (await cli.next()).body
     }
-    assert.equal((await terminal('/sessions')).chats[0].id, id)
+    assert.ok((await terminal('/sessions')).chats.some((chat) => chat.id === id))
+    assert.equal((await terminal('/turn', { ...inspection, requestId: randomUUID() })).status, 400)
     const before = await terminal('/jobs', { action: 'list' })
     assert.equal(before.jobs[0].state, 'paused')
     assert.ok(!('requestId' in before.jobs[0]))

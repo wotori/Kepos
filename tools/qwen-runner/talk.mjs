@@ -72,7 +72,7 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
     core=native?(ownerCore??createOwnerCore(dir)):null
     reader=native?createHistoryReader(dir,chats):null
     runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-      desktop,rust:native,slot:core?.slot,reader})
+      desktop,rust:native,slot:core?.slot,reader,projectHome:localCore?home:undefined})
   }catch(error){
     reader?.stop();core?.stop();chats.close()
     throw error

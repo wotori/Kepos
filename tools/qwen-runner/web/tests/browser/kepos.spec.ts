@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test'
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { start } from './server.mjs'
 import { site } from './site.mjs'
@@ -282,6 +282,27 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   await expect(page.locator('.tree')).toHaveCount(0)
   await expect(page.locator('article')).toHaveCount(0)
   expect(app.count()).toBe(0)
+})
+
+test('a project overview follows a local read-only grant in the same agent branch', async ({ page, app }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the local Rust scanner')
+  mkdirSync(app.dir + '/example/src', { recursive: true })
+  writeFileSync(app.dir + '/example/Cargo.toml', '[package]')
+  writeFileSync(app.dir + '/example/src/main.rs', 'fn distinct_entry(){}')
+  await enter(page, app.url)
+  await chooseMode(page)
+  await page.fill('#input', 'а теперь видишь проект?\n~/example')
+  await expect(page.locator('.turn-scope')).toContainText('только чтение')
+  await page.press('#input', 'Enter')
+  await expect(page.locator('.answer .execution-result')).toContainText('Обзор проекта')
+  await expect(page.locator('.answer .content')).toContainText('src/main.rs')
+  await ask(page, 'просто изучи проект')
+  await expect(page.locator('.answer .execution-result')).toHaveCount(2)
+  await expect(page.locator('.answer .content').last()).toContainText('только чтение')
+  expect(app.calls.at(-1)?.messages.at(-1)?.content).toContain('distinct_entry')
+  await page.reload()
+  await expect(page.locator('.answer .execution-result').last()).toContainText('Обзор проекта')
+  await expect(page.locator('#feed')).not.toContainText('distinct_entry')
 })
 
 for (const existing of [false, true]) {

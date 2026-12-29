@@ -54,14 +54,14 @@ pub fn valid_execution(value: &Value) -> bool {
     };
     if !matches!(
         operation.as_str(),
-        Some("create" | "edit" | "run" | "list" | "files")
+        Some("create" | "edit" | "run" | "list" | "files" | "inspect")
     ) {
         return false;
     }
     let Some(check) = row.get("check") else {
         return true;
     };
-    if operation == "list" {
+    if matches!(operation.as_str(), Some("list" | "inspect")) {
         return false;
     }
     match check.as_str() {

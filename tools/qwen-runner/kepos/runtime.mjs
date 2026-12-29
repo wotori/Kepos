@@ -4,6 +4,7 @@ import {applyAttachment} from './attachments.mjs'
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
 import {harness} from './harness.mjs'
+import {projectReviews} from './project-review.mjs'
 import {reserveNative} from './core-context.mjs'
 import {nativeProvider} from './core-provider.mjs'
 import {nativeReflection} from './core-reflection.mjs'
@@ -58,7 +59,8 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false,slot,reader}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false,slot,reader,projectHome}){
+  const projects=projectHome&&rust&&files?projectReviews(projectHome,chats):null
   // Engine selection is independent of the client's transport.
   const generate = rust
     ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative,nativeProvider)
@@ -80,6 +82,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   function prune(id,view){
     if(!files)return
     review?.prune(id)
+    projects?.prune(id,view)
     files.prune(id,view)
     const branches=new Set(view.deleted?[]:['root',...view.branches.map(b=>b.id)])
     const turns=new Set(view.turns?.map(turn=>turn.id))
@@ -252,7 +255,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     return {streamed:true}
   }
 
-  async function answer(data,disconnected,openStream,temporary,selection,expected){
+  async function answer(data,disconnected,openStream,temporary,selection,expected,inspect=false){
     const {model}=data
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
@@ -286,6 +289,32 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const quietThinking=prepared.reply?.quietThinking??(quietRequested&&(power.limit??Infinity)>=minThinkingTokens)
     if(quietRequested&&!quietThinking)return {status:400}
     const emit=openStream()
+    if(inspect&&projects&&selection?.mode==='agent'&&!selection.target){
+      const project=await projects.prepare(data,signal)
+      signal.throwIfAborted()
+      if(project){
+        const execution={mode:'agent',operation:'inspect',outcome:project.type==='ready'?'completed':'needs_input'}
+        let text=project.text,energy
+        if(project.prompt){
+          emit({stage:'Изучаю структуру и код проекта…'})
+          const result=await generateText({generate,model,signal,emit,power,preview:false,quietThinking:preview,
+            reportContext:true,messages:[
+              {role:'system',content:project.system},
+              {role:'user',content:project.prompt},
+            ]})
+          energy=result.energy
+          const footer='\n\n'+project.text
+          text=result.text
+          if(text.length+footer.length<=64000){text+=footer;emit({text:footer})}
+        }else emit({text})
+        signal.throwIfAborted()
+        const saved=finish(text,energy,execution,data.requestId)
+        project.bind?.(saved)
+        recentTurn=saved.turn
+        emit({...saved,execution})
+        return {streamed:true}
+      }
+    }
     if(selection?.mode==='agent')
       return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
     const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reserve,reportContext:!temporary&&!!files})
@@ -374,7 +403,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(disconnected.aborted||stopped)return {status:400}
       if(guard&&!guard())return {status:409,error:'Ветка изменилась. Проверьте историю.'}
       if(route==='/file-set')return await review.handle(data,disconnected)
-      if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection,expected))
+      if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection,expected,!guard&&!admit&&expected===undefined))
       if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
       if(route==='/start'&&!canLaunch())return {status:400}
       if(route==='/load'&&typeof data.id!=='string')return {status:400}
@@ -402,7 +431,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     catalog:async(readyModels)=>{
       const ready=readyModels??await discover()
       const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe(),conditionalRepair:!!files&&hasSandbox(),outputCheck:!!files&&hasSandbox()}
-      return {replyThinking:true,...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
+      return {replyThinking:true,...(projects?{projectReview:1}:{}),...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()||!!(await slot?.busy())})
   }

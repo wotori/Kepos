@@ -177,6 +177,7 @@ type Catalog = {
   turnProtocol?: number
   replyThinking?: boolean
   agentAvailable?: boolean
+  projectReview?: number
   agentScope?: 'branch'
   ownerTasks?: number
 }
@@ -371,6 +372,7 @@ export function ownerApi(token: string, remote = false) {
         agentAvailable = turnProtocol && result.agentAvailable === true
         tasks = local && (nativeHost || agentAvailable) && result.ownerTasks === 1
         if (!local) {
+          delete result.projectReview
           const remoteCore = result.remoteCore
           const native = remoteCore?.version === 1 && remoteCore.engine === 'rust'
           remoteShape = native && remoteCore.treeShape === 1

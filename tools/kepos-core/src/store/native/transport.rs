@@ -116,12 +116,14 @@ pub fn terminal() -> io::Result<()> {
 pub struct Service {
     profile: Reader,
     queue: Option<Queue>,
+    projects: generation::Projects,
 }
 
 impl Service {
     pub fn web(&self) -> Result<Host, Error> {
         let mut host = self.terminal()?;
         host.terminal = false;
+        host.projects = Some(self.projects.clone());
         Ok(host)
     }
 
@@ -167,6 +169,7 @@ pub fn listen(reader: Reader) -> io::Result<Service> {
     let service = Service {
         profile: reader,
         queue,
+        projects: generation::Projects::default(),
     };
     let clients = service.clone();
     thread::Builder::new()

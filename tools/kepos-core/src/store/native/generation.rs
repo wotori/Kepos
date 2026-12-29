@@ -1,3 +1,4 @@
+mod project;
 use super::{Failure, Host, now, uuid};
 use crate::{
     chat::{self, Formats, Length, Power, Preferences, Thinking},
@@ -16,6 +17,7 @@ use crate::{
         writer::{Change, NewChat, TurnTarget},
     },
 };
+pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -62,6 +64,7 @@ pub(super) struct Input {
 
 #[derive(Default)]
 pub(super) struct Output {
+    execution: Option<Value>,
     text: String,
     units: usize,
     tokens: Option<u64>,
@@ -350,6 +353,10 @@ impl Host {
             "answer":output.text, "energy":energy, "replyThinking":reply_thinking
         });
         let mut pending = self.writer.begin()?;
+        if let Some(execution) = &output.execution {
+            data["execution"] = execution.clone();
+            data.as_object_mut().unwrap().remove("replyThinking");
+        }
         let receipt = if let Some(ticket) = job {
             data["execution"] = json!({"mode":"chat","outcome":"completed"});
             Some(ticket.confirm(pending.journal(), &id, &turn)?)
@@ -378,6 +385,10 @@ impl Host {
             }),
             receipt,
         )?;
-        Ok(json!({"id":id,"turn":turn,"energy":energy}))
+        let mut result = json!({"id":id,"turn":turn,"energy":energy});
+        if let Some(execution) = output.execution {
+            result["execution"] = execution;
+        }
+        Ok(result)
     }
 }

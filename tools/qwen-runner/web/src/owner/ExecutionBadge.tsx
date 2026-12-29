@@ -32,6 +32,7 @@ const operations = {
   edit: 'Файл обновлён',
   run: 'Проверка запуска',
   list: 'Список файлов',
+  inspect: 'Обзор проекта',
 }
 const checks = {
   passed: 'Запуск проверен',

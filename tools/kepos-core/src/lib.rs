@@ -45,6 +45,8 @@ pub mod output;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod owner;
 pub mod policy;
+#[cfg(all(feature = "library", any(target_os = "linux", target_os = "macos")))]
+pub mod project;
 pub mod prompts;
 pub mod protocol;
 pub mod provider;

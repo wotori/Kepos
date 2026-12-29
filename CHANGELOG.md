@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.147.0 — 2026-12-29
+
+- In local Agent mode, ask “Видишь проект? ~/git/my-app” to check the folder or “Изучи проект ~/git/my-app” for a model-assisted overview. A follow-up in the same branch can omit the path until the host restarts.
+- Kepos Core 0.55.0 shares the read-only scanner between the full Rust-backed owner and the standalone Rust web host. The overview samples manifests, documentation and source files within a fixed budget. It skips symbolic links, hidden entries and common build folders. No repository code runs.
+- The native web agent supports inspection only. File changes still require the full owner. Chat, remote, temporary, terminal and background requests cannot activate project inspection.
+
 ## 0.146.1 — 2026-12-29
 
 - Sending a question now displays it immediately while Kepos checks the model. The same row stays visible through streaming and confirmation. A failed check keeps the submitted question available even if a newer draft occupies the composer.
