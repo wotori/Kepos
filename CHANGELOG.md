@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.115.0 — 2026-12-29
+
+- Kepos Core 0.25.0 checks the full visible branch under a SQLite write lock before a local agent publishes files. The Rust launchers append a new answer and acknowledge its job in one transaction without reloading earlier answers into Node. Edits on other branches and new notes survive. A missing chat, a changed path or a full tree stops the operation before publication.
+- The default and Rust launchers now capture the destination independently of the prompt adapter's working copy. A legacy index that Rust cannot decode can still use the host checks before publication. Filesystem changes remain separate from SQLite rollback.
+- Run `make kepos-history-bench` to compare preparation and save time on synthetic Node and Rust histories. The benchmark uses temporary SQLite databases and never starts a model.
+
 ## 0.114.0 — 2026-12-29
 
 - Kepos Core 0.24.0 exposes branch and note operations through `library::tree` without requiring SQLite. Local Rust launchers apply forks, comparison branches, annotations, branch cuts and question removal under the SQLite write lock. The editor reads question text and tree metadata while retained answers stay in storage.

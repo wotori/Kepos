@@ -60,6 +60,32 @@ pub fn path(chat: &Value, name: &str) -> Result<Vec<usize>, Error> {
     }
 }
 
+/// Validate the visible ancestry captured before inference against a fresh
+/// snapshot. A concurrent change on another branch is harmless unless it
+/// fills the tree. Call before authorizing any irreversible side effect.
+pub fn check_append(
+    chat: &Value,
+    branch: &str,
+    expected: &[String],
+    next: &str,
+) -> Result<(), Error> {
+    let turns = list(chat, "turns")?;
+    if turns.len() >= 200 {
+        return Err(Error::Limit);
+    }
+    unique(turns, next)?;
+    let visible = path(chat, branch)?;
+    if visible.len() != expected.len()
+        || visible
+            .iter()
+            .zip(expected)
+            .any(|(&i, id)| turns[i]["id"] != id.as_str())
+    {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Anchor {

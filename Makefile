@@ -89,6 +89,10 @@ kepos-core-skills: kepos-core
 kepos-core-bench: kepos-core
 	@node tools/qwen-runner/kepos/core-benchmark.mjs
 
+.PHONY: kepos-history-bench
+kepos-history-bench: kepos-core
+	@node tools/qwen-runner/kepos/history-benchmark.mjs
+
 kepos-rust: kepos-core
 	@./Kepos.command --rust
 

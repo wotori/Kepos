@@ -54,12 +54,18 @@ fn collection(db: &Connection, id: &str, table: &str, items: Vec<&RawValue>) -> 
 
 /// Compute the index from the rows as they will be committed, without
 /// fetching answer bodies, model diagnostics or any other turn extensions.
-fn summary(db: &Connection, id: &str, metadata: &str) -> Result<String, Error> {
+pub(super) fn projection(db: &Connection, id: &str, metadata: &str) -> Result<Projection, Error> {
     let mut index = Projection::new(metadata, id).map_err(|_| Error::Incompatible)?;
-    let mut turns =
-        db.prepare_cached("SELECT id,branch,question FROM turns WHERE chat=? ORDER BY position")?;
+    let mut turns = db.prepare_cached(
+        "SELECT id,branch,question,position FROM turns WHERE chat=? ORDER BY position",
+    )?;
     let mut rows = turns.query([id])?;
+    let mut position = 0usize;
     while let Some(row) = rows.next()? {
+        if row.get::<_, usize>(3)? != position {
+            return Err(Error::Invalid);
+        }
+        position += 1;
         let text = |i: usize| -> Result<String, Error> {
             Ok(row
                 .get_ref(i)?
@@ -83,7 +89,13 @@ fn summary(db: &Connection, id: &str, metadata: &str) -> Result<String, Error> {
             }
         }
     }
-    index.finish().map_err(|_| Error::Incompatible)
+    Ok(index)
+}
+
+fn summary(db: &Connection, id: &str, metadata: &str) -> Result<String, Error> {
+    projection(db, id, metadata)?
+        .finish()
+        .map_err(|_| Error::Incompatible)
 }
 
 pub(super) fn refresh(db: &Connection, id: &str) -> Result<String, Error> {

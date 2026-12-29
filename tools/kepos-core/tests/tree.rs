@@ -120,3 +120,28 @@ fn pruning_respects_anchors_reflection_sources_and_last_pair_confirmation() {
     op["confirm"] = true.into();
     assert_eq!(run(chat, "root", op), Ok(Outcome::Deleted));
 }
+
+#[test]
+fn append_checks_the_visible_path_and_global_limit() {
+    let mut chat = sample();
+    let expected = ["a".to_string(), "c".to_string()];
+    assert_eq!(tree::check_append(&chat, "fork", &expected, "d"), Ok(()));
+    assert_eq!(
+        tree::check_append(&chat, "fork", &expected, "b"),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        tree::check_append(&chat, "root", &expected, "d"),
+        Err(Error::Stale)
+    );
+    for i in 3..200 {
+        chat["turns"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":format!("x{i}"),"branch":"root"}));
+    }
+    assert_eq!(
+        tree::check_append(&chat, "fork", &expected, "d"),
+        Err(Error::Limit)
+    );
+}

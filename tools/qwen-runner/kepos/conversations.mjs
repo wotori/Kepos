@@ -186,7 +186,7 @@ export function conversationView(chat,branch='root',optionalPathIndices=undefine
   return {...chat,branches:displayBranches(chat),turns,notes,branch}
 }
 
-export function conversations({load,save,saveEdit=undefined,remove,list:scan,projects:storage=undefined},randomUUID){
+export function conversations({load,save,saveEdit=undefined,prepareAppend=undefined,remove,list:scan,projects:storage=undefined},randomUUID){
   const projects=projectCatalog(storage,randomUUID,load,save,saveEdit)
   // Use one projection for both clients. The legacy list stays count-only.
   const index=()=>scan(indexChat)
@@ -337,6 +337,7 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
   function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking}){
     const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
+    if(id&&chat.id!==id)throw Error('stale')
     if(!id&&project!==undefined){
       projects.requireProject(project)
       chat.project=project
@@ -345,25 +346,37 @@ export function conversations({load,save,saveEdit=undefined,remove,list:scan,pro
     if(chat.turns.length>=200)throw Error('context')
     const {system,maxTokens}=replySettings(question,replyLength)
     const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
-    return {snapshot:{chat,branch,question,system,turns},maxTokens,previous,destination:{id:chat.id,branch},finish(answer,energy,execution=undefined){
-      // Re-read after streaming: keep concurrent notes/renames and never revive a deleted thread.
-      const latest=id?load(id):chat
-      const current=path(latest,branch)
-      if(current.length!==turns.length||current.some((t,i)=>t.id!==turns[i].id)||latest.turns.length>=200)
-        throw Error('stale')
+    // Keep the destination independent of the snapshot exposed to prompt adapters.
+    const destinationId=chat.id,expected=turns.map(t=>t.id)
+    const create=id?undefined:{created_at:chat.createdAt,project:chat.project}
+    return {snapshot:{chat,branch,question,system,turns},maxTokens,previous,destination:{id:destinationId,branch},finish(answer,energy,execution=undefined){
+      // Check the original path under the final write lock. Native storage
+      // can do this without pulling all earlier answers back into the host.
+      const next=randomUUID()
+      let append=prepareAppend?.({id:destinationId,branch,path:expected,turn:next,create},question)
+      if(!append){
+        const latest=id?load(id):chat
+        const current=path(latest,branch)
+        if(latest.id!==destinationId||current.length!==expected.length||
+           current.some((t,i)=>t.id!==expected[i])||latest.turns.length>=200)
+          throw Error('stale')
+        append=turn=>{
+          latest.turns.push(turn)
+          save(latest)
+        }
+      }
       // A local action can publish its checked file only after the stale-turn guard.
-      if(typeof answer==='function')answer=answer({id:latest.id,branch})
+      if(typeof answer==='function')answer=answer({id:destinationId,branch})
       // Publication itself can fail. The server supplies the actual outcome
       // afterwards, never the caller's requested mode, file handle or strategy.
       if(typeof execution==='function')execution=execution()
       if(execution!==undefined&&!isExecution(execution))throw Error('execution')
-      const turn={id:randomUUID(),branch,model,question,answer}
+      const turn={id:next,branch,model,question,answer}
       if(typeof replyThinking==='boolean')turn.replyThinking=replyThinking
       if(energy)turn.energy=energy
       if(execution)turn.execution={...execution}
-      latest.turns.push(turn)
-      save(latest)
-      return {id:latest.id,turn:turn.id,...(energy?{energy}:{}),...(execution?{execution:turn.execution}:{})}
+      append(turn)
+      return {id:destinationId,turn:turn.id,...(energy?{energy}:{}),...(execution?{execution:turn.execution}:{})}
     }}
   }
   function begin(data){

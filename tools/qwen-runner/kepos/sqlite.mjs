@@ -443,6 +443,10 @@ export function sqliteRepository(dir, { rust = false } = {}) {
         return write ? writer.transaction(read, fn) : read(fn)
       },
       projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },
+      prepareAppend(target, question) {
+        if (!question.isWellFormed() || escapedSurrogate.test(JSON.stringify(target))) return
+        return writer.prepareAppend(target)
+      },
       save(chat, updated) {
         writer.change(document(chat, updated))
       },

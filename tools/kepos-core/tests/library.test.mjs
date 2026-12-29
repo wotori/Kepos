@@ -225,7 +225,7 @@ test('large turns survive compaction without sending them through the writer pip
     assert.equal(host.list()[0].questions, 42)
     assert.deepEqual(
       frames.map((f) => f.type),
-      ['edit', 'edit', 'compact'],
+      ['edit', 'edit', 'append'],
     )
     assert.deepEqual(frames[1].edit, {
       type: 'tree',

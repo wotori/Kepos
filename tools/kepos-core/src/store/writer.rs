@@ -6,6 +6,7 @@
 //! A native document is projected and diffed inside the guard. The original
 //! sparse command remains available for incompatible legacy values.
 
+pub use super::append::{NewChat, TurnTarget};
 pub use super::edit::Edit;
 pub use super::journal::Job;
 use super::{Error, Identity, Reader, journal};
@@ -61,6 +62,11 @@ impl Project {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
+    /// Only accepted on the guard that prepared the target before publication.
+    Append {
+        data: String,
+        updated: i64,
+    },
     Edit {
         id: String,
         updated: i64,
@@ -96,6 +102,7 @@ pub struct Writer {
 pub struct Pending<'a> {
     profile: &'a Reader,
     tx: Transaction<'a>,
+    turn: Option<super::append::Prepared>,
 }
 
 impl Writer {
@@ -115,6 +122,7 @@ impl Writer {
         Ok(Pending {
             profile: &self.profile,
             tx,
+            turn: None,
         })
     }
 
@@ -132,6 +140,17 @@ impl Writer {
 }
 
 impl Pending<'_> {
+    /// Reserve an exact branch under the same write lock as commit. A
+    /// successful reservation only allows that append or a rollback.
+    pub fn prepare_turn(&mut self, target: TurnTarget) -> Result<(), Error> {
+        if self.turn.is_some() {
+            return Err(Error::Invalid);
+        }
+        self.profile.check()?;
+        self.turn = Some(super::append::prepare(&self.tx, target)?);
+        Ok(())
+    }
+
     pub fn rollback(self) -> Result<(), Error> {
         self.tx.rollback()?;
         Ok(())
@@ -143,9 +162,17 @@ impl Pending<'_> {
         Ok(())
     }
 
-    pub fn commit(self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
+    pub fn commit(mut self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
         self.profile.check()?;
+        if let Some(turn) = self.turn.take() {
+            let Some(Change::Append { data, updated }) = change else {
+                return Err(Error::Invalid);
+            };
+            turn.append(&self.tx, &data, updated, receipt)?;
+            return self.finish();
+        }
         match change {
+            Some(Change::Append { .. }) => return Err(Error::Invalid),
             Some(Change::Compact { data, updated }) => {
                 super::compact::apply(&self.tx, &data, updated, receipt.as_ref())?;
                 if let Some(job) = receipt {

@@ -106,7 +106,11 @@ handles renames, project labels, forks, notes, insights and pruning. The
 other Rust applications without SQLite. Unchanged rows can stay in
 SQLite even when deleting an earlier question shifts their positions. The host
 still loads chats for display and encodes incompatible records. Rust saves each
-answer and its task receipt in one transaction. If a save is unconfirmed,
+answer and its task receipt in one transaction. On compatible chats the Rust
+writer checks the visible path before file publication and appends the answer
+without a second read of earlier answers into Node. Run `make kepos-history-bench`
+to compare preparation and save times on synthetic chat histories without
+starting a model. If a save is unconfirmed,
 check history before retrying. Building these modes requires a C compiler
 for bundled SQLite. The default library and art players do not require SQLite.
 

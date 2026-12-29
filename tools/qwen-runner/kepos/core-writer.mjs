@@ -1,6 +1,6 @@
 // A file publication is a synchronous callback inside finish(). Keep that
-// boundary: Rust holds BEGIN IMMEDIATE while the owner checks the latest
-// branch and publishes, then commits the row delta and receipt together.
+// boundary: Rust holds BEGIN IMMEDIATE while checking the latest branch
+// and the owner publishes, then commits the new turn and receipt together.
 // One private I/O worker keeps stdio moving while the callback waits.
 import { Worker } from 'node:worker_threads'
 import { accessSync, constants } from 'node:fs'
@@ -153,6 +153,22 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     if (!active || active.change) throw Error('unexpected history write')
     active.change = mutation
   }
+  function prepareAppend(target) {
+    if (!active || active.change) throw Error('unexpected turn')
+    checkIdentity()
+    // Never reconnect here. The original process must own this exact lock.
+    const result = connection.call({ type: 'prepare_turn', target }, 'checked')
+    if (result === 1) return undefined // legacy projection, before publication
+    if (result === 2) throw Object.assign(Error('Беседа удалена'), { code: 'ENOENT' })
+    if (result === 3) throw Error('branch')
+    if (result === 4) throw Error('stale')
+    if (result !== 0) throw new CoreTransportError()
+    const guard = snapshot
+    return (turn) => {
+      if (guard !== snapshot) throw Error('stale')
+      change({ type: 'append', data: JSON.stringify(turn), updated: Date.now() })
+    }
+  }
   function receipt(job) {
     if (!active || active.receipt) throw Error('unexpected receipt')
     active.receipt = job
@@ -161,5 +177,5 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     if (active) throw Error('nested job')
     return start().call({ type: 'job', job }, 'changed')
   }
-  return { transaction, change, receipt, job, stop, snapshot: () => snapshot }
+  return { transaction, change, prepareAppend, receipt, job, stop, snapshot: () => snapshot }
 }

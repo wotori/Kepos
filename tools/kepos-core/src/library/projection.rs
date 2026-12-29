@@ -26,6 +26,35 @@ impl Projection {
         });
     }
 
+    pub fn check_append(
+        &self,
+        branch: &str,
+        expected: &[String],
+        next: &str,
+    ) -> Result<usize, super::tree::Error> {
+        use serde_json::json;
+        // Only ownership and fork points determine the visible path.
+        let turns = self
+            .0
+            .turns
+            .iter()
+            .map(|t| json!({"id":t.id,"branch":t.branch}))
+            .collect::<Vec<_>>();
+        let branches = self
+            .0
+            .branches
+            .iter()
+            .map(|b| json!({"id":b.id,"parent":b.parent,"at":b.at}))
+            .collect::<Vec<_>>();
+        super::tree::check_append(
+            &json!({"turns":turns,"branches":branches}),
+            branch,
+            expected,
+            next,
+        )?;
+        Ok(self.0.turns.len())
+    }
+
     pub fn branch(&mut self, data: &str) -> serde_json::Result<()> {
         self.0.branches.push(serde_json::from_str(data)?);
         Ok(())

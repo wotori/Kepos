@@ -7,7 +7,7 @@ mod framing;
 
 use kepos_core::store::Error;
 use kepos_core::store::bootstrap::{Bootstrap, Step};
-use kepos_core::store::writer::{Change, Job, Writer};
+use kepos_core::store::writer::{Change, Job, TurnTarget, Writer};
 use kepos_core::store::{Identity, MAX_BYTES, SCHEMA};
 use serde::Deserialize;
 use serde_json::json;
@@ -28,6 +28,9 @@ struct Input<T> {
 enum Command {
     Describe {},
     Begin {},
+    PrepareTurn {
+        target: TurnTarget,
+    },
     Rollback {},
     Commit {
         change: Option<Change>,
@@ -78,6 +81,20 @@ fn run() -> io::Result<()> {
                     pending = Some(guard);
                     ("locked", 0)
                 }),
+                (_, Command::PrepareTurn { target }, Some(mut tx)) => {
+                    // Negative checks are read-only. Retain the guard so the
+                    // host can roll back or use its legacy encoder on code 1.
+                    let code = match tx.prepare_turn(target) {
+                        Ok(()) => 0,
+                        Err(Error::Incompatible) => 1,
+                        Err(Error::Missing) => 2,
+                        Err(Error::Branch) => 3,
+                        Err(Error::Invalid | Error::Limit) => 4,
+                        Err(Error::Unavailable) => return Err(invalid()),
+                    };
+                    pending = Some(tx);
+                    Ok(("checked", code))
+                }
                 (_, Command::Rollback {}, Some(tx)) => tx.rollback().map(|()| ("rolled_back", 0)),
                 (_, Command::Commit { change, receipt }, Some(tx)) => {
                     tx.commit(change, receipt).map(|()| ("committed", 0))

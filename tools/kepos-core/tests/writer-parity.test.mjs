@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { history } from '../../qwen-runner/history.mjs'
+import { sqliteRepository } from '../../qwen-runner/kepos/sqlite.mjs'
+import { conversationRepository } from '../../qwen-runner/kepos/repository.mjs'
 
 const model = 'private-model'
 const shared = { layout: 'lines', structure: 'topics' }
@@ -200,3 +202,122 @@ test('rewriting migrated chat metadata preserves unpaired UTF-16 and unknown fie
   assert.equal(view.title, 'Архивная беседа')
   assert.equal(view.turns[1].answer, 'Продолжаем')
 })
+
+test('native finish checks the entire inherited path before publication without a host reload', (t) => {
+  const { dir, open } = fixture(t)
+  const other = open()
+  const storage = sqliteRepository(dir, { rust: true })
+  t.after(() => storage.close())
+  let reads = 0
+  const writer = conversationRepository(
+    {
+      ...storage,
+      load(id) {
+        reads++
+        return storage.load(id)
+      },
+    },
+    randomUUID,
+  )
+  const { id, turn } = writer.begin({ model, question: 'Origin' }).finish('first')
+  assert.equal(reads, 0)
+  const { branch } = other.edit('/branch', { id, at: turn, side: 'answer', start: 0, quote: 'first' })
+  const pending = writer.begin({ model, id, branch, question: 'Child', replyThinking: true })
+  other.begin({ model, id, question: 'New on root' }).finish('later')
+  const result = pending.finish(
+    () => 'Сохранено',
+    { seconds: 3 },
+    () => ({ mode: 'chat', outcome: 'completed' }),
+  )
+  assert.equal(reads, 1)
+  const saved = other.edit('/read', { id, branch })
+  assert.deepEqual(
+    saved.turns.map((t) => t.id),
+    [turn, result.turn],
+  )
+  assert.equal(saved.turns[1].replyThinking, true)
+  assert.deepEqual(saved.turns[1].energy, { seconds: 3 })
+  assert.deepEqual(saved.turns[1].execution, { mode: 'chat', outcome: 'completed' })
+  const stale = writer.begin({ model, id, branch, question: 'Another' })
+  other.edit('/delete-turn', { id, branch, turn: result.turn, notes: [], last: false, confirm: true })
+  other.begin({ id, branch, model, question: 'Replacement' }).finish('another')
+  let published = 0
+  const publish = () => {
+    published++
+    return 'not saved'
+  }
+  assert.throws(() => stale.finish(publish), /stale/)
+  const deleted = writer.begin({ model, id, branch, question: 'Another' })
+  other.edit('/delete', { id, branch, confirm: true })
+  assert.throws(() => deleted.finish(publish), /branch/)
+  const gone = writer.begin({ model, id, question: 'Another' })
+  other.edit('/delete', { id, confirm: true })
+  assert.throws(() => gone.finish(publish), { code: 'ENOENT' })
+  assert.equal(published, 0)
+  assert.equal(reads, 4)
+  assert.deepEqual(other.list(), [])
+})
+
+test('an aborted callback releases its reservation and never publishes an empty chat', (t) => {
+  const { open } = fixture(t)
+  const writer = open(true)
+  const reader = open()
+  const first = writer.begin({ model, question: 'first' })
+  assert.throws(
+    () =>
+      first.finish(() => {
+        throw Error('abort publication')
+      }),
+    /abort publication/,
+  )
+  assert.deepEqual(reader.list(), [])
+  const { id } = first.finish('Completed')
+  let calls = 0
+  assert.throws(
+    () =>
+      first.finish(() => {
+        calls++
+        return 'duplicate'
+      }),
+    /stale/,
+  )
+  assert.equal(calls, 0)
+  assert.equal(reader.edit('/read', { id }).turns.length, 1)
+})
+
+test('unsupported historical labels fall back before publication and preserve opaque text', (t) => {
+  const { dir, open } = fixture(t)
+  const id = randomUUID()
+  const legacy = {
+    id,
+    turns: [{ question: 'Вопрос', answer: 'Ответ' }],
+    topics: [{ title: 'Старое', turns: [], tags: [123] }],
+  }
+  writeFileSync(join(dir, id + '.json'), JSON.stringify(legacy))
+  const writer = open(true)
+  let calls = 0
+  writer.begin({ id, model, question: 'Продолжим' }).finish(() => {
+    calls++
+    return 'Окончание'
+  })
+  assert.equal(calls, 1)
+  const chat = open().edit('/read', { id })
+  assert.equal(chat.turns[1].answer, 'Окончание')
+  assert.deepEqual(chat.topics, legacy.topics)
+})
+
+for (const rust of [false, true]) {
+  test('an exposed prompt snapshot cannot redirect a pending turn (rust=' + rust + ')', (t) => {
+    const { open } = fixture(t)
+    const writer = open(rust)
+    const { id } = writer.begin({ model, question: 'first' }).finish('original')
+    const other = writer.begin({ model, question: 'other' }).finish('unrelated')
+    const request = writer.prepareTurn({ id, model, question: 'next' })
+    request.snapshot.chat.id = other.id
+    request.snapshot.turns[0].id = other.turn
+    const saved = request.finish('same destination')
+    assert.equal(saved.id, id)
+    assert.equal(writer.edit('/read', { id }).turns.length, 2)
+    assert.equal(writer.edit('/read', { id: other.id }).turns.length, 1)
+  })
+}
