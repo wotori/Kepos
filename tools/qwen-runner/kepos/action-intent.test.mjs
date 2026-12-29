@@ -2,6 +2,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { actionIntent } from './action-intent.mjs'
 
+test('the quickstart authorizes one replacement without granting a launch', () => {
+  const created = actionIntent('Создай demo.py с выводом числа 42, не запускай')
+  assert.deepEqual(created, { name: 'demo.py', explicit: true, operation: 'create', run: false })
+  assert.deepEqual(actionIntent('Замени 42 на 43, не запускай'), {
+    name: '',
+    explicit: false,
+    operation: 'edit',
+    run: false,
+  })
+  assert.equal(actionIntent('Replace 42 with 43 in demo.py')?.operation, 'edit')
+  assert.equal(actionIntent('Не заменяй 42 на 43'), undefined)
+  assert.equal(actionIntent('Как заменить 42 на 43?'), undefined)
+})
+
 const failure = [
   'Last login: Mon Dec 28 09:15:11 on ttys000',
   '➜  ~ python3 ~/viewer.py',

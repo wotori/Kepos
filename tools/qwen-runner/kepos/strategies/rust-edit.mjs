@@ -39,7 +39,8 @@ function command({ action, start, end, old, new: replacement }, revision) {
   throw new EditError('Модель вернула некорректный шаг редактирования.')
 }
 
-export async function rustEdit({ signal, stage, ask, history, budget }, task, validate) {
+export async function rustEdit(ctx, task, validate) {
+  const { signal, stage, ask, history, budget } = ctx
   return withCore(signal, async (request) => {
     const { source, traceback, maxRepairs, name, interactive } = task
     const at = traceback?.frames.at(-1)?.line ?? 1
@@ -124,6 +125,8 @@ export async function rustEdit({ signal, stage, ask, history, budget }, task, va
         return { source: candidate, result, attempt: repairs }
       }
       if (repairs >= maxRepairs) throw new EditError(errors.get('check_failed'))
+      // The next candidate hasn't been tested yet.
+      ctx.checkStatus = undefined
       repairs++
       kind = 'repair'
     }

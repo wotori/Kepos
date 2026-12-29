@@ -101,6 +101,7 @@ export async function prepareFileSet({
   emit = () => {},
   power = {},
   messages = [],
+  rust = false,
 }) {
   if (!validFileNames(names)) throw new FileError(invalid)
   const agent = data.selection ?? defaultAgent
@@ -137,6 +138,7 @@ export async function prepareFileSet({
     })
     row.after = await generateSource({
       budget,
+      rust,
       request: assignment(data.question, row, rows),
       name: row.name,
       source: row.after ?? row.before,

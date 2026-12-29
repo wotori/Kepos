@@ -2,7 +2,7 @@
 //! The host owns file identity, version checks, verification and publication.
 
 // Keep file sizes compatible with String.length in Kepos' JavaScript workspace.
-const FILE_UNITS: usize = 16_384;
+pub(crate) const FILE_UNITS: usize = 16_384;
 const RANGE_UNITS: usize = 8_192;
 const RANGE_LINES: usize = 160;
 

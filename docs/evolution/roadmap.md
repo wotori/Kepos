@@ -5,7 +5,7 @@
 
 | Пункты | Состояние |
 | --- | --- |
-| Kepos · [Ядро Rust](kepos-core.md) | 0.103.0 · В `make kepos-rust` подключены локальные точечные правки с ограниченными окнами, проверкой и повторной попыткой. Единый хост, хранилище и остальные операции пока на Node. |
+| Kepos · [Ядро Rust](kepos-core.md) | 0.103.1 · В `make kepos-rust` подключены точечные правки, генерация целых файлов по частям и черновики для проверяемых наборов. Единый хост, хранилище и остальные операции пока на Node. |
 | S01–S08 | Реализованы: registry, семь экранов, команды, capsules, события, configurable bindings/EMA, визуалы и конечный Demo |
 | W01–W06 | Реализованы: два PTY, Watch, выбранный source/diff Atlas, checks, запись/replay и Stream View |
 | D01–D03, D05, D07 | Реализованы: JSON/HTTP/FIFO, Site/Body, TTL, bounded Event Director и intensity profiles |

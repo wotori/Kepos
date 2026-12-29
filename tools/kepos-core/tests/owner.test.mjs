@@ -74,7 +74,7 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
     selection: agent,
     question: 'Создай программу в ~/demo.py без запуска',
   })
-  assert.equal(created.events.some(rustStage), false)
+  assert.equal(created.events.some(rustStage), rust)
   assert.equal(readFileSync(path, 'utf8'), original)
   const {
     id,
@@ -127,7 +127,7 @@ test('HTTP cannot opt in and the once strategy stays on the whole-file path', as
     assert.equal((await post('/turn', { ...edit, rust: true })).status, 400)
     assert.equal((await post('/turn', { ...edit, selection: { ...edit.selection, rust: true } })).status, 400)
     const { events } = await turn(edit)
-    assert.equal(events.some(rustStage), false)
+    assert.equal(events.some(rustStage), rust)
     assert.deepEqual(calls, ['route', 'whole', 'route', 'whole'])
     assert.equal(readFileSync(path, 'utf8'), 'print("private-full")')
   }

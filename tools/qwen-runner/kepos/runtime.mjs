@@ -65,7 +65,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   const localTurn=turnLedger(chats,resumeFile)
   let activeRequest
   const reserved=id=>activeRequest===id||localTurn.has(id)||!!review?.has(id)
-  const review=files&&chats.tasks&&files.fileSet?fileReview({chats,files,generate,shutdown:shutdown.signal}):null
+  const review=files&&chats.tasks&&files.fileSet?fileReview({chats,files,generate,shutdown:shutdown.signal,rust}):null
   function prune(id,view){
     if(!files)return
     review?.prune(id)

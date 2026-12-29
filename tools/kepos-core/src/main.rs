@@ -1,6 +1,6 @@
 //! Local, versioned JSON Lines transport. No listeners or filesystem access.
 #![forbid(unsafe_code)]
-use kepos_core::session::{Request, Response, Session};
+use kepos_core::protocol::{Engine, Request, Response};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
@@ -24,7 +24,7 @@ struct Output {
 }
 
 fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-    let mut session = Session::default();
+    let mut session = Engine::default();
     let mut frame = Vec::new();
     for seq in 1..=u32::MAX {
         frame.clear();
@@ -35,7 +35,7 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         if size == 0 {
             return Ok(());
         }
-        if frame.pop() != Some(b'\n') {
+        if frame.pop() != Some(b'\n') || frame.first() != Some(&b'{') {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let request: Input =
@@ -46,7 +46,9 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         let response = Output {
             v: VERSION,
             seq,
-            event: session.handle(request.event),
+            event: session
+                .handle(request.event)
+                .ok_or(io::ErrorKind::InvalidData)?,
         };
         let encoded = serde_json::to_vec(&response)?;
         if encoded.len() as u64 > MAX_FRAME {
@@ -106,6 +108,7 @@ mod tests {
             PING.replace("\"v\":1", "\"v\":0"),
             PING.replace("\"type\"", "\"path\":\"private\",\"type\""),
             PING.replace("ping", "exec"),
+            "[1,1,{\"type\":\"ping\"}]\n".to_string(),
             "x".repeat(MAX_FRAME as usize + 1) + "\n",
         ] {
             let mut out = vec![];

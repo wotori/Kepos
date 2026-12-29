@@ -3,4 +3,7 @@
 
 pub mod context;
 pub mod edit;
+pub mod generation;
+pub mod handoff;
+pub mod protocol;
 pub mod session;

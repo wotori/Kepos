@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.103.1 — 2026-12-29
+
+- The local Rust option now manages complete file generation, including the single-attempt strategy, continuation across up to four parts, repair decisions and draft assembly for reviewed file sets. The host still owns permissions, model calls, verification and publishing. Chat and remote sessions keep their existing execution path.
+- File-set progress keeps its stage while character counts and usage refresh. The same owner confirmations and shared limits apply to both engines.
+
 ## 0.103.0 — 2026-12-29
 
 - `make kepos-rust` enables an independent Rust core for local owner edits in agent repair mode. It can read a bounded window, make multiple exact changes in memory and repair a failed check before the host publishes once. The existing host retains file permissions, validation, history and the task budget.

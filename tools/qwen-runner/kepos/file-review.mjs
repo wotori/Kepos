@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { FileError } from './workspace.mjs'
 import { planFileSet, prepareFileSet, validFileNames } from './file-set.mjs'
 import { taskBudget, BudgetError } from './task-budget.mjs'
+import { CoreTransportError } from './core-transport.mjs'
+import { GenerationError } from './strategies/rust-generate.mjs'
 import { validTurn } from './turn-protocol.mjs'
 import { budget } from './power.mjs'
 
@@ -13,7 +15,7 @@ const expired = () => fail(409, 'План устарел. Откройте за�
 const fields = (data, keys) => Object.keys(data).every((key) => keys.includes(key))
 const accepted = (body) => ({ status: 200, body })
 
-export function fileReview({ chats, files, generate, shutdown }) {
+export function fileReview({ chats, files, generate, shutdown, rust = false }) {
   const previews = new Map()
   const progress = new Map()
   // The host serializes inference. Keep its abort handle while the preview
@@ -94,11 +96,14 @@ export function fileReview({ chats, files, generate, shutdown }) {
         running = { data, cancel }
         if (duplicate(data.requestId)) return repeated()
         work.check()
-        const report = ({ stage }) => progress.set(token, { stage, usage: work.snapshot() })
+        // Character counts refresh usage while the current stage stays visible.
+        const report = ({ stage }) =>
+          progress.set(token, { stage: stage ?? progress.get(token)?.stage, usage: work.snapshot() })
         const result = await prepareFileSet({
           data,
           names: input.names,
           files,
+          rust,
           budget: work,
           signal: work.signal,
           emit: report,
@@ -163,7 +168,10 @@ export function fileReview({ chats, files, generate, shutdown }) {
     } catch (error) {
       return fail(
         400,
-        error instanceof FileError || error instanceof BudgetError
+        error instanceof FileError ||
+          error instanceof BudgetError ||
+          error instanceof CoreTransportError ||
+          error instanceof GenerationError
           ? error.message
           : error.message === 'context'
             ? 'Задача не помещается в контекст модели.'
