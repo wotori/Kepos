@@ -112,10 +112,9 @@ impl Import<'_> {
         self.profile.check()?;
         let Some(files) = &self.manifest else {
             let id = id.ok_or(Error::Invalid)?;
-            let data = records::load(&self.tx, id)?;
             return Ok(Step::Refresh {
                 id: id.into(),
-                summary: document::summary(&data.to_string())?,
+                summary: crate::store::compact::refresh(&self.tx, id)?,
             });
         };
         let dir = &self.profile.directory;

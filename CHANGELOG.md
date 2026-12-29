@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.113.0 — 2026-12-29
+
+- The local Rust launchers use Kepos Core 0.23.0 commands to rename a conversation or branch, change a project label and toggle an insight. The writer validates the target under its write lock and preserves the first insight timestamp.
+- Changes to existing conversations can reference retained rows by position. Deleting a question near the beginning of a long chat keeps the remaining SQLite row IDs and search postings. Rust rebuilds navigation from stored questions and labels without loading answers into the indexer. A synthetic 66 MiB history passed deletion, search and integrity checks.
+- The host still reads conversations to serve the UI. Older incompatible documents keep the compatibility encoder. A single write command is still limited to 64 MiB. The SQLite schema, portable exports, default launchers and remote access are unchanged.
+
 ## 0.112.0 — 2026-12-29
 
 - Kepos Core 0.22.0 can initialize a local history database and import the old project catalog and conversations directly in Rust on macOS and Linux. Native hosts can call `Bootstrap::initialize()` with the SQLite feature enabled.

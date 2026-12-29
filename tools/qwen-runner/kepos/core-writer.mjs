@@ -96,6 +96,7 @@ export function initializeHistory(dir, identity, checkIdentity, missing, populat
 export function createHistoryWriter(dir, identity, checkIdentity) {
   let connection = connect(dir, identity)
   let active,
+    snapshot,
     stopped = false
   function start() {
     if (stopped) throw new CoreTransportError()
@@ -118,6 +119,7 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     call({ type: 'begin' }, 'locked')
     const batch = { type: 'commit' }
     active = batch
+    snapshot = Symbol()
     let committing = false
     try {
       // Release the host's read snapshot before Rust needs an exclusive
@@ -144,6 +146,7 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
       throw error
     } finally {
       active = undefined
+      snapshot = undefined
     }
   }
   function change(mutation) {
@@ -158,5 +161,5 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     if (active) throw Error('nested job')
     return start().call({ type: 'job', job }, 'changed')
   }
-  return { transaction, change, receipt, job, stop }
+  return { transaction, change, receipt, job, stop, snapshot: () => snapshot }
 }

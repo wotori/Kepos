@@ -10,16 +10,16 @@ use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 
 #[derive(Deserialize)]
-struct Parts<'a> {
-    id: String,
+pub(super) struct Parts<'a> {
+    pub id: String,
     #[serde(borrow)]
-    turns: Vec<&'a RawValue>,
+    pub turns: Vec<&'a RawValue>,
     #[serde(borrow)]
-    branches: Vec<&'a RawValue>,
+    pub branches: Vec<&'a RawValue>,
     #[serde(borrow)]
-    notes: Vec<&'a RawValue>,
+    pub notes: Vec<&'a RawValue>,
     #[serde(default, borrow)]
-    topics: Vec<&'a RawValue>,
+    pub topics: Vec<&'a RawValue>,
 }
 
 pub(super) fn summary(data: &str) -> Result<String, Error> {
@@ -100,13 +100,7 @@ pub(super) fn prepare(
     let parts: Parts = serde_json::from_str(data)?;
     let summary = projection(db, &parts, data, insert)?;
     let id = parts.id;
-    let metadata = db.query_row(
-        "SELECT CASE WHEN json_array_length(?1,'$.topics')=0
-           THEN json_remove(?1,'$.turns','$.branches','$.notes')
-           ELSE json_remove(?1,'$.turns','$.branches','$.notes','$.topics') END",
-        [data],
-        |row| row.get(0),
-    )?;
+    let metadata = metadata(db, data)?;
     Ok(Chat {
         summary,
         turns: delta(db, &id, "turns", parts.turns)?,
@@ -118,4 +112,14 @@ pub(super) fn prepare(
         updated,
         metadata,
     })
+}
+
+pub(super) fn metadata(db: &Connection, data: &str) -> Result<String, Error> {
+    Ok(db.query_row(
+        "SELECT CASE WHEN json_array_length(?1,'$.topics')=0
+           THEN json_remove(?1,'$.turns','$.branches','$.notes')
+           ELSE json_remove(?1,'$.turns','$.branches','$.notes','$.topics') END",
+        [data],
+        |row| row.get(0),
+    )?)
 }

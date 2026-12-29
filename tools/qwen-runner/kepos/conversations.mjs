@@ -19,12 +19,12 @@ function text(value,max){
 
 // A star is independent of the marker. An edit or a repeated request must
 // preserve the moment when the reader first marked this passage.
-function setInsight(note,value){
+function setInsight(note,value,stamp=Date.now()){
   if(value===undefined)return
   if(typeof value!=='boolean')throw Error('note')
   if(value){
     note.insight=true
-    note.insightAt??=Date.now()
+    note.insightAt??=stamp
   }else{
     delete note.insight
     delete note.insightAt
@@ -186,8 +186,8 @@ export function conversationView(chat,branch='root',optionalPathIndices=undefine
   return {...chat,branches:displayBranches(chat),turns,notes,branch}
 }
 
-export function conversations({load,save,remove,list:scan,projects:storage=undefined},randomUUID){
-  const projects=projectCatalog(storage,randomUUID,load,save)
+export function conversations({load,save,saveEdit=undefined,remove,list:scan,projects:storage=undefined},randomUUID){
+  const projects=projectCatalog(storage,randomUUID,load,save,saveEdit)
   // Use one projection for both clients. The legacy list stays count-only.
   const index=()=>scan(indexChat)
   const list=()=>index().map(entry=>entry.row)
@@ -212,6 +212,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
     const turns=path(chat,branch)
     const item=chat.branches.find(b=>b.id===branch)
     let target=branch
+    let change
+    const updated=Date.now()
     if(route==='/directions'){
       if(data.value===null)delete chat.directions
       else chat.directions=validateDirections(data.value)
@@ -228,6 +230,7 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       const entry=item??chat
       entry.title=text(data.title,100)
       entry.titleMode='manual'
+      change={type:'rename',branch,title:entry.title}
     }else if(route==='/branch'){
       if(chat.branches.length>=200)throw Error('context')
       const a=anchor(turns,data)
@@ -249,7 +252,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
       // Star changes never overwrite the comment, underline, or colour from another tab.
       const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
       if(!existing||data.underline!==undefined)throw Error('note')
-      setInsight(existing,data.insight)
+      setInsight(existing,data.insight,updated)
+      change={type:'insight',branch,note,enabled:data.insight}
     }else if(route==='/note'&&data.underline!==undefined){
       // Change only the presentation. Text and replies may have been edited in another tab.
       const existing=conversationView(chat,branch).notes.find(n=>n.id===note)
@@ -305,7 +309,8 @@ export function conversations({load,save,remove,list:scan,projects:storage=undef
         return {deleted:true}
       }
     }else throw Error('action')
-    save(chat)
+    if(change&&saveEdit)saveEdit(chat,change,updated)
+    else save(chat)
     return conversationView(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */

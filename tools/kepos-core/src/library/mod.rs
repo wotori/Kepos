@@ -2,6 +2,8 @@
 //! Select only the fields needed for navigation. In particular, answers,
 //! execution traces and the text of notes do not participate in classification.
 //! The rules are bundled with the crate and shared with the static web client.
+#[cfg(feature = "sqlite")]
+pub(crate) mod projection;
 mod title;
 pub use title::short_title;
 
@@ -32,8 +34,11 @@ struct Chat {
     title: Option<String>,
     project: Option<String>,
     directions: Option<Directions>,
+    #[serde(default)]
     turns: Vec<Turn>,
+    #[serde(default)]
     branches: Vec<Branch>,
+    #[serde(default)]
     notes: Vec<Note>,
     #[serde(default)]
     topics: Vec<Topic>,
@@ -175,6 +180,10 @@ pub struct InvalidDocument;
 
 pub fn index_chat(data: &str) -> Result<Value, InvalidDocument> {
     let chat: Chat = serde_json::from_str(data).map_err(|_| InvalidDocument)?;
+    index(chat)
+}
+
+fn index(chat: Chat) -> Result<Value, InvalidDocument> {
     let first = chat.turns.first().ok_or(InvalidDocument)?;
     let mut stars = HashMap::new();
     for note in &chat.notes {

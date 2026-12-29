@@ -83,25 +83,34 @@ function migrate(dir, db, store) {
   db.exec(`PRAGMA application_id=${application}; PRAGMA user_version=${version}`)
 }
 
-// Keep the sparse protocol for very large trees so that editing one note
-// never has to pass an unbounded document through the local JSONL pipe.
 // JSON.stringify escapes isolated UTF-16 code units, unlike a Unicode pair.
 const escapedSurrogate = /\\ud[89a-f][0-9a-f]{2}/i
 function needsCompatibility(data, chat) {
   // Some pre-schema archives contain optional labels in the old, untyped
   // shape. Keep using the original projection rather than losing a chat.
   return (
-    Buffer.byteLength(data) > 2 * 1024 * 1024 ||
     escapedSurrogate.test(data) ||
     chat.turns.some((t) => typeof t.id !== 'string' || typeof t.branch !== 'string') ||
-    chat.branches.some((b) => !b.id || !b.parent || !b.at || typeof b.title !== 'string') ||
-    chat.notes.some((n) => n.insight != null && typeof n.insight !== 'boolean') ||
+    [chat.title, chat.project].some((s) => s != null && typeof s !== 'string') ||
+    (chat.estimatedDate != null && typeof chat.estimatedDate !== 'boolean') ||
+    chat.branches.some(
+      (b) =>
+        [b.id, b.parent, b.at, b.title].some((s) => typeof s !== 'string') ||
+        [b.quote, b.folder, b.titleMode, b.originalTitle].some((s) => s != null && typeof s !== 'string'),
+    ) ||
+    chat.notes.some(
+      (n) =>
+        (n.insight != null && typeof n.insight !== 'boolean') || (n.at != null && typeof n.at !== 'string'),
+    ) ||
     chat.topics?.some(
       (t) =>
         (t.tags != null && (!Array.isArray(t.tags) || t.tags.some((tag) => typeof tag !== 'string'))) ||
         [t.title, t.category, t.type].some((s) => s != null && typeof s !== 'string'),
     ) ||
-    (chat.directions && (!Array.isArray(chat.directions.goals) || !Array.isArray(chat.directions.areas)))
+    (chat.directions != null &&
+      [chat.directions.goals, chat.directions.areas].some(
+        (items) => !Array.isArray(items) || items.some((s) => typeof s !== 'string'),
+      ))
   )
 }
 
@@ -141,7 +150,28 @@ function populate(dir, db, fresh, apply, decode) {
   }
 }
 
-function records(db) {
+// A number on the private compact wire keeps one original row, even when
+// deleting a question or cutting a branch has shifted its position. Only
+// the same collection, object and serialized contents qualify for reuse.
+function compact(chat, original) {
+  const doc = { ...chat }
+  for (const key of collections) {
+    if (!chat[key]) continue
+    let last = -1
+    doc[key] = chat[key].map((row, pos) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw Error('invalid row')
+      const source = original.positions.get(row)
+      if (source === undefined || source < pos || source <= last) return row
+      const raw = original[key][source]
+      if (raw !== JSON.stringify(row) || escapedSurrogate.test(raw)) return row
+      last = source
+      return source
+    })
+  }
+  return JSON.stringify(doc)
+}
+
+function records(db, writer = undefined) {
   const originals = new WeakMap()
   const parts = collections.map((table) => ({
     table,
@@ -157,12 +187,14 @@ function records(db) {
     const row = get.get(id)
     if (!row) throw Object.assign(Error('Беседа удалена'), { code: 'ENOENT' })
     const chat = JSON.parse(row.metadata)
-    const original = {}
+    const snapshot = writer?.snapshot()
+    const original = snapshot ? { snapshot, id, positions: new WeakMap(), metadata: row.metadata } : {}
     originals.set(chat, original)
     for (const part of parts) {
       const raw = part.rows.all(id).map((r) => r.data)
       original[part.table] = raw
       const items = raw.map((item) => JSON.parse(item))
+      if (snapshot) items.forEach((item, i) => original.positions.set(item, i))
       if (items.length || part.table !== 'topics' || chat.topics) chat[part.table] = items
     }
     return chat
@@ -211,23 +243,25 @@ function records(db) {
   return {
     load,
     save,
-    document(chat, updated = Date.now()) {
-      const prior = originals.get(chat)?.turns
-      // Avoid shipping large, unchanged answers over stdio on every edit.
-      // Only a byte-identical row at the same ordinal can be elided. The
-      // writer holds the lock from before this snapshot until commit.
-      const turns = prior
-        ? chat.turns.map((turn, i) => {
-            const raw = prior[i]
-            return raw?.length > 4096 && !escapedSurrogate.test(raw) && raw === JSON.stringify(turn)
-              ? null
-              : turn
-          })
-        : chat.turns
-      const data = JSON.stringify({ ...chat, turns })
+    document(chat, updated = Date.now(), edit = undefined) {
+      const prior = originals.get(chat)
+      if (prior && (!prior.snapshot || prior.snapshot !== writer.snapshot() || prior.id !== chat.id))
+        throw Error('stale')
+      if (
+        edit &&
+        prior &&
+        chat.turns.length <= 200 &&
+        !escapedSurrogate.test(prior.metadata) &&
+        !needsCompatibility(JSON.stringify(edit), chat) &&
+        !collections.some((key) => prior[key].some((row) => escapedSurrogate.test(row)))
+      ) {
+        originals.delete(chat)
+        return { type: 'edit', id: chat.id, updated, edit }
+      }
+      const data = prior ? compact(chat, prior) : JSON.stringify(chat)
       if (needsCompatibility(data, chat)) return { type: 'save', chat: encode(chat, updated) }
-      const insert = !originals.delete(chat)
-      return { type: 'document', data, updated, insert }
+      originals.delete(chat)
+      return prior ? { type: 'compact', data, updated } : { type: 'document', data, updated, insert: true }
     },
     remove(id) {
       drop.run(id)
@@ -329,8 +363,8 @@ export function sqliteRepository(dir, { rust = false } = {}) {
       db.exec('PRAGMA query_only=ON')
       initializeHistory(dir, file, checkIdentity, missing, (...args) => populate(dir, db, ...args))
       checkIdentity()
-      store = records(db)
       writer = createHistoryWriter(dir, file, checkIdentity)
+      store = records(db, writer)
       tasks = taskStore(db, writer)
       tasks.purge()
     } else {
@@ -382,6 +416,9 @@ export function sqliteRepository(dir, { rust = false } = {}) {
       projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },
       save(chat, updated) {
         writer.change(document(chat, updated))
+      },
+      saveEdit(chat, edit, updated) {
+        writer.change(document(chat, updated, edit))
       },
       remove(id) {
         writer.change({ type: 'delete', id })

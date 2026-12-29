@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Worker } from 'node:worker_threads'
+import { sqliteRepository } from '../../qwen-runner/kepos/sqlite.mjs'
 import { indexChat } from '../../qwen-runner/kepos/conversations.mjs'
 import { history } from '../../qwen-runner/history.mjs'
 
@@ -165,7 +167,7 @@ test('one note change cannot touch any turn, fork, topic or FTS row', (t) => {
   }
 })
 
-test('large turns survive compaction, position changes, new replies and sparse legacy updates', (t) => {
+test('large turns survive compaction without sending them through the writer pipe or rewriting FTS', (t) => {
   const dir = profile(t)
   const id = 'e'.repeat(36)
   const turns = Array.from({ length: 42 }, (_, n) => ({
@@ -179,7 +181,19 @@ test('large turns survive compaction, position changes, new replies and sparse l
   assert.ok(Buffer.byteLength(raw) > 2 * 1024 * 1024)
   writeFileSync(join(dir, id + '.json'), raw)
   const host = history(dir, { rust: true })
-  const observer = new DatabaseSync(join(dir, 'kepos.sqlite'), { readOnly: true })
+  const observer = new DatabaseSync(join(dir, 'kepos.sqlite'))
+  const frames = []
+  const send = Worker.prototype.postMessage
+  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) {
+    if (message?.line) {
+      const { command } = JSON.parse(message.line)
+      if (command.type === 'commit' && command.change) {
+        assert.ok(Buffer.byteLength(message.line) < 2048)
+        frames.push(command.change)
+      }
+    }
+    return send.call(this, message, ...rest)
+  })
   try {
     const compare = () => {
       const doc = host.edit('/read', { id })
@@ -189,16 +203,66 @@ test('large turns survive compaction, position changes, new replies and sparse l
     }
     host.edit('/rename', { id, title: 'Серия' })
     compare()
+    const ids = () =>
+      observer
+        .prepare('SELECT rowid FROM turns ORDER BY position')
+        .all()
+        .map((row) => row.rowid)
+    const before = ids()
+    observer.exec(
+      "CREATE TRIGGER forbid_rewrites BEFORE UPDATE OF data ON turns BEGIN SELECT RAISE(ABORT,'rewritten'); END",
+    )
     host.edit('/delete-turn', { id, turn: 't2', branch: 'root', notes: [], last: false, confirm: true })
     turns.splice(2, 1)
+    assert.deepEqual(
+      ids(),
+      before.filter((_, i) => i !== 2),
+    )
     compare()
     host.begin({ id, question: 'В чём разница?', model: 'm' }).finish('新答案')
     compare()
     assert.equal(host.search('新答案')[0].id, id)
     assert.equal(host.list()[0].questions, 42)
+    assert.deepEqual(
+      frames.map((f) => f.type),
+      ['edit', 'compact', 'compact'],
+    )
+    assert.deepEqual(
+      JSON.parse(frames[1].data).turns,
+      Array.from({ length: 41 }, (_, i) => (i < 2 ? i : i + 1)),
+    )
+    observer.exec("INSERT INTO messages(messages,rank) VALUES('integrity-check',1)")
   } finally {
     observer.close()
     host.close()
+  }
+})
+
+test('a compact row belongs to one chat and one write lock only', (t) => {
+  const dir = profile(t)
+  const chat = generate(12)
+  writeFileSync(join(dir, chat.id + '.json'), JSON.stringify(chat))
+  const db = sqliteRepository(dir, { rust: true })
+  try {
+    const stale = db.transaction(true, () => db.load(chat.id))
+    assert.throws(() => db.transaction(true, () => db.save(stale)), /stale/)
+    assert.throws(
+      () =>
+        db.transaction(true, () => {
+          const copy = db.load(chat.id)
+          copy.id = 'another'
+          db.save(copy)
+        }),
+      /stale/,
+    )
+    db.transaction(true, () => {
+      const doc = db.load(chat.id)
+      doc.turns[0].answer = '星'.repeat(750000)
+      db.save(doc)
+    })
+    assert.equal(db.transaction(false, () => db.load(chat.id)).turns[0].answer.length, 750000)
+  } finally {
+    db.close()
   }
 })
 

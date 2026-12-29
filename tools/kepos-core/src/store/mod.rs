@@ -4,7 +4,9 @@
 //! file for the lifetime of the reader. No path, SQL or pragma comes from a client.
 
 pub mod bootstrap;
+mod compact;
 mod document;
+mod edit;
 mod journal;
 mod records;
 pub mod writer;

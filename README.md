@@ -100,8 +100,10 @@ A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlit
 you browse or search history. Rust initializes SQLite, imports legacy projects
 and chats in one transaction, verifies the search index and builds the library
 summary. Node opens the database read-only and decodes individual legacy
-chats only when Rust reports an incompatible representation. Large or
-incompatible records can still use the host's sparse encoder. Rust saves each
+chats only when Rust reports an incompatible representation. The Rust writer
+handles renames, project labels and insight toggles. Unchanged rows can stay in
+SQLite even when deleting an earlier question shifts their positions. The host
+still loads chats for display and encodes incompatible records. Rust saves each
 answer and its task receipt in one transaction. If a save is unconfirmed,
 check history before retrying. Building these modes requires a C compiler
 for bundled SQLite. The default library and art players do not require SQLite.

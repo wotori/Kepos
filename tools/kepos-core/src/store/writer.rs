@@ -4,8 +4,9 @@
 //! No request can choose a table, supply SQL, initialize a database or migrate it.
 //!
 //! A native document is projected and diffed inside the guard. The original
-//! sparse command remains available for large documents and legacy UTF-16.
+//! sparse command remains available for incompatible legacy values.
 
+pub use super::edit::Edit;
 pub use super::journal::Job;
 use super::{Error, Identity, Reader, journal};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
@@ -40,10 +41,13 @@ pub struct Project {
     pub name: String,
 }
 
+pub(super) fn space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+}
+
 impl Project {
     pub(super) fn validate(&self) -> Result<(), Error> {
         // Match String.trim and String.length in the original catalog.
-        let space = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
         if self.id.is_empty()
             || self.name.chars().all(space)
             || self.name.encode_utf16().count() > 80
@@ -57,6 +61,17 @@ impl Project {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
+    Edit {
+        id: String,
+        updated: i64,
+        edit: Edit,
+    },
+    /// Update an existing chat. Collection entries are inline objects or
+    /// ascending indices of retained rows from this transaction's snapshot.
+    Compact {
+        data: String,
+        updated: i64,
+    },
     Document {
         data: String,
         insert: bool,
@@ -131,6 +146,12 @@ impl Pending<'_> {
     pub fn commit(self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
         self.profile.check()?;
         match change {
+            Some(Change::Compact { data, updated }) => {
+                super::compact::apply(&self.tx, &data, updated, receipt.as_ref())?;
+                if let Some(job) = receipt {
+                    journal::apply(&self.tx, job)?;
+                }
+            }
             Some(Change::Document {
                 data,
                 insert,
@@ -141,6 +162,9 @@ impl Pending<'_> {
             }
             Some(Change::Save { chat }) => self.save_chat(*chat, receipt)?,
             _ if receipt.is_some() => return Err(Error::Invalid),
+            Some(Change::Edit { id, updated, edit }) => {
+                super::edit::apply(&self.tx, &id, updated, edit)?;
+            }
             Some(Change::Delete { id }) => {
                 if self.tx.execute("DELETE FROM chats WHERE id=?", [&id])? != 1 {
                     return Err(Error::Missing);
@@ -163,30 +187,10 @@ impl Pending<'_> {
 
     fn save_chat(&self, chat: Chat, receipt: Option<Job>) -> Result<(), Error> {
         if let Some(job) = &receipt {
-            // A receipt can acknowledge only the last newly added turn in
-            // this same transaction. The journal also checks its branch.
-            let Job::Receipt { id, turn, .. } = job else {
-                return Err(Error::Invalid);
-            };
             let Some((pos, raw)) = chat.turns.changes.last() else {
                 return Err(Error::Invalid);
             };
-            let next: usize =
-                self.tx
-                    .query_row("SELECT count(*) FROM turns WHERE chat=?", [id], |r| {
-                        r.get(0)
-                    })?;
-            if id != &chat.id
-                || *pos != next
-                || chat.turns.length != next + 1
-                || !self
-                    .tx
-                    .query_row("SELECT json_extract(?1,'$.id') IS ?2", (raw, turn), |r| {
-                        r.get::<_, bool>(0)
-                    })?
-            {
-                return Err(Error::Invalid);
-            }
+            validate_receipt(&self.tx, job, &chat.id, chat.turns.length, *pos, raw)?;
         }
         save(&self.tx, chat)?;
         if let Some(job) = receipt {
@@ -194,6 +198,34 @@ impl Pending<'_> {
         }
         Ok(())
     }
+}
+
+// A receipt can acknowledge only the last newly added turn in this
+// transaction. Validate against the original length before shifting any rows.
+pub(super) fn validate_receipt(
+    db: &Connection,
+    job: &Job,
+    chat: &str,
+    length: usize,
+    pos: usize,
+    raw: &str,
+) -> Result<(), Error> {
+    let Job::Receipt { id, turn, .. } = job else {
+        return Err(Error::Invalid);
+    };
+    let next: usize = db.query_row("SELECT count(*) FROM turns WHERE chat=?", [id], |r| {
+        r.get(0)
+    })?;
+    if id != chat
+        || pos != next
+        || length != next + 1
+        || !db.query_row("SELECT json_extract(?1,'$.id') IS ?2", (raw, turn), |r| {
+            r.get::<_, bool>(0)
+        })?
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 
 fn save(db: &Connection, chat: Chat) -> Result<(), Error> {
@@ -224,36 +256,41 @@ fn save(db: &Connection, chat: Chat) -> Result<(), Error> {
         ("notes", chat.notes),
         ("topics", chat.topics),
     ] {
-        db.execute(
-            &format!("DELETE FROM {table} WHERE chat=? AND position>=?"),
-            (id, rows.length),
-        )?;
-        let mut put = db.prepare(&format!(
-            "INSERT INTO {table}(chat,position,data) VALUES(?,?,?)
-             ON CONFLICT(chat,position) DO UPDATE SET data=excluded.data WHERE data<>excluded.data"
-        ))?;
-        let mut previous = None;
-        for (i, value) in rows.changes {
-            if i >= rows.length
-                || previous.is_some_and(|last| last >= i)
-                || !db.query_row("SELECT json_type(?) IS 'object'", [&value], |r| {
-                    r.get::<_, bool>(0)
-                })?
-            {
-                return Err(Error::Invalid);
-            }
-            previous = Some(i);
-            put.execute(params![id, i, value])?;
-        }
-        // Every position is unique. Never commit a partial list on a gap.
-        let count: usize = db.query_row(
-            &format!("SELECT count(*) FROM {table} WHERE chat=? AND position>=0"),
-            [id],
-            |row| row.get(0),
-        )?;
-        if count != rows.length {
-            return Err(Error::Invalid);
-        }
+        save_rows(db, id, table, rows)?;
     }
     journal::prune(db, id)
+}
+
+pub(super) fn save_rows(db: &Connection, id: &str, table: &str, rows: Rows) -> Result<(), Error> {
+    db.execute(
+        &format!("DELETE FROM {table} WHERE chat=? AND position>=?"),
+        (id, rows.length),
+    )?;
+    let mut put = db.prepare(&format!(
+        "INSERT INTO {table}(chat,position,data) VALUES(?,?,?)
+             ON CONFLICT(chat,position) DO UPDATE SET data=excluded.data WHERE data<>excluded.data"
+    ))?;
+    let mut previous = None;
+    for (i, value) in rows.changes {
+        if i >= rows.length
+            || previous.is_some_and(|last| last >= i)
+            || !db.query_row("SELECT json_type(?) IS 'object'", [&value], |r| {
+                r.get::<_, bool>(0)
+            })?
+        {
+            return Err(Error::Invalid);
+        }
+        previous = Some(i);
+        put.execute(params![id, i, value])?;
+    }
+    // Every position is unique. Never commit a partial list on a gap.
+    let count: usize = db.query_row(
+        &format!("SELECT count(*) FROM {table} WHERE chat=? AND position>=0"),
+        [id],
+        |row| row.get(0),
+    )?;
+    if count != rows.length {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }

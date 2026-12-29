@@ -182,8 +182,7 @@ impl Import<'_> {
             }
             Step::Refresh { id, summary } if !self.is_new() => {
                 let summary = if summary.is_empty() {
-                    let data = super::records::load(&self.tx, &id)?;
-                    super::document::summary(&data.to_string())?
+                    super::compact::refresh(&self.tx, &id)?
                 } else {
                     summary
                 };
