@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admission;
+pub mod art;
 pub mod batch;
 pub mod context;
 pub mod control;

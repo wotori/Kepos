@@ -84,7 +84,7 @@ owner application do not probe that port.
 
 ## Public site
 
-`make kepos-web` serves only `dist/site` at http://127.0.0.1:4173/. The public [GitHub Pages site](https://wotori.github.io/vibe-reactor-console/) uses that directory as the root of the separate `gh-pages` branch. A push to main alone does not redeploy it. Only the static HTML, hashed assets, icon and .nojekyll belong on that branch.
+`make kepos-web` serves only `dist/site` at http://127.0.0.1:4173/. The public [GitHub Pages site](https://wotori.github.io/Kepos/) uses that directory as the root of the separate `gh-pages` branch. A push to main alone does not redeploy it. Only the static HTML, hashed assets, icon and .nojekyll belong on that branch.
 
 The [browser adapter](src/site/client.ts) shares [conversation operations](../kepos/conversations.mjs) with the local server. A per-tab in-memory map is the default. On the welcome screen, **Сохранять беседы в браузере → Открыть историю браузера** explicitly opens [IndexedDB](src/site/storage.ts) and the offline library. Repeat this action after reloading. Browser storage belongs to the entire origin, including other pages on the same GitHub Pages host. The adapter reads a snapshot into memory, queues local mutations and commits just the changed chat or project catalog before acknowledging success. A revision check aborts a stale tab's write. Reload and reopen the library to pick up external changes. The model endpoint and key are held separately in memory. No host sync or cross-device recovery is provided.
 

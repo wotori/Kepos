@@ -1,4 +1,5 @@
 //! The source panel and labels share a single instanced draw, after the reactor.
+mod art;
 use crate::Mode;
 const ATLAS_W: u32 = 512;
 const ATLAS_H: u32 = 572;
@@ -22,7 +23,9 @@ pub enum Action {
     Agent(String),
 }
 
+#[derive(Default)]
 pub struct HudInfo<'a> {
+    pub art: Option<&'a crate::art::Playback>,
     pub code_time: f32,
     pub agent_error: bool,
     pub wireframe: bool,
@@ -34,9 +37,16 @@ pub struct HudInfo<'a> {
 }
 
 /// Physical surface pixels. A portrait or narrow window stacks the instruments.
-pub fn scene_rect(size: [u32; 2], scale: f32) -> [u32; 4] {
+pub fn scene_rect(size: [u32; 2], scale: f32, art: bool) -> [u32; 4] {
     let [w, h] = size.map(|v| v.max(1));
     let scale = scale.max(0.5);
+    if art {
+        if w as f32 >= (700.0 * scale).min(h as f32 * 1.35) && w >= h {
+            let split = (w as f32 * 0.46).round() as u32;
+            return [split, 0, (w - split).max(1), h];
+        }
+        return [0, 0, w, ((h as f32 * 0.43).round() as u32).max(1)];
+    }
     if w as f32 >= 700.0 * scale {
         let split = ((w as f32 * 0.37).clamp(290.0 * scale, 510.0 * scale)).round() as u32;
         [split, 0, (w - split).max(1), h]
@@ -632,6 +642,10 @@ impl Paint<'_> {
         } else {
             (sh, w, h - sh)
         };
+        if let Some(show) = info.art {
+            self.page([0.0, top, pw, ph], show);
+            return;
+        }
         let pad = if pw < 300.0 || ph < 280.0 { 14.0 } else { 23.0 };
         let inner = (pw - pad * 2.0).max(0.0);
         self.solid([0.0, top, pw, ph], BACKGROUND);
@@ -972,7 +986,7 @@ impl Hud {
             targets: &mut self.targets,
         };
         paint.panel(
-            scene_rect(size, scale).map(|v| v as f32 / scale),
+            scene_rect(size, scale, info.art.is_some()).map(|v| v as f32 / scale),
             &self.sources,
             info,
         );
@@ -999,11 +1013,11 @@ mod tests {
 
     #[test]
     fn viewport_stacks_by_logical_width_and_never_exceeds_the_surface() {
-        assert_eq!(scene_rect([900, 1200], 2.0), [0, 0, 900, 540]);
-        let [x, y, w, h] = scene_rect([2000, 1000], 2.0);
+        assert_eq!(scene_rect([900, 1200], 2.0, false), [0, 0, 900, 540]);
+        let [x, y, w, h] = scene_rect([2000, 1000], 2.0, false);
         assert!(x > 0);
         assert_eq!([x + w, y + h], [2000, 1000]);
-        assert_eq!(scene_rect([1, 1], 2.0), [0, 0, 1, 1]);
+        assert_eq!(scene_rect([1, 1], 2.0, false), [0, 0, 1, 1]);
     }
 
     #[test]
@@ -1015,7 +1029,7 @@ mod tests {
             Source::from_lines("example.rs", ["fn main() {}"].into_iter().enumerate(), true);
         for size in [[1220, 760], [900, 1200], [700, 480]] {
             let scale = if size[0] == 900 { 2.0 } else { 1.0 };
-            let scene = scene_rect(size, scale).map(|v| v as f32 / scale);
+            let scene = scene_rect(size, scale, false).map(|v| v as f32 / scale);
             let size = size.map(|v| v as f32 / scale);
             let (width, top) = if scene[0] > 0.0 {
                 (scene[0], 0.0)
@@ -1028,6 +1042,7 @@ mod tests {
                 let mut targets = Vec::new();
                 let mut instances = Vec::new();
                 let info = HudInfo {
+                    art: None,
                     code_time: 0.25,
                     wireframe: false,
                     agent_error: false,

@@ -187,6 +187,16 @@ fn fs_scene(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     }
     let trails = textureSampleLevel(particle_trails, trail_sampler, uv, 0.0).rgb;
     light += trails * select(1.0, 0.23, wireframe);
+    if frame.art_tint.a > 0.0 {
+        // Keep the underlying plasma, orbits and particles. Shift the light
+        // towards the page's ink and dissolve the field into the same paper.
+        let luminance = dot(light, vec3<f32>(0.25, 0.62, 0.13));
+        let graded = mix(light, frame.art_tint.rgb * luminance * 1.45, 0.68);
+        let edge = min(uv, 1.0 - uv);
+        let fade = smoothstep(0.0, 0.16, min(edge.x, edge.y));
+        let paper = vec3<f32>(0.0014, 0.0024, 0.0051);
+        return vec4<f32>(mix(paper, 1.0 - exp(-graded * 1.12), fade), 1.0);
+    }
     // A steady confirmation halo or a breathing ring for manual input.
     if frame.agent_ring != 0.0 {
         let waiting = frame.agent_ring < 0.0;

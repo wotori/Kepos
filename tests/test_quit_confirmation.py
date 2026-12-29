@@ -155,7 +155,7 @@ class QuitConfirmationTests(unittest.TestCase):
                     screen = Screen(rows, cols)
                     Renderer(Canvas(screen, color=False)).draw(self.session)
                     if rows >= 16 and cols >= 48:
-                        for text in ('QUIT DEV/OS?', 'Stay', 'Exit'):
+                        for text in ('QUIT KEPOS?', 'Stay', 'Exit'):
                             self.assertIn(text, screen.text())
         after = (self.session.visual_time, self.session.protocol_time, self.session.sim.elapsed,
                  self.session.sim.rng.getstate(), tuple(self.session.sim.logs),
@@ -174,7 +174,7 @@ class QuitConfirmationTerminalTests(unittest.TestCase):
         output = self.run_terminal(extra=('--no-config', '--bundled', '--duration', '3'), actions=(
             (.25, 'interrupt'), (.45, b'n'), (.65, b'g'), (.85, b'\x1b'),
             (1.05, b'q'), (1.25, b'y')))
-        self.assertIn(b'QUIT DEV/OS?', output)
+        self.assertIn(b'QUIT KEPOS?', output)
         self.assertIn(b'SWITCH ANIMATION', output)
 
     @unittest.skipUnless(shutil.which('tmux'), 'optional tmux integration')
@@ -185,7 +185,7 @@ class QuitConfirmationTerminalTests(unittest.TestCase):
                      (.45, b'\x1dq'), (.65, b'qq'), (.85, b'\n'),
                      (1.05, b"\x1dprintf '__%s__\\n' LIVE_AFTER_STAY\r"),
                      (1.4, b'\x1dq'), (1.6, b'\x1bOC\n')))
-        for marker in (b'QUIT DEV/OS?', b'__LIVE_BEFORE__', b'__LIVE_DURING__', b'__LIVE_AFTER_STAY__'):
+        for marker in (b'QUIT KEPOS?', b'__LIVE_BEFORE__', b'__LIVE_DURING__', b'__LIVE_AFTER_STAY__'):
             self.assertIn(marker, output)
 
 

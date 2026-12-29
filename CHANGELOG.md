@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.104.0 — 2026-12-29
+
+- The project is now [Kepos](https://github.com/wotori/Kepos). Update bookmarks to [Kepos Web](https://wotori.github.io/Kepos/). Existing checkout paths and local conversations stay in place.
+- The original Python visualizer is now Kepos Arcade. Install it as `kepos-arcade` from this checkout. The previous console commands, Python module and settings directory remain compatible.
+- Kepos Core 0.8.0 provides one offline art sequence for the terminal (`make kepos-art`) and native GPU renderer (`make kepos-art-gpu`). Both accept `ART_SEED=42` for repeatable playback. Space pauses and arrows browse. Topics include sourced facts, Pushkin excerpts and generated math problems. No model or personal conversation is used.
+
 ## 0.103.7 — 2026-12-29
 
 - Saved plain-text chats on both local Rust clients can recall up to four earlier questions from the current branch. Selection uses available input space, checks the provider count again and keeps the previous reply limit. No second generation or history rewrite is required.

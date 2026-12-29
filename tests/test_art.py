@@ -1,0 +1,155 @@
+"""Offline card protocol, rendering and input ownership, without a Rust build."""
+
+import contextlib
+from io import StringIO
+import json
+import subprocess
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from devos import art, cli
+from devos.terminal import Canvas
+from tests.test_rendering import Screen
+
+
+CARD = art.Card("Поэзия", "Письмо", "Первая строка…\nВторая строка.", "Поэт · 1900", 3, 20)
+KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261)
+
+
+class ArtTests(unittest.TestCase):
+    def test_seed_bounds_and_sources_are_checked_before_integrations(self):
+        parser = cli.parser()
+        for value in (0, 4294967295):
+            args = parser.parse_args(["--art", "--art-seed", str(value), "--duration=.25"])
+            self.assertEqual((args.art_seed, args.duration), (value, .25))
+        invalid = [
+            ["--art-seed", "42"], ["--art", "--art-seed", "-1"],
+            ["--art", "--art-seed", "4294967296"], ["--art", "--art-seed", "1.5"],
+            ["--art", "--source-file=metrics"], ["--source-url", "http://localhost", "--art"],
+            ["--art", "--project-root", "."], ["--art", "--command", "echo"],
+            ["--art", "--mission", "test"], ["--art", "--qwen"], ["--art", "--config", "config.json"],
+        ]
+        with patch("devos.cli.runtime_options") as runtime, patch("devos.art.subprocess.run") as core:
+            for argv in invalid:
+                error = StringIO()
+                with self.subTest(argv=argv), contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as exc:
+                    cli.main(argv)
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("--art", error.getvalue())
+            runtime.assert_not_called()
+            core.assert_not_called()
+
+    def test_only_fixed_executable_and_integer_arguments_are_passed(self):
+        data = (json.dumps(vars(CARD), ensure_ascii=False) + "\n").encode()
+        with patch("devos.art.subprocess.run", return_value=SimpleNamespace(stdout=data)) as run:
+            self.assertEqual(art.load_card(0, 42), CARD)
+        argv, options = run.call_args
+        self.assertTrue(art.CORE.is_absolute())
+        self.assertEqual(argv[0], [str(art.CORE), "art", "0", "42"])
+        self.assertFalse(options.get("shell"))
+        self.assertEqual(options["stdin"], subprocess.DEVNULL)
+        self.assertGreater(options["timeout"], 0)
+        self.assertTrue(options["check"])
+
+    def test_missing_stale_or_invalid_core_reports_rebuild(self):
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired("core", 3),
+                      subprocess.CalledProcessError(1, "core")):
+            with patch("devos.art.subprocess.run", side_effect=error), self.assertRaisesRegex(RuntimeError, "make kepos-art"):
+                art.load_card(0, 0)
+        for update in ({"accent": True}, {"accent": 6}, {"durationSecs": 0},
+                       {"title": "\x1b[0m"}, {"body": "x" * 176}):
+            data = json.dumps({**vars(CARD), **update}).encode()
+            with patch("devos.art.subprocess.run", return_value=SimpleNamespace(stdout=data)), self.assertRaises(RuntimeError):
+                art.load_card(0, 0)
+
+    @patch("devos.art.curses", KEYS)
+    def test_escape_and_both_cursor_key_modes(self):
+        for sequence, expected in [([27, -1], 27), ([KEYS.KEY_LEFT], KEYS.KEY_LEFT),
+                                   ([27, ord("["), ord("C")], KEYS.KEY_RIGHT),
+                                   ([27, ord("O"), ord("D")], KEYS.KEY_LEFT)]:
+            screen = SimpleNamespace(timeout=lambda ms: None, getch=iter(sequence).__next__)
+            self.assertEqual(art._read_key(screen), expected)
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_only_transitions_call_core_and_manual_browsing_preserves_pause(self, load):
+        with patch("devos.art.secrets.randbits", side_effect=[11, 42]):
+            self.assertEqual([art.Gallery().seed, art.Gallery().seed], [11, 42])
+        load.reset_mock()
+        gallery = art.Gallery(0)
+        gallery.key(KEYS.KEY_LEFT)
+        gallery.advance(19.5)
+        gallery.key(ord(" "))
+        gallery.advance(60)
+        self.assertEqual((gallery.index, gallery.elapsed), (0, 19.5))
+        load.assert_called_once_with(0, 0)
+        gallery.key(KEYS.KEY_RIGHT)
+        self.assertTrue(gallery.paused and gallery.revealed)
+        gallery.key(KEYS.KEY_LEFT)
+        gallery.key(ord(" "))
+        gallery.advance(20.5)
+        self.assertEqual((gallery.index, gallery.elapsed), (1, .5))
+        self.assertFalse(gallery.paused or gallery.revealed)
+        self.assertEqual([call.args for call in load.call_args_list], [(0, 0), (0, 1), (0, 0), (0, 1)])
+        for key in (27, ord("q"), ord("Q")):
+            self.assertFalse(gallery.key(key))
+
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_typewriter_preserves_verse_and_handles_resize_on_native_background(self, load):
+        gallery = art.Gallery(42)
+        screen = Screen(24, 80)
+        canvas = Canvas(screen, color=False)
+        gallery.advance(.6)
+        art.draw(canvas, gallery)
+        self.assertIn("Первая", screen.text())
+        self.assertNotIn("Вторая", screen.text())
+        self.assertEqual(canvas.background, "terminal")
+        gallery.advance(10)
+        for rows, cols in [(1, 1), (8, 14), (26, 32), (16, 48), (24, 80), (44, 144)]:
+            screen = Screen(rows, cols)
+            canvas = Canvas(screen, color=False)
+            art.draw(canvas, gallery, "amber")
+            self.assertEqual(canvas.theme, "amber")
+            if cols >= 32:
+                text = screen.text()
+                self.assertIn("Письмо", text)
+                self.assertIn("Поэт · 1900", text)
+                lines = text.splitlines()
+                row = next(i for i, line in enumerate(lines) if "Первая строка…" in line)
+                self.assertEqual(lines[row].index("Первая"), lines[row + 1].index("Вторая строка."))
+        load.assert_called_once_with(42, 0)
+
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_each_theme_draws_a_living_figure_next_to_the_text(self, _load):
+        gallery = art.Gallery(42)
+        for accent, (_, palette) in enumerate(art.STYLES):
+            screen = Screen(36, 132)
+            canvas = Canvas(screen, color=False)
+            gallery.card = art.Card(**{**vars(CARD), "accent": accent})
+            frames = []
+            for seconds in (0, 10):
+                gallery.elapsed = seconds
+                art.draw(canvas, gallery)
+                self.assertEqual(canvas.theme, palette)
+                frames.append("".join(line[:60] for line in screen.text().splitlines()[:-2]))
+            self.assertTrue(frames[0].strip())
+            self.assertNotEqual(*frames)
+
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_duration_uses_wall_time_even_when_paused(self, _load):
+        screen = Screen(24, 80)
+        screen.keypad = lambda enabled: None
+        waits = []
+        screen.timeout = waits.append
+        keys = iter([ord(" "), -1])
+        screen.getch = lambda: next(keys)
+        args = cli.parser().parse_args(["--art", "--duration=1", "--fps=20"])
+        with patch("devos.art.time.monotonic", side_effect=[0, 0, .1, .1, 1]), \
+                patch("devos.art.curses", KEYS), patch("devos.art.draw"):
+            art.run(screen, args)
+        self.assertEqual(waits, [50, 900])
+
+
+if __name__ == "__main__":
+    unittest.main()

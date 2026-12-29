@@ -74,8 +74,8 @@ def draw_arcade(renderer, session, rows, cols):
 def draw_lobby(canvas, session, rows, cols):
     specs = game_specs()
     choice = session.arcade_choice % len(specs)
-    canvas.put(0, 2, "DEV/OS / ARCADE", "main", True, cols - 4)
-    owner = "INPUT: DEVOS / LOCAL GAMES"
+    canvas.put(0, 2, "KEPOS / ARCADE", "main", True, cols - 4)
+    owner = "INPUT: KEPOS / LOCAL GAMES"
     if cols >= 80:
         canvas.put(0, max(22, cols - len(owner) - 3), owner, "accent", limit=cols - 4)
     else:
@@ -147,7 +147,7 @@ def _project_cells(frame, row_group):
 
 def draw_game(canvas, session, frame, rows, cols):
     spec = next(item for item in game_specs() if item.id == session.arcade_game_id)
-    title = "DEV/OS / ARCADE / " + spec.title.upper()
+    title = "KEPOS / ARCADE / " + spec.title.upper()
     canvas.put(0, 2, title, "main", True, cols - 4)
     status = clean(frame.status).upper()
     lives = " / LIVES {}".format(frame.lives) if spec.id == "runner" else ""
@@ -155,7 +155,7 @@ def draw_game(canvas, session, frame, rows, cols):
                "hot" if status in ("GAME OVER", "GAME_OVER", "WON", "VICTORY") else "accent",
                True, cols - 4)
     details = " / ".join(clean(value) for value in frame.details)
-    canvas.put(2, 2, details or "LOCAL GAME / INPUT: DEVOS", "muted", limit=cols - 4)
+    canvas.put(2, 2, details or "LOCAL GAME / INPUT: KEPOS", "muted", limit=cols - 4)
 
     # The board is always complete. An ASCII glyph can represent two logical
     # vertical cells when the terminal is short; wider layouts double columns.
@@ -213,7 +213,7 @@ def draw_game(canvas, session, frame, rows, cols):
     if rows >= 24:
         canvas.put(rows - 2, 2, SHORT_CONTROLS[spec.id] + " | ENTER start/resume | R restart",
                    "accent", limit=cols - 4)
-        footer = "ESC lobby / 1-8 screens / Q exit? / LOCAL GAMES / INPUT: DEVOS"
+        footer = "ESC lobby / 1-8 screens / Q exit? / LOCAL GAMES / INPUT: KEPOS"
     else:
         short = {"snake": "Arrows move SPACE pause", "blocks": "Arrows/SPACE drop P pause", "runner": "AD/SPACE jump P pause"}[spec.id]
         footer = short + " | R reset ESC hub Q?"

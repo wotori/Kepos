@@ -1,3 +1,4 @@
+mod art;
 mod events;
 mod hud;
 mod options;
@@ -26,13 +27,15 @@ enum Mode {
 impl Mode {
     fn title(self) -> &'static str {
         match self {
-            Self::Simulator => "Имитатор · Plasma Reactor · DEV/OS",
-            Self::Agent => "Агент Qwen · Plasma Reactor · DEV/OS",
+            Self::Simulator => "Имитатор · Plasma Reactor · Kepos",
+            Self::Agent => "Агент Qwen · Plasma Reactor · Kepos",
         }
     }
 }
 
+#[derive(Default)]
 struct Inputs {
+    art_seed: Option<u32>,
     wireframe: bool,
     mock_events: bool,
     server: Option<events::EventServer>,
@@ -40,7 +43,41 @@ struct Inputs {
     source: Option<(String, String)>,
 }
 
+impl Inputs {
+    fn prepare(options: options::Options) -> Result<Self, AppError> {
+        // The art path returns before any file, listener or sampler is opened.
+        if options.art_seed.is_some() {
+            return Ok(Self {
+                art_seed: options.art_seed,
+                wireframe: options.wireframe,
+                ..Self::default()
+            });
+        }
+        let source = options
+            .source
+            .as_deref()
+            .map(options::load_source)
+            .transpose()?;
+        let server = options.port.map(events::EventServer::start).transpose()?;
+        if let Some(server) = &server {
+            eprintln!(
+                "Listening for work.message events at http://127.0.0.1:{}/v1/events",
+                server.port()
+            );
+        }
+        Ok(Self {
+            art_seed: None,
+            source,
+            server,
+            qwen: options.qwen.as_deref().map(qwen::Feed::start).transpose()?,
+            wireframe: options.wireframe,
+            mock_events: options.mock_events,
+        })
+    }
+}
+
 struct Reactor {
+    art: Option<art::Playback>,
     wireframe: bool,
     window: Arc<Window>,
     renderer: renderer::Renderer,
@@ -67,15 +104,21 @@ impl Reactor {
         } else {
             Mode::Simulator
         };
+        let art = inputs.art_seed.map(art::Playback::new);
         let attributes = Window::default_attributes()
-            .with_title(mode.title())
+            .with_title(if art.is_some() {
+                "Арт · Plasma Reactor · Kepos"
+            } else {
+                mode.title()
+            })
             .with_inner_size(if inputs.qwen.is_some() {
                 LogicalSize::new(1220.0, 760.0)
             } else {
                 LogicalSize::new(1140.0, 690.0)
             });
         let window = Arc::new(event_loop.create_window(attributes)?);
-        let mut renderer = futures_lite::future::block_on(renderer::Renderer::new(window.clone()))?;
+        let mut renderer =
+            futures_lite::future::block_on(renderer::Renderer::new(window.clone(), art.is_some()))?;
         if let Some((name, text)) = inputs.source {
             renderer.hud.set_source(name, text);
         }
@@ -87,6 +130,7 @@ impl Reactor {
         };
         let now = Instant::now();
         Ok(Self {
+            art,
             wireframe: inputs.wireframe,
             window,
             renderer,
@@ -112,7 +156,7 @@ impl Reactor {
     }
 
     fn switch(&mut self, mode: Mode) {
-        if mode == self.mode {
+        if self.art.is_some() || mode == self.mode {
             return;
         }
         // Keep the same sampler and chat selection across switches. Only an
@@ -149,8 +193,33 @@ impl Reactor {
         }
         let now = Instant::now();
         // Resume gently after moving the window, sleeping, or attaching a debugger.
-        let dt = (now - self.last_frame).as_secs_f32().min(0.05);
+        let elapsed = now - self.last_frame;
+        let dt = elapsed.as_secs_f32().min(0.05);
         self.last_frame = now;
+        if let Some(art) = &mut self.art {
+            if art.advance(elapsed) {
+                self.impulse = 0.32;
+            }
+            let dt = if art.paused { 0.0 } else { dt * 0.42 };
+            self.time += dt;
+            let info = hud::HudInfo {
+                art: Some(art),
+                wireframe: self.wireframe,
+                ..Default::default()
+            };
+            self.renderer.draw(
+                self.time,
+                dt,
+                self.impulse,
+                &[[0.0; 4]; signals::CAPACITY],
+                &info,
+            )?;
+            if !art.paused {
+                self.impulse *= (-2.2 * dt).exp();
+                self.request_frame();
+            }
+            return Ok(());
+        }
         self.time += dt;
         if self.mode == Mode::Simulator {
             self.code_time += dt;
@@ -185,6 +254,7 @@ impl Reactor {
         signals.update(now);
         let latest = signals.latest();
         let info = hud::HudInfo {
+            art: None,
             wireframe: self.wireframe,
             active: signals.len(),
             latest: latest.map(|(source, _)| source),
@@ -234,7 +304,7 @@ impl ApplicationHandler for App {
             return;
         }
         match event {
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::CursorMoved { position, .. } if reactor.art.is_none() => {
                 let point = position.to_logical::<f32>(reactor.window.scale_factor());
                 let cursor = [point.x, point.y];
                 reactor.cursor = Some(cursor);
@@ -251,15 +321,17 @@ impl ApplicationHandler for App {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
-            } => match reactor.cursor.and_then(|p| reactor.renderer.action(p)) {
-                Some(hud::Action::Switch(mode)) => reactor.switch(*mode),
-                Some(hud::Action::Agent(command)) => {
-                    if let Some(feed) = reactor.agent() {
-                        feed.send(command);
+            } if reactor.art.is_none() => {
+                match reactor.cursor.and_then(|p| reactor.renderer.action(p)) {
+                    Some(hud::Action::Switch(mode)) => reactor.switch(*mode),
+                    Some(hud::Action::Agent(command)) => {
+                        if let Some(feed) = reactor.agent() {
+                            feed.send(command);
+                        }
                     }
+                    None => {}
                 }
-                None => {}
-            },
+            }
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::KeyboardInput {
                 event:
@@ -272,6 +344,23 @@ impl ApplicationHandler for App {
                     },
                 ..
             } => match logical_key {
+                Key::Named(NamedKey::Escape) => event_loop.exit(),
+                _ if reactor.art.is_some() => {
+                    let art = reactor.art.as_mut().unwrap();
+                    match physical_key {
+                        PhysicalKey::Code(KeyCode::Space) => art.paused = !art.paused,
+                        PhysicalKey::Code(KeyCode::ArrowLeft | KeyCode::ArrowRight) => {
+                            if !art.turn(physical_key == PhysicalKey::Code(KeyCode::ArrowRight)) {
+                                return;
+                            }
+                            reactor.impulse = 0.32;
+                        }
+                        PhysicalKey::Code(KeyCode::KeyW) => reactor.wireframe = !reactor.wireframe,
+                        _ => return,
+                    }
+                    reactor.last_frame = Instant::now();
+                    reactor.request_frame();
+                }
                 _ if physical_key == PhysicalKey::Code(KeyCode::Digit1) => {
                     reactor.switch(Mode::Simulator)
                 }
@@ -320,7 +409,6 @@ impl ApplicationHandler for App {
                     reactor.wireframe = !reactor.wireframe;
                     reactor.request_frame();
                 }
-                Key::Named(NamedKey::Escape) => event_loop.exit(),
                 Key::Named(NamedKey::Space) if reactor.mode == Mode::Simulator => {
                     reactor.impulse = 1.0
                 }
@@ -359,28 +447,31 @@ fn main() -> Result<(), AppError> {
     let Some(options) = options::Options::parse(std::env::args_os().skip(1))? else {
         return Ok(());
     };
-    let source = options
-        .source
-        .as_deref()
-        .map(options::load_source)
-        .transpose()?;
-    let server = options.port.map(events::EventServer::start).transpose()?;
-    if let Some(server) = &server {
-        eprintln!(
-            "Listening for work.message events at http://127.0.0.1:{}/v1/events",
-            server.port()
-        );
-    }
     let mut app = App {
-        inputs: Some(Inputs {
-            source,
-            server,
-            qwen: options.qwen.as_deref().map(qwen::Feed::start).transpose()?,
-            wireframe: options.wireframe,
-            mock_events: options.mock_events,
-        }),
+        inputs: Some(Inputs::prepare(options)?),
         ..Default::default()
     };
     EventLoop::new()?.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_startup_never_opens_inputs_even_if_called_without_parser() {
+        let inputs = Inputs::prepare(options::Options {
+            art_seed: Some(123),
+            source: Some("absent.txt".into()),
+            port: Some(0),
+            mock_events: true,
+            qwen: Some("absent.txt".into()),
+            wireframe: true,
+        })
+        .unwrap();
+        assert_eq!(inputs.art_seed, Some(123));
+        assert!(inputs.wireframe && !inputs.mock_events);
+        assert!(inputs.server.is_none() && inputs.source.is_none() && inputs.qwen.is_none());
+    }
 }

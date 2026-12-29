@@ -24,10 +24,26 @@ class DevosParser(argparse.ArgumentParser):
     """Remember explicit preferences so defaults cannot overwrite a preset."""
     def parse_args(self, args=None, namespace=None):
         arguments = list(sys.argv[1:] if args is None else args)
+        if "--art" in arguments:
+            # Validate before parsing directory paths, preset files or commands.
+            allowed = {"--art", "--art-seed", "--duration", "--theme", "--background",
+                       "--fps", "--no-config", "--help", "--version"}
+            for token in arguments:
+                name = token.partition("=")[0]
+                if name.startswith("--") and name not in allowed:
+                    self.error("--art is standalone and cannot be combined with " + name)
         parsed = super().parse_args(arguments, namespace)
+        if parsed.art_seed is not None and not parsed.art:
+            self.error("--art-seed requires --art")
         parsed._explicit = frozenset(self._option_string_actions[token.split("=", 1)[0]].dest
                                      for token in arguments if token.split("=", 1)[0] in self._option_string_actions)
         return parsed
+
+
+def art_seed(value):
+    if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 0xffffffff:
+        raise argparse.ArgumentTypeError("expected an integer between 0 and 4294967295")
+    return int(value)
 
 
 def positive_float(value):
@@ -82,10 +98,14 @@ def environment_name(value):
 
 def parser():
     result = DevosParser(
-        prog="vibe-reactor-console",
-        description="Vibe Reactor Console: terminal cockpit, live signals, a bounded agent arena and ASCII arcade. Python 3.9+, no runtime packages.",
+        prog="kepos-arcade",
+        description="Kepos Arcade: terminal cockpit, live signals, an agent arena and ASCII art. Python 3.9+.",
         epilog="TAB: scenes/options | G: graphics | 1..8: screens / 8 Arcade | P: commands | F2/Ctrl+]: terminal | F3: source | ?: help | Q: confirm exit")
-    result.add_argument("--version", action="version", version="Vibe Reactor Console " + __version__)
+    result.add_argument("--version", action="version", version="Kepos Arcade " + __version__)
+    result.add_argument("--art", action="store_true",
+                        help="offline fullscreen ASCII art, Russian facts and verse from Kepos Core. Space pauses, arrows browse, Esc/Q exits")
+    result.add_argument("--art-seed", type=art_seed, metavar="U32",
+                        help="replay an art sequence with the same seed (default: random)")
     result.add_argument("--list-modes", action="store_true", help="list scenes without opening the terminal UI")
     result.add_argument("--list-presets", action="store_true", help="list safe preference presets without a terminal")
     result.add_argument("--integrate", nargs=4, metavar=("BASE", "LEFT", "RIGHT", "DEST"),
@@ -293,17 +313,21 @@ def main(argv=None):
         for name, settings in PRESETS.items():
             print("{:<14} {:<12} {}".format(name, settings.get("screen", "cockpit"), settings.get("visual", "")))
         return
-    try:
-        runtime_options(args)
-    except (OSError, ValueError, TypeError) as exc:
-        command.error(str(exc))
+    if not args.art:
+        try:
+            runtime_options(args)
+        except (OSError, ValueError, TypeError) as exc:
+            command.error(str(exc))
     if curses is None:
         command.exit(1, "Python with curses is required (included on macOS and most Linux systems).\n")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        command.exit(1, "Run directly in an interactive terminal: vibe-reactor-console (or python3 -m devos)\n")
+        command.exit(1, "Run directly in an interactive terminal: kepos-arcade (or python3 -m devos)\n")
     if not os.environ.get("TERM") or os.environ.get("TERM") == "dumb":
         os.environ["TERM"] = "xterm-256color"
-    from .app import run
+    if args.art:
+        from .art import run
+    else:
+        from .app import run
 
     try:
         curses.wrapper(lambda screen: run(screen, args))
@@ -312,4 +336,4 @@ def main(argv=None):
     except curses.error as exc:
         command.exit(1, "Terminal initialization failed: {}\n".format(exc))
     except (OSError, ValueError, RuntimeError) as exc:
-        command.exit(1, "Vibe Reactor Console could not start: {}\n".format(exc))
+        command.exit(1, "Kepos Arcade could not start: {}\n".format(exc))

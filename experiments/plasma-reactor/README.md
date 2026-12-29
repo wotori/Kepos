@@ -2,6 +2,35 @@
 
 A native Rust and WGSL workspace. The left panel types the reactor's source code. Each work message lights up a particle already moving in the reactor, leaving a pale yellow trail among the teal and red streams. A smaller spark circles each highlighted particle.
 
+### Kepos art mode
+
+Run either command at the repository root with a stable Rust toolchain.
+
+```sh
+cargo run --locked -p plasma-reactor -- --art
+cargo run --locked -p plasma-reactor -- --art --art-seed 42 --wireframe
+```
+
+Each page pairs a Russian text and its source with a slowly shifting plasma field.
+Every 20 seconds the next page appears and the field takes on its accent color.
+The [Kepos core](../../tools/kepos-core/src/art.rs) provides the sequence. A seed
+from `0` to `4294967295` replays the same sequence on the same version. Omitting
+`--art-seed` picks a seed from the clock. Seed 42 starts with philosophy.
+
+| Key | Action |
+| --- | --- |
+| **Space** | Pause or resume the text and the reactor |
+| **Left / Right** | Turn a page. While paused, the entire new page appears immediately |
+| **W** | Switch between plasma and wireframe |
+| **Esc** | Close the window |
+
+Art runs offline with bundled material. It never opens a chat, a file feed,
+a sampler or a listener. The usual workspace shortcuts are inactive. The flags
+`--qwen`, `--listen`, `--mock-events` and `--source` cannot be combined with
+`--art`. Restart without `--art` to return to the workspace.
+
+### Workspace
+
 ```sh
 cargo run --locked -p plasma-reactor -- --mock-events
 ```

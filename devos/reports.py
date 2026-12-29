@@ -17,7 +17,7 @@ def report_document(snapshot):
 
 def report_markdown(document):
     arena = document["arena"]
-    lines = ["# DEV/OS mission report", "", "Origin: " + document["origin"],
+    lines = ["# KEPOS mission report", "", "Origin: " + document["origin"],
              "State: " + str(arena.get("status", "unknown")),
              "Phase: " + str(arena.get("phase", "unknown")),
              "Verification: " + ("recorded checks passed" if arena.get("verified") else "not verified"),

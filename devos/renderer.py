@@ -17,16 +17,10 @@ from .screen_registry import render_screen, screen_layout, SCREEN_BY_ID
 
 SPINNER = "|/-\\"
 LOGO = (
-    " ___  _____ _   __ /  ____  ____ ",
-    "|   \\| ____| | / //  / __ \\/ ___|",
-    "| |) |  _| | |/ //  | |  | \\___ \\",
-    "|___/|_____|___//    \\____/|____/",
-)
-EKZA_LOGO = (
-    " _____ _  __ ______    _    ",
-    "| ____| |/ /|__  /   / \\   ",
-    "|  _| | ' /   / /   / _ \\  ",
-    "|_____|_|\\_\\ /____| /_/ \\_\\ ",
+    " _  __ _____ ____   ___  ____  ",
+    "| |/ /| ____|  _ \\ / _ \\/ ___| ",
+    "| ' / |  _| | |_) | | | \\___ \\ ",
+    "|_|\\_\\|_____|_|    \\___/|____/ ",
 )
 
 
@@ -57,7 +51,7 @@ class Renderer:
         rows, cols = screen.getmaxyx()
         screen.erase()
         if rows < 16 or cols < 48:
-            canvas.put(0, 1, "DEV/OS // " + sim.mode.title, "main", True)
+            canvas.put(0, 1, "KEPOS // " + sim.mode.title, "main", True)
             canvas.put(2, 1, "Enlarge terminal to at least 48 x 16.", "accent")
             canvas.put(4, 1, "Ctrl+] dashboard / Q goes to child" if session.terminal_focused
                        else "F2 terminal | TAB options | Q quit", "muted")
@@ -105,7 +99,7 @@ class Renderer:
         sim = session.sim
         layout = arrange(rows, cols, sim.mode.hardware, geometry_focus=True, scope=session.options.scope)
         if session.stream_view:
-            self.canvas.put(0, 2, "DEV/OS // STREAM VIEW / personal panels hidden", "main", True)
+            self.canvas.put(0, 2, "KEPOS // STREAM VIEW / personal panels hidden", "main", True)
         else:
             self.header(session, layout.header, cols)
         panels = screen_layout("cockpit", rows, cols, session.focused_panel, True,
@@ -199,14 +193,14 @@ class Renderer:
 
     def quit_confirmation(self, session, rows, cols):
         if cols < 38 or rows < 9:
-            self.canvas.put(0, 0, "QUIT DEV/OS?", "warn", True)
+            self.canvas.put(0, 0, "QUIT KEPOS?", "warn", True)
             self.canvas.put(1, 0, "[Exit] Stay" if session.quit_selected else "[Stay] Exit", "main", True)
             self.canvas.put(2, 0, "Y/N; ENTER", "muted")
             return
         width, height = min(76, cols - 2), min(12, rows - 2)
         rect = Rect((rows - height) // 2, (cols - width) // 2, height, width)
         self.canvas.fill(rect)
-        p = self.canvas.panel(rect, "QUIT DEV/OS?", "CONFIRM EXIT")
+        p = self.canvas.panel(rect, "QUIT KEPOS?", "CONFIRM EXIT")
         text = "Exiting closes terminal sessions and stops workspace jobs."
         lines = textwrap.wrap(text, max(1, p.width))
         for row, line in enumerate(lines):
@@ -237,7 +231,7 @@ class Renderer:
     def help(self, session, rows, cols):
         rect = Rect(1, 1, max(3, rows - 3), max(5, cols - 3))
         self.canvas.fill(rect)
-        p = self.canvas.panel(rect, "DEV/OS / CONTROLS", "ANY KEY closes")
+        p = self.canvas.panel(rect, "KEPOS / CONTROLS", "ANY KEY closes")
         lines = (
             "1 Cockpit / 2 Lab / 3 Arena / 4 Site / 5 Body / 6 Atlas / 7 Replay / 8 Arcade",
             "P searchable commands / TAB scenes + options / G visual picker",
@@ -319,7 +313,7 @@ class Renderer:
     def header(self, session, height, cols):
         c, sim = self.canvas, session.sim
         if height == 5:
-            for i, line in enumerate(EKZA_LOGO if sim.mode.id == "ekza" else LOGO):
+            for i, line in enumerate(LOGO):
                 c.put(i, 2, line, "main", True)
             c.put(0, 40, sim.mode.title + " // " + sim.mode.subtitle, "accent", True, cols - 42)
             c.put(1, 40, "workspace: " + sim.mode.workspace, "muted", limit=cols - 42)
@@ -330,7 +324,7 @@ class Renderer:
             c.put(3, 40, label + " / FPS {}/{} / {:.1f}ms render / {:.2g}x".format(
                 fps, session.options.fps, session.render_ms, session.speed), "muted", limit=cols - 42)
         else:
-            c.put(0, 2, "DEV/OS // " + sim.mode.title, "main", True, cols - 4)
+            c.put(0, 2, "KEPOS // " + sim.mode.title, "main", True, cols - 4)
             c.put(1, 2, "[TAB] SCENES  [G] VISUALS  [F2] TERMINAL | " + sim.mode.subtitle, "muted", limit=cols - 4)
 
     def editor(self, sim, rect):

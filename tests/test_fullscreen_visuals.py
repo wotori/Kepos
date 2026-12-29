@@ -248,7 +248,7 @@ class FullscreenRenderingTests(unittest.TestCase):
         session, runtime = Session(sources=SourceProvider(bundled=True)), Mock()
         session.toggle_fullscreen('scope')
         for action, caption in (('help', 'CONTROLS'), ('palette', 'COMMANDS'), ('animation', 'SWITCH ANIMATION'),
-                                ('quit', 'QUIT DEV/OS?')):
+                                ('quit', 'QUIT KEPOS?')):
             session.handle(action)
             text = self.render(session)
             self.assertIn(caption, text)
@@ -267,7 +267,7 @@ class FullscreenTerminalTests(unittest.TestCase):
                                           '--animation', 'reactor', '--background', 'black'), actions=(
             (.14, b'x'), (.25, b'f'), (.36, b'y'), (.48, b'g'), (.62, b'\x1b'),
             (.72, b'\x1b'), (.83, b'q'), (.92, b'y')))
-        for caption in (b'MATH SCOPE', b'PARABOLA', b'LISSAJOUS', b'PLASMA', b'SWITCH ANIMATION', b'QUIT DEV/OS?'):
+        for caption in (b'MATH SCOPE', b'PARABOLA', b'LISSAJOUS', b'PLASMA', b'SWITCH ANIMATION', b'QUIT KEPOS?'):
             self.assertIn(caption, output)
 
 

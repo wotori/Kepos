@@ -36,7 +36,7 @@ class Machine:
             self.program.append((BASE_ADDRESS + offset, encoded, assembly))
             self.memory[offset:offset + len(raw)] = raw
             offset += len(raw)
-        label = b"DEV/OS::KERNEL\x00RING0\x00SIMULATED\x00"
+        label = b"KEPOS::KERNEL\x00RING0\x00SIMULATED\x00"
         self.memory[32:32 + len(label)] = label
         self.trace = deque(maxlen=32)
         self.ticks = 0

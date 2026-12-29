@@ -1,13 +1,13 @@
 [package]
 name = "kepos-core"
-version = "0.7.0"
+version = "0.8.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
 description = "Bounded conversation and agent decisions for local Kepos hosts"
-repository = "https://github.com/wotori/vibe-reactor-console"
+repository = "https://github.com/wotori/Kepos"
 # Node integration fixtures rely on the surrounding host repository.
-include = ["/src/**/*.rs", "/tests/*.rs", "/README.md", "/Cargo.lock", "/Cargo.toml"]
+include = ["/src/**/*.rs", "/tests/*.rs", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]

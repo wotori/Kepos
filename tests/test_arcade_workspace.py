@@ -241,7 +241,7 @@ class ArcadeRenderingTests(unittest.TestCase):
             text, _ = self.draw(session, *size)
             for spec in GAME_SPECS:
                 self.assertIn(spec.title.upper(), text)
-            self.assertIn("INPUT: DEVOS", text)
+            self.assertIn("INPUT: KEPOS", text)
             self.assertIn("ENTER", text)
             self.assertEqual(session.arcade_games, {})
 

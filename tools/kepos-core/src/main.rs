@@ -63,7 +63,21 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    match (args.next().as_deref().and_then(|s| s.to_str()), args.next()) {
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("art")) {
+        let mut number = || args.next()?.into_string().ok()?.parse::<u32>().ok();
+        if let (Some(seed), Some(index), None) = (number(), number(), args.next()) {
+            let card = kepos_core::art::card(seed, index);
+            let mut out = io::stdout().lock();
+            if serde_json::to_writer(&mut out, &card).is_ok() && writeln!(out).is_ok() {
+                return ExitCode::SUCCESS;
+            }
+            return ExitCode::FAILURE;
+        }
+        eprintln!("Usage: kepos-core art SEED INDEX");
+        return ExitCode::FAILURE;
+    }
+    match (mode.as_deref().and_then(|s| s.to_str()), args.next()) {
         (Some("stdio"), None) => {
             if serve(io::stdin().lock(), io::stdout().lock()).is_ok() {
                 ExitCode::SUCCESS
@@ -81,7 +95,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Usage: kepos-core stdio | --version");
+            eprintln!("Usage: kepos-core stdio | art SEED INDEX | --version");
             ExitCode::FAILURE
         }
     }

@@ -134,7 +134,7 @@ class EmbeddedTerminal:
     def __init__(self, width, height, cwd=None, command=None):
         self.executable = shutil.which("tmux")
         if not self.executable:
-            raise RuntimeError("Real terminal needs tmux. Install tmux, then restart DEV/OS.")
+            raise RuntimeError("Real terminal needs tmux. Install tmux, then restart KEPOS.")
         self.cwd = str(Path(cwd or Path.cwd()).resolve())
         self.command = tuple(command or (os.environ.get("SHELL") or "/bin/sh", "-l"))
         self.socket = "devos-" + uuid.uuid4().hex

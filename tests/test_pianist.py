@@ -182,7 +182,7 @@ class PianistTerminalTests(unittest.TestCase):
     def test_startup_fullscreen_pianist_renders_in_actual_curses_and_escape_returns(self):
         output = self.run_terminal(extra=("--no-config", "--bundled", "--animation", "pianist", "--fullscreen", "visual",
                                           "--background", "black"), actions=((.6, b"\x1b"), (.8, b"q"), (.9, b"y")))
-        for caption in (b"ANIME PIANIST", b"|___|___|", b"01 / SOURCE", b"QUIT DEV/OS?"):
+        for caption in (b"ANIME PIANIST", b"|___|___|", b"01 / SOURCE", b"QUIT KEPOS?"):
             self.assertIn(caption, output)
 
 

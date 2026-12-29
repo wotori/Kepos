@@ -36,6 +36,7 @@ pub struct Renderer {
     signal_head: wgpu::RenderPipeline,
     pub hud: Hud,
     show_hud: bool,
+    art: bool,
     viewport: [u32; 4],
 }
 
@@ -174,7 +175,7 @@ fn color_pass<'a>(
 }
 
 impl Renderer {
-    pub async fn new(window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
+    pub async fn new(window: Arc<Window>, art: bool) -> Result<Self, Box<dyn Error>> {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window.clone())?;
@@ -208,7 +209,7 @@ impl Renderer {
 
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame uniforms"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -266,7 +267,11 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let viewport = scene_rect([config.width, config.height], window.scale_factor() as f32);
+        let viewport = scene_rect(
+            [config.width, config.height],
+            window.scale_factor() as f32,
+            art,
+        );
         let history = TrailTarget::pair(&device, viewport, &texture_layout, &sampler);
         let signal_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("work signal slots"),
@@ -440,6 +445,7 @@ impl Renderer {
             signal_head,
             hud,
             show_hud: true,
+            art,
             viewport,
         })
     }
@@ -468,7 +474,11 @@ impl Renderer {
             return;
         }
         let viewport = if self.show_hud {
-            scene_rect([size.width, size.height], self.window.scale_factor() as f32)
+            scene_rect(
+                [size.width, size.height],
+                self.window.scale_factor() as f32,
+                self.art,
+            )
         } else {
             [0, 0, size.width, size.height]
         };
@@ -523,6 +533,10 @@ impl Renderer {
         let [x, y, w, h] = self.viewport;
         let (width, height) = (w.max(1) as f32, h.max(1) as f32);
         let wireframe = if info.wireframe { 1.0 } else { 0.0 };
+        let [red, green, blue, art] = info.art.map_or([0.0; 4], |show| {
+            let [r, g, b] = show.accent();
+            [r, g, b, 1.0]
+        });
         let uniforms = [
             width,
             height,
@@ -532,6 +546,10 @@ impl Renderer {
             width / height,
             wireframe,
             info.qwen.map_or(0.0, |frame| frame.ring()),
+            red,
+            green,
+            blue,
+            art,
         ];
         self.queue
             .write_buffer(&self.frame, 0, bytemuck::cast_slice(&uniforms));

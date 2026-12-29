@@ -6,6 +6,7 @@ struct Frame {
     aspect: f32,
     wireframe: f32,
     agent_ring: f32,
+    art_tint: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

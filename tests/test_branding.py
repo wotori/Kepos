@@ -23,7 +23,7 @@ class BrandingTests(unittest.TestCase):
                         cwd=directory, env=dict(os.environ, XDG_CONFIG_HOME=directory),
                         capture_output=True, text=True, timeout=5)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.strip(), "Vibe Reactor Console " + __version__)
+                    self.assertEqual(result.stdout.strip(), "Kepos Arcade " + __version__)
                     self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_new_launcher_help_exposes_public_brand_and_arcade(self):
@@ -33,9 +33,9 @@ class BrandingTests(unittest.TestCase):
                 cwd=directory, env=dict(os.environ, XDG_CONFIG_HOME=directory),
                 capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: vibe-reactor-console", result.stdout)
-        self.assertIn("Vibe Reactor Console", result.stdout)
-        self.assertIn("arcade", result.stdout)
+        self.assertIn("usage: kepos-arcade", result.stdout)
+        self.assertIn("Kepos Arcade", result.stdout)
+        self.assertIn("--art-seed", result.stdout)
         self.assertIn("--animation", result.stdout)
 
 

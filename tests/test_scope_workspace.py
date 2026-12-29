@@ -195,7 +195,7 @@ class ScopeTerminalTests(unittest.TestCase):
             '--no-config', '--bundled', '--scope-mode', 'parabola', '--background', 'black'),
             actions=((.15, b'p'), (.22, b'Math scope / fullscreen\n'),
                      (.4, b'f'), (.65, b'q'), (.8, b'y')))
-        for label in (b'MATH SCOPE', b'PARABOLA', b'LISSAJOUS', b'QUIT DEV/OS?'):
+        for label in (b'MATH SCOPE', b'PARABOLA', b'LISSAJOUS', b'QUIT KEPOS?'):
             self.assertIn(label, output)
 
 

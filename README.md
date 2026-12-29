@@ -1,21 +1,61 @@
-# Vibe Reactor Console
+# <img src="tools/qwen-runner/web/public/kepos.svg" width="38" alt=""> Kepos
 
-**The core spins. The code ships.**
+**A local-first workspace for thinking with AI.**
 
-A terminal cockpit that started as a fake coding simulator and got carried away:
-ASCII reactors, real project source, two interactive terminals, bounded agent
-missions, live data adapters, replay — and an arcade for the build breaks.
+Ask a question, follow an idea into a new branch and come back to the original
+conversation. Compare models from the same starting point, mark insights and
+explore the connections between chats in a garden of trees. Switch to Agent
+to work on code locally.
 
-[English](README.md) · [Русский](README.ru.md)
+[Open Kepos Web](https://wotori.github.io/Kepos/) · [Русский](README.ru.md) · [Mobile](mobile/README.md) · [Core](tools/kepos-core) · [Art](#kepos-art)
 
-[![Plasma Reactor: a shaded core, orbiting particles and trails](docs/screenshots/reactor.gif)](docs/screenshots/reactor.png)
+![Kepos with a sample conversation](docs/screenshots/kepos.png)
 
-**Python 3.9+ · macOS / Linux · No third-party Python runtime dependencies**
+## Run locally
 
-Use it as a visual toy, a coding workspace, or a display for your own signals.
-The default session is **DEMO**. Real commands, data connections, recordings and
-managed agent missions start through explicit actions or launch arguments.
-The interface distinguishes **DEMO**, **LIVE** and **REPLAY**; missing data stays `--`.
+On macOS or Linux, install Node.js 22.13+ with npm, Make and Zsh. Have a
+local model ready in Ollama or llama.cpp. From a new checkout run
+
+```sh
+git clone https://github.com/wotori/Kepos.git ~/git/Kepos
+cd ~/git/Kepos
+make kepos
+```
+
+Keep the terminal open and use the tab Kepos opens on port 8788. An existing
+checkout at `~/git/dev-os` still works. Your conversation database lives
+outside the checkout. The [browser-only site](https://wotori.github.io/Kepos/)
+connects to models on the visitor's device and has its own history.
+
+| Interface | Command | What it opens |
+| --- | --- | --- |
+| Local web | `make kepos` | Saved chats, projects, trees and the file agent |
+| Terminal | `make kepos-cli` | Text chat and branch navigation in Python 3.9+ |
+| Local web with Rust | `make kepos-rust` | Experimental agent strategies and context management |
+| Art | `make kepos-art` | An offline reading loop in the terminal |
+| GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
+| [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |
+
+## Kepos Art
+
+![Kepos Art on Metal, with a passage about Epicurus and a plasma field](docs/screenshots/kepos-art.png)
+
+Read a couplet by Pushkin, see how two frequencies produce beats, then solve
+an equation. Every 20 seconds the shared [Rust program](tools/kepos-core/src/art.rs)
+changes the subject. It uses sourced passages, short notes and generated
+math problems with solutions. It never opens your chats or needs a model.
+
+```sh
+make kepos-art ART_SEED=42
+make kepos-art-gpu ART_SEED=42
+```
+
+Use the same seed to replay the same sequence, or omit it to vary the starting
+point. Press **Space** to pause, **← / →** to browse, **Esc** to exit.
+Both modes require Rust 1.88+ and Cargo. The ASCII client needs Python 3.9+
+with curses. The GPU client needs a graphical desktop with a compatible GPU.
+Press **W** in the GPU window to switch between plasma and wireframe.
+The first build downloads dependencies. [Sources and adapter guide](tools/kepos-core/ART.md).
 
 ## Compare answers from the same history
 
@@ -106,7 +146,7 @@ to start a GGUF server, run agent tasks or view a 3D tree.
 **After a reboot**, run this in the laptop's graphical desktop session. Adjust the path if you cloned elsewhere.
 
 ```sh
-cd ~/git/dev-os
+cd ~/git/Kepos
 make kepos-lite
 ```
 
@@ -119,8 +159,8 @@ sudo dnf install git make bash zsh nodejs npm python3 xdg-utils curl tar gzip co
 node -v
 npm -v
 mkdir -p ~/git
-git clone https://github.com/wotori/vibe-reactor-console.git ~/git/dev-os
-cd ~/git/dev-os
+git clone https://github.com/wotori/Kepos.git ~/git/Kepos
+cd ~/git/Kepos
 make kepos-lite-setup MODEL=1b
 make kepos-lite
 ```
@@ -129,7 +169,7 @@ Choose one setup variant. The command above installs [llama.cpp](https://github.
 
 Repeat the setup command to resume an interrupted model download. Setup checks SHA-256 and stores GGUFs in `~/.local/share/kepos/models/`. The first launch installs npm dependencies and builds the UI. Subsequent runs reuse the build until sources change. Lite starts selected GGUFs on two CPU threads with a 2,048-token context. Existing external servers and Ollama keep their settings. Use the lightning control for shorter replies and expand the response time to see token speed and available power measurements.
 
-## [Kepos Web](https://wotori.github.io/vibe-reactor-console/)
+## [Kepos Web](https://wotori.github.io/Kepos/)
 
 **Each visitor connects to a model on the device running the browser.** The page downloads from GitHub Pages. Clicking **Подключить модели** requests a model list from `127.0.0.1`. The browser sends each prompt directly to that server and displays the streamed reply. On a phone, this address points to the phone. For your home Mac and its saved chats, use [personal remote access](tools/qwen-runner/README.md#personal-remote-access).
 
@@ -223,7 +263,7 @@ Open [Kepos](https://kepos.ekza.io/), sign in with Ekza and select an online com
 Use Kepos from a phone with a personal Linux host. Put both devices on the same personal Tailscale account with MagicDNS. On the host use Node.js 22.13+ and a loopback Ollama instance with cloud access disabled. Install the Ekza build of `gemma4:26b-a4b-it-q4_K_M`. Build this checkout with `make kepos-build` and download [ekza-gpu.mjs](https://space.ekza.io/ekza-gpu.mjs) from [Ekza Space](https://space.ekza.io/space/1#compute-guide).
 
 ```sh
-node ekza-gpu.mjs /absolute/path/to/vibe-reactor-console 11434
+node ekza-gpu.mjs /absolute/path/to/Kepos 11434
 ```
 
 Keep it running. In another terminal run `node ekza-gpu.mjs --code`. Open the printed address in the phone browser and enter the one-time code within five minutes. The host uses HTTP inside Tailscale on port 8787. Never expose it publicly. Stop the process to revoke access. Sessions last up to twelve hours. Use a trusted checkout since the host loads the adapter as local code.
@@ -303,11 +343,21 @@ See [guest access](tools/qwen-runner/README.md#guest-access).
 An existing chat server keeps its original interface in memory. After updating,
 run `make kepos` and switch to the new tab. Copy unsent drafts before closing the old tab.
 
-## Start here
+## Kepos Arcade · where it started
+
+Kepos began as Vibe Reactor Console, a coding simulator with an ASCII reactor.
+The original console lives on as **Kepos Arcade**. Try the classic simulator,
+connect your own signals, or play a game. The default session uses **DEMO** data.
+Live sources, commands and recording require explicit actions. The display
+distinguishes **DEMO**, **LIVE** and **REPLAY** and shows missing readings as `--`.
+
+[![The original ASCII reactor](docs/screenshots/reactor.gif)](docs/screenshots/reactor.png)
+
+Python 3.9+ · macOS / Linux · Python standard library
 
 ```bash
-git clone https://github.com/wotori/vibe-reactor-console.git
-cd vibe-reactor-console
+git clone https://github.com/wotori/Kepos.git
+cd Kepos
 python3 dev_console.py
 ```
 
@@ -342,10 +392,10 @@ Optionally install the command in a virtual environment:
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -e .
-vibe-reactor-console --animation reactor
+kepos-arcade --animation reactor
 ```
 
-`python3 -m devos`, `devos` and `dev_show.py` remain compatible entry points.
+`vibe-reactor-console`, `python3 -m devos`, `devos` and `dev_show.py` remain compatible entry points.
 The internal Python package and existing settings directory are still named `devos`.
 
 ## Eight screens, one slightly excessive console

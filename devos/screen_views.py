@@ -78,10 +78,10 @@ def source_line(panel, row, sample, redacted=False):
 def header(renderer, session, rows, cols):
     canvas = renderer.canvas
     spec = SCREEN_BY_ID[session.screen_id]
-    owner = "DEVOS"
+    owner = "KEPOS"
     if session.screen_id != "replay" and getattr(session, "terminal_focused", False):
         owner = "TERMINAL " + getattr(session, "terminal_slot", "left").upper()
-    canvas.put(0, 2, "DEV/OS / " + spec.title, "main", True, cols - 4)
+    canvas.put(0, 2, "KEPOS / " + spec.title, "main", True, cols - 4)
     badge = "INPUT: " + owner + " / " + mode_label(session)
     if cols >= 100:
         canvas.put(0, max(2, cols - len(badge) - 3), badge, "accent", True)

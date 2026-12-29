@@ -1,3 +1,3 @@
-"""Vibe Reactor Console: an ASCII workstation, with the compatible devos API."""
+"""Kepos Arcade and its compatible devos API."""
 
-__version__ = "0.103.7"
+__version__ = "0.104.0"

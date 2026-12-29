@@ -2,8 +2,11 @@
 .PHONY: help kepos kepos-remote kepos-quick kepos-public kepos-public-check kepos-public-setup chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
 
 help:
-	@printf '%s\n' 'Kepos и Plasma Reactor · быстрый запуск на macOS и Linux' '' \
+	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
+	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
+	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
+	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
 	  '  make kepos-rust    Локальный Kepos с точечными правками агента через Rust' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
@@ -55,6 +58,18 @@ help:
 
 kepos chat:
 	@./Kepos.command
+
+.PHONY: kepos-art kepos-art-gpu kepos-art-card
+kepos-art kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
+kepos-art-card: export ART_INDEX := $(ART_INDEX)
+kepos-art: kepos-core
+	@python3 dev_console.py --art $${ART_SEED:+--art-seed "$$ART_SEED"}
+
+kepos-art-gpu:
+	@cargo run --release --locked -p plasma-reactor -- --art $${ART_SEED:+--art-seed "$$ART_SEED"}
+
+kepos-art-card: kepos-core
+	@tools/kepos-core/target/release/kepos-core art "$${ART_SEED:-42}" "$${ART_INDEX:-0}"
 
 .PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench
 kepos-core:

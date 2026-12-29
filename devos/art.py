@@ -1,0 +1,224 @@
+"""Kepos Arcade's offline gallery. Core chooses the card, curses stages it."""
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import textwrap
+import time
+
+from .math_scope import SCOPE_BY_ID, render_scope
+from .terminal import Canvas, curses
+from .visuals import render_animation
+
+
+CORE = (Path(__file__).resolve().parents[1] / "tools" / "kepos-core" / "target" /
+        "release" / ("kepos-core.exe" if os.name == "nt" else "kepos-core"))
+# The Core accent identifies the subject, independently of the card's text.
+STYLES = (
+    ("packet-garden", "matrix"),  # philosophy
+    ("lissajous", "ice"),         # music
+    ("sphere", "amber"),          # history
+    ("rose", "ember"),            # poetry
+    ("torus-knot", "neon"),       # culture
+    ("tesseract", "ice"),         # mathematics
+)
+
+
+@dataclass(frozen=True)
+class Card:
+    topic: str
+    title: str
+    body: str
+    source: str
+    accent: int
+    durationSecs: int
+
+
+def load_card(seed, index):
+    """Fetch one immutable scene. No command, text or path comes from a preset."""
+    try:
+        response = subprocess.run(
+            [str(CORE), "art", str(seed), str(index)], check=True, timeout=3,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env={"SystemRoot": os.environ.get("SystemRoot", "")} if os.name == "nt" else {})
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("Не удалось запустить Kepos Core. Выполните make kepos-art в корне проекта.") from exc
+    try:
+        if len(response.stdout) > 4096:
+            raise ValueError()
+        card = Card(**json.loads(response.stdout.decode("utf-8")))
+        for field in (card.topic, card.title, card.body, card.source):
+            if not isinstance(field, str) or not field.strip() or len(field) > 175:
+                raise ValueError()
+        if not (card.topic + card.title + card.source + card.body.replace("\n", "")).isprintable():
+            raise ValueError()
+        if type(card.accent) is not int or not 0 <= card.accent < len(STYLES):
+            raise ValueError()
+        if type(card.durationSecs) is not int or card.durationSecs != 20:
+            raise ValueError()
+        return card
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("Неверная карточка Kepos Core. Обновите сборку через make kepos-art.") from exc
+
+
+class Gallery:
+    """One active clock for the artwork, typewriter and automatic transitions."""
+
+    def __init__(self, seed=None):
+        self.seed = secrets.randbits(32) if seed is None else seed
+        self.index = 0
+        self.card = load_card(self.seed, self.index)
+        self.elapsed = 0.0
+        self.paused = self.revealed = False
+
+    def move(self, step):
+        index = max(0, self.index + step) & 0xffffffff
+        if index != self.index:
+            self.card = load_card(self.seed, index)
+            self.index = index
+            self.elapsed = 0.0
+            # Browsing during a pause should immediately reveal the whole poem.
+            self.revealed = self.paused
+
+    def advance(self, seconds):
+        if self.paused:
+            return
+        steps, rest = divmod(self.elapsed + seconds, self.card.durationSecs)
+        if steps:
+            self.move(int(steps))
+        self.elapsed = rest
+
+    def key(self, code):
+        if code in (27, ord("q"), ord("Q")):
+            return False
+        if code == ord(" "):
+            self.paused = not self.paused
+        elif code in (curses.KEY_LEFT, curses.KEY_RIGHT):
+            self.move(-1 if code == curses.KEY_LEFT else 1)
+        return True
+
+
+def _lines(text, width):
+    """Wrap the final copy once, preserving verse breaks as the letters appear."""
+    return [line for part in text.split("\n")
+            for line in (textwrap.wrap(part, width, break_on_hyphens=False) or [""])]
+
+
+def _copy(gallery, width, height):
+    card = gallery.card
+    topic = "{:03d}   /   {}".format(gallery.index + 1, card.topic.upper())
+    header = [(line, "main", False) for line in _lines(topic, width)]
+    header += [(line, "text", True) for line in _lines(card.title, width)]
+    source = _lines("— " + card.source, width)
+    body = _lines(card.body, width)
+    gap = [("", "text", False)] if len(header) + len(body) + len(source) + 2 <= height else []
+    lines = header + gap
+    remaining = len(card.body) + len(body) if gallery.revealed else int(max(0, gallery.elapsed - .3) * 24)
+    for line in body:
+        visible = line[:max(0, remaining)]
+        if 0 <= remaining < len(line):
+            visible += "_"
+        lines.append((visible, "text", False))
+        remaining -= len(line) + 1
+    return lines + gap + [(line, "muted", False) for line in source]
+
+
+def draw(canvas, gallery, theme=None):
+    """Compose side by side or stack the figure above narrow columns of text."""
+    screen = canvas.screen
+    rows, cols = screen.getmaxyx()
+    visual, palette = STYLES[gallery.card.accent]
+    canvas.configure(palette if theme in (None, "auto") else theme)
+    screen.erase()
+    footer = rows - (2 if rows >= 16 else 1)
+    height = max(0, footer - 1)
+    width = max(1, min(144, cols - 1 - 2 * max(1, cols // 24)))
+    left = (cols - width) // 2
+    wide = width >= 72
+    measure = min(52, max(40, width // 2) if wide else width)
+    lines = _copy(gallery, measure, height)
+    if wide and len(lines) > height:
+        wide = False
+        measure = min(60, width)
+        lines = _copy(gallery, measure, height)
+    if len(lines) > height or width < 18:
+        canvas.put(max(0, height // 2), left, "KEPOS  /  Разверните окно", "main", limit=width)
+    else:
+        if wide:
+            art_width = width - measure - max(4, width // 15)
+            art_height = min(height, art_width // 2 + 2)
+            x, y = left + width - measure, (height - len(lines)) // 2
+            ax, ay = left, (height - art_height) // 2
+        else:
+            art_width = width
+            art_height = min(height - len(lines) - 1, width // 2)
+            if art_height < 4:
+                art_height = 0
+            ax, ay = left, (height - art_height - len(lines)) // 2
+            x, y = left + (width - measure) // 2, ay + art_height + (1 if art_height else 0)
+        if art_height:
+            elapsed = gallery.elapsed * .38
+            if visual in SCOPE_BY_ID:
+                pixels = render_scope(visual, elapsed, art_width, art_height)
+            else:
+                params = {"energy": .22, "particle_count": 80, "event_sequence": 40,
+                          "seed": gallery.seed & 0x7fffffff}
+                pixels = render_animation(visual, elapsed, art_width, art_height, None, params)
+            for (px, py), pixel in pixels.items():
+                canvas.put(ay + py, ax + px, pixel.char, pixel.tone, pixel.bold)
+        for row, (line, tone, bold) in enumerate(lines):
+            canvas.put(y + row, x, line, tone, bold, measure)
+
+    label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ART")
+    canvas.put(footer, left, label, "main" if gallery.paused else "muted", limit=width)
+    keys = "← →  листать    Space  пауза    Esc  выход" if width >= 66 else "← →   Space   Esc"
+    if width >= len(keys) + len(label) + 3:
+        canvas.put(footer, left + width - len(keys), keys, "muted")
+    if width >= 80:
+        track = left + len(label) + (width - len(label) - len(keys) - 16) // 2
+        canvas.put(footer, track, "·" * 16, "muted")
+        canvas.put(footer, track + int(16 * gallery.elapsed / gallery.card.durationSecs), "●", "main")
+    screen.refresh()
+
+
+def _read_key(screen):
+    key = screen.getch()
+    if key != 27:
+        return key
+    # Some terminals keep sending normal-mode cursor keys after keypad(True).
+    # Consume an already buffered CSI arrow before treating Escape as exit.
+    screen.timeout(0)
+    if screen.getch() not in (ord("["), ord("O")):
+        return key
+    return {ord("D"): curses.KEY_LEFT, ord("C"): curses.KEY_RIGHT}.get(screen.getch(), -1)
+
+
+def run(screen, args):
+    """Own only the gallery keys. No dashboard runtime or config is opened."""
+    gallery = Gallery(args.art_seed)
+    canvas = Canvas(screen, background=args.background)
+    canvas.cursor()
+    screen.keypad(True)
+    if hasattr(curses, "set_escdelay"):
+        curses.set_escdelay(40)
+    fps = args.fps if "fps" in args._explicit else 18
+    start = previous = time.monotonic()
+    while True:
+        draw(canvas, gallery, args.theme)
+        # A paused gallery blocks on keyboard/resize instead of polling.
+        delay = None if gallery.paused else 1 / fps
+        if args.duration is not None:
+            left = args.duration - (previous - start)
+            delay = min(left, delay if delay is not None else 3600)
+        screen.timeout(-1 if delay is None else max(1, round(1000 * (delay - (time.monotonic() - previous)))))
+        key = _read_key(screen)
+        now = time.monotonic()
+        if args.duration is not None and now - start >= args.duration:
+            return
+        gallery.advance(now - previous)
+        if not gallery.key(key):
+            return
+        previous = now

@@ -17,7 +17,7 @@ async function listen(handler) {
 }
 export async function site() {
   const folder = fileURLToPath(new URL('../../dist/site/', import.meta.url))
-  const base = '/vibe-reactor-console/'
+  const base = '/Kepos/'
   const assets = new Map(
     ['index.html', 'kepos.svg', ...readdirSync(join(folder, 'assets')).map((name) => 'assets/' + name)].map(
       (name) => [base + name, readFileSync(join(folder, name))],
