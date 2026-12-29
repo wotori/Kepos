@@ -31,6 +31,14 @@ to the parent, `h` to toggle reasoning and `b` to browse both paths. Reasoning
 requires a compatible model and a budget of at least 1,024 tokens. Drafts last
 for the current tab or terminal session.
 
+## Kepos Core on Rust
+
+Run `make kepos-rust` to try bounded, exact file edits in the local owner's
+agent repair mode. Stop the previous owner with Ctrl+C before switching.
+`make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
+and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
+for protocol and host integration tests with fixture models.
+
 ## Kepos in the terminal
 
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI

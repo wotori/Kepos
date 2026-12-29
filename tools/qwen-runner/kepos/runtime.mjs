@@ -51,7 +51,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,attachments=false,memory,generate,invite,discover,launcher,desktop}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate,invite,discover,launcher,desktop,rust=false}){
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
   // Only a failed create on the immediately preceding turn of this branch
@@ -183,7 +183,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const {target,...agent}=selection
     const action={...data,activeFile:target}
     const intent=candidate(action,previous,fileTurns.get(previous?.id)?.retry)
-    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview,deadline})
+    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview,deadline,rust})
     signal.throwIfAborted()
     const journal=task.publication&&chats.tasks
     journal?.prepare(data.requestId,destination,[task.publication])

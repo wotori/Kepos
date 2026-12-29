@@ -16,6 +16,7 @@ import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
+import {checkCore} from './kepos/core-transport.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -33,7 +34,7 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
@@ -47,7 +48,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const branchAgent=remote?.restricted===true&&remote.branchAgent===true
   const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
-  const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,desktop:discover===available&&!remote?.restricted})
+  const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
+    desktop:discover===available&&!remote?.restricted,rust:primary===true&&!remote&&rust===true})
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -228,6 +230,13 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   let remote=null
   const cloud=process.argv.includes('--public')
   const quick=process.argv.includes('--quick')
+  const guest=process.argv.includes('--guest')
+  const view=guest?'guest':process.argv.includes('--math')?'math':''
+  const rust=process.argv.includes('--rust')
+  if(rust&&(personal||cloud||quick||view)){
+    console.error('--rust доступен только в основном локальном окне Kepos.')
+    process.exit(1)
+  }
   if(quick){
     try{remote=quickAccess(process.env.KEPOS_EMAIL)}
     catch(error){console.error(error.message);process.exit(1)}
@@ -238,19 +247,27 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try{remote=personalAccess(readRemoteConfig())}
     catch(error){console.error(error.message);process.exit(1)}
   }
-  const guest=process.argv.includes('--guest')
-  const view=guest?'guest':process.argv.includes('--math')?'math':''
   const link=process.env.KEPOS_LINK
   const port=ownerPort(view)
-  const reused=()=>console.log('Kepos уже работает · http://127.0.0.1:'+port+'/ · Открываю вкладку.')
-  if(!remote&&!view){
-    try{if(await reopen(base,link)){reused();process.exit(0)}}
-    catch(error){console.error(error.message);process.exit(1)}
+  const tryReopen=async()=>{
+    try{
+      if(!await reopen(base,link,rust))return
+      console.log('Kepos уже работает · http://127.0.0.1:'+port+'/ · Открываю вкладку.')
+      process.exit(0)
+    }catch(error){console.error(error.message);process.exit(1)}
+  }
+  if(!remote&&!view)await tryReopen()
+  if(rust){
+    try{await checkCore()}
+    catch{
+      console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')
+      process.exit(1)
+    }
   }
   let app
   try{
     app=conversationServer(join(base,'conversations'),streamChat,
-      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view)
+      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view,rust)
   }catch(error){
     console.error('Не удалось открыть Kepos. '+error.message)
     process.exit(1)
@@ -277,7 +294,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
         // Two launchers can both pass the initial check before either binds.
         for(let i=0;i<5;i++){
           await new Promise(resolve=>setTimeout(resolve,100))
-          if(await reopen(base,link)){reused();process.exit(0)}
+          await tryReopen()
         }
         console.error('Порт '+port+' занят. Проверьте, какая программа его использует. Если это старая версия Kepos, остановите её через Ctrl+C и повторите запуск.')
       }else console.error(error.message)
@@ -286,7 +303,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     app.server.listen(port,'127.0.0.1',async()=>{
       if(!view){
         try{
-          const launcher=await listenForReopen(base,open)
+          const launcher=await listenForReopen(base,open,rust)
           app.server.once('close',()=>launcher.close())
         }catch{
           console.error('Не удалось включить повторный запуск. Чтобы открыть вкладку, нажмите Enter в этом терминале.')
@@ -303,6 +320,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
         return
       }
       console.log('Kepos · http://127.0.0.1:'+app.server.address().port+'/ · Открываю браузер. Для выхода нажмите Ctrl+C.')
+      if(rust)console.log('Ядро Rust включено только для правок файлов в режиме «Агент» → «До успешной проверки».')
       if(!process.stdin.isTTY)process.stdin.on('data',()=>open())
       else if(!view){
         console.log('Enter снова откроет Kepos. Можно вставить ссылку на беседу и нажать Enter.')

@@ -151,6 +151,69 @@ test('follow-ups can only use the named file or the current authorized file', ()
     assert.deepEqual(actionIntent(question), { name, explicit: !!name, operation, run }, question)
 })
 
+test('a trailing reply preference preserves the authority of the action alone', () => {
+  for (const [instruction, suffix, reply] of [
+    ['Добавь паузу', ' и скажи, как запустить', 'launch'],
+    ['Добавь паузу', ' и дай команду запуска', 'launch'],
+    ['Добавь паузу', ' и покажи команду запуска', 'launch'],
+    ['Создай скрипт demo.py', ' и объясни, как запустить', 'launch'],
+    ['Создай demo.py', ' и расскажи, как он работает', 'overview'],
+    ['Исправь ошибку в demo.py', ' и объясни причину', 'cause'],
+    ['Можешь написать программу без запуска', ', и скажи, как её запустить?', 'launch'],
+    ['Создайте файл hello.txt', ' и объясните, как это работает, пожалуйста.', 'overview'],
+    ['Добавь паузу, но не запускай', ' и покажи команду для запуска', 'launch'],
+    ['Добавь паузу в `demo.py`', ' и покажи команду запуска', 'launch'],
+    ['Создай скрипт в ~/Desktop/таймер.py', ' и расскажи как его запустить!', 'launch'],
+  ]) {
+    const base = actionIntent(instruction)
+    assert.ok(base, instruction)
+    assert.deepEqual(
+      actionIntent(instruction + suffix),
+      { ...base, instruction, reply },
+      instruction + suffix,
+    )
+  }
+})
+
+test('a requested explanation does not change the traceback destination or grant a launch', () => {
+  const intent = actionIntent(failure + '\nИсправь и объясни причину ошибки')
+  assert.deepEqual(intent, { ...actionIntent(failure + '\nИсправь'), reply: 'cause' })
+  assert.equal(intent.instruction, 'Исправь ошибку')
+  assert.equal(actionIntent(failure + '\nДобавь паузу без запуска и скажи, как запустить').run, false)
+  assert.equal(actionIntent(failure + '\nИсправь ~/other.py и объясни причину'), undefined)
+  assert.equal(actionIntent(failure + '\nСоздай программу и покажи команду запуска'), undefined)
+  assert.equal(actionIntent(failure.replace('clear_lines() takes', 'исправь и объясни причину')), undefined)
+})
+
+test('an explanation alone, an unsafe action, or additional instructions cannot be a reply preference', () => {
+  for (const question of [
+    'Расскажи, как он работает',
+    'Покажи команду запуска',
+    'Объясни, как запустить demo.py',
+    'Исправь и объясни причину',
+    'Запусти demo.py и скажи, как запустить',
+    'Не изменяй demo.py и объясни причину',
+    'Добавь паузу без изменения файла и покажи команду запуска',
+    'Добавь паузу только в чате и скажи, как запустить',
+    'Создай пример и расскажи, как он работает',
+    'Создай файл ../demo.py и объясни, как запустить',
+    'Создай demo.py и other.py и расскажи, как он работает',
+    '«Создай demo.py» и объясни, как запустить',
+    '«Создай demo.py и объясни, как запустить»',
+    'Напиши «Создай demo.py и объясни причину',
+    'Напиши “Создай demo.py” и объясни причину',
+    'Создай demo.py и скажи, как запустить other.py',
+    'Создай demo.py и объясни, как запустить, но не создавай файл',
+    'Создай demo.py и дай команду запуска && python3 other.py',
+    'Создай demo.py и дай команду запуска, затем запусти',
+    'Создай demo.py и покажи код',
+    'Создай demo.py и объясни причину и скажи, как запустить',
+    'Создай demo.py; запусти ls и скажи, как запустить',
+    'Создай demo.py\nзапусти команду ls и скажи, как запустить',
+  ])
+    assert.equal(actionIntent(question), undefined, question)
+})
+
 test('discussion, denials, pasted commands and ambiguous or unsafe paths grant no action', () => {
   for (const question of [
     null,

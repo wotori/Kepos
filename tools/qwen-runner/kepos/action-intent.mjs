@@ -48,6 +48,30 @@ const examples =
 const keys =
   /( (?:управлени(?:е|ем|я)|клавиши|кнопки|keys|controls)(?: на)? )W\/A\/S\/D(?=$|[\s,;:!?]|\.(?:\s|$))/giu
 
+// A reply preference has no authority. Split only a complete, known suffix.
+// The first clause alone must authorize the action, target and execution.
+const replyForms = /** @type {const} */ ([
+  ['launch', /^(?:дай|покажи|скажи)(?:те)? (?:мне )?команду (?:для )?запуска$/iu],
+  ['launch', /^(?:скажи|расскажи|объясни|покажи)(?:те)?,? как (?:его |е[её] )?запустить$/iu],
+  ['cause', /^объясни(?:те)? причину(?: ошибки)?$/iu],
+  ['overview', /^(?:расскажи|объясни)(?:те)?,? как (?:он|она|оно|это) работает$/iu],
+])
+
+function splitRequest(question) {
+  const input = question.trim().replace(/\s+/gu, ' ')
+  const clause =
+    /,? и (?=(?:(?:скажи|покажи|расскажи|объясни)(?:те)?|дай(?:те)? (?:мне )?команду)(?!\p{L}))/iu.exec(input)
+  if (!clause) return { instruction: question }
+  const suffix = input.slice(clause.index + clause[0].length).replace(/(?:,? пожалуйста)?[.!?]*$/iu, '')
+  const reply = replyForms.find(([, pattern]) => pattern.test(suffix))?.[0]
+  if (!reply || /[\r\n;&|]/u.test(question)) return
+  const instruction = input.slice(0, clause.index)
+  // Don't split inside quoted prose. Balanced single-token names are fine.
+  const unquoted = instruction.replace(/"[^"\s]+"|'[^'\s]+'|«[^«»\s]+»|“[^“”\s]+”|\x60[^\x60\s]+\x60/gu, '')
+  if (/["'«»“”\x60]/u.test(unquoted)) return
+  return { instruction, reply }
+}
+
 // A path-like token that cannot be validated must not fall back to main.py.
 // Actual home containment, branch ownership and symlinks are checked by workspace.
 function target(text) {
@@ -120,6 +144,16 @@ function directRequest(question) {
   return { name, explicit: !!supplied, operation, run }
 }
 
+function diagnosticInstruction(text) {
+  // In a follow-up with an actual failure, colloquial feature requests such
+  // as «и я бы добавил» (also a mistyped initial) are requests for a change.
+  return text
+    .replace(/^(?:и|а)\s+(?:(?:ещ[её]|также)\s+)?/iu, '')
+    .replace(/^я бы [дж]обавила?(?=[\s,])/iu, 'Добавь')
+    .replace(/^я (?:бы хотела?|хотела? бы),? чтобы /iu, 'Сделай так, чтобы ')
+    .replace(/^(исправь|поправь|почини|fix)[.!?]*$/iu, '$1 ошибку')
+}
+
 /**
  * An empty name means only the already-authorized file may be used.
  * A diagnostic can narrow an edit to one script. It cannot grant a create,
@@ -128,17 +162,16 @@ function directRequest(question) {
  */
 export function actionIntent(question) {
   if (typeof question !== 'string' || question.length > 8000 || question.includes('\0')) return
-  if (!question.includes('Traceback (most recent call last):')) return directRequest(question)
-  const trace = pythonTraceback(question)
-  if (!trace || target(trace.name) !== trace.name) return
-  // In a follow-up with an actual failure, colloquial feature requests such
-  // as «и я бы добавил» (also a mistyped initial) are requests for a change.
-  const instruction = trace.instruction
-    .replace(/^(?:и|а)\s+(?:(?:ещ[её]|также)\s+)?/iu, '')
-    .replace(/^я бы [дж]обавила?(?=[\s,])/iu, 'Добавь')
-    .replace(/^я (?:бы хотела?|хотела? бы),? чтобы /iu, 'Сделай так, чтобы ')
-    .replace(/^(исправь|поправь|почини|fix)[.!?]*$/iu, '$1 ошибку')
+  const hasTrace = question.includes('Traceback (most recent call last):')
+  const trace = hasTrace ? pythonTraceback(question) : undefined
+  if (hasTrace && (!trace || target(trace.name) !== trace.name)) return
+  const request = splitRequest(trace?.instruction ?? question)
+  if (!request) return
+  const instruction = trace ? diagnosticInstruction(request.instruction) : request.instruction
   const intent = directRequest(instruction)
-  if (intent?.operation !== 'edit' || (intent.name && intent.name !== trace.name)) return
-  return { ...intent, name: trace.name, explicit: true, traceback: trace.diagnostic, instruction }
+  if (!intent || (request.reply && intent.operation === 'run')) return
+  const action = request.reply ? { ...intent, reply: request.reply, instruction } : intent
+  if (!trace) return action
+  if (intent.operation !== 'edit' || (intent.name && intent.name !== trace.name)) return
+  return { ...action, name: trace.name, explicit: true, traceback: trace.diagnostic, instruction }
 }

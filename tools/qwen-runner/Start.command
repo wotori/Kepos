@@ -26,7 +26,7 @@ if [[ "$1" == "--talk" ]]; then
     sqlite_flags=(--experimental-sqlite)
   fi
   if [[ "$1" == "--remote" || "$1" == "--public" || "$1" == "--quick" ]]; then
-    exec /usr/bin/caffeinate -i node "${sqlite_flags[@]}" talk.mjs "$1"
+    exec /usr/bin/caffeinate -i node "${sqlite_flags[@]}" talk.mjs "$@"
   fi
   exec node "${sqlite_flags[@]}" talk.mjs "$@"
 fi

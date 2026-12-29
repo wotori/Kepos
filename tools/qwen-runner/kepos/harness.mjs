@@ -4,6 +4,8 @@ import { actionIntent } from './action-intent.mjs'
 import { FileError, maxFileChars } from './workspace.mjs'
 import { defaultAgent } from './strategy-settings.mjs'
 import { strategies } from './strategies/index.mjs'
+import { rustEdit, EditError } from './strategies/rust-edit.mjs'
+import { CoreTransportError } from './core-transport.mjs'
 import { completeLines, handoff, maxParts } from './strategies/handoff.mjs'
 import { smoke } from './smoke.mjs'
 import { BudgetError, taskBudget } from './task-budget.mjs'
@@ -18,7 +20,11 @@ function record(properties) {
 class ActionError extends Error {}
 class NeedsInput extends ActionError {}
 const failure = (error) =>
-  error instanceof FileError || error instanceof ActionError || error instanceof BudgetError
+  error instanceof FileError ||
+  error instanceof ActionError ||
+  error instanceof BudgetError ||
+  error instanceof EditError ||
+  error instanceof CoreTransportError
     ? error.message
     : 'Не удалось завершить операцию. Проверьте доступность модели и файла.'
 const printable = (text) => text.replace(/[\x00-\x1f\x7f`]/g, ' ').slice(0, 240)
@@ -58,10 +64,20 @@ function decode(raw, properties) {
     const result = JSON.parse(raw)
     if (
       result &&
+      typeof result === 'object' &&
+      !Array.isArray(result) &&
       Object.keys(result).every((key) => Object.hasOwn(properties, key)) &&
-      Object.keys(properties).every(
-        (key) => typeof result[key] === 'string' || (key === 'plan' && !(key in result)),
-      )
+      Object.entries(properties).every(([key, spec]) => {
+        const value = result[key]
+        if (spec.type === 'integer')
+          return Number.isSafeInteger(value) && value >= spec.minimum && value <= spec.maximum
+        if (key === 'plan') return !(key in result) || typeof value === 'string'
+        return (
+          typeof value === 'string' &&
+          value.isWellFormed() &&
+          (spec.maxLength === undefined || value.length <= spec.maxLength)
+        )
+      })
     )
       return result
   } catch {}
@@ -70,10 +86,10 @@ function decode(raw, properties) {
 
 const tools = localTools({ program, listFiles })
 
-function generator(budget, emit, power) {
+function generator(budget, emit, power = {}) {
   return async (prompt, properties, limit = power.limit ?? 4096, kind = 'route') => {
     let raw = ''
-    const progress = properties.source ? draftProgress(emit) : undefined
+    const progress = properties.source || properties.action ? draftProgress(emit) : undefined
     const response = await budget.generate(
       prompt,
       (chunk) => {
@@ -88,6 +104,7 @@ function generator(budget, emit, power) {
     progress?.()
     if (response.finishReason === 'length') {
       if (properties.source) return { partial: raw }
+      if (properties.action) throw new BudgetError('Шаг правки оборвался. Увеличьте лимит ответа.')
       throw new BudgetError('Не хватило токенов для выбора действия.')
     }
     return decode(raw, properties)
@@ -283,6 +300,47 @@ async function program(ctx) {
     maxRepairs,
     interactive,
   })
+  function preparePublication({ source, result, attempt }) {
+    if (!result) ctx.checkStatus = 'skipped'
+    const status = result?.detail ?? (canRun ? 'Без запуска по вашему запросу.' : 'Запуск не выполнялся.')
+    const verb = intent.operation === 'edit' ? 'Обновлён' : 'Создан'
+    stage('Сохраняю · ' + file.name)
+    return {
+      publication: { name: file.name, before: file.source, after: source },
+      publish(target) {
+        budget.check()
+        const published = file.commit(target, source, interactive)
+        const where = file.name.includes('/') ? '' : ' в папке ветки'
+        const note =
+          intent.reply === 'launch' && published.command ? ' Команда запуска доступна в карточке файла.' : ''
+        return report(
+          verb +
+            ' ' +
+            name +
+            where +
+            '. ' +
+            (attempt ? 'Исправлено с ' + attempt + '-й попытки. ' : '') +
+            status +
+            note,
+          published,
+        )
+      },
+    }
+  }
+  if (ctx.rust && intent.operation === 'edit' && agent.strategy === 'repair') {
+    const prepared = await rustEdit(ctx, task, async (source) => {
+      ctx.checkStatus = undefined
+      try {
+        file.validate(source)
+      } catch (error) {
+        if (!(error instanceof FileError)) throw error
+        ctx.checkStatus = 'failed'
+        return { status: 'failed', detail: error.message }
+      }
+      if (intent.run && canRun) return verify(source)
+    })
+    return preparePublication(prepared)
+  }
   const failures = []
   // Independently enforce the configured bound even for an experimental strategy.
   for (let attempt = 0; attempt <= maxRepairs; attempt++) {
@@ -307,28 +365,7 @@ async function program(ctx) {
       continue
     }
     if (result?.status === 'unavailable' && intent.operation === 'edit') throw new ActionError(result.detail)
-    if (!result) ctx.checkStatus = 'skipped'
-    const status = result?.detail ?? (canRun ? 'Без запуска по вашему запросу.' : 'Запуск не выполнялся.')
-    const verb = intent.operation === 'edit' ? 'Обновлён' : 'Создан'
-    stage('Сохраняю · ' + file.name)
-    return {
-      publication: { name: file.name, before: file.source, after: source },
-      publish(target) {
-        budget.check()
-        const published = file.commit(target, source, interactive)
-        const where = file.name.includes('/') ? '' : ' в папке ветки'
-        return report(
-          verb +
-            ' ' +
-            name +
-            where +
-            '. ' +
-            (attempt ? 'Исправлено с ' + attempt + '-й попытки. ' : '') +
-            status,
-          published,
-        )
-      },
-    }
+    return preparePublication({ source, result, attempt })
   }
   const count = failures.length - 1
   const reason =
@@ -371,7 +408,12 @@ export function candidate(data, previous, retry) {
   if (intent?.traceback) return intent
   if (!data.activeFile && (repeat.test(data.question.trim()) || intent?.operation === 'edit')) {
     if (retry && (!intent?.name || intent.name === retry.name))
-      return { ...retry, retry: true, run: retry.run && intent?.run !== false }
+      return {
+        ...retry,
+        retry: true,
+        run: retry.run && intent?.run !== false,
+        ...(intent?.reply && { reply: intent.reply, instruction: intent.instruction }),
+      }
     if (!intent?.name && previous) return { operation: 'missing' }
   }
   if (!intent || (!intent.name && !data.activeFile && intent.operation === 'edit')) return
@@ -397,6 +439,7 @@ export async function harness({
   power,
   check = smoke,
   agent = defaultAgent,
+  rust = false,
   preview = false,
   deadline,
   budget = taskBudget({ model: data.model, generate, power, signal: ownerSignal, emit, deadline }),
@@ -408,7 +451,7 @@ export async function harness({
   }
   const ask = generator(budget, emit, power)
   const question = data.question
-  const ctx = { data, files, intent, stage, signal, check, agent, ask, budget }
+  const ctx = { data, files, intent, stage, signal, check, agent, ask, budget, rust }
   let publish, publication
   try {
     if (!intent)
@@ -436,7 +479,7 @@ export async function harness({
     stage(intent.traceback ? 'Разбираю ошибку Python · ' + intent.name : 'Определяю действие…')
     const selected = await plan({
       intent,
-      question: intent.traceback ? intent.instruction : question,
+      question: intent.instruction ?? question,
       ask,
       emit,
       preview: preview && ['create', 'edit'].includes(intent.operation),
@@ -452,12 +495,10 @@ export async function harness({
     // On a retry a previous message may contain the entire terminal log.
     // Send the current source, scoped request and compact diagnostic instead.
     ctx.history = intent.traceback ? [] : messages.slice(1, -1).slice(-6)
-    ctx.question = intent.traceback
-      ? intent.instruction
-      : intent.retry
-        ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
-          question
-        : messages.at(-1).content
+    ctx.question = intent.retry
+      ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
+        (intent.instruction ?? question)
+      : (intent.instruction ?? messages.at(-1).content)
     const prepared = await tools[selected].prepare(ctx)
     publish = prepared.publish
     publication = prepared.publication

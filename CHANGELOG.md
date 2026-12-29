@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.103.0 — 2026-12-29
+
+- `make kepos-rust` enables an independent Rust core for local owner edits in agent repair mode. It can read a bounded window, make multiple exact changes in memory and repair a failed check before the host publishes once. The existing host retains file permissions, validation, history and the task budget.
+- Normal `make kepos` still uses the original engine. Switching modes on port 8788 requires stopping the current host. Remote clients cannot select the experimental engine. The [migration plan](docs/evolution/kepos-core.md) tracks remaining work.
+- The shared action parser accepts a short follow-up such as “и скажи, как запустить” after a direct file request. The host still returns a concise receipt. Run `make kepos-core-test` to check the native process with fixture models.
+
 ## 0.102.0 — 2026-12-29
 
 - Kepos CLI formats headings, lists, quotes, emphasis, links, code, tables and TeX in saved and streaming messages. Press `x` to see the source without leaving reading mode. Annotations still refer to the original message.
