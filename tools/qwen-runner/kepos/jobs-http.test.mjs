@@ -98,11 +98,11 @@ async function setup(t) {
   }
   const action = (job, action, options, code) =>
     post({ action, requestId: job.request.requestId, ...options }, '/jobs', code)
-  async function wait(job, state) {
+  async function wait(job, state, ready = () => true) {
     let last
     for (let i = 0; i < 200; i++) {
       last = await action(job, 'events')
-      if (last.job.state === state) return last
+      if (last.job.state === state && ready(last)) return last
       await delay(10)
     }
     assert.fail(JSON.stringify(last))
@@ -127,7 +127,9 @@ test('authenticated queue survives tab disconnect, links new chat, replays a cur
   assert.equal((await post(first)).job.state, 'queued')
   await post(first.request, '/turn', 409)
   await post(second)
-  const progress = await wait(first, 'running')
+  // The slot and history checks can finish after the job enters running.
+  // Capture the cursor after the first actual token, before releasing the gate.
+  const progress = await wait(first, 'running', ({ events }) => events.some((e) => e.type === 'delta'))
   assert.ok(progress.events.some((e) => e.type === 'delta' && e.text === 'start'))
   assert.doesNotMatch(JSON.stringify(progress), /private/)
   assert.equal((await action(second, 'events')).job.state, 'queued')

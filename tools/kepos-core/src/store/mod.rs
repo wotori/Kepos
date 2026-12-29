@@ -6,6 +6,7 @@
 mod append;
 mod bindings;
 pub mod bootstrap;
+pub mod browse;
 mod compact;
 mod document;
 mod edit;
@@ -76,6 +77,9 @@ pub struct ShareView {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Browse {
+        request: browse::Request,
+    },
     Export {
         id: String,
         view: Option<ShareView>,
@@ -123,6 +127,12 @@ pub enum Query {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Snapshot {
+    Sessions {
+        chats: Vec<Value>,
+        projects: Vec<Value>,
+        #[serde(rename = "projectError", skip_serializing_if = "Option::is_none")]
+        project_error: Option<bool>,
+    },
     Export {
         id: String,
         document: Value,
@@ -264,6 +274,7 @@ impl Reader {
         let tx = db.transaction()?;
         self.verify(&tx)?;
         let result = match query {
+            Query::Browse { request } => browse::read(&tx, request)?,
             Query::Title { id, branch, turn } => title::read(&tx, id, &branch, &turn)?,
             Query::View { id, branch } => records::conversation(&tx, &id, &branch)?,
             Query::Graph { id, detailed } => records::graph(&tx, id, detailed)?,

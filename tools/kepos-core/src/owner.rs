@@ -18,6 +18,19 @@ const INPUT: usize = 64 * 1024;
 const REPLY: u64 = 24 * 1024 * 1024 - 256;
 const LINE: u64 = 512 * 1024;
 
+/// Keep existing histories in place on Linux installations predating XDG.
+/// All local clients resolve the same profile before processing any input.
+pub fn local_profile() -> io::Result<PathBuf> {
+    let home = std::env::home_dir()
+        .filter(|p| p.is_absolute())
+        .ok_or(ErrorKind::NotFound)?;
+    let legacy = home.join("Library/Application Support/QwenRunner");
+    if cfg!(target_os = "linux") && !legacy.join("conversations").try_exists()? {
+        return Ok(home.join(".local/share/kepos"));
+    }
+    Ok(legacy)
+}
+
 /// Deliberately excludes execution, deletion, unloading, account and lifecycle commands.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Route {

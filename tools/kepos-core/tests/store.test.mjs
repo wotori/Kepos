@@ -132,7 +132,8 @@ test('invalid input and cancellation are scoped, a failed worker does not replay
   await assert.rejects(reader.list(), CoreTransportError)
   await closed
   assert.equal(launches.length, 1)
-  assert.equal(frames.filter((f) => f.event?.query?.type === 'index').length, 2)
+  assert.equal(frames.filter((f) => f.event?.query?.request?.route === '/sessions').length, 1)
+  assert.equal(frames.filter((f) => f.event?.query?.type === 'index').length, 1)
   assert.equal((await reader.read({ id })).id, id)
   assert.equal(launches.length, 2)
   reader.stop()

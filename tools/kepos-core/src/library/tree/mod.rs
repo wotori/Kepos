@@ -41,6 +41,16 @@ pub fn selection(chat: &Value, name: &str) -> Result<Selection, Error> {
 }
 
 pub(super) fn topology(chat: &Value, name: &str) -> Result<Tree, Error> {
+    resolve(chat, name, false)
+}
+
+/// Public maps omit parent identifiers. An anchor belongs to the branch
+/// that authored the turn, even if a nested fork was created from its view.
+pub(crate) fn graph_topology(graph: &Value) -> Result<Tree, Error> {
+    resolve(graph, "root", true)
+}
+
+fn resolve(chat: &Value, name: &str, from_anchor: bool) -> Result<Tree, Error> {
     let turns = chat["turns"].as_array().ok_or(Error::Invalid)?;
     let branches = chat["branches"].as_array().ok_or(Error::Invalid)?;
     let mut ids = HashMap::from([("root", 0)]);
@@ -61,9 +71,14 @@ pub(super) fn topology(chat: &Value, name: &str) -> Result<Tree, Error> {
     }
     let mut forks = Vec::with_capacity(branches.len());
     for b in branches {
+        let at = *positions.get(field(b, "at")?).ok_or(Error::Invalid)?;
         forks.push(Fork {
-            parent: owner(b, "parent")?,
-            at: *positions.get(field(b, "at")?).ok_or(Error::Invalid)?,
+            parent: if from_anchor {
+                owners[at]
+            } else {
+                owner(b, "parent")?
+            },
+            at,
             variant: b["variant"] == true,
         });
     }

@@ -52,9 +52,19 @@ PAGES = (
 )
 
 
+READING = (("Чтение", (
+    ("Локальная история", "База открыта только для чтения. u обновляет список. Для переписки запустите make kepos-cli."),
+    ("Навигация", "↑↓ и Enter открывают беседу. → раскрывает ветки. Tab меняет панель. g ведёт к родителю."),
+    ("Чтение", "d скрывает панели. j и k переключают вопросы. x меняет оформление. z открывает пометки."),
+    ("Поиск", "/ ищет по названиям и тексту. t фильтрует проекты, области и теги. b открывает карту."),
+    ("Выход", "Esc закрывает меню. q завершает чтение."),
+)), ("Карта", PAGES[1][1][2:6]))
+
+
 class Guide:
-    def __init__(self, topic=0, jobs=False, queue=False, live=False):
-        self.topic = topic
+    def __init__(self, topic=0, jobs=False, queue=False, live=False, reader=False):
+        self.pages = READING if reader else PAGES
+        self.topic = topic if topic < len(self.pages) else 0
         self.jobs = jobs
         self.queue = queue
         self.live = live
@@ -66,9 +76,9 @@ class Guide:
         if key in ("?", "q", "\x1b", curses.KEY_F1):
             return False
         if key in (curses.KEY_LEFT, curses.KEY_RIGHT, "\t"):
-            self.topic = (self.topic + (-1 if key == curses.KEY_LEFT else 1)) % len(PAGES)
+            self.topic = (self.topic + (-1 if key == curses.KEY_LEFT else 1)) % len(self.pages)
             self.top = 0
-        elif isinstance(key, str) and key in "12345":
+        elif isinstance(key, str) and key in "12345"[:len(self.pages)]:
             self.topic, self.top = int(key) - 1, 0
         else:
             delta = {curses.KEY_DOWN: 1, "j": 1, curses.KEY_UP: -1, "k": -1,
@@ -79,7 +89,7 @@ class Guide:
 
     def lines(self, width, height):
         rows = []
-        sections = PAGES[self.topic][1]
+        sections = self.pages[self.topic][1]
         if self.jobs and self.topic == 0:
             sections = (("Фоновые задания", "o или щ открывает последнее сохранённое состояние очереди. "
                          "Веб-хост мог остановиться. u или г обновляет снимок. Enter открывает сохранённый "

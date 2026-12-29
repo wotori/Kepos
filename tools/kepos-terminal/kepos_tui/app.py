@@ -41,6 +41,7 @@ def command(key):
 class App:
     def __init__(self, client):
         self.client = client
+        self.read_only = getattr(client, "read_only", False) is True
         self.battery = battery.Battery()
         self.events = queue.Queue()
         self.busy = self.menu = self.edit = self.pending = None
@@ -171,6 +172,8 @@ class App:
             if isinstance(self.client, Local):
                 self.client.rediscover()
             sessions = req("/sessions")
+            if self.read_only:
+                return sessions, {"models": []}, {"rows": []}
             try:
                 catalog = req("/catalog")
                 if can_live(self.client) and isinstance(catalog.get("loaded"), list):
@@ -184,6 +187,9 @@ class App:
 
     @property
     def actions(self):
+        if self.read_only:
+            return [(k, "Обновить историю" if k == "u" else label)
+                    for k, label in ACTIONS if k in "/tbgzvdxuyq"]
         if can_monitor(self.client):
             return ACTIONS[:1] + [("o", "Фоновые задания веб-хоста · просмотр")] + ACTIONS[1:]
         return ACTIONS
@@ -335,6 +341,10 @@ class App:
             return tr("Enter Применить    Esc Отмена")
         if self.selection:
             return tr("Enter Действия  c Цвет  a Комментарий  * Инсайт  f Ветка")
+        if self.read_only:
+            if self.focus == "list":
+                return tr("↑↓ Выбор  → Ветки  Enter Открыть  / Поиск  t Фильтр")
+            return tr("j/k Вопросы  b Карта  g Назад по ветке  z Заметки")
         if self.focus == "list":
             return tr("↑↓ Выбор  → Ветки  b Карта  Enter Открыть  n Новая  / Поиск  t Фильтр")
         if any(b.get("variant") and b["id"] == self.view["branch"] for b in self.view["branches"]):
@@ -344,6 +354,8 @@ class App:
     def hint(self):
         if self.edit:
             return tr("F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить")
+        if self.read_only:
+            return tr("? Справка  Tab Панели  : Действия  u Обновить  q Выход")
         if self.selection:
             return tr("? Справка  Esc Назад  ↑↓←→ Курсор  w Слово  Tab Ответ / вопрос")
         if self.focus == "list":
@@ -612,7 +624,7 @@ class App:
                         ", ".join(self.row().get("directions", {}).get("areas", [])), allow_empty=True)
         elif key == "z":
             rows = [(display.note_label(n), n["at"]) for n in self.view["notes"]]
-            self.choose(tr("Заметки и выделения"), rows, self.jump, kind="notes")
+            self.choose(tr("Заметки и выделения"), rows, self.jump, kind="" if self.read_only else "notes")
         elif key == "g":
             self.parent()
         elif key == "c":
@@ -709,7 +721,7 @@ class App:
             else:
                 topic = 1 if self.map else 0
             self.guide = Guide(topic, jobs=can_monitor(self.client), queue=can_queue(self.client),
-                               live=can_live(self.client))
+                               live=can_live(self.client), reader=self.read_only)
             return
         if self.busy:
             if key == ESC:
@@ -762,6 +774,8 @@ class App:
             if self.focus == "list" and self.entries and key != "i":
                 row = self.entries[self.index]
                 self.open(row["id"], row["branch"])
+            elif self.read_only:
+                self.message = tr("В этом режиме доступно только чтение.")
             else:
                 self.compose()
         elif key == ESC:

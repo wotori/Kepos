@@ -3,7 +3,6 @@ from collections import defaultdict
 import curses
 
 from . import jobs, library_view, map_view, mathtext
-from .guide import PAGES
 from .highlights import MARKERS, marker_of, message_rows
 from .i18n import tr
 from .library import LENGTHS
@@ -97,10 +96,10 @@ def transcript(view, width, formulas=True, highlights=None):
 def help_screen(guide, h, w, put):
     width = min(w - 4, 86)
     x = (w - width) // 2
-    title = tr(PAGES[guide.topic][0])
-    put(0, x, tr("СПРАВКА   {}/{}   {}", guide.topic+1, len(PAGES), title), ACCENT)
+    title = tr(guide.pages[guide.topic][0])
+    put(0, x, tr("СПРАВКА   {}/{}   {}", guide.topic+1, len(guide.pages), title), ACCENT)
     put(1, x, "─" * width, MUTE)
-    labels = "   ".join(f"{i} {tr(name)}" for i, (name, _) in enumerate(PAGES, 1))
+    labels = "   ".join(f"{i} {tr(name)}" for i, (name, _) in enumerate(guide.pages, 1))
     put(2, x, labels if cells(labels) <= width else tr("← → Разделы   1–5 Выбрать раздел"), TITLE)
     for y, (heading, line) in enumerate(guide.lines(width, h - 6), 4):
         put(y, x, line, GOLD if heading else BASE)
@@ -136,7 +135,8 @@ def reading(app, put, h, w):
     put(0, x + width - len(counter), counter, MUTE)
     messages(app, put, 2, x, width)
     mode = tr("x Исходник") if app.formulas else tr("x Оформить")
-    hints(put, h - 1, w, tr("d Интерфейс  {}  b Карта  ↑↓ Читать  Enter Написать  ? Справка", mode))
+    hints(put, h - 1, w, tr("d Интерфейс  {}  b Карта  ↑↓ Читать  ? Справка", mode) if app.read_only else
+          tr("d Интерфейс  {}  b Карта  ↑↓ Читать  Enter Написать  ? Справка", mode))
 
 
 def messages(app, put, y, x, width):
@@ -158,7 +158,7 @@ def conversation(app, put, h, x, width, compact):
     first_line = 2 if compact else 5
     if not (compact and app.selection):
         put(0 if compact else 2, x, fit(app.title(), width), TITLE)
-    bottom = h - 6
+    bottom = h - 4 if app.read_only and not app.edit else h - 6
     cursor = None
     if app.edit:
         rows, (cy, cx) = editor_lines(app.text, app.cursor, width - 3)
@@ -179,6 +179,10 @@ def conversation(app, put, h, x, width, compact):
         if not compact:
             put(3, x, fit(app.subtitle(), width), MUTE)
         messages(app, put, first_line, x, width)
+        if app.read_only and not app.edit:
+            if not app.lines:
+                put(first_line, x, tr("В этой ветке пока нет сообщений."), MUTE, width)
+            return None
         if not app.lines:
             for i, (line, style) in enumerate([
                 (tr("Начните с вопроса"), TITLE), (tr("Enter  Написать     m  Модель"), ACCENT),

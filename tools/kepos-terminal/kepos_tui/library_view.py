@@ -60,7 +60,8 @@ def sidebar(app, put, h, width):
         put(y, x, fit(heading[2:], right - x), ink)
     if not app.entries:
         put(4, 2, tr("Нет бесед") if not app.chats else tr("Нет совпадений"), MUTE, width - 3)
-        put(5, 2, tr("n  Начать беседу") if not app.chats else tr("t  Сменить фильтр"), ACCENT, width - 3)
+        empty = tr("u  Обновить историю") if app.read_only else tr("n  Начать беседу")
+        put(5, 2, empty if not app.chats else tr("t  Сменить фильтр"), ACCENT, width - 3)
 
 
 def overview(app, put, h, x, width):

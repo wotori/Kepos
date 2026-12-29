@@ -5,6 +5,16 @@ use super::{InvalidDocument, prefix, short_title, title::legacy_title, tree};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+/// Optional rendering metadata. A malformed outline cannot assign a lane,
+/// change the view, or affect the trusted ancestry used for edits.
+pub fn layout(graph: &mut Value) {
+    if let Ok(tree) = tree::graph_topology(graph)
+        && let crate::shape::Response::TreeShape { nodes } = crate::shape::project(tree)
+    {
+        graph["treeShape"] = json!({"version":1,"nodes":nodes});
+    }
+}
+
 fn pick(row: &Value, keys: &[&str]) -> Value {
     let mut result = json!({});
     for key in keys {

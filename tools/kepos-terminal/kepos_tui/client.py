@@ -47,9 +47,13 @@ def decode(raw):
 
 
 class Local:
-    def __init__(self, *, rust=False):
-        self.path = Path(__file__).resolve().parents[2] / "qwen-runner/kepos/terminal.mjs"
+    def __init__(self, *, rust=False, reader=False):
+        tools = Path(__file__).resolve().parents[2]
+        self.read_only = reader
+        self.path = tools / ("kepos-core/target/release/kepos-store" if reader else "qwen-runner/kepos/terminal.mjs")
         if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
+            if reader:
+                raise Problem(tr("Для чтения истории запустите make kepos-reader из репозитория."))
             if rust:
                 raise Problem(tr("Для локального режима Rust запустите make kepos-cli-rust из репозитория."))
             raise Problem(tr("Укажите --server с адресом из make kepos-remote."))
@@ -58,13 +62,16 @@ class Local:
         self.queue_chat = False
         self.live_chat = False
         self.native = False
-        self.binary = self.path.parents[2] / "kepos-core/target/release/kepos-core"
-        self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
+        self.binary = tools / "kepos-core/target/release/kepos-core"
+        self.command = ([str(self.path), "browse"] if reader else
+                        ["node", str(self.path)] + (["--rust"] if rust else []))
         self.child = None
         self.lock = threading.Lock()
 
     @property
     def name(self):
+        if self.read_only:
+            return tr("только чтение · Rust")
         if can_live(self):
             return tr("общий сервер · Rust")
         return tr("локально · Rust" if self.rust else "локально")
@@ -81,6 +88,8 @@ class Local:
                                 stderr=subprocess.DEVNULL)
 
     def _start(self):
+        if self.read_only:
+            return self._spawn(self.command)
         # Discovery comes before opening a database or sending even one
         # request. An ambiguous greeting is never a reason to run a second host.
         if self.rust and (self.native or self.binary.is_file()):
@@ -100,6 +109,8 @@ class Local:
         return self._spawn(self.command)
 
     def request(self, route, data, emit, stop):
+        if self.read_only and route not in ("/sessions", "/read", "/search", "/graph"):
+            raise Problem(tr("В этом режиме доступно только чтение."))
         with self.lock:
             if stop.is_set():
                 raise Problem(tr("Остановлено."))
@@ -114,6 +125,11 @@ class Local:
         while True:
             result = decode(child.stdout.readline(MAX_BODY + 1))
             if "body" in result:
+                if self.read_only and isinstance(result["body"], dict):
+                    if result["body"].get("status") == 503:
+                        raise Problem(tr("Не удалось открыть локальную базу. Проверьте профиль и перезапустите чтение."))
+                    if result["body"].get("status") == 415:
+                        raise Problem(tr("Старая запись не читается. Откройте её через make kepos-cli-legacy."))
                 if route in ("/queue-chat", "/live-chat") and isinstance(result["body"], dict):
                     return result["body"]
                 return checked(result["body"])

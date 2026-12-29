@@ -11,13 +11,7 @@ fn write(out: &mut impl Write, value: Value) -> io::Result<()> {
 }
 
 pub fn run() -> io::Result<()> {
-    let home = std::env::home_dir().ok_or(io::ErrorKind::NotFound)?;
-    let legacy = home.join("Library/Application Support/QwenRunner");
-    let profile = if cfg!(target_os = "linux") && !legacy.join("conversations").try_exists()? {
-        home.join(".local/share/kepos")
-    } else {
-        legacy
-    };
+    let profile = kepos_core::owner::local_profile()?;
     let mut out = io::stdout().lock();
     let Some(client) = Client::discover(&profile)? else {
         return write(&mut out, json!({"owner":0}));

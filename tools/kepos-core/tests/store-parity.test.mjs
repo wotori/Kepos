@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { history } from '../../qwen-runner/history.mjs'
 import { createHistoryReader } from '../../qwen-runner/kepos/core-store.mjs'
+import { projectGraph } from '../../qwen-runner/kepos/core-graph.mjs'
 
 const wire = (value) => JSON.parse(JSON.stringify(value))
 
@@ -172,4 +173,6 @@ test('a lone UTF-16 surrogate preserved in legacy metadata remains readable', as
   writeFileSync(join(dir, id + '.json'), JSON.stringify(legacy))
   const { chats, reader } = open({ allowFallback: true })
   assert.deepEqual(wire(await reader.read({ id })), wire(chats.edit('/read', { id })))
+  const graph = await reader.graph(id, true, t.signal, projectGraph)
+  assert.deepEqual(graph.treeShape.nodes, [[0, null, 0, 0]])
 })

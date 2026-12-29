@@ -268,6 +268,8 @@ for protocol and host integration tests with fixture models. Run
 
 ## Kepos in the terminal
 
+**Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
+
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI
 connects to the local Rust owner when available or uses a private Node.js 22.13+ child process.
 No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`

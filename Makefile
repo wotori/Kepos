@@ -20,6 +20,7 @@ help:
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
+	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
@@ -127,7 +128,11 @@ kepos-lite:
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
 
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader
+kepos-reader:
+	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
+	@python3 -B tools/kepos-terminal --reader
+
 kepos-cli kepos-cli-rust kepos-cli-legacy: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
 kepos-cli:
 	@bash tools/qwen-runner/start-local.sh terminal

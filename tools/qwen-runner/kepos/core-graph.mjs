@@ -31,6 +31,14 @@ function positionsOnly(nodes, tree) {
   })
 }
 
+// Keep the host-side boundary check when the SQLite reader has already
+// computed the layout. Never forward unvalidated fields from a worker.
+export function withCheckedLayout(graph, shape) {
+  if (shape?.version === 1 && positionsOnly(shape.nodes, topology(graph, 'root', true)))
+    return { ...graph, treeShape: { version: 1, nodes: shape.nodes } }
+  return graph
+}
+
 // No I/O inside a history transaction. Missing layout metadata is harmless:
 // older clients and the static site already compute it locally. A display
 // hint can never enable a tool, change a branch or supply a navigation ID.

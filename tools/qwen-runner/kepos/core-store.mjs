@@ -6,10 +6,9 @@ import { accessSync, constants } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createChannelHost } from './core-host.mjs'
 import { CoreTransportError } from './core-wire.mjs'
-import { sessionIndex } from './conversations.mjs'
+import { projectGraph, withCheckedLayout } from './core-graph.mjs'
 import { format, path, readTree, sharedFormat } from '../tree/document.mjs'
 import { isExecution } from './turn-protocol.mjs'
-import { searchTerms } from './sqlite.mjs'
 import { reflectionMessages } from './reflection.mjs'
 
 const storeBinary = fileURLToPath(new URL('../../kepos-core/target/release/kepos-store', import.meta.url))
@@ -48,8 +47,8 @@ function checkedView({ type, chat, owners }, id, branch) {
   return chat
 }
 
-function checkedGraph(value, id, detailed) {
-  const { graph } = value
+function checkedGraph(value, id, detailed, layout) {
+  const { treeShape, ...graph } = value.graph
   ensure(value.type === 'graph' && value.id === id && value.detailed === detailed)
   ensure(Array.isArray(graph?.turns) && Array.isArray(graph.branches))
   const only = (item, allowed) => Object.keys(item).every((key) => allowed.includes(key))
@@ -66,7 +65,11 @@ function checkedGraph(value, id, detailed) {
         (t.execution === undefined || isExecution(t.execution)),
     ),
   )
-  return graph
+  return layout ? withCheckedLayout(graph, treeShape) : graph
+}
+
+function browse(route, data) {
+  return { type: 'browse', request: { route, data } }
 }
 
 // Only values created inside this adapter go to the store. A request cannot
@@ -246,7 +249,17 @@ export function createHistoryReader(dir, chats, launch = spawn) {
         () => undefined,
       )
     },
-    sessions: (signal) => index(signal, sessionIndex, () => chats.sessions()),
+    sessions: (signal) =>
+      snapshot(
+        browse('/sessions', {}),
+        signal,
+        ({ type, chats: rows, projects, projectError }) => {
+          ensure(type === 'sessions' && Array.isArray(rows) && Array.isArray(projects))
+          ensure(projectError === undefined || projectError === true)
+          return { chats: rows, projects, projectError }
+        },
+        () => chats.sessions(),
+      ),
     list: (signal) =>
       index(
         signal,
@@ -279,12 +292,14 @@ export function createHistoryReader(dir, chats, launch = spawn) {
       checkTarget(id)
       const current = () => chats.graph(id, withThoughts)
       const graph = await snapshot(
-        { type: 'graph', id, detailed: withThoughts },
+        browse('/graph', { id, withThoughts }),
         signal,
-        (value) => checkedGraph(value, id, withThoughts),
+        (value) => checkedGraph(value, id, withThoughts, layout === projectGraph),
         current,
       )
-      if (!layout) return graph
+      // Old UTF-16 records and concurrent updates still use the host view.
+      // Only those and custom projections need a separate layout pass.
+      if (!layout || (layout === projectGraph && graph.treeShape)) return graph
       const revision = check(chats.readStamp())
       const result = await layout(graph, signal)
       signal?.throwIfAborted()
@@ -295,16 +310,16 @@ export function createHistoryReader(dir, chats, launch = spawn) {
     async read({ id, branch = 'root' }, signal) {
       checkTarget(id, branch)
       return snapshot(
-        { type: 'view', id, branch },
+        browse('/read', { id, branch }),
         signal,
         (value) => checkedView(value, id, branch),
         () => chats.edit('/read', { id, branch }),
       )
     },
     async search(query, signal) {
-      const words = searchTerms(query)
+      if (typeof query !== 'string' || query.length > 200) throw Error('query')
       return snapshot(
-        { type: 'search', words },
+        browse('/search', { query: query.toWellFormed() }),
         signal,
         ({ type, hits }) => {
           ensure(type === 'results' && Array.isArray(hits) && hits.length <= 100)

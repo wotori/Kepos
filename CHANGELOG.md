@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.142.0 — 2026-12-29
+
+- Add `make kepos-reader` for offline browsing of an existing local SQLite history on macOS and Linux. The terminal starts only a read-only Rust worker. Search, filters, notes, tree navigation, Markdown and full-screen reading work without Node.js, a running model or a web host.
+- Share four typed browsing operations between the Rust-enabled hosts and the reader. Kepos Core 0.50.0 now assembles the session list, tokenizes search and projects map positions in the same SQLite snapshot as the graph. The host still checks branch ownership and the layout before forwarding it.
+- The reader does not migrate archives or change databases when a file is replaced. It has no chat, file, model management or queue operations. Use the normal clients for edits and legacy records.
+
 ## 0.141.0 — 2026-12-29
 
 - In Agent mode on a local Mac with Kepos Core 0.49.0, add a final line such as `Expected output: 42` to check a noninteractive Python or JavaScript program. The composer previews the check in Russian and Simplified Chinese.

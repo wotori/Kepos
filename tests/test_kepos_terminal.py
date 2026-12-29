@@ -155,6 +155,31 @@ class TerminalFormulaTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_reader_only_starts_store_for_an_explicit_read(self):
+        with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
+            peer = client.Local(reader=True)
+            self.addCleanup(peer.close)
+            for route in ["/note", "/catalog", "/send", "/rename", "/memory", "/branch"]:
+                with self.assertRaises(client.Problem):
+                    client.call(peer, route)
+            popen.assert_not_called()
+            popen.return_value.stdout.readline.return_value = b'{"body":{"chats":[],"projects":[]}}\n'
+            self.assertEqual(client.call(peer, "/sessions")["chats"], [])
+            command = popen.call_args.args[0]
+            self.assertEqual([Path(command[0]).name, *command[1:]], ["kepos-store", "browse"])
+            self.assertFalse(client.can_live(peer) or client.can_monitor(peer))
+
+    def test_reader_never_pairs_or_creates_a_profile(self):
+        with tempfile.TemporaryDirectory() as home:
+            for flags in [["--rust"], ["--server", "https://home.example.ts.net"]]:
+                result = subprocess.run(
+                    [sys.executable, "-B", str(SOURCE), "--reader", "--check", *flags],
+                    env={"HOME": home, "PYTHONUTF8": "1"}, capture_output=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"KEPOS_SERVER", result.stderr)
+                self.assertEqual(list(Path(home).iterdir()), [])
+
     def test_rust_is_local_only_before_pairing_or_opening_history(self):
         server = "https://home.example.ts.net:8787"
         with tempfile.TemporaryDirectory() as home:
@@ -289,6 +314,42 @@ class TransportTests(unittest.TestCase):
 
 
 class ChatTests(unittest.TestCase):
+    def test_offline_navigation_has_no_hidden_writes_models_or_composer(self):
+        self.read_only = True
+        self.name = "Reader"
+        ui = self.ui = app.App(self)
+        ui.refresh()
+        self.drain()
+        self.assertEqual(self.calls, [("/sessions", {})])
+        self.assertEqual(set(dict(ui.actions)), set("/tbgzvdxuyq"))
+        ui.set_view(dict(app.EMPTY, id="chat", turns=[
+            dict(id="turn", branch="root", model="m", question="Порт?", answer="RS-485")
+        ], notes=[dict(id="note", at="turn", text="Важно", marker="note")]))
+        for key in "nmi\rs*fcrhalpe":
+            ui.handle(key)
+            self.assertIsNone(ui.edit)
+            self.assertIsNone(ui.menu)
+        ui.handle("z")
+        ui.handle(app.curses.KEY_RIGHT)
+        self.assertIsNone(ui.edit)
+        ui.handle("\r")
+        self.assertEqual(ui.target, "turn")
+        ui.handle("?")
+        self.assertEqual(len(ui.guide.pages), 2)
+        for key in ("1", "2"):
+            ui.handle(key)
+            text = " ".join(line for _, line in ui.guide.lines(60, 200))
+            self.assertNotIn("Отправить", text)
+        ui.handle(app.ESC)
+        for width in (48, 105):
+            drawn = []
+            display.workspace(ui, lambda y, x, text, *a: drawn.append(text), 22, width)
+            self.assertIn("RS-485", "".join(drawn))
+            self.assertNotIn("Написать", "".join(drawn))
+        ui.handle("/")
+        self.assertEqual(ui.edit[1], ui.search)
+        self.assertEqual(self.calls, [("/sessions", {})])
+
     def setUp(self):
         self.ui = app.App(self)
         self.ui.model = "ollama:sample"

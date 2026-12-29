@@ -162,7 +162,8 @@ test('local web and terminal owners project the same imported tree without chang
     assert.ok(!('ideas' in compact.turns[0]))
     assert.deepEqual(await post('/tree/export', { id }), before)
     assert.ok(!('treeShape' in before))
-    assert.equal(web.launches.flatMap((entry) => entry.commands).filter((name) => name === 'shape').length, 2)
+    // Both maps include the outline from the SQLite snapshot. No second RPC.
+    assert.equal(web.launches.flatMap((entry) => entry.commands).filter((name) => name === 'shape').length, 0)
   } finally {
     bridge.close()
     legacy.close()
