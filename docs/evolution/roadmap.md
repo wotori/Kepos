@@ -5,7 +5,7 @@
 
 | Пункты | Состояние |
 | --- | --- |
-| Kepos · [Ядро Rust](kepos-core.md) | 0.103.2 · В `make kepos-rust` и `make kepos-cli-rust` общий выбор истории и резерв токенов. У локального веб-агента также работают точечные правки и генерация файлов по частям. Модели, права, сервер и хранилище пока на Node. |
+| Kepos · [Ядро Rust](kepos-core.md) | 0.103.3 · Общий контекст локального веб-чата и TUI. В `make kepos-rust` также работают выбор стратегии, лимиты вызовов, точечные правки, генерация по частям и исправления набора файлов. Провайдеры, права, сервер и хранилище пока на Node. |
 | S01–S08 | Реализованы: registry, семь экранов, команды, capsules, события, configurable bindings/EMA, визуалы и конечный Demo |
 | W01–W06 | Реализованы: два PTY, Watch, выбранный source/diff Atlas, checks, запись/replay и Stream View |
 | D01–D03, D05, D07 | Реализованы: JSON/HTTP/FIFO, Site/Body, TTL, bounded Event Director и intensity profiles |

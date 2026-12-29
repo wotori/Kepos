@@ -7,6 +7,7 @@ import { strategies } from './strategies/index.mjs'
 import { rustEdit, EditError } from './strategies/rust-edit.mjs'
 import { rustGenerate, GenerationError } from './strategies/rust-generate.mjs'
 import { CoreTransportError } from './core-transport.mjs'
+import { withTaskPolicy } from './core-task.mjs'
 import { completeLines, handoff, maxParts } from './strategies/handoff.mjs'
 import { smoke } from './smoke.mjs'
 import { BudgetError, taskBudget } from './task-budget.mjs'
@@ -315,7 +316,7 @@ async function program(ctx) {
   // No failed source, model plan or transcript is a capability to write a file.
   if (intent.operation === 'create' && !data.activeFile)
     ctx.retry = { name: file.name, explicit: true, operation: 'create', run: intent.run, interactive }
-  const maxRepairs = agent.strategy === 'once' ? 0 : agent.maxRepairs
+  const maxRepairs = ctx.dispatch?.max_repairs ?? (agent.strategy === 'once' ? 0 : agent.maxRepairs)
   const task = Object.freeze({
     request: ctx.question,
     traceback: intent.traceback,
@@ -361,10 +362,10 @@ async function program(ctx) {
         ctx.checkStatus = 'failed'
         return { status: 'failed', detail: error.message }
       }
-      if (intent.run && canRun) return verify(source)
+      if (ctx.dispatch.check && intent.run && canRun) return verify(source)
     }
     const prepared =
-      intent.operation === 'edit' && agent.strategy === 'repair'
+      ctx.dispatch.executor === 'edit'
         ? await rustEdit(ctx, task, validate)
         : await rustGenerate(ctx, task, draftPrompt, validate)
     return preparePublication(prepared)
@@ -477,9 +478,8 @@ export async function harness({
     budget.check()
     emit({ stage })
   }
-  const ask = generator(budget, emit, power, rust)
   const question = data.question
-  const ctx = { data, files, intent, stage, signal, check, agent, ask, budget, rust }
+  const ctx = { data, files, intent, stage, signal, check, agent, rust }
   let publish, publication
   try {
     if (!intent)
@@ -505,29 +505,34 @@ export async function harness({
         'Выбранный файл не подходит для этого действия. Уточните имя файла или снимите прикрепление.',
       )
     stage(intent.traceback ? 'Разбираю ошибку Python · ' + intent.name : 'Определяю действие…')
-    const selected = await plan({
-      intent,
-      question: intent.instruction ?? question,
-      ask,
-      emit,
-      preview: preview && ['create', 'edit'].includes(intent.operation),
+    const prepared = await withTaskPolicy(rust, budget, async (work, decide) => {
+      ctx.budget = work
+      ctx.ask = generator(work, emit, power, rust)
+      const selected = await plan({
+        intent,
+        question: intent.instruction ?? question,
+        ask: ctx.ask,
+        emit,
+        preview: preview && ['create', 'edit'].includes(intent.operation),
+      })
+      if (decide) ctx.dispatch = await decide(intent, agent, selected, !!data.activeFile)
+      work.check()
+      if (selected === 'chat') {
+        throw new NeedsInput(
+          'Модель не подтвердила действие. Уточните поручение или выберите «Чат» для обсуждения.',
+        )
+      }
+      ctx.operation = selected
+      // On a retry a previous message may contain the entire terminal log.
+      // Send the current source, scoped request and compact diagnostic instead.
+      const pairs = ctx.dispatch?.history_pairs ?? (intent.traceback ? 0 : 3)
+      ctx.history = pairs ? messages.slice(1, -1).slice(-2 * pairs) : []
+      ctx.question = intent.retry
+        ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
+          (intent.instruction ?? question)
+        : (intent.instruction ?? messages.at(-1).content)
+      return tools[selected].prepare(ctx)
     })
-    if (selected === 'chat') {
-      throw new NeedsInput(
-        'Модель не подтвердила действие. Уточните поручение или выберите «Чат» для обсуждения.',
-      )
-    }
-    ctx.operation = selected
-    // Keep complete pairs only. The adapter can evict more old turns
-    // using the active model's actual window before sending the prompt.
-    // On a retry a previous message may contain the entire terminal log.
-    // Send the current source, scoped request and compact diagnostic instead.
-    ctx.history = intent.traceback ? [] : messages.slice(1, -1).slice(-6)
-    ctx.question = intent.retry
-      ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
-        (intent.instruction ?? question)
-      : (intent.instruction ?? messages.at(-1).content)
-    const prepared = await tools[selected].prepare(ctx)
     publish = prepared.publish
     publication = prepared.publication
   } catch (error) {

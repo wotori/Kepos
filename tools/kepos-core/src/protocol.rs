@@ -1,6 +1,6 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
-use crate::{generation, lineage, reservation, session};
+use crate::{admission, batch, control, generation, lineage, policy, reservation, session};
 use serde::{Deserialize, Serialize};
 
 /// Feature negotiation is independent of the wire version. An older binary
@@ -22,6 +22,8 @@ pub enum Description {
 pub enum ContextRequest {
     Reserve { probe: reservation::Probe },
     Lineage { tree: lineage::Tree },
+    Admit { probe: admission::Probe },
+    Plan { task: policy::Task },
 }
 
 #[derive(Deserialize)]
@@ -29,6 +31,7 @@ pub enum ContextRequest {
 pub enum Request {
     Meta(Meta),
     Context(ContextRequest),
+    Batch(batch::Request),
     Edit(session::Request),
     Generate(generation::Request),
 }
@@ -39,6 +42,9 @@ pub enum Response {
     Meta(Description),
     Context(reservation::Decision),
     Lineage(lineage::Selection),
+    Admission(admission::Decision),
+    Batch(batch::Response),
+    Policy(policy::Plan),
     Edit(session::Response),
     Generate(generation::Response),
 }
@@ -47,7 +53,7 @@ pub enum Response {
 pub enum Engine {
     #[default]
     Idle,
-    Context,
+    Context(control::Controller),
     Edit(session::Session),
     Generate(generation::Generation),
 }
@@ -59,10 +65,14 @@ impl Engine {
             *self = match req {
                 Request::Meta(Meta::Describe {}) => {
                     return Some(Response::Meta(Description::Capabilities {
-                        features: &["edit", "generate", "lineage", "reserve"],
+                        features: &[
+                            "edit", "generate", "lineage", "reserve", "admit", "plan", "batch",
+                        ],
                     }));
                 }
-                Request::Context(_) => Self::Context,
+                Request::Context(_) | Request::Batch(_) => {
+                    Self::Context(control::Controller::default())
+                }
                 Request::Edit(session::Request::Ping {}) => {
                     return Some(Response::Edit(session::Response::Pong));
                 }
@@ -71,12 +81,8 @@ impl Engine {
             }
         }
         match (self, req) {
-            (Self::Context, Request::Context(ContextRequest::Reserve { probe })) => {
-                Some(Response::Context(reservation::reserve(probe)))
-            }
-            (Self::Context, Request::Context(ContextRequest::Lineage { tree })) => {
-                Some(Response::Lineage(lineage::select(tree)))
-            }
+            (Self::Context(controller), Request::Context(event)) => controller.handle(event),
+            (Self::Context(controller), Request::Batch(event)) => controller.batch(event),
             (Self::Edit(editor), Request::Edit(event)) => {
                 Some(Response::Edit(editor.handle(event)))
             }

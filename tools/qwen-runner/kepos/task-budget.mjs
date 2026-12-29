@@ -9,6 +9,27 @@ export const taskLimits = Object.freeze({ maxCalls: 12, maxOutput: 32768, durati
 const valid = (value) => Number.isSafeInteger(value) && value >= 0
 const tokenFailure = 'Исчерпан общий лимит токенов задания. Разбейте задачу на меньшие шаги.'
 
+// The provider can know completion tokens even when the prompt is estimated.
+// A live reading, on the other hand, may still be the initial zero when a
+// stream fails before the next progress update.
+function consumption(response, latest, bytes, messages) {
+  const counts = response?.usage ?? latest
+  const exact = [
+    response?.usage?.estimated === false ? response.usage.output : undefined,
+    response?.tokens,
+    response?.energy?.tokens,
+    latest?.estimated === false ? latest.output : undefined,
+  ].find((n) => valid(n) && (n > 0 || !bytes))
+  const output =
+    exact ??
+    (valid(response?.usage?.output) && (response.usage.output > 0 || !bytes)
+      ? response.usage.output
+      : Math.max(valid(latest?.output) ? latest.output : 0, Math.ceil(bytes / 3)))
+  const input = valid(counts?.input) ? counts.input : estimatePrompt(messages)
+  const estimated = !valid(counts?.input) || exact === undefined || counts.estimated !== false
+  return { usage: { input, output, estimated }, exact }
+}
+
 // A partial reading cannot describe the cost of the whole task. Keep the
 // inference time and sample count, omit any unavailable measurement.
 function aggregate(points, calls) {
@@ -62,12 +83,14 @@ export function taskBudget({
         'Модель была заменена во время задания. Проверьте выбор модели и повторите запрос.',
       )
   }
-  let running = false
+  let running = false,
+    overrun = false
   function check() {
     ownerSignal?.throwIfAborted()
     if (Date.now() >= deadline || timeout.aborted)
       throw new BudgetError('Закончилось время на выполнение задания.')
     if (totals.output > maxOutput) throw new BudgetError(tokenFailure)
+    if (overrun) throw new BudgetError('Модель превысила лимит токенов одного вызова.')
   }
   function snapshot() {
     return { ...totals, maxCalls, maxOutput, elapsedMs: Math.max(0, Date.now() - start) }
@@ -87,23 +110,52 @@ export function taskBudget({
    * @param {CallKind} kind
    * @returns {Promise<Generation>}
    */
-  async function invoke(messages, onChunk, limit, schema, kind = 'draft') {
+  async function invoke(admit, reserve, messages, onChunk, limit, schema, kind = 'draft') {
     check()
     if (running) throw new BudgetError('Предыдущий вызов модели ещё не завершён.')
     if (totals.calls >= maxCalls) throw new BudgetError('Исчерпан общий лимит вызовов модели для задания.')
-    const allowed = Math.min(limit ?? 4096, power.limit ?? 4096, maxOutput - totals.output)
-    if (!valid(allowed) || !allowed) throw new BudgetError(tokenFailure)
+    const requested = limit ?? 4096
+    const powerLimit = power.limit ?? 4096
+    if (!valid(requested) || !valid(powerLimit)) throw new BudgetError(tokenFailure)
+    const ceiling = Math.min(requested, powerLimit, maxOutput - totals.output)
+    if (ceiling <= 0) throw new BudgetError(tokenFailure)
     running = true
+    try {
+      let allowed = ceiling
+      if (admit) {
+        allowed = await admit(
+          Object.freeze({
+            calls: totals.calls,
+            output: totals.output,
+            max_calls: maxCalls,
+            max_output: maxOutput,
+            requested,
+            power_limit: powerLimit,
+          }),
+        )
+        check()
+        if (!valid(allowed) || !allowed || allowed > ceiling || (power.limit ?? 4096) !== powerLimit)
+          throw new BudgetError('Получен недопустимый лимит вызова модели.')
+      }
+      return await run(messages, onChunk, allowed, schema, kind, reserve)
+    } finally {
+      running = false
+    }
+  }
+  async function run(messages, onChunk, allowed, schema, kind, reserve) {
     totals.calls++
     if (kind !== 'route') totals.parts++
     if (kind === 'repair') totals.repairs++
-    let bytes = 0,
+    let bound = allowed,
+      bytes = 0,
       latest,
       response
     const meter = {
       power,
       bindModel,
+      ...(reserve ? { reserve } : {}),
       context(context) {
+        if (valid(context?.limit)) bound = Math.min(bound, context.limit)
         latest = context
         if (!signal.aborted) {
           emit({ context })
@@ -123,21 +175,12 @@ export function taskBudget({
     try {
       response = await generate(model, messages, signal, chunk, allowed, meter, schema)
     } finally {
-      running = false
-      // Third-party and test adapters may only supply the meter. Never
-      // infer a stop reason from text or treat a missing reading as exact.
-      const counts = response?.usage ?? latest
-      const input = valid(counts?.input) ? counts.input : estimatePrompt(messages)
-      const output = valid(counts?.output)
-        ? counts.output
-        : valid(response?.energy?.tokens)
-          ? response.energy.tokens
-          : Math.ceil(bytes / 3)
-      const estimated = !valid(counts?.input) || !valid(counts?.output) || counts.estimated !== false
-      usage = { input, output, estimated }
-      totals.input += input
-      totals.output += output
-      totals.estimated ||= estimated
+      const consumed = consumption(response, latest, bytes, messages)
+      usage = consumed.usage
+      overrun = consumed.exact !== undefined && consumed.exact > bound
+      totals.input += usage.input
+      totals.output += usage.output
+      totals.estimated ||= usage.estimated
       if (response?.energy) points.push(response.energy)
       report()
     }
@@ -147,12 +190,20 @@ export function taskBudget({
       throw new BudgetError('Модель прервала генерацию. Проверьте её настройки.')
     return { ...response, finishReason, usage }
   }
-  return Object.freeze({
+  const work = Object.freeze({
     signal,
     check,
-    generate: invoke,
+    generate: invoke.bind(null, undefined, undefined),
+    // Admission belongs to one active phase. The owner retains the original
+    // work between reviews, including its counters, deadline and call lock.
+    withAdmission(admit, reserve) {
+      if (typeof admit !== 'function') throw new TypeError('admit')
+      if (reserve !== undefined && typeof reserve !== 'function') throw new TypeError('reserve')
+      return Object.freeze({ ...work, generate: invoke.bind(null, admit, reserve) })
+    },
     snapshot,
     report,
     energy: () => aggregate(points, totals.calls),
   })
+  return work
 }

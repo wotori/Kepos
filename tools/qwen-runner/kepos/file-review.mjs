@@ -7,6 +7,7 @@ import { planFileSet, prepareFileSet, validFileNames } from './file-set.mjs'
 import { taskBudget, BudgetError } from './task-budget.mjs'
 import { CoreTransportError } from './core-transport.mjs'
 import { beginNative } from './core-history.mjs'
+import { withTaskPolicy } from './core-task.mjs'
 import { GenerationError } from './strategies/rust-generate.mjs'
 import { validTurn } from './turn-protocol.mjs'
 import { budget } from './power.mjs'
@@ -73,7 +74,8 @@ export function fileReview({ chats, files, generate, shutdown, rust = false }) {
           signal,
           deadline,
         })
-        const names = input.names ?? (await planFileSet({ data, budget: work }))
+        const names =
+          input.names ?? (await withTaskPolicy(rust, work, (budget) => planFileSet({ data, budget })))
         work.check()
         if (!validFileNames(names)) throw new FileError('Модель не предложила допустимый набор файлов.')
         return accepted({

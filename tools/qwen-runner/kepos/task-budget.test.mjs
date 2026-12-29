@@ -295,6 +295,168 @@ test('live budget replaces provisional context counts, honors power limits and r
   assert.equal(work.snapshot().output, 66)
 })
 
+test('a provider cannot exceed the call or context ceiling even with task tokens remaining', async () => {
+  for (const [limit, result] of [
+    [64, { usage: usage(65) }],
+    [32, { usage: usage(33) }],
+    [32, { tokens: 33, usage: { input: 10, output: 33, estimated: true } }],
+    [32, { energy: { mode: 'eco', tokens: 33, seconds: 1, samples: 1 } }],
+  ]) {
+    const work = taskBudget({
+      model,
+      power: { limit: 64 },
+      generate: async (_, prompt, signal, emit, allowed, meter) => {
+        assert.equal(allowed, 64)
+        meter.context({ input: 10, output: 0, estimated: true, limit })
+        return result
+      },
+    })
+    await assert.rejects(
+      work.generate(messages, () => {}, 256),
+      BudgetError,
+    )
+    assert.equal(work.snapshot().output, limit + 1)
+    assert.throws(work.check, BudgetError)
+    await assert.rejects(
+      work.generate(messages, () => {}),
+      BudgetError,
+    )
+    assert.equal(work.snapshot().calls, 1)
+  }
+})
+
+test('a stale progress reading never hides streamed bytes, even on failure, and estimates stay estimates', async () => {
+  const work = taskBudget({
+    model,
+    generate: async (_, prompt, signal, emit, allowed, meter) => {
+      meter.context({ input: 10, output: 0, estimated: true, limit: allowed })
+      emit('я'.repeat(150))
+      if (allowed === 64) throw Error('interrupted')
+      return { finishReason: 'stop' }
+    },
+  })
+  const result = await work.generate(messages, () => {}, 50)
+  assert.deepEqual(result.usage, { input: 10, output: 100, estimated: true })
+  await assert.rejects(
+    work.generate(messages, () => {}, 64),
+    /interrupted/,
+  )
+  assert.equal(work.snapshot().output, 200)
+  assert.equal(work.snapshot().calls, 2)
+})
+
+test('a zero before the first byte cannot become a final exact charge', async () => {
+  const work = taskBudget({
+    model,
+    generate: async (_, prompt, signal, emit, allowed, meter) => {
+      meter.context({ ...usage(0), limit: allowed })
+      emit('123456')
+      return allowed === 64 ? { usage: usage(0), tokens: 0 } : { tokens: 5 }
+    },
+  })
+  const first = await work.generate(messages, () => {}, 64)
+  assert.deepEqual(first.usage, { ...usage(2), estimated: true })
+  const next = await work.generate(messages, () => {}, 12)
+  assert.deepEqual(next.usage, usage(5))
+  assert.equal(work.snapshot().output, 7)
+})
+
+test('phase-specific admissions share a single private budget, lock and model identity', async () => {
+  const probes = [],
+    limits = []
+  const reserve = () => {}
+  const work = taskBudget({
+    model,
+    power: { limit: 64 },
+    maxOutput: 15,
+    maxCalls: 3,
+    generate: async (_, prompt, signal, emit, allowed, meter) => {
+      limits.push(allowed)
+      assert.equal(meter.reserve, limits.length === 1 ? reserve : undefined)
+      meter.bindModel(limits.length === 3 ? 'replacement' : 'first')
+      return { usage: usage(5) }
+    },
+  })
+  const phase = work.withAdmission(async (probe) => {
+    assert.ok(Object.isFrozen(probe))
+    probes.push(probe)
+    return 7
+  }, reserve)
+  assert.ok(Object.isFrozen(phase))
+  const pending = phase.generate(messages, () => {}, 128, undefined, 'route')
+  assert.equal(work.snapshot().calls, 0)
+  await assert.rejects(
+    work.generate(messages, () => {}),
+    /не завершён/,
+  )
+  await pending
+  assert.equal(phase.snapshot().calls, 1)
+  await work.generate(messages, () => {})
+  const next = work.withAdmission(async (probe) => {
+    probes.push(probe)
+    return 5
+  })
+  await assert.rejects(
+    next.generate(messages, () => {}, 128),
+    /Модель была заменена/,
+  )
+  const shared = { max_calls: 3, max_output: 15, requested: 128, power_limit: 64 }
+  assert.deepEqual(probes, [
+    { ...shared, calls: 0, output: 0 },
+    { ...shared, calls: 2, output: 10 },
+  ])
+  assert.deepEqual(limits, [7, 10, 5])
+  assert.equal(phase.snapshot().calls, 3)
+})
+
+test('invalid or refused admissions cannot spend tokens, widen limits or leave the budget locked', async () => {
+  const work = taskBudget({
+    model,
+    power,
+    maxOutput: 10,
+    generate: async () => ({ usage: usage(1) }),
+  })
+  for (const result of [0, -1, 0.1, '1', 11, undefined]) {
+    const view = work.withAdmission(async () => result)
+    await assert.rejects(
+      view.generate(messages, () => {}),
+      BudgetError,
+    )
+  }
+  const denied = work.withAdmission(async () => {
+    throw new BudgetError('denied')
+  })
+  await assert.rejects(
+    denied.generate(messages, () => {}),
+    /denied/,
+  )
+  assert.equal(work.snapshot().calls, 0)
+  await work.generate(messages, () => {})
+  assert.equal(work.snapshot().output, 1)
+})
+
+test('cancellation, expiry and changed limits invalidate an outstanding admission before generation', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  for (const change of ['cancel', 'expire', 'limit']) {
+    const owner = new AbortController()
+    const profile = { limit: 64 }
+    const work = taskBudget({
+      model,
+      power: profile,
+      signal: owner.signal,
+      deadline: now + 1000,
+      generate: () => assert.fail('stale admission'),
+    })
+    const pending = work.withAdmission(async () => 10).generate(messages, () => {})
+    if (change === 'cancel') owner.abort()
+    if (change === 'expire') now += 1000
+    if (change === 'limit') profile.limit = 5
+    await assert.rejects(pending, change === 'cancel' ? { name: 'AbortError' } : BudgetError)
+    assert.equal(work.snapshot().calls, 0)
+  }
+})
+
 test('a replaced Ollama tag or legacy llama server cannot change models between files', async (t) => {
   for (const selected of [model, 'llama']) {
     let probe = 0,

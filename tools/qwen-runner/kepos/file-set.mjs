@@ -1,4 +1,5 @@
 import { generateSource } from './harness.mjs'
+import { stageNativeSet } from './core-batch.mjs'
 import { FileError } from './workspace.mjs'
 import { defaultAgent, maxRepairs } from './strategy-settings.mjs'
 import { checkFileSet, SetDiagnostic, validFileNames } from './file-set-checks.mjs'
@@ -124,7 +125,7 @@ export async function prepareFileSet({
     .slice(1, -1)
     .slice(-6)
     .map((m) => ({ role: m.role, content: m.content.slice(0, 3000) }))
-  async function draft(row, diagnostic) {
+  async function draft(row, diagnostic, work = budget) {
     check()
     emit({
       stage:
@@ -137,7 +138,7 @@ export async function prepareFileSet({
         row.name,
     })
     row.after = await generateSource({
-      budget,
+      budget: work,
       rust,
       request: assignment(data.question, row, rows),
       name: row.name,
@@ -150,23 +151,27 @@ export async function prepareFileSet({
     })
     check()
   }
-  for (const row of rows) await draft(row)
-  let checks
-  for (let repairs = 0; ; repairs++) {
+  function inspect() {
     check()
     emit({ stage: 'Проверяю набор файлов' })
-    try {
-      checks = await checkFileSet(rows, budget.signal)
-      break
-    } catch (error) {
-      check()
-      if (!(error instanceof SetDiagnostic) || repairs >= retries) throw error
-      await draft(
-        rows.find((row) => row.name === error.file),
-        error.message,
-      )
+    return checkFileSet(rows, budget.signal)
+  }
+  async function stageLocal() {
+    for (const row of rows) await draft(row)
+    for (let repairs = 0; ; repairs++) {
+      try {
+        return await inspect()
+      } catch (error) {
+        check()
+        if (!(error instanceof SetDiagnostic) || repairs >= retries) throw error
+        await draft(
+          rows.find((row) => row.name === error.file),
+          error.message,
+        )
+      }
     }
   }
+  const checks = rust ? await stageNativeSet({ budget, rows, retries, draft, inspect }) : await stageLocal()
   check()
   const approved = Object.freeze(rows.map((row) => Object.freeze(row)))
   return {

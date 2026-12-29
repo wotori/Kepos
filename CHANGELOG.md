@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.103.3 — 2026-12-29
+
+- The optional Rust controller selects the tool strategy, enforces model-call allowances and coordinates repairs across an approved set of files. Only the failing member is redrafted. The host checks the full set again before showing a preview and still requires explicit approval to save it.
+- Both agent runtimes reject reported output above a single call's allowance even when task tokens remain. Interrupted streams with an initial zero now account for emitted text as an estimate.
+
 ## 0.103.2 — 2026-12-29
 
 - Local owners using `make kepos-rust` and terminal readers using `make kepos-cli-rust` now share Rust selection of fork history, opening quotes and the reply token allowance. The context protocol carries topology and counters only. The host still tokenizes, validates the path and commits to SQLite.

@@ -8,7 +8,7 @@ import { createCoreTransport, CoreTransportError } from './core-transport.mjs'
 
 const ping = { type: 'ping' }
 const pong = { type: 'pong' }
-const features = ['edit', 'generate', 'lineage', 'reserve']
+const features = ['edit', 'generate', 'lineage', 'reserve', 'admit', 'plan', 'batch']
 const capabilities = { type: 'capabilities', features }
 const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + '\n'
 const limit = 256 * 1024

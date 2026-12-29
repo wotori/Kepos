@@ -14,13 +14,13 @@ function removablePairs(prompt) {
   return pairs
 }
 
-export async function reserveNative(messages, capacity, requested, count = estimatePrompt, signal) {
+export async function reserveNative(messages, capacity, requested, count = estimatePrompt, signal, exchange) {
   signal?.throwIfAborted()
   if (!valid(capacity) || !valid(requested) || !requested) throw Error('context')
   const prompt = [...messages]
   const pairs = removablePairs(prompt)
   if (pairs > 65535) throw Error('context')
-  return withCore(signal, async (request) => {
+  async function select(request) {
     for (let omitted = 0; omitted <= pairs; omitted++) {
       signal?.throwIfAborted()
       const input = await count(prompt)
@@ -41,5 +41,6 @@ export async function reserveNative(messages, capacity, requested, count = estim
       return { messages: prompt, input, limit, omitted }
     }
     throw new CoreTransportError()
-  })
+  }
+  return exchange ? select(exchange) : withCore(signal, select)
 }

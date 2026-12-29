@@ -56,7 +56,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
 export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false}){
   // Only opted-in local hosts pass native context selection to their provider.
   const generate = rust
-    ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,reserveNative)
+    ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative)
     : provider
   let busy=false,guest,naming,extracting,recentTurn,stopped=false
   const shutdown=new AbortController()
