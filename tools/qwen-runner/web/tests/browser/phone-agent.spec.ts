@@ -39,7 +39,7 @@ test('phone uses the agent only on a compatible personal host and always opens i
       if (['/turn', '/send', '/files', '/file-set', '/jobs'].includes(path)) actions.push(path)
     })
     await page.goto(url.origin)
-    await expect(page.locator('#model')).toHaveValue('llama')
+    await expect(page.locator('#model')).toHaveValue('ollama:fixture')
     await expect(page.locator('.turn-picker')).toHaveCount(0)
     await page.evaluate(() => sessionStorage.setItem('compatible', 'yes'))
     await page.reload()
@@ -54,12 +54,18 @@ test('phone uses the agent only on a compatible personal host and always opens i
     await page.fill('#input', 'Создай файл demo.py без запуска')
     await page.click('#send')
     await expect(scope).toContainText('demo.py')
-    await expect(page.locator('article.answer .content')).toContainText('Создан')
-    const path = join(app.dir, 'files', new URL(page.url()).searchParams.get('chat')!, 'root', 'demo.py')
+    await expect(page.locator('article.answer .content')).toContainText('Создал')
+    const path = join(
+      app.dir,
+      'Library/Application Support/QwenRunner/conversations/files',
+      new URL(page.url()).searchParams.get('chat')!,
+      'root',
+      'demo.py',
+    )
     expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
     await page.fill('#input', 'Исправь программу без запуска')
     await page.click('#send')
-    await expect(page.locator('article.answer .content').last()).toContainText('Обновлён')
+    await expect(page.locator('article.answer .content').last()).toContainText('Обновил')
     expect(readFileSync(path, 'utf8')).toBe('print(2)\n')
     await page.getByRole('button', { name: 'Отключить файл' }).click()
     await expect(scope).toHaveText('Тестовый Mac · Папка ветки')
@@ -69,6 +75,6 @@ test('phone uses the agent only on a compatible personal host and always opens i
     await expect(page.locator('article.answer .content').last()).toContainText('Интерфейс')
     expect(actions).toEqual(['/turn', '/turn', '/send'])
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

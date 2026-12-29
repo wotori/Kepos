@@ -42,7 +42,7 @@ test('changing the owner UI preserves the current chat, content, model and draft
     expect(await question.textContent()).toBe(content)
     expect(app.calls).toHaveLength(0)
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -93,7 +93,7 @@ test('pairing uses an in-memory selection when the browser denies local storage'
     await expect(page.locator('#pairing h1')).toHaveText('登录家中电脑')
     await expect(page.locator('#pairing button')).toBeDisabled()
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -104,7 +104,7 @@ test('file set diagnostics preserve the filename, hide drafts and explain a repe
   try {
     await page.addInitScript(() => localStorage.setItem('kepos.language', 'zh-CN'))
     await page.goto(app.url)
-    await expect(page.locator('#model')).toHaveValue('llama')
+    await expect(page.locator('#model')).toHaveValue('ollama:fixture')
     await page.fill('#input', 'Сделай повтор JSON')
     await page.click('#openTasks')
     const panel = page.locator('#taskCenter')
@@ -116,11 +116,11 @@ test('file set diagnostics preserve the filename, hide drafts and explain a repe
     await panel.getByRole('button', { name: '准备修改' }).click()
     const alert = panel.getByRole('alert')
     await expect(alert).toContainText('theme.json · JSON 语法错误。')
-    if (process.env.KEPOS_TEST_RUST === '1') await expect(alert).toContainText('已停止自动修复')
+    await expect(alert).toContainText('已停止自动修复')
     await expect(panel).not.toContainText('private')
     await expect(panel.locator('details')).toHaveCount(0)
     expect(app.count()).toBe(0)
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

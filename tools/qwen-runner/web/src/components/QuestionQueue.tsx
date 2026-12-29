@@ -5,7 +5,7 @@ import './question-queue.css'
 type WaitingItem = ReturnType<Threads['waiting']>[number]
 
 function label({ request, dependsOn }: WaitingItem) {
-  if (!request.protocol) return request.file ? tr('Ручная правка') : ''
+  if (!request.protocol) return request.file ? tr('Ручная правка') : tr('Чат')
   if (request.selection.mode === 'chat') return tr('Чат')
   if (dependsOn !== undefined) return tr('Агент · Файл из предыдущей задачи')
   return request.selection.target ? tr('Агент ·') + ' ' + request.selection.target.name : tr('Агент')

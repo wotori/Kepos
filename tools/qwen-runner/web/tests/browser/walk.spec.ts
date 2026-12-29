@@ -51,7 +51,7 @@ const test = base.extend<{ tree: { id: string; branch: string; graphs: unknown[]
       expect(app.read(id)).toEqual(before)
       expect(errors).toEqual([])
     } finally {
-      app.stop()
+      await app.stop()
     }
   },
 })

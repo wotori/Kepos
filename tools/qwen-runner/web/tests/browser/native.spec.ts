@@ -23,7 +23,7 @@ test('personal native browser pairs, reopens and sends without secure-context UU
     await page.route('**/catalog', (route) =>
       route.fulfill({
         json: {
-          models: [{ id: 'llama', name: 'llama' }],
+          models: [{ id: 'ollama:fixture', name: 'ollama:fixture' }],
           replyThinking: true,
           remoteCore: { engine: 'rust', version: 1, treeShape: 1 },
         },
@@ -51,7 +51,7 @@ test('personal native browser pairs, reopens and sends without secure-context UU
     expect(data.selection).toBeUndefined()
     await expect(page.locator('.answer .content').last()).toHaveText('Вижу вопрос')
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -75,13 +75,13 @@ test('continuation keeps the draft, replaces the partial tip and recovers a lost
       })
     })
     await page.route('**/catalog', (route) =>
-      route.fulfill({ json: { models: [{ id: 'llama', name: 'llama' }] } }),
+      route.fulfill({ json: { models: [{ id: 'ollama:fixture', name: 'ollama:fixture' }] } }),
     )
     await page.route('**/read', async (route) => {
       const data = await (await route.fetch()).json()
       Object.assign(data.turns[0], {
         answer,
-        model: 'llama',
+        model: 'ollama:fixture',
         energy: {
           ...power,
           generation: {
@@ -119,7 +119,7 @@ test('continuation keeps the draft, replaces the partial tip and recovers a lost
     await expect(field).toHaveValue('Мой следующий вопрос')
     expect(requests).toBe(1)
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -142,7 +142,9 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
       })
     })
     await page.route('**/catalog', (route) =>
-      route.fulfill({ json: { models: [{ id: 'llama', name: 'llama' }], replyThinking: true } }),
+      route.fulfill({
+        json: { models: [{ id: 'ollama:fixture', name: 'ollama:fixture' }], replyThinking: true },
+      }),
     )
     const paths: string[][] = []
     const budgets: unknown[] = []
@@ -196,7 +198,7 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
     await expect(page.getByText(/Модель занята или ветка изменилась/)).toBeVisible()
   } finally {
     finish()
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -215,7 +217,11 @@ test('native task center hands the visible path to a text-only queue', async ({ 
     })
     await page.route('**/catalog', (route) =>
       route.fulfill({
-        json: { models: [{ id: 'llama', name: 'llama' }], ownerTasks: 1, replyThinking: true },
+        json: {
+          models: [{ id: 'ollama:fixture', name: 'ollama:fixture' }],
+          ownerTasks: 1,
+          replyThinking: true,
+        },
       }),
     )
     let submission: unknown
@@ -245,7 +251,7 @@ test('native task center hands the visible path to a text-only queue', async ({ 
         id,
         branch: 'root',
         protocol: 1,
-        model: 'llama',
+        model: 'ollama:fixture',
         selection: { mode: 'chat' },
         question: 'Что дальше?',
       },
@@ -253,6 +259,6 @@ test('native task center hands the visible path to a text-only queue', async ({ 
     expect(actions).not.toContain('inspect')
     await expect(panel.getByLabel('Текст задачи')).toHaveValue('')
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

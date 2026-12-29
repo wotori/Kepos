@@ -297,19 +297,24 @@ impl Host {
                         input: &input,
                         usage,
                     };
-                    let (rows, checks) =
-                        review::prepare(&mut driver, &scope, names, &mut |event| {
-                            connected() && self.sets.report(&token, event)
-                        })?;
-                    let preview = json!({"files":rows.iter().map(|r|json!({"name":r.prior.name,"before":r.prior.source,"after":r.after})).collect::<Vec<_>>(),"checks":checks});
-                    Ok::<_, Failure>((req.id, driver.usage, rows, preview))
+                    let result = review::prepare(&mut driver, &scope, names, &mut |event| {
+                        connected() && self.sets.report(&token, event)
+                    })?;
+                    Ok::<_, Failure>((req.id, driver.usage, result))
                 })();
                 let active = self.sets.lock()?.remove(&token).is_some();
-                let (chat, usage, rows, preview) = result?;
+                let (chat, usage, review) = result?;
                 if !active || !connected() {
                     return Err(Failure::Disconnected);
                 }
                 let stats = usage.snapshot();
+                let (rows, checks) = match review {
+                    review::Review::Ready(rows, checks) => (rows, checks),
+                    review::Review::Rejected(error) => {
+                        return Ok(json!({"error":error,"usage":stats}));
+                    }
+                };
+                let preview = json!({"files":rows.iter().map(|r|json!({"name":r.prior.name,"before":r.prior.source,"after":r.after})).collect::<Vec<_>>(),"checks":checks});
                 let current = meter.finish();
                 let measured = if let Some(mut stats) = previous {
                     telemetry::accumulate(&mut stats, &current);

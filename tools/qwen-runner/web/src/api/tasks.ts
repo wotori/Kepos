@@ -27,7 +27,9 @@ type Call = (path: '/jobs' | '/file-set', body: object, signal?: AbortSignal) =>
 
 export function taskClient(call: Call) {
   async function request<T>(path: '/jobs' | '/file-set', body: object, signal?: AbortSignal): Promise<T> {
-    return (await call(path, body, signal)).json()
+    const data = await (await call(path, body, signal)).json()
+    if (typeof data.error === 'string') throw Error(data.error)
+    return data
   }
   return {
     list: () => request<{ jobs: Job[] }>('/jobs', { action: 'list' }),

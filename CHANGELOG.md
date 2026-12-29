@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.159.4 — 2026-12-30
+
+- Run the browser suite against the Rust owner, with an isolated model endpoint, deterministic hardware readings and real SQLite receipts. Cover both verified and unconfirmed results after losing a publication response.
+- Fix branch-scoped agent availability, manual branch-file refresh and conflicts, empty-topic tree exports, and diagnostics for rejected multi-file edits. Show measured context counts and task budgets during generation. Explicit local chat previews are transient and never stored or replayed.
+
 ## 0.159.3 — 2026-12-30
 
 - Release the local model slot when a foreground chat or analysis disconnects while waiting for inference headers or a silent stream. Explicit background work remains independent of the tab.

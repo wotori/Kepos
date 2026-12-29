@@ -205,6 +205,9 @@ impl Driver<'_> {
             emit(json!({"characters":characters}))
         });
         self.record(&out, limit);
+        if !self.usage.batch {
+            send(emit, json!({"budget":self.usage.snapshot()}))?;
+        }
         if out.reason != Some(Reason::Length) {
             res?;
             if !out.complete {

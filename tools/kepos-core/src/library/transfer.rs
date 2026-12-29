@@ -359,7 +359,10 @@ pub fn export(chat: &Value, selection: Option<&Value>) -> Result<Value, Error> {
     if let Some(selection) = selection {
         view(selection)?;
         doc["view"] = selection.clone();
-        if let Some(topics) = chat.get("topics").filter(|v| !v.is_null()) {
+        if let Some(topics) = chat
+            .get("topics")
+            .filter(|v| !v.is_null() && !v.as_array().is_some_and(Vec::is_empty))
+        {
             doc["topics"] = Value::Array(
                 list(topics)?
                     .iter()

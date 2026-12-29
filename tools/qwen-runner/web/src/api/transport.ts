@@ -47,8 +47,17 @@ export function transport(header: string, errors: Record<number, string>, offlin
         path === '/file-set' ||
         path === '/turn' ||
         ((path === '/projects' || path === '/send') && response.status === 400)
-      if (detailed || (header === 'X-Session' && response.status === 400)) {
+      const fileConflict =
+        response.status === 409 && (path === '/files' || (path === '/send' && 'file' in data))
+      if (detailed || fileConflict || (header === 'X-Session' && response.status === 400)) {
         const info = await response.json().catch(() => null)
+        if (fileConflict && info?.code === 'file_exists')
+          throw new RequestError(409, tr('Такой файл уже есть. Откройте его или выберите другое имя.'))
+        if (fileConflict && info?.code === 'file_changed')
+          throw new RequestError(
+            409,
+            tr('Файл изменился на диске. Откройте свежую версию и повторите запрос.'),
+          )
         if (info?.code === 'outcome_unknown') throw new InterruptedTurnError()
         if ((detailed || info?.code === 'storage') && typeof info?.error === 'string' && info.error)
           throw new RequestError(response.status, info.error)
@@ -195,8 +204,7 @@ export async function readAnswer(
       const { input, output, capacity, limit, omitted, estimated, recalled } = ctx
       const usage: ContextUsage = { input, output, capacity, limit, omitted, estimated }
       if (
-        expected &&
-        event.type === 'context' &&
+        (!expected || event.type === 'context') &&
         Number.isSafeInteger(recalled) &&
         recalled >= 1 &&
         recalled <= Math.min(4, omitted)

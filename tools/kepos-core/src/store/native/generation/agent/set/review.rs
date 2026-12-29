@@ -41,12 +41,17 @@ fn outline(row: &Member) -> String {
         .collect()
 }
 
+pub(super) enum Review {
+    Ready(Vec<Member>, Vec<&'static str>),
+    Rejected(String),
+}
+
 pub(super) fn prepare(
     driver: &mut Driver<'_>,
     scope: &Scope,
     names: Vec<String>,
     emit: &mut Stream<'_>,
-) -> Result<(Vec<Member>, Vec<&'static str>), Failure> {
+) -> Result<Review, Failure> {
     let host = driver.task.host;
     let count = names.len() as u8;
     let mut machine = Workflow::default();
@@ -58,6 +63,7 @@ pub(super) fn prepare(
     let mut rows = Vec::<Member>::new();
     let mut revisions = vec![Vec::<String>::new(); names.len()];
     let mut diagnostic = String::new();
+    let mut rejected = None;
     let mut report = vec![];
     while let Some(response) = next {
         let (seq, step) = match response {
@@ -66,7 +72,20 @@ pub(super) fn prepare(
                 outcome: ReviewOutcome::Ready,
                 publish: false,
                 ..
-            } if !report.is_empty() => return Ok((rows, report)),
+            } if !report.is_empty() => return Ok(Review::Ready(rows, report)),
+            Response::ReviewReceipt {
+                outcome,
+                publish: false,
+                ..
+            } if outcome != ReviewOutcome::Ready => {
+                let name = &names[rejected.ok_or(Error::Invalid)?];
+                let suffix = if outcome == ReviewOutcome::Repeated {
+                    " Модель повторила уже проверенный набор файлов. Исправление остановлено."
+                } else {
+                    ""
+                };
+                return Ok(Review::Rejected(format!("{name} · {diagnostic}{suffix}")));
+            }
             _ => return Err(Error::Invalid.into()),
         };
         let observation = match step {
@@ -136,6 +155,7 @@ pub(super) fn prepare(
                         Observation::SetPassed {}
                     }
                     Err((index, detail)) => {
+                        rejected = Some(usize::from(index));
                         diagnostic = detail;
                         Observation::SetFailed { index }
                     }

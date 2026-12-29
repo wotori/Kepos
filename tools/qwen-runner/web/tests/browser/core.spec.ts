@@ -118,7 +118,7 @@ test('agent settings show only supported Core features from the current local ca
       await expect(panel).not.toContainText('выход по Q')
     }
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -154,7 +154,7 @@ test('composer previews a conditional repair only for a capable local host and n
     await expect(hint).toContainText('Сверка вывода недоступна')
     expect(app.calls).toHaveLength(0)
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -205,6 +205,6 @@ test('a remote catalog cannot advertise the local core even for a branch-scoped 
     await profile.selectOption('plan-v1')
     await expect(profile).toHaveValue('plan-v1')
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

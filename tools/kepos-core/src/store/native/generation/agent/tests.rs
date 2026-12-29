@@ -727,14 +727,15 @@ fn review_set_discard_repeated_config_and_unsafe_names_never_publish() {
         set_action(host, json!({"action":"discard","token":p["token"]}), &[]).unwrap();
         assert!(set_action(host, prepare(p), &[]).is_err());
         let bad = json!({"source":"<link href='b.css'>"});
-        assert!(
-            set_action(
-                host,
-                prepare(plan()),
-                &[bad.clone(), json!({"source":"body {}"}), bad]
-            )
-            .is_err()
-        );
+        let rejected = set_action(
+            host,
+            prepare(plan()),
+            &[bad.clone(), json!({"source":"body {}"}), bad],
+        )
+        .unwrap();
+        assert!(rejected["error"].as_str().unwrap().contains("повторила"));
+        assert!(rejected.get("token").is_none());
+        assert!(!rejected.to_string().contains("href"));
         let p = plan();
         let result = host.file_set(prepare(p.clone()), || false, provider);
         assert!(matches!(result, Err(Failure::Disconnected)));

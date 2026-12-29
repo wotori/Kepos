@@ -1,7 +1,7 @@
 // Compiled once per test process. No fixture entry points in release binaries.
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { writeFileSync } from 'node:fs'
+import { constants, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -39,8 +39,23 @@ function args(name) {
   return ['--ignored', '--exact', 'native_web::fixtures::' + name, '--nocapture']
 }
 
-export async function browser(home, generate, pair = false) {
-  const bin = executable()
+export async function browser(home, generate, pair = false, sensors = false) {
+  let bin = executable()
+  if (sensors) {
+    // Test the production sensor protocol using an isolated package layout.
+    const target = join(home, 'kepos-test')
+    copyFileSync(bin, target, constants.COPYFILE_FICLONE)
+    bin = target
+    const power = join(home, 'libexec/power')
+    mkdirSync(power, { recursive: true })
+    writeFileSync(join(power, 'sensors.py'), `import json, sys
+sample = dict(seconds=2, samples=2, source='system', watts=18, wh=0.01, tempC=55)
+print(json.dumps(dict(ready=True)))
+print(json.dumps(dict(live=sample)))
+sys.stdin.read()
+print(json.dumps(dict(final=sample)))
+`)
+  }
   writeFileSync(join(home, '.kepos-browser-test'), '', { mode: 0o600 })
   const models = ['fixture', 'local'].map((name) => ({ name, digest: 'fake-' + name, size: 2 ** 30 }))
   const releases = []
@@ -98,7 +113,7 @@ export async function browser(home, generate, pair = false) {
   const env = {
     HOME: home,
     PATH: process.env.PATH,
-    KEPOS_SENSORS: '0',
+    KEPOS_SENSORS: sensors ? '1' : '0',
     KEPOS_BROWSER_TEST: String(mock.address().port),
     ...(pair ? { KEPOS_PAIR_TEST: String(pair) } : {}),
   }

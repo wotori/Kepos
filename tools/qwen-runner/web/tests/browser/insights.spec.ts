@@ -51,7 +51,7 @@ const test = base.extend<{ tree: { branch: string } }>({
       await use({ branch })
       expect(app.calls).toHaveLength(0)
     } finally {
-      app.stop()
+      await app.stop()
     }
   },
 })

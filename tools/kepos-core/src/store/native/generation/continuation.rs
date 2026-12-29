@@ -241,12 +241,19 @@ pub(super) fn run(
         if !emit(json!({"context":context})) {
             return Err(Failure::Disconnected);
         }
-        let mut part = Output::default();
+        let mut part = Output {
+            preview_left: if !finalize && input.schema.is_none() {
+                output.preview_left
+            } else {
+                0
+            },
+            ..Output::default()
+        };
         let mut join = Join::default();
         let mut error = None;
         let result = generate(window, deadline, finalize, &mut part, &mut |event| {
             let Some(text) = event["text"].as_str() else {
-                return true;
+                return event.get("thinking").is_none() || emit(event);
             };
             if let Err(e) = join.append(output, text, false, emit) {
                 error = Some(e);
@@ -254,6 +261,7 @@ pub(super) fn run(
             }
             true
         });
+        output.preview_left = part.preview_left;
         let failure = error
             .or_else(|| result.err())
             .or_else(|| (!part.complete).then_some(Failure::Model(local_http::Error::Interrupted)));
@@ -303,6 +311,17 @@ pub(super) fn run(
             stop = "storage";
             known = None;
             break;
+        }
+        if let Some(tokens) = part.tokens {
+            let mut actual = context.clone();
+            actual["output"] = json!(tokens);
+            if let Some(count) = part.prompt {
+                actual["input"] = json!(count);
+                actual["estimated"] = json!(false);
+            }
+            if !emit(json!({"context":actual})) {
+                return Err(Failure::Disconnected);
+            }
         }
         known = known.zip(part.tokens).map(|(a, b)| a.saturating_add(b));
         // Without exact accounting, reserve the entire requested limit. The

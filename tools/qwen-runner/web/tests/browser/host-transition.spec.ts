@@ -42,8 +42,9 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
-test('native markdown keeps diagrams in opaque frames and shows source if no renderer is installed', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+test('native markdown keeps diagrams in opaque frames and shows source if no renderer is installed', async ({
+  page,
+}) => {
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -51,8 +52,13 @@ test('native markdown keeps diagrams in opaque frames and shows source if no ren
         headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
         data: {
           action: 'saveTemporary',
-          turns: [{ model: 'fixture', question: 'Диаграмма',
-            answer: 'Ответ начало\n\n$$x^2$$\n\n```mermaid\nflowchart LR\nA-->B\n```' }],
+          turns: [
+            {
+              model: 'fixture',
+              question: 'Диаграмма',
+              answer: 'Ответ начало\n\n$$x^2$$\n\n```mermaid\nflowchart LR\nA-->B\n```',
+            },
+          ],
         },
       })
       const frame = await page.request.get(url.origin + '/diagram')
@@ -74,7 +80,6 @@ test('native markdown keeps diagrams in opaque frames and shows source if no ren
 })
 
 test('standalone owner offers dictation and keeps the photo after a vision error', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -110,8 +115,9 @@ test('standalone owner offers dictation and keeps the photo after a vision error
   }
 })
 
-test('standalone multi-file review accepts explicit names without opening any model or writing files', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+test('standalone multi-file review accepts explicit names without opening any model or writing files', async ({
+  page,
+}) => {
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -145,7 +151,6 @@ test('standalone multi-file review accepts explicit names without opening any mo
 })
 
 test('standalone agent accepts a background project inspection from the task center', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   mkdirSync(join(home, 'example'))
   writeFileSync(join(home, 'example/Cargo.toml'), '[package]')
@@ -188,7 +193,6 @@ test('standalone agent accepts a background project inspection from the task cen
 })
 
 test('standalone temporary chat reaches history only after explicit save', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -223,7 +227,6 @@ test('standalone temporary chat reaches history only after explicit save', async
 })
 
 test('standalone editor publishes a code block only after explicit confirmation', async ({ page }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -256,7 +259,6 @@ test('standalone editor publishes a code block only after explicit confirmation'
 test('standalone library imports a portable tree and removes only the confirmed exchange', async ({
   page,
 }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')
   try {
     await standalone(home, async (url) => {
@@ -292,10 +294,7 @@ test('standalone library imports a portable tree and removes only the confirmed 
   }
 })
 
-test('queue → standalone Rust → crash → Rust → queue keeps the fork and confirmed work', async ({
-  page,
-}) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+test('queue → standalone Rust → crash → Rust → queue keeps the fork and confirmed work', async ({ page }) => {
   const home = mkdtempSync('/tmp/kp-')
   const profile = join(home, 'Library/Application Support/QwenRunner')
   const calls: string[] = []

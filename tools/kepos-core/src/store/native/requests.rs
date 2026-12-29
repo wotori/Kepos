@@ -44,6 +44,9 @@ fn key(data: &Value) -> Result<&str, Error> {
 }
 
 impl Identity {
+    pub(super) fn plain_chat(&self) -> bool {
+        self.plain_text
+    }
     pub(super) fn key(&self) -> &str {
         &self.key
     }

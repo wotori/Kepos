@@ -10,6 +10,7 @@ test('mobile owner selects, removes, sends and retries one attachment without re
     await page.route('**/catalog', async (route) => {
       const response = await route.fetch()
       const catalog = await response.json()
+      catalog.models[0].id = 'llama'
       await route.fulfill({ response, json: { ...catalog, attachments: { version: 1, pdf: true } } })
     })
     const sent: { kind: string; data: string; first?: number; count?: number }[] = []
@@ -56,10 +57,10 @@ test('mobile owner selects, removes, sends and retries one attachment without re
     expect(sent[1].data.startsWith('/9j/')).toBe(true)
     await expect(page.locator('#feed')).toContainText('test.png')
     await question.fill('Дальше')
-    const next = page.waitForRequest('**/turn')
+    const next = page.waitForRequest('**/send')
     await page.click('#send')
     expect((await next).postDataJSON()).not.toHaveProperty('attachment')
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

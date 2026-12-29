@@ -168,6 +168,8 @@ impl Host {
                 "meter"
             } else if event.get("context").is_some() {
                 "context"
+            } else if event.get("budget").is_some() {
+                "budget"
             } else if event.get("characters").is_some() {
                 "characters"
             } else if event.get("plan").is_some() {

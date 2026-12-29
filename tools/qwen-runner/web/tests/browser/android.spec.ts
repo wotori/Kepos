@@ -7,7 +7,8 @@ const script = readFileSync(
 )
 
 test('phone dictation fills one unchanged Ekza draft and gives way to host Whisper', async ({ page }) => {
-  const fixture = '<form><div id="box"><textarea id="input"></textarea><div id="bar"><button id="send"></button></div></div></form>'
+  const fixture =
+    '<form><div id="box"><textarea id="input"></textarea><div id="bar"><button id="send"></button></div></div></form>'
   await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: fixture }))
   const button = page.locator('.phone-mic')
   const field = page.locator('#input')

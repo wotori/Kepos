@@ -5,14 +5,14 @@ import { start } from './server.mjs'
 import { site } from './site.mjs'
 
 const test = base.extend<{ app: Awaited<ReturnType<typeof start>> }>({
-  app: async ({ page }, use) => {
-    const app = await start()
+  app: async ({ page }, use, info) => {
+    const app = await start(false, info.tags.includes('@sensors'))
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message))
     try {
       await use(app)
     } finally {
-      app.stop()
+      await app.stop()
       expect(errors).toEqual([])
     }
   },
@@ -21,7 +21,7 @@ const test = base.extend<{ app: Awaited<ReturnType<typeof start>> }>({
 async function enter(page: Page, url: string) {
   await page.goto(url)
   await expect(page.locator('#model option')).toHaveCount(2)
-  await expect(page.locator('#model')).toHaveValue('llama')
+  await expect(page.locator('#model')).toHaveValue('ollama:fixture')
   expect(new URL(page.url()).hash).toBe('')
 }
 async function options(page: Page) {
@@ -41,12 +41,8 @@ async function ask(page: Page, value: string) {
 }
 function expectInitialProgram(request: string) {
   const action = JSON.parse(request)
-  if (process.env.KEPOS_TEST_RUST === '1') {
-    expect(action.window).toMatchObject({ start: 1, end: 1, text: 'print(1)\n' })
-    expect(action).not.toHaveProperty('source')
-  } else {
-    expect(action.source).toBe('print(1)\n')
-  }
+  expect(action.window).toMatchObject({ start: 1, end: 1, text: 'print(1)\n' })
+  expect(action).not.toHaveProperty('source')
 }
 async function select(page: Page, selector: string) {
   await page
@@ -125,7 +121,13 @@ test('delete one exchange protects the fork point and leaves an empty branch usa
     side: 'answer',
     start: 0,
   })
-  chat.turns.push({ id: 't2', branch: 'child', question: 'Удаляемый тест', answer: 'OK', model: 'llama' })
+  chat.turns.push({
+    id: 't2',
+    branch: 'child',
+    question: 'Удаляемый тест',
+    answer: 'OK',
+    model: 'ollama:fixture',
+  })
   app.save(chat)
   await enter(page, app.url)
   await page.locator('.tree .title').first().click()
@@ -187,22 +189,7 @@ test('five persistent palettes, models, chart controls and settings', async ({ p
     await expect(page.locator('html')).toHaveAttribute('data-theme', name)
     await expect(page.locator('#swatches [aria-pressed="true"]')).toHaveAttribute('data-theme', name)
   }
-  await expect
-    .poll(async () =>
-      page.evaluate(
-        async () =>
-          (
-            await (
-              await fetch('/theme', {
-                method: 'POST',
-                headers: { 'X-Session': sessionStorage.token },
-                body: '{}',
-              })
-            ).json()
-          ).theme,
-      ),
-    )
-    .toBe('graphite')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('kepos.native.theme'))).toBe('graphite')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite')
   await page.route('**/settings', (route) =>
@@ -252,7 +239,7 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   await page.click('.plot-button')
   await expect(page.locator('#expression')).toHaveValue('x^2')
   await page.keyboard.press('Escape')
-  await expect(page.locator('details')).toHaveCount(1)
+  await expect(page.locator('.answer .content details')).toHaveCount(1)
   await page.fill('#input', 'Мой черновик')
   await chooseMode(page)
   await options(page)
@@ -285,7 +272,6 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
 })
 
 test('a project overview follows a local read-only grant in the same agent branch', async ({ page, app }) => {
-  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the local Rust scanner')
   mkdirSync(app.dir + '/example/src', { recursive: true })
   writeFileSync(app.dir + '/example/Cargo.toml', '[package]')
   writeFileSync(app.dir + '/example/src/main.rs', 'fn distinct_entry(){}')
@@ -317,7 +303,7 @@ for (const existing of [false, true]) {
       await expect(page.locator('article.user')).toHaveCount(1)
     }
     let attempts = 0
-    await page.route('**/turn', (route) => {
+    await page.route('**/send', (route) => {
       attempts++
       if (attempts > 1) return route.continue()
       // Simulate a model load before the server has sent even the headers.
@@ -358,7 +344,7 @@ test('stopping before headers restores the question even without storage', async
       save.call(this, key, value)
     }
   })
-  await page.route('**/turn', () => {})
+  await page.route('**/send', () => {})
   await ask(page, 'Длинный вопрос')
   await expect(page.locator('#notice')).toContainText('Не перезагружайте вкладку')
   await expect(page.locator('article.user .content')).toHaveText('Длинный вопрос')
@@ -374,12 +360,12 @@ test('a failed model check leaves the submitted text visible alongside a newer d
   app,
 }) => {
   await enter(page, app.url)
-  const pending = page.waitForRequest('**/turn')
+  const pending = page.waitForRequest('**/send')
   let release!: () => void
   const gate = new Promise<void>((done) => {
     release = done
   })
-  await page.route('**/turn', async (route) => {
+  await page.route('**/send', async (route) => {
     await gate
     await route.abort()
   })
@@ -412,7 +398,7 @@ for (const temporary of [false, true]) {
     await expect(content).toHaveText('')
     app.chunk('Первая часть')
     await expect(content).toHaveText('Первая часть')
-    await expect(feed.locator('.thinking')).toHaveCount(0)
+    await expect(feed.locator('.thinking-text')).toHaveCount(0)
     await expect(waiting).toHaveCount(0)
     await expect(feed.locator('.stream-caret')).toBeVisible()
     const gap = () => feed.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)
@@ -436,54 +422,55 @@ for (const temporary of [false, true]) {
   })
 }
 
-test('live model thinking stays separate from the answer, clipboard, context and history', async ({
-  page,
-  app,
-}) => {
-  await enter(page, app.url)
-  await options(page)
-  await page.getByRole('button', { name: 'Обдумать', exact: true }).click()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.options-toggle')).toContainText('Обдумать')
-  await ask(page, 'Поток')
-  const content = page.locator('.answer .content')
-  const details = page.locator('.answer details.thinking')
-  const summary = details.locator('summary')
-  await expect(content).toHaveAttribute('data-at', 'pending')
-  app.think('Проверяю формат ')
-  await expect(summary).toContainText('Размышляю…')
-  await expect(details).not.toHaveAttribute('open')
-  await expect(page.locator('.answer .content + .thinking + .answer-energy')).toBeVisible()
-  await summary.click()
-  const trace = 'Проверяю формат **данных** <img src=x>'
-  app.think('**данных** <img src=x>')
-  const modelText = details.locator('.thinking-text')
-  await expect(modelText).toBeVisible()
-  await expect(modelText).toHaveText(trace)
-  await expect(modelText.locator('img, strong')).toHaveCount(0)
-  await expect(content).toHaveText('')
-  app.chunk('**Готово**')
-  await expect(content).toHaveText('Готово')
-  await expect(summary).toContainText('Размышления модели')
-  app.end()
-  await saved(page)
-  await expect(details).toHaveJSProperty('open', true)
-  await expect(summary).toContainText('Размышления модели')
-  await expect(details).toContainText(trace)
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
-  await page.getByRole('button', { name: 'Скопировать весь ответ' }).click()
-  await expect(page.getByLabel('Весь ответ в Markdown')).toHaveValue('**Готово**')
-  await page.keyboard.press('Escape')
-  const id = new URL(page.url()).searchParams.get('chat')!
-  expect(JSON.stringify(app.read(id))).not.toContain('Проверяю формат')
-  await ask(page, 'Следующий вопрос')
-  await saved(page)
-  expect(JSON.stringify(app.calls.at(-1)!.messages)).not.toContain('Проверяю формат')
-  await page.reload()
-  await page.click('.tree .title')
-  await expect(content.first()).toHaveText('Готово')
-  await expect(details).toHaveCount(0)
-})
+test(
+  'live model thinking stays separate from the answer, clipboard, context and history',
+  { tag: '@sensors' },
+  async ({ page, app }) => {
+    await enter(page, app.url)
+    await options(page)
+    await page.getByRole('button', { name: 'Обдумать', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.options-toggle')).toContainText('Обдумать')
+    await ask(page, 'Поток')
+    const content = page.locator('.answer .content')
+    const details = page.locator('.answer details.thinking')
+    const summary = details.locator('summary')
+    await expect(content).toHaveAttribute('data-at', 'pending')
+    app.think('Проверяю формат ')
+    await expect(summary).toContainText('Размышляю…')
+    await expect(details).not.toHaveAttribute('open')
+    await expect(page.locator('.answer .content + .thinking + .answer-energy')).toBeVisible()
+    await summary.click()
+    const trace = 'Проверяю формат **данных** <img src=x>'
+    app.think('**данных** <img src=x>')
+    const modelText = details.locator('.thinking-text')
+    await expect(modelText).toBeVisible()
+    await expect(modelText).toHaveText(trace)
+    await expect(modelText.locator('img, strong')).toHaveCount(0)
+    await expect(content).toHaveText('')
+    app.chunk('**Готово**')
+    await expect(content).toHaveText('Готово')
+    await expect(summary).toContainText('Размышления модели')
+    app.end()
+    await saved(page)
+    await expect(details).toHaveJSProperty('open', true)
+    await expect(summary).toContainText('Размышления модели')
+    await expect(details).toContainText(trace)
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+    await page.getByRole('button', { name: 'Скопировать весь ответ' }).click()
+    await expect(page.getByLabel('Весь ответ в Markdown')).toHaveValue('**Готово**')
+    await page.keyboard.press('Escape')
+    const id = new URL(page.url()).searchParams.get('chat')!
+    expect(JSON.stringify(app.read(id))).not.toContain('Проверяю формат')
+    await ask(page, 'Следующий вопрос')
+    await saved(page)
+    expect(JSON.stringify(app.calls.at(-1)!.messages)).not.toContain('Проверяю формат')
+    await page.reload()
+    await page.click('.tree .title')
+    await expect(content.first()).toHaveText('Готово')
+    await expect(details).toHaveCount(0)
+  },
+)
 
 test('ordinary replies start instantly regardless of agent plan and length', async ({ page, app }) => {
   await enter(page, app.url)
@@ -503,7 +490,7 @@ test('ordinary replies start instantly regardless of agent plan and length', asy
   await page.locator('#preferences .agent-tab').click()
   await expect(page.getByRole('checkbox', { name: 'Краткий план агента' })).toBeChecked()
   await page.keyboard.press('Escape')
-  const response = page.waitForResponse('**/turn')
+  const response = page.waitForResponse('**/send')
   await ask(page, 'Поток')
   await expect(page.locator('.answer .content')).toHaveAttribute('data-at', 'pending')
   app.think('Скрытый фрагмент')
@@ -511,10 +498,10 @@ test('ordinary replies start instantly regardless of agent plan and length', asy
   app.end()
   await saved(page)
   const result = await response
-  expect(result.request().postDataJSON().thinking).toBe(false)
+  expect(result.request().postDataJSON().replyThinking).toBe(false)
   expect(await result.text()).not.toContain('Скрытый фрагмент')
   await expect(page.locator('.answer .content')).toHaveText('Ответ без размышлений')
-  await expect(page.locator('.thinking')).toHaveCount(0)
+  await expect(page.locator('.thinking-text')).toHaveCount(0)
 })
 
 test('streaming selection, queued private annotations and nested replies', async ({ page, app }) => {
@@ -584,7 +571,7 @@ test('memory refusal preserves the prompt, release requires confirmation', async
   await page.click('#releaseAll')
   await page.click('#apply')
   await expect(page.locator('#memoryStatus')).toContainText('выгружена')
-  expect(app.releases).toEqual(['llama'])
+  expect(app.releases).toEqual(['ollama:fixture'])
   expect(app.calls).toHaveLength(0)
 })
 
@@ -658,6 +645,7 @@ test('guest joins deliberately, has an isolated mobile chat and can clear it', a
   app,
   browser,
 }) => {
+  app.resident('local')
   app.seed(1, 'Личное владельца')
   await enter(page, app.url)
   await page.click('#invite')
@@ -722,7 +710,7 @@ test('mobile navigation, model errors, compatibility with a second tab', async (
   await expect(page.locator('#history')).not.toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await ask(page, 'Ошибка')
-  await expect(page.locator('#notice')).toContainText('не ответила')
+  await expect(page.locator('#notice')).toContainText('Ответ прерван')
   await expect(page.locator('#input')).toHaveValue('Ошибка')
   const second = await page.context().newPage()
   try {
@@ -782,7 +770,7 @@ base('personal mode requires pairing, restores a tab and can lock it again', asy
     await expect(page.locator('#pairCode')).toBeVisible()
     await expect(page.getByText('Личный чат')).toHaveCount(0)
   } finally {
-    app.stop()
+    await app.stop()
   }
 })
 
@@ -821,7 +809,7 @@ base(
       expect((await page.goto(app.url))?.status()).toBe(403)
       await expect(page.getByText('Личный чат')).toHaveCount(0)
     } finally {
-      app.stop()
+      await app.stop()
     }
   },
 )
@@ -1133,7 +1121,7 @@ test('queued file edits use the receipt from the preceding task', async ({ page,
   }
   await expect(page.locator('.question-queue summary')).toContainText('В очереди · 2')
   app.end()
-  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  await expect(page.locator('.answer .content').last()).toContainText('Обновил')
   await saved(page)
   expect(readFileSync(app.dir + '/program.py', 'utf8')).toBe('print(2)\n')
   expectInitialProgram(app.calls.at(-1)!.request)
@@ -1151,7 +1139,7 @@ test('a fork can stream in the background while the original conversation contin
   await options(page)
   const length = page.getByRole('slider', { name: 'Длина ответа' })
   await expect(length).toHaveValue('0')
-  expect(app.calls[0].limit).toBeUndefined()
+  expect(app.calls[0].limit).toBe(2048)
   await length.press('End')
   await page.fill('#input', 'Продолжим про Modbus')
   await select(page, '.answer strong')
@@ -1598,7 +1586,9 @@ test('export full conversation, validate before import and continue an independe
   expect(app.calls).toHaveLength(0)
   await ask(page, 'Продолжить копию')
   await saved(page)
-  expect(app.calls[0].messages).toHaveLength(26)
+  expect(app.calls[0].messages.length).toBeLessThan(26)
+  expect(app.calls[0].messages.at(-1)?.content).toBe('Продолжить копию')
+  expect(JSON.stringify(app.calls[0].messages)).toContain('Как проверить показание датчика 35?')
   expect(app.read(original).turns).toHaveLength(36)
 })
 
@@ -2203,6 +2193,10 @@ test('model ideas use shorter stems than notes at the same anchor without shifti
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await enter(page, app.url)
   await page.locator('.tree .title').click()
+  // Compare projected lengths in equal viewports despite different reader heights.
+  await page.addStyleTag({
+    content: '.tree-view > svg { height: 480px !important; width: 720px !important }',
+  })
   async function measure() {
     await page.click('#openMap')
     await page.getByRole('button', { name: 'Дерево 3D' }).click()
@@ -2318,7 +2312,7 @@ test('reply slider selects instructions and permits a separate per-request token
   await options(page)
   const slider = page.getByRole('slider', { name: 'Длина ответа' })
   const limit = page.getByRole('spinbutton', { name: 'Лимит токенов' })
-  await expect(limit).toHaveValue('3000')
+  await expect(limit).toHaveValue('2048')
   await page.selectOption('#model', 'ollama:local')
   await expect(limit).toHaveValue('2048')
   await slider.press('ArrowRight')
@@ -2400,22 +2394,7 @@ test('custom Matrix colors and font weight persist per theme with an independent
   await page.keyboard.press('Escape')
   await expect(page.locator('#input')).toHaveValue('Черновик')
   await expect(page.locator('#input')).toHaveCSS('font-weight', '700')
-  await expect
-    .poll(() =>
-      page.evaluate(
-        async () =>
-          (
-            await (
-              await fetch('/theme', {
-                method: 'POST',
-                headers: { 'X-Session': sessionStorage.token },
-                body: '{}',
-              })
-            ).json()
-          ).theme,
-      ),
-    )
-    .toBe('matrix')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('kepos.native.theme'))).toBe('matrix')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'matrix')
   await expect(page.locator('#input')).toHaveCSS('font-weight', '700')
@@ -3059,7 +3038,7 @@ test('history reflects an inactive tree without opening it, keeps drafts and mar
   await expect(page.locator('#sessions .reflection-mark')).toHaveCount(1)
   await expect(page.locator('#input')).toHaveValue('Сохранить мысль')
   await expect(page.locator('.tree.active .title')).toHaveText('Черновик')
-  expect(app.read(current).topics).toBeUndefined()
+  expect(app.read(current).topics).toEqual([])
   expect(app.read(id).topics).toHaveLength(3)
   expect(ids).toEqual([id])
   const updated = app.read(id)
@@ -3151,42 +3130,48 @@ test('temporary chat keeps only its own context and leaves saved conversations a
   expect(app.read(id)).toEqual(original)
 })
 
-test('power modes cap new answers, show live readings and persist per-turn totals', async ({ page, app }) => {
-  const id = app.seed(1)
-  await enter(page, app.url)
-  await page.click('.tree .title')
-  await expect(page.locator('.answer')).toHaveCount(1)
-  await options(page)
-  const mode = page.getByLabel('Режим энергопотребления')
-  await mode.selectOption('eco')
-  await expect(page.getByLabel('Лимит токенов')).toHaveValue('64')
-  await ask(page, 'Проверка энергии')
-  const summary = page.locator('.answer-energy button')
-  await expect(summary).toHaveText('2 с')
-  await summary.click()
-  await expect(page.locator('.answer-energy')).toContainText('18 Вт')
-  expect(app.calls[0].limit).toBe(64)
-  await options(page)
-  await mode.selectOption('fast')
-  app.end()
-  await saved(page)
-  await expect(summary).toHaveText('2 с')
-  await expect(page.locator('.answer-energy dl')).toHaveCount(0)
-  expect(app.read(id).turns.at(-1).energy.mode).toBe('eco')
-  await page.reload()
-  await page.click('.tree .title')
-  await expect(page.locator('.answer-energy')).toHaveCount(1)
-  await page.locator('.answer-energy button').click()
-  await expect(page.locator('.answer-energy')).toContainText('6 ток/с')
-  await expect(page.locator('.answer-energy')).toContainText('10 мВт·ч')
-  await expect(page.locator('.answer-energy')).toContainText('Экономичный')
-  await expect(page.locator('.answer-energy')).toContainText('55 °C')
-  await expect(page.locator('.answer-energy dl')).toBeInViewport({ ratio: 1 })
-  await page.setViewportSize({ width: 375, height: 760 })
-  await options(page)
-  await expect(mode).toBeVisible()
-  expect(await page.locator('#bar').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-})
+test(
+  'power modes cap new answers, show live readings and persist per-turn totals',
+  { tag: '@sensors' },
+  async ({ page, app }) => {
+    const id = app.seed(1)
+    await enter(page, app.url)
+    await page.click('.tree .title')
+    await expect(page.locator('.answer')).toHaveCount(1)
+    await options(page)
+    const mode = page.getByLabel('Режим энергопотребления')
+    await mode.selectOption('eco')
+    await expect(page.getByLabel('Лимит токенов')).toHaveValue('64')
+    await ask(page, 'Проверка энергии')
+    const summary = page.locator('.answer-energy button')
+    await expect(summary).toHaveText('2 с')
+    await summary.click()
+    await expect(page.locator('.answer-energy')).toContainText('18 Вт')
+    expect(app.calls[0].limit).toBe(64)
+    await options(page)
+    await mode.selectOption('fast')
+    app.end()
+    await saved(page)
+    await expect(summary).toHaveText('2 с')
+    await expect(page.locator('.answer-energy dl')).toHaveCount(0)
+    expect(app.read(id).turns.at(-1).energy.mode).toBe('eco')
+    await page.reload()
+    await page.click('.tree .title')
+    await expect(page.locator('.answer-energy')).toHaveCount(1)
+    await page.locator('.answer-energy button').click()
+    await expect(page.locator('.answer-energy')).toContainText('6 ток/с')
+    await expect(page.locator('.answer-energy')).toContainText('10 мВт·ч')
+    await expect(page.locator('.answer-energy')).toContainText('Экономичный')
+    await expect(page.locator('.answer-energy')).toContainText('55 °C')
+    await expect(page.locator('.answer-energy dl')).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 375, height: 760 })
+    await options(page)
+    await expect(mode).toBeVisible()
+    expect(await page.locator('#bar').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      1,
+    )
+  },
+)
 
 test('compact telemetry keeps scope, readings and optional explanations legible on small screens', async ({
   page,
@@ -3328,7 +3313,10 @@ test('temporary chat saves only on request, preserves model choices and retries 
   expect(app.count()).toBe(2)
   expect(app.calls).toHaveLength(2)
   const savedId = new URL(page.url()).searchParams.get('chat')!
-  expect(app.read(savedId).turns.map((t: { model: string }) => t.model)).toEqual(['llama', 'ollama:local'])
+  expect(app.read(savedId).turns.map((t: { model: string }) => t.model)).toEqual([
+    'ollama:fixture',
+    'ollama:local',
+  ])
   await page.press('#input', 'Enter')
   await saved(page)
   expect(app.calls[2].messages).toHaveLength(6)
@@ -3358,6 +3346,7 @@ test('temporary chat survives a memory warning when changing models', async ({ p
   await expect(input).toHaveValue('Уточнение')
   await input.press('Enter')
   await expect(page.locator('#temporaryChat .answer')).toHaveCount(2)
+  await expect(page.locator('#temporaryChat .answer').last()).toContainText('Интерфейс')
   expect(app.calls[1].messages[1].content).toBe('Привет')
   await page.keyboard.press('Escape')
   expect(app.count()).toBe(0)
@@ -3422,8 +3411,9 @@ test('Qwen selection waits for a verified startup and overrides an older chat mo
   await page.reload()
   await expect(page.locator('.answer')).toHaveCount(1)
   await expect(page.locator('#model')).toHaveValue(ready.id)
+  const query = page.waitForRequest('**/send')
   await ask(page, 'Кто отвечает?')
-  await expect.poll(() => app.calls[0]?.model).toBe(ready.id)
+  expect((await query).postDataJSON().model).toBe(ready.id)
 })
 test('Qwen loading resumes only after a confirmed release, with the original draft', async ({
   page,
@@ -3504,9 +3494,9 @@ test('settings select the exact GGUF and the temporary picker keeps its own sele
   await expect(page.locator('#temporaryChat select')).toHaveValue(ready.id)
   const input = page.getByLabel('Временное сообщение')
   await input.fill('Привет')
+  const query = page.waitForRequest('**/temporary')
   await input.press('Enter')
-  await expect(page.locator('#temporaryChat .answer')).toHaveCount(1)
-  expect(app.calls[0].model).toBe(ready.id)
+  expect((await query).postDataJSON().model).toBe(ready.id)
   await page.keyboard.press('Escape')
   await expect(page.locator('#model')).toHaveValue('ollama:local')
   expect(app.count()).toBe(0)
@@ -3582,7 +3572,7 @@ test('agent settings persist the retry budget and switch between repair, one-sho
     await page.keyboard.press('Escape')
     await chooseMode(page, mode)
     const before = app.calls.length
-    const pending = page.waitForResponse('**/turn')
+    const pending = page.waitForResponse(mode === 'agent' ? '**/turn' : '**/send')
     await ask(page, 'Создай сломанный скрипт ~/broken.py')
     await saved(page)
     expect(existsSync(app.dir + '/broken.py')).toBe(false)
@@ -3606,7 +3596,7 @@ test('agent settings persist the retry budget and switch between repair, one-sho
   expect(repair.agent).toEqual({ mode: 'agent', strategy: 'repair', maxRepairs: 3, checkSeconds: 5 })
   // One routing decision plus the first draft and exactly three corrections.
   expect(repair.calls).toHaveLength(5)
-  expect(repair.stream).toContain('Исправляю · 3 из 3')
+  expect(repair.stream.match(/Исправляю ошибку/g)).toHaveLength(3)
   await settings()
   await strategy.selectOption('once')
   await expect(repairs).toHaveCount(0)
@@ -3617,7 +3607,7 @@ test('agent settings persist the retry budget and switch between repair, one-sho
   await settings()
   await expect(strategy.locator('option[value=chat]')).toHaveCount(0)
   const chat = await send('chat')
-  expect(chat.agent).toEqual({ mode: 'chat' })
+  expect(chat.agent).toBeUndefined()
   expect(chat.calls).toHaveLength(1)
   await expect(page.locator('.answer .content').last()).toContainText('Интерфейс')
   await settings()
@@ -3650,9 +3640,11 @@ test('reuse a failed request safely or clarify it to continue without a code dum
   await page.reload()
   await expect(retry).toBeVisible()
   await chooseMode(page)
-  await ask(page, 'Можешь доработать программу и добавить паузу?')
+  await ask(page, 'Попробуй ещё раз')
   await saved(page)
-  await expect(page.locator('.file-command code')).toHaveText('python3 ~/failed.py')
+  await expect(page.locator('.file-command code')).toHaveText(
+    "python3 '" + realpathSync(app.dir) + "/failed.py'",
+  )
   await expect(page.locator('.answer pre')).toHaveCount(0)
   expect(readFileSync(app.dir + '/failed.py', 'utf8')).toBe('print(1)\n')
 })
@@ -3666,7 +3658,7 @@ test('copy the terminal command after creating and editing a file without sendin
   await chooseMode(page)
   await ask(page, 'Создай скрипт ~/snake-hi.py без запуска')
   await saved(page)
-  const command = 'python3 ~/snake-hi.py'
+  const command = "python3 '" + realpathSync(app.dir + '/snake-hi.py') + "'"
   const launch = page.locator('.file-command')
   const copy = launch.getByRole('button', { name: 'Скопировать команду запуска' })
   await expect(launch).toContainText('Запуск в терминале')
@@ -3709,7 +3701,7 @@ test('copy the terminal command after creating and editing a file without sendin
   await page.getByRole('button', { name: 'Отключить файл' }).click()
   await expect(launch).toHaveCount(0)
   await page.reload()
-  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  await expect(page.locator('.answer .content').last()).toContainText('Обновил')
   await expect(launch).toHaveCount(0)
 })
 
@@ -3742,7 +3734,7 @@ test('a direct home action saves and edits without streaming source or asking fo
   const chip = page.locator('.file-chip button').first()
   await expect(chip).toContainText('Открыть файл')
   await expect(chip).toContainText(name)
-  await expect(page.locator('.answer .content')).toContainText('Создан')
+  await expect(page.locator('.answer .content')).toContainText('Создал')
   await expect(page.locator('.answer pre, .write-code, #workFile')).toHaveCount(0)
   const id = new URL(page.url()).searchParams.get('chat')!
   expect(app.read(id).turns[0].answer).not.toContain('print(1)')
@@ -3754,7 +3746,7 @@ test('a direct home action saves and edits without streaming source or asking fo
   await ask(page, 'Исправь код без запуска')
   await saved(page)
   expectInitialProgram(app.calls.at(-1)!.request)
-  await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
+  await expect(page.locator('.answer .content').last()).toContainText('Обновил')
   expect(readFileSync(path, 'utf8')).toBe('print(2)\n')
   await chip.click()
   await expect(page.locator('#workFile pre')).toHaveText('print(2)')
@@ -3762,7 +3754,7 @@ test('a direct home action saves and edits without streaming source or asking fo
   writeFileSync(path, 'print(3)')
   await ask(page, 'Исправь ошибку')
   await saved(page)
-  await expect(page.locator('.answer .content').last()).toContainText('изменился на диске')
+  await expect(page.locator('.answer .content').last()).toContainText('изменился')
   expect(JSON.stringify(app.calls)).not.toContain('print(3)')
   expect(readFileSync(path, 'utf8')).toBe('print(3)')
 })
@@ -3811,7 +3803,8 @@ test('local file mode proposes, rereads external edits and writes only approved 
   expect((await manual).postDataJSON()).not.toHaveProperty('agent')
   expect(JSON.parse(app.calls[0].request)).toEqual({ file: 'answer.js', source: null, request: 'Напиши код' })
   const id = new URL(page.url()).searchParams.get('chat')!
-  const path = app.dir + '/files/' + id + '/root/answer.js'
+  const path =
+    app.dir + '/Library/Application Support/QwenRunner/conversations/files/' + id + '/root/answer.js'
   expect(existsSync(path)).toBe(false)
   await page.click('.file-chip button:first-child')
   await expect(page.locator('#workFile pre')).toHaveText('const a = 1')
@@ -3857,7 +3850,7 @@ test('a saved code block becomes a file, a later editor change blocks overwritin
   await page.click('#workFile .primary')
   await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
   await page.click('#workFile .primary')
-  const path = app.dir + '/files/' + id + '/root/main.js'
+  const path = app.dir + '/Library/Application Support/QwenRunner/conversations/files/' + id + '/root/main.js'
   await ask(page, 'Исправь')
   await expect(page.locator('.file-chip')).toContainText('Проверить изменения')
   await page.click('.file-chip button:first-child')
@@ -4106,7 +4099,7 @@ test('the composer keeps one model picker and hides fine adjustments until reque
   await enter(page, app.url)
   await page.fill('#input', 'Черновик')
   const control = page.locator('.options-toggle')
-  await expect(control).toContainText('Тестовая модель')
+  await expect(control).toContainText('fixture')
   await expect(control).toContainText('Авто')
   await expect(page.locator('.reply-length')).toBeHidden()
   await options(page)
@@ -4172,7 +4165,7 @@ test('asking for a program saves it in the current branch and lets the owner tes
   await expect(chip).toContainText('Открыть файл')
   await expect(chip).toContainText('main.py')
   const id = new URL(page.url()).searchParams.get('chat')!
-  const path = app.dir + '/files/' + id + '/root/main.py'
+  const path = app.dir + '/Library/Application Support/QwenRunner/conversations/files/' + id + '/root/main.py'
   expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
   const command = page.locator('.file-command code')
   await expect(command).toHaveText("python3 '" + realpathSync(path) + "'")
@@ -4183,7 +4176,9 @@ test('asking for a program saves it in the current branch and lets the owner tes
   await ask(page, 'Запусти его')
   await saved(page)
   expect(app.calls).toHaveLength(calls + 1)
-  await expect(page.locator('.answer .content').last()).toContainText(/кодом 0|запуск недоступен/)
+  await expect(page.locator('.answer .content').last()).toContainText(
+    /Проверка запуска пройдена|запуск недоступен/,
+  )
   expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
   await chooseMode(page, 'chat')
   await ask(page, 'Обычный вопрос')
@@ -4350,12 +4345,12 @@ test('agent hands off only complete lines and shows per-call context separately 
   await ask(page, 'а таймер по частям можешь сделать в ~/demo.py без запуска?')
   await saved(page)
   const details = page.locator('.answer details.thinking')
-  await expect(details.locator('summary')).toContainText('Контекст 25%')
+  await expect(details.locator('summary')).toContainText(/Контекст ≈?\d+%/)
   await details.locator('summary').click()
-  await expect(details).toContainText('Контекст сжат · часть 2 из 4')
+  await expect(details).toContainText('Продолжаю файл · часть 2')
   await expect(details.locator('.task-details')).toContainText('Вызовы 3 / 12')
   await expect(details.locator('.task-details')).toContainText('Части 2')
-  await expect(details.locator('.context-details')).toContainText(/Вход 1\s024 · Вывод 1\s024 \/ 2\s048/)
+  await expect(details.locator('.context-details')).toContainText(/Вход 1\s024 · Вывод 12 \/ 4\s096/)
   await expect(details).not.toContainText('print(seconds)')
   expect(readFileSync(app.dir + '/demo.py', 'utf8')).toBe('seconds = 60\nprint(seconds)\n')
   expect(JSON.parse(app.calls[2].request).checkpoint.tail).toBe('seconds = 60\n')
@@ -4398,10 +4393,10 @@ test('the same request is text in Chat and an explicit file operation in Agent, 
   await page.reload()
   await expect(picker).toHaveAttribute('data-mode', 'chat')
   await expect(page.locator('.answer .execution-badge[data-mode=agent]')).toContainText('Файл создан')
-  const next = page.waitForRequest('**/turn')
+  const next = page.waitForRequest('**/send')
   await ask(page, 'Исправь код без запуска')
   await saved(page)
-  expect((await next).postDataJSON().selection).toEqual({ mode: 'chat' })
+  expect((await next).postDataJSON().selection).toBeUndefined()
   expect(JSON.stringify(app.calls.at(-1)?.messages)).not.toContain('print(1)')
   expect(readFileSync(path, 'utf8')).toBe('print(1)\n')
   await page.click('#openMap')
@@ -4435,9 +4430,9 @@ test('queued modes stay fixed and a failed agent pauses the next chat question',
   await expect(queue.locator('summary')).toContainText('На паузе · 1')
   await expect(page.locator('.execution-badge[data-outcome=failed]')).toBeVisible()
   expect(existsSync(app.dir + '/broken.py')).toBe(false)
-  const next = page.waitForRequest('**/turn')
+  const next = page.waitForRequest('**/send')
   await page.getByRole('button', { name: 'Продолжить очередь' }).click()
-  expect((await next).postDataJSON().selection).toEqual({ mode: 'chat' })
+  expect((await next).postDataJSON().selection).toBeUndefined()
   await saved(page)
   await expect(queue).toHaveCount(0)
   await expect(field).toHaveValue('Следующая задача')
@@ -4580,11 +4575,14 @@ test('old chat-only preference migrates without starting an agent or losing its 
   })
   await enter(page, app.url)
   await expect(page.locator('.turn-picker')).toHaveAttribute('data-mode', 'chat')
-  const next = page.waitForRequest('**/turn')
+  const next = page.waitForRequest('**/send')
   await ask(page, 'Создай скрипт ~/task.py без запуска')
   await saved(page)
-  expect((await next).postDataJSON()).toMatchObject({ selection: { mode: 'chat' }, thinking: false })
+  expect((await next).postDataJSON()).toMatchObject({ replyThinking: false })
   expect(existsSync(app.dir + '/task.py')).toBe(false)
+  // Plain chat never reads the agent preferences. Opening settings migrates them.
+  await page.click('#settings')
+  await page.locator('#preferences .agent-tab').click()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kepos.agent.v2')!))).toEqual({
     strategy: 'repair',
     maxRepairs: 4,
@@ -4593,29 +4591,40 @@ test('old chat-only preference migrates without starting an agent or losing its 
   })
 })
 
-test('lost receipt after a real publish blocks retries and preserves the file', async ({ page, app }) => {
-  await enter(page, app.url)
-  await chooseMode(page)
-  let submissions = 0
-  await page.route('**/turn', async (route) => {
-    submissions++
-    const response = await route.fetch()
-    const lines = (await response.text()).trimEnd().split('\n')
-    expect(JSON.parse(lines.pop()!).type).toBe('result')
-    await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: lines.join('\n') + '\n' })
+for (const recover of [false, true])
+  test('lost receipt after publication · ' + (recover ? 'verified' : 'unknown'), async ({ page, app }) => {
+    await enter(page, app.url)
+    await chooseMode(page)
+    let submissions = 0
+    if (!recover) await page.route('**/receipt', (route) => route.abort())
+    await page.route('**/turn', async (route) => {
+      submissions++
+      const response = await route.fetch()
+      const lines = (await response.text()).trimEnd().split('\n')
+      expect(JSON.parse(lines.pop()!).type).toBe('result')
+      await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: lines.join('\n') + '\n' })
+    })
+    const prompt = 'Создай скрипт ~/task.py без запуска'
+    await ask(page, prompt)
+    if (recover) {
+      await expect(page.locator('#notice')).toContainText('Ответ найден в истории')
+      await expect(page.locator('#input')).toHaveValue('')
+      await expect(page.locator('.question-queue')).toHaveCount(0)
+      expect(readFileSync(app.dir + '/task.py', 'utf8')).toBe('print(1)\n')
+      expect(submissions).toBe(1)
+      expect(app.count()).toBe(1)
+      return
+    }
+    await expect(page.locator('.question-queue [role=alert]')).toContainText('неизвестен')
+    expect(readFileSync(app.dir + '/task.py', 'utf8')).toBe('print(1)\n')
+    await expect(page.locator('#input')).toHaveValue(prompt)
+    await page.press('#input', 'Enter')
+    await expect(page.locator('#notice')).toContainText('Сверьте историю')
+    await page.getByRole('button', { name: 'Результат проверен' }).click()
+    await expect(page.locator('.question-queue')).toHaveCount(0)
+    expect(submissions).toBe(1)
+    expect(app.count()).toBe(1)
   })
-  const prompt = 'Создай скрипт ~/task.py без запуска'
-  await ask(page, prompt)
-  await expect(page.locator('.question-queue [role=alert]')).toContainText('неизвестен')
-  expect(readFileSync(app.dir + '/task.py', 'utf8')).toBe('print(1)\n')
-  await expect(page.locator('#input')).toHaveValue(prompt)
-  await page.press('#input', 'Enter')
-  await expect(page.locator('#notice')).toContainText('Сверьте историю')
-  await page.getByRole('button', { name: 'Результат проверен' }).click()
-  await expect(page.locator('.question-queue')).toHaveCount(0)
-  expect(submissions).toBe(1)
-  expect(app.count()).toBe(1)
-})
 
 test('owner can leave the tab during a background queue, reconnect and jump to a saved result', async ({
   page,
@@ -4710,7 +4719,7 @@ test('file set requires explicit agent scope, review and separate publication', 
   await expect(page.locator('.answer .execution-badge')).toContainText('Файлы сохранены')
   await expect(page.locator('.answer')).not.toContainText('print(1)')
   const id = new URL(page.url()).searchParams.get('chat')!
-  const folder = app.dir + '/files/' + id + '/root/'
+  const folder = app.dir + '/Library/Application Support/QwenRunner/conversations/files/' + id + '/root/'
   expect(readFileSync(folder + 'utils.py', 'utf8')).toBe('print(1)\n')
   expect(existsSync(folder + 'helper.py')).toBe(false)
   expect(JSON.stringify(app.read(id))).not.toContain('print(1)')

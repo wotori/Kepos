@@ -50,7 +50,7 @@ test('the live meter explains recalled questions only on the reply that used the
       let first = true
       window.fetch = async (path, init) => {
         const response = await send(path, init)
-        if (path !== '/turn' || !response.ok) return response
+        if (path !== '/send' || !response.ok) return response
         const { requestId } = JSON.parse(String(init?.body))
         const context = first ? { ...usage, recalled: 2 } : usage
         first = false
@@ -62,7 +62,7 @@ test('the live meter explains recalled questions only on the reply that used the
               controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'))
               for (const line of (await response.text()).trimEnd().split('\n')) {
                 const row = JSON.parse(line)
-                row.seq++
+                if (row.context) continue
                 controller.enqueue(encoder.encode(JSON.stringify(row) + '\n'))
               }
               controller.close()
@@ -73,7 +73,7 @@ test('the live meter explains recalled questions only on the reply that used the
     }, meter)
     await page.setViewportSize({ width: 360, height: 780 })
     await page.goto(app.url)
-    await expect(page.locator('#model')).toHaveValue('llama')
+    await expect(page.locator('#model')).toHaveValue('ollama:fixture')
     const ask = async () => {
       await page.fill('#input', 'Поток')
       await page.click('#send')
@@ -103,6 +103,6 @@ test('the live meter explains recalled questions only on the reply that used the
     app.end()
     await expect(page.locator('.answer .content').last()).toHaveText('Второй ответ')
   } finally {
-    app.stop()
+    await app.stop()
   }
 })

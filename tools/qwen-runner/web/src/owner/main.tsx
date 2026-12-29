@@ -201,13 +201,21 @@ function Kepos({ credential }: { credential: string }) {
     support && !manual && mode === 'chat' && model.startsWith('ollama:')
       ? (file: File) => void threads.pickAttachment(file, support.pdf)
       : undefined
-  const canAct = !!agent && !!hub.capabilities?.agent && (!nativeHost || hub.capabilities.projectReview)
+  // The catalog already verifies the transport's scope. A branch-only
+  // relay can run an agent without permission to inspect a local project.
+  const canAct = !!agent && !!hub.capabilities?.agent
   const hasTasks = (nativeHost || (localFiles && canAct)) && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
     [hasTasks, revision, chat.id],
   )
-  const queue = useHostQueue(api.tasks, threads, hasTasks, panel === 'tasks', !nativeHost || !!hub.capabilities?.core?.recovery)
+  const queue = useHostQueue(
+    api.tasks,
+    threads,
+    hasTasks,
+    panel === 'tasks',
+    !nativeHost || !!hub.capabilities?.core?.recovery,
+  )
   const transfer = useCallback(
     (question: string, next: 'chat' | 'agent') => {
       const state = threads.snapshot()
@@ -232,7 +240,13 @@ function Kepos({ credential }: { credential: string }) {
     model,
     allowMultiple,
     canAct ? transfer : undefined,
-    (localFiles || hub.capabilities?.core?.programPicker) && !file && !busy && !uncertain && last?.branch === chat.branch ? last : undefined,
+    (localFiles || hub.capabilities?.core?.programPicker) &&
+      !file &&
+      !busy &&
+      !uncertain &&
+      last?.branch === chat.branch
+      ? last
+      : undefined,
   )
   function sendMessage() {
     void threads.send({ model, allowMultiple })
@@ -295,7 +309,12 @@ function Kepos({ credential }: { credential: string }) {
     void hub.refresh()
     void hub.scan()
   }
-  const incompatible = localFiles && !manual && hub.capabilities && !hub.capabilities.protocol
+  const incompatible =
+    localOwner &&
+    !manual &&
+    hub.capabilities &&
+    !hub.capabilities.protocol &&
+    (localFiles || !!hub.capabilities.core?.tools)
   const unavailable = mode === 'agent' && !canAct && !manual
   const missing = incompatible
     ? tr('Перезапустите локальный сервер через make kepos и откройте новую вкладку.')
@@ -347,7 +366,11 @@ function Kepos({ credential }: { credential: string }) {
             <button
               id="openTasks"
               aria-label={tr('Задачи')}
-              title={nativeHost && !hub.capabilities?.core?.fileSets ? tr('Фоновая очередь') : tr('Фоновая очередь и несколько файлов')}
+              title={
+                nativeHost && !hub.capabilities?.core?.fileSets
+                  ? tr('Фоновая очередь')
+                  : tr('Фоновая очередь и несколько файлов')
+              }
               aria-haspopup="dialog"
               onClick={() => setPanel('tasks')}
             >
@@ -544,7 +567,7 @@ function Kepos({ credential }: { credential: string }) {
               </button>
             ) : canAct && !manual ? (
               <ModePicker
-                showFileHints={!nativeHost || hub.capabilities?.core?.tools}
+                showFileHints={canAct}
                 outputCheck={localOwner && hub.capabilities?.core?.outputCheck}
                 conditionalRepair={localOwner && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}
@@ -705,11 +728,7 @@ function Kepos({ credential }: { credential: string }) {
           appearance={appearance}
           close={close}
           working={working}
-          agent={
-            agent && canAct && (!nativeHost || hub.capabilities?.core?.tools) && (
-              <AgentPanel preferences={agent} core={hub.capabilities?.core} />
-            )
-          }
+          agent={agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />}
         >
           {privateGpu ? (
             <p>

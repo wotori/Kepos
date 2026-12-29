@@ -215,12 +215,8 @@ kepos-test: kepos-build kepos-relay
 	@npm --prefix tools/qwen-runner/web test
 	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/kepos/*.test.mjs
 
-kepos-browser: kepos-build
+kepos-browser: kepos-core kepos-build kepos-browser-fixture
 	@npm --prefix tools/qwen-runner/web run test:browser
-
-.PHONY: kepos-browser-rust
-kepos-browser-rust: kepos-core kepos-build kepos-browser-fixture
-	@KEPOS_TEST_RUST=1 npm --prefix tools/qwen-runner/web run test:browser
 
 test: kepos-test airllm-test
 	@python3 -m unittest discover -s tests

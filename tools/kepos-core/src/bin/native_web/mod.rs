@@ -476,6 +476,14 @@ impl Server {
         } else {
             None
         };
+        let file = url == "/files" || (url == "/send" && data.get("file").is_some());
+        let new_file = file
+            && (if url == "/files" {
+                data.get("version")
+            } else {
+                data["file"].get("version")
+            })
+            .is_some_and(Value::is_null);
         let frame = json!({"route":url,"data":data}).to_string();
         // Blocking inference and SQLite stay off the reactor. The first event
         // selects NDJSON, so preflight errors retain their HTTP status.
@@ -506,6 +514,8 @@ impl Server {
                     }}).to_string()
                         + "\n",
                 )),
+                (false, Err(Failure::Store(kepos_core::store::Error::Stale))) if file =>
+                    Reply::Result(409, Bytes::from(json!({"code":if new_file {"file_exists"} else {"file_changed"}}).to_string())),
                 (false, Err(e)) => Reply::Result(e.status(), Bytes::from_static(b"{}")),
                 (false, Ok(mut value)) => {
                     if let Some(active)=guest {
