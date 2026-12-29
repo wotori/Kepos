@@ -24,6 +24,7 @@ fn topology(
     db: &Connection,
     id: &str,
     budget: &mut Budget,
+    include_quotes: bool,
 ) -> Result<(Value, HashMap<String, String>), Error> {
     // Both indexes include the stable SQLite rowid. Looking up the virtual
     // columns from the table would parse every answer even on a short fork.
@@ -51,7 +52,12 @@ fn topology(
     }
     let mut quotes = HashMap::new();
     let mut branches = Vec::new();
-    let mut stmt = db.prepare("SELECT data FROM branches WHERE chat=? ORDER BY position")?;
+    let mut stmt = db.prepare(if include_quotes {
+        "SELECT data FROM branches WHERE chat=? ORDER BY position"
+    } else {
+        "SELECT json_object('id',json_extract(data,'$.id'),'parent',json_extract(data,'$.parent'),
+         'at',json_extract(data,'$.at')) FROM branches WHERE chat=? ORDER BY position"
+    })?;
     let mut rows = stmt.query([id])?;
     while let Some(row) = rows.next()? {
         if branches.len() >= MAX_FORKS {
@@ -66,6 +72,34 @@ fn topology(
         }
     }
     Ok((json!({"id":id,"turns":turns,"branches":branches}), quotes))
+}
+
+/// Verify all inherited turn identities under the journal's write lock.
+/// A sibling can grow without invalidating the path a client is looking at.
+pub(super) fn matches_path(
+    db: &Connection,
+    id: &str,
+    branch: &str,
+    expected: &[String],
+) -> Result<bool, Error> {
+    if id.is_empty() {
+        return Ok(branch == "root" && expected.is_empty());
+    }
+    if !db
+        .prepare_cached("SELECT 1 FROM chats WHERE id=?")?
+        .exists([id])?
+    {
+        return Ok(false);
+    }
+    let (chat, _) = topology(db, id, &mut Budget(MAX_BYTES), false)?;
+    let Ok(path) = tree::path(&chat, branch) else {
+        return Ok(false);
+    };
+    Ok(path.len() == expected.len()
+        && path
+            .iter()
+            .zip(expected)
+            .all(|(&i, key)| chat["turns"][i]["id"] == key.as_str()))
 }
 
 pub(super) fn read(
@@ -89,7 +123,7 @@ pub(super) fn read(
         return Err(Error::Invalid);
     }
     let mut budget = Budget(MAX_BYTES);
-    let (mut chat, mut text) = topology(db, &id, &mut budget)?;
+    let (mut chat, mut text) = topology(db, &id, &mut budget, true)?;
     let selection = tree::selection(&chat, &branch).map_err(|e| match e {
         tree::Error::Branch => Error::Branch,
         _ => Error::Incompatible,

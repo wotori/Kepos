@@ -1,6 +1,7 @@
 //! Use the same library as an embedded client with no Node host or provider.
 #![cfg(all(feature = "sqlite", any(target_os = "linux", target_os = "macos")))]
 use kepos_core::lineage::Selection;
+use kepos_core::store::writer::{Job, Writer};
 use kepos_core::store::{Error, Identity, Query, Reader, Snapshot, bootstrap::Bootstrap};
 use serde_json::json;
 use std::fs;
@@ -99,6 +100,25 @@ fn prompt_selects_recent_pairs_and_only_the_needed_quotes() {
     assert_eq!(chat["turns"][0]["answer"], "hidden-first");
     assert_eq!(chat["turns"][4].get("answer"), None);
     assert!(matches!(ask("missing", false), Err(Error::Branch)));
+    let writer = Writer::open(&dir, identity()).unwrap();
+    let expected = vec!["first".to_owned()];
+    assert!(writer.matches_path(&id, "empty", &expected).unwrap());
+    assert!(!writer.matches_path(&id, "missing", &expected).unwrap());
+    assert!(!writer.matches_path(&id, "root", &expected).unwrap());
+    assert!(writer.matches_path("", "root", &[]).unwrap());
+    assert!(!writer.matches_path("", "root", &expected).unwrap());
+    let enqueue =
+        |path: Vec<String>| {
+            writer.job(Job::Enqueue{
+        request:"job".into(),
+        data:json!({"requestId":"job","id":id,"branch":"empty","state":"queued","path":path,
+            "request":{"requestId":"job","id":id,"branch":"empty"}}).to_string()
+    }).unwrap()
+        };
+    assert_eq!(enqueue(vec!["other".into()]), 0);
+    assert_eq!(enqueue(expected.clone()), 1);
+    assert_eq!(enqueue(expected), 0);
+    drop(writer);
     drop(reader);
     fs::remove_dir_all(dir).unwrap();
 }

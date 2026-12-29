@@ -66,6 +66,22 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   }
   const {share,occupied}=runtime
   let jobs
+  function submitJob(data,expected){
+    const key=data.request?.requestId
+    if(typeof key==='string'&&runtime.reserved(key)&&!chats.tasks.has(key))
+      return {status:409,body:{error:'Номер запроса уже используется.'}}
+    if(typeof key==='string'&&chats.tasks.pending(key))
+      return {status:409,body:{error:'Сначала проверьте результат записи.'}}
+    return jobs.request(data,expected)
+  }
+  const queueChat=native?bindCore(core,async(request,expected)=>{
+    if(request?.selection?.mode!=='chat'||request.allowMultiple!==undefined||!Array.isArray(expected))
+      return {status:403}
+    if(!jobs)return {status:503}
+    await jobs.ready
+    last=Date.now()
+    return submitJob({action:'submit',request},expected)
+  }):undefined
   function stop(){
     jobs?.stop()
     try{runtime.stop()}finally{reader?.stop();core?.stop()}
@@ -132,11 +148,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
           if(data.confirm!==true||typeof data.requestId!=='string')return send(400,{})
           return send(chats.tasks.forget(data.requestId)?200:404,{})
         }
-        if(data.action==='submit'&&typeof data.request?.requestId==='string'&&runtime.reserved(data.request.requestId)&&!chats.tasks.has(data.request.requestId))
-          return send(409,{error:'Номер запроса уже используется.'})
-        if(data.action==='submit'&&typeof data.request?.requestId==='string'&&chats.tasks.pending(data.request.requestId))
-          return send(409,{error:'Сначала проверьте результат записи.'})
-        const {status,body}=jobs.request(data)
+        const {status,body}=data.action==='submit'?submitJob(data):jobs.request(data)
         return send(status,body)
       }
       if(req.url==='/turn'&&typeof data.requestId==='string'&&chats.tasks.pending(data.requestId))
@@ -243,7 +255,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks,rust:native})
   }))
   server.once('close',()=>{stop();chats.close()})
-  return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
+  return {server,stop,share,queueChat,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
@@ -329,7 +341,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     app.server.listen(port,'127.0.0.1',async()=>{
       if(!view){
         try{
-          const launcher=await listenForReopen(base,open,rust)
+          const launcher=await listenForReopen(base,open,rust,app.queueChat)
           app.server.once('close',()=>launcher.close())
         }catch{
           console.error('Не удалось включить повторный запуск. Чтобы открыть вкладку, нажмите Enter в этом терминале.')

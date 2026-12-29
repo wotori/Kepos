@@ -139,6 +139,13 @@ Both local Rust clients use the same [tree layout](tools/kepos-core/src/shape.rs
 Forks stay anchored to their original questions, including empty branches.
 Custom renderers can use the layout without passing message text or identifiers.
 
+To leave a question running after closing the terminal, start `make kepos-rust`
+and keep that process running. In another terminal run `make kepos-cli-rust`
+under the same user. Type a message and press **Ctrl+T** or **F6**. Wait for
+the queue confirmation before exiting. **Enter** sends a foreground message.
+If the web host started later, press **U** outside the editor to refresh.
+Only chat questions can be submitted this way. A stale branch requires a refresh.
+
 In `make kepos-cli-rust`, press **O** to see a read-only snapshot of web jobs
 from the past seven days. Press **U** to refresh or **Enter** to open a saved
 answer on its original branch. Status can be stale if the web host stopped.

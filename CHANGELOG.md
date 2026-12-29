@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.121.0 — 2026-12-29
+
+- With `make kepos-rust` running locally, press Ctrl+T or F6 in the `make kepos-cli-rust` message editor to queue a chat question. After acknowledgement the terminal can exit. The web owner must stay running. Use O, U and Enter to find the saved answer. Normal Enter still uses the foreground session.
+- Kepos Core 0.31.0 checks the exact inherited turn IDs and existing request claims inside the SQLite queue insertion transaction. A second check before inference reads only branch topology. The terminal keeps unconfirmed drafts and reuses the same request ID on a manual retry in the same session.
+- This connection uses the existing private launcher socket. It does not expose a network listener, browser token, agent, files, cancellation or resumption to the terminal. The remote terminal and default launchers retain their previous behavior.
+
 ## 0.120.0 — 2026-12-29
 
 - Kepos Core 0.30.0 reads and writes `kepos.tree/v1` and `kepos.tree/v2` with the standalone `library` feature. Validation covers fork order, inherited folders, comparison branches, UTF-16 idea excerpts and topic membership.

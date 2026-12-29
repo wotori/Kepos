@@ -5,9 +5,10 @@ import queue
 import sys
 import threading
 import time
+import uuid
 
 from . import battery, display, i18n, jobs
-from .client import Problem, call, can_monitor
+from .client import Problem, call, can_monitor, can_queue
 from .guide import Guide
 from .highlights import MARKERS, marker_of, message_rows
 from .i18n import tr
@@ -64,6 +65,7 @@ class App:
         self.page, self.target, self.follow = 10, None, True
         self.pinned = None
         self.text, self.drafts = "", {}
+        self.unconfirmed = {}
         self.base, self.starts, self.lines = [], [], []
         self.base_highlights = self.highlights = {}
 
@@ -320,6 +322,8 @@ class App:
             return self.message
         if self.edit:
             if self.edit[1] == self.send:
+                if can_queue(self.client):
+                    return tr("Ctrl+T/F6 В очередь    Enter Отправить    Ctrl+J Перенос    Esc Черновик")
                 return tr("Enter Отправить    Ctrl+J Перенос    Esc В черновик")
             if self.edit[1] in (self.fork, self.variant):
                 return tr("Enter Создать и отправить   Esc Назад")
@@ -355,6 +359,30 @@ class App:
 
     def compose(self):
         self.prompt(self.model_label() + "  ·  " + tr(LENGTHS[self.length]), self.send, self.draft())
+
+    def enqueue(self, question):
+        key = self.draft_key()
+        self.drafts[key] = question
+        if not self.model:
+            self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
+            return
+        data = dict(id=key[0] or "", branch=key[1], question=question, model=self.model,
+                    replyLength=self.length, thinking=self.can_think and self.thinking,
+                    path=[turn["id"] for turn in self.view["turns"]])
+        # A lost acknowledgement must not cause another inference on a
+        # manual retry of the identical draft in this session.
+        prior = self.unconfirmed.get(key)
+        if not prior or prior[0] != data:
+            self.unconfirmed[key] = (data, str(uuid.uuid4()))
+        request_id = self.unconfirmed[key][1]
+
+        def accepted(reply):
+            self.unconfirmed.pop(key, None)
+            self.drafts.pop(key, None)
+            state = tr(jobs.STATES[reply["state"]][0])
+            self.message = tr("{} · o Задания · терминал можно закрыть", state)
+
+        self.request("/queue-chat", dict(data, requestId=request_id), accepted, tr("Передаю вопрос в очередь"))
 
     def send(self, question):
         self.drafts[self.draft_key()] = question
@@ -621,7 +649,11 @@ class App:
 
     def edit_key(self, key):
         _, done = self.edit
-        if key == ESC:
+        if key in ("\x14", curses.KEY_F6) and done == self.send and can_queue(self.client):
+            if self.text.strip():
+                self.edit = None
+                self.enqueue(self.text.strip())
+        elif key == ESC:
             if done == self.send:
                 self.drafts[self.draft_key()] = self.text
             self.edit = None
@@ -664,7 +696,7 @@ class App:
                 topic = 2
             else:
                 topic = 1 if self.map else 0
-            self.guide = Guide(topic, jobs=can_monitor(self.client))
+            self.guide = Guide(topic, jobs=can_monitor(self.client), queue=can_queue(self.client))
             return
         if self.busy:
             if key == ESC:

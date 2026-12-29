@@ -53,9 +53,10 @@ PAGES = (
 
 
 class Guide:
-    def __init__(self, topic=0, jobs=False):
+    def __init__(self, topic=0, jobs=False, queue=False):
         self.topic = topic
         self.jobs = jobs
+        self.queue = queue
         self.top = self.limit = 0
         self.height = 1
 
@@ -82,6 +83,12 @@ class Guide:
             sections = (("Фоновые задания", "o или щ открывает последнее сохранённое состояние очереди. "
                          "Веб-хост мог остановиться. u или г обновляет снимок. Enter открывает сохранённый "
                          "ответ. Управлять заданиями можно в веб-интерфейсе."),) + sections
+        if self.jobs and not self.queue and self.topic in (0, 3):
+            sections = (("Вопрос в фоне", "Очередь недоступна. Запустите make kepos-rust и нажмите u."),) + sections
+        if self.queue and self.topic in (0, 3):
+            sections = (("Вопрос в фоне", "Ctrl+T или F6 в редакторе передаёт вопрос в очередь локального веб-хоста. "
+                         "Терминал можно закрыть. Оставьте make kepos-rust запущенным. "
+                         "o открывает задания, u обновляет список, Enter открывает ответ."),) + sections
         for title, body in sections:
             if rows:
                 rows.append((False, ""))

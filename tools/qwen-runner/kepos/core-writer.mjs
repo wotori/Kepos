@@ -182,5 +182,9 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
     if (active) throw Error('nested job')
     return start().call({ type: 'job', job }, 'changed')
   }
-  return { transaction, change, prepareAppend, receipt, job, stop, snapshot: () => snapshot }
+  function matchesPath(id, branch, expected) {
+    if (active) throw Error('nested path check')
+    return start().call({ type: 'check_path', id, branch, expected }, 'matched') === 1
+  }
+  return { transaction, change, prepareAppend, receipt, job, matchesPath, stop, snapshot: () => snapshot }
 }

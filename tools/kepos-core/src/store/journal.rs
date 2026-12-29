@@ -11,6 +11,12 @@ use std::collections::HashSet;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Job {
+    /// Live admission. A return value of zero means the branch changed
+    /// or the request was already claimed. No work was admitted.
+    Enqueue {
+        request: String,
+        data: String,
+    },
     Save {
         request: String,
         data: String,
@@ -226,7 +232,8 @@ pub(super) fn apply(db: &Connection, job: Job) -> Result<usize, Error> {
         Job::Purge { before } if !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(before) => {
             return Err(Error::Invalid);
         }
-        Job::Save { request, .. }
+        Job::Enqueue { request, .. }
+        | Job::Save { request, .. }
         | Job::Update { request, .. }
         | Job::Checkpoint { request, .. }
         | Job::Remove { request }
@@ -240,6 +247,35 @@ pub(super) fn apply(db: &Connection, job: Job) -> Result<usize, Error> {
         _ => {}
     }
     Ok(match job {
+        Job::Enqueue { request, data } => {
+            #[derive(Deserialize)]
+            struct Admission {
+                path: Vec<String>,
+                state: String,
+            }
+            let row = record(&request, &data)?;
+            let Admission { path, state } =
+                serde_json::from_str(&data).map_err(|_| Error::Invalid)?;
+            if row.turn.is_some()
+                || row.request.is_none()
+                || !matches!(state.as_str(), "queued" | "paused")
+            {
+                return Err(Error::Invalid);
+            }
+            let claimed = db
+                .prepare_cached(
+                    "SELECT 1 FROM owner_jobs WHERE request=?1
+                 UNION ALL SELECT 1 FROM owner_receipts WHERE request=?1",
+                )?
+                .exists([&request])?;
+            if claimed || !super::prompt::matches_path(db, &row.id, &row.branch, &path)? {
+                return Ok(0);
+            }
+            db.execute(
+                "INSERT INTO owner_jobs(request,data) VALUES(?,?)",
+                (request, data),
+            )?
+        }
         Job::Save { request, data } => {
             if record(&request, &data)?.turn.is_some() {
                 return Err(Error::Invalid);

@@ -131,6 +131,18 @@ impl Writer {
         })
     }
 
+    /// Recheck a queued branch in a fresh read snapshot when the model
+    /// becomes available. Do not retain any lock during inference.
+    pub fn matches_path(&self, id: &str, branch: &str, expected: &[String]) -> Result<bool, Error> {
+        self.profile.check()?;
+        let tx = self.db.unchecked_transaction()?;
+        self.profile.verify(&tx)?;
+        let matches = super::prompt::matches_path(&tx, id, branch, expected)?;
+        self.profile.check()?;
+        tx.commit()?;
+        Ok(matches)
+    }
+
     /// Journal operations outside a turn are independent transactions.
     /// Only Pending::commit can acknowledge a saved answer.
     pub fn job(&self, job: Job) -> Result<usize, Error> {

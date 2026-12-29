@@ -27,6 +27,11 @@ struct Input<T> {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
     Describe {},
+    CheckPath {
+        id: String,
+        branch: String,
+        expected: Vec<String>,
+    },
     Begin {},
     PrepareTurn {
         target: TurnTarget,
@@ -77,6 +82,17 @@ fn run() -> io::Result<()> {
             let outcome = match (seq, command, pending.take()) {
                 (1, Command::Describe {}, None) => Ok(("ready", SCHEMA as usize)),
                 (1, _, _) => return Err(invalid()),
+                (
+                    _,
+                    Command::CheckPath {
+                        id,
+                        branch,
+                        expected,
+                    },
+                    None,
+                ) => writer
+                    .matches_path(&id, &branch, &expected)
+                    .map(|same| ("matched", usize::from(same))),
                 (_, Command::Begin {}, None) => writer.begin().map(|guard| {
                     pending = Some(guard);
                     ("locked", 0)

@@ -5,6 +5,7 @@ import { mkdirSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { localBookmark } from './links.mjs'
+import { acceptChat, queueLimit } from './queue-link.mjs'
 
 function endpoint(base) {
   return join(base, 'launcher', 'owner.sock')
@@ -16,7 +17,7 @@ const command = (rust) => (rust === true ? 'rust ' : 'open ')
 
 // Called only after acquiring the fixed TCP port. A previous unclean exit
 // can leave the socket file behind. Never remove a regular file or symlink.
-export async function listenForReopen(base, open, rust = false) {
+export async function listenForReopen(base, open, rust = false, submit) {
   const dir = join(base, 'launcher')
   mkdirSync(dir, { mode: 0o700, recursive: true })
   const info = lstatSync(dir)
@@ -31,11 +32,16 @@ export async function listenForReopen(base, open, rust = false) {
     socket.setEncoding('utf8')
     socket.on('data', (chunk) => {
       request += chunk
-      if (request.length > 4101) socket.destroy()
+      const chat = rust === true && submit && request.startsWith('chat ')
+      if (chat ? Buffer.byteLength(request) > queueLimit : request.length > 4101) socket.destroy()
     })
     socket.on('end', () => {
       const verb = request.slice(0, 5)
       const link = request.slice(5)
+      if (!socket.destroyed && verb === 'chat ' && rust === true && submit) {
+        void acceptChat(link, submit).then((value) => socket.end(JSON.stringify(value)))
+        return
+      }
       if (socket.destroyed || (verb !== 'open ' && verb !== 'rust ') || (link && !localBookmark(link)))
         return socket.destroy()
       if (verb !== command(rust)) return socket.end('0')

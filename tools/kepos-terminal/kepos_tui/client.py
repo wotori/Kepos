@@ -54,6 +54,7 @@ class Local:
             raise Problem(tr("Укажите --server с адресом из make kepos-remote."))
         self.rust = rust
         self.job_monitor = False
+        self.queue_chat = False
         self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
@@ -77,6 +78,8 @@ class Local:
         while True:
             result = decode(child.stdout.readline(MAX_BODY + 1))
             if "body" in result:
+                if route == "/queue-chat" and isinstance(result["body"], dict):
+                    return result["body"]
                 return checked(result["body"])
             emit(checked(result["event"]))
 
@@ -84,6 +87,7 @@ class Local:
         with self.lock:
             child, self.child = self.child, None
             self.job_monitor = False
+            self.queue_chat = False
         if child:
             if child.poll() is None:
                 child.terminate()
@@ -180,13 +184,20 @@ def can_monitor(client):
     return isinstance(client, Local) and client.rust is True and client.job_monitor is True
 
 
+def can_queue(client):
+    return can_monitor(client) and client.queue_chat is True
+
+
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
     if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
         raise Problem(tr("Просмотр заданий недоступен."))
+    if route == "/queue-chat" and not can_queue(client):
+        raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
     discover_jobs = route == "/catalog" and isinstance(client, Local) and client.rust is True
     if discover_jobs:
         client.job_monitor = False
+        client.queue_chat = False
     receipt = {}
 
     def event(item):
@@ -197,11 +208,31 @@ def call(client, route, data=None, emit=None, stop=None):
 
     try:
         body = client.request(route, data or {}, event, stop or threading.Event())
+    except Problem as exc:
+        if route == "/queue-chat":
+            raise Problem(tr("Проверьте журнал (o) перед повторной отправкой. Черновик сохранён.")) from exc
+        raise
     except (ValueError, OSError, http.client.HTTPException) as exc:
+        if route == "/queue-chat":
+            raise Problem(tr("Проверьте журнал (o) перед повторной отправкой. Черновик сохранён.")) from exc
         raise Problem(tr("Связь с Kepos прервана. Проверьте подключение и обновите историю.")) from exc
     if discover_jobs:
         version = body.get("jobMonitor")
         client.job_monitor = type(version) is int and version == 1
+        version = body.get("queueChat")
+        client.queue_chat = type(version) is int and version == 1
+    if route == "/queue-chat":
+        if body.get("status") == 503:
+            client.queue_chat = False
+            raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
+        if body.get("status") == 409:
+            raise Problem(tr("Ветка изменилась или номер занят. Обновите историю (u). Черновик сохранён."))
+        if body.get("status") == 429:
+            raise Problem(tr("Очередь заполнена. Удалите завершённые задания в веб-интерфейсе."))
+        if (not data or not data.get("requestId") or body.get("requestId") != data["requestId"]
+                or body.get("state") not in ("queued", "running", "completed", "paused", "unknown",
+                                             "cancelled", "failed")):
+            raise Problem(tr("Проверьте журнал (o) перед повторной отправкой. Черновик сохранён."))
     if route != "/send":
         return body
     if not receipt:

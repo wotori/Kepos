@@ -14,6 +14,7 @@ import {modelRuntime} from './runtime.mjs'
 import {bindCore,CoreTransportError} from './core-transport.mjs'
 import {createOwnerCore} from './core-slot.mjs'
 import {observeJobs} from './job-monitor.mjs'
+import {queueLink} from './queue-link.mjs'
 import {projectGraph} from './core-graph.mjs'
 import {checkHistoryBinary,createHistoryReader} from './core-store.mjs'
 import {checkWriterBinary} from './core-writer.mjs'
@@ -34,7 +35,13 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
   async function request(route,data,signal,emit){
     switch(route){
       case '/sessions':return reader?reader.sessions(signal):chats.sessions()
-      case '/catalog':return core?{...await runtime.catalog(),jobMonitor:1}:runtime.catalog()
+      case '/catalog':{
+        const catalog=await runtime.catalog()
+        if(!core)return catalog
+        const queue=await queueLink(dir,signal)
+        return {...catalog,jobMonitor:1,...(queue.version===1?{queueChat:1}:{})}
+      }
+      case '/queue-chat':return core&&data?queueLink(dir,signal,data):{status:403}
       case '/jobs':
         if(!core||data?.action!=='list'||Object.keys(data).length!==1)return {status:403}
         return observeJobs(chats.tasks,signal)

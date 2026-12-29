@@ -140,8 +140,14 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     const { events, output, ...record } = job
     // No upsert after admission. Another owner process may already have
     // removed this job and its conversation while the model was running.
-    if (insert) store.save(record)
-    else if (!store.update(record)) {
+    if (insert) {
+      if (store.enqueue) {
+        if (!store.enqueue(record)) {
+          forget(job)
+          return false
+        }
+      } else store.save(record)
+    } else if (!store.update(record)) {
       forget(job)
       return false
     }
@@ -173,6 +179,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
   }
   function current(job) {
     try {
+      if (store.matchesPath) return store.matchesPath(job.id, job.branch, job.path)
       return isDeepStrictEqual(read(job), job.path)
     } catch {
       return false
@@ -268,7 +275,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     )
   }
 
-  function submit({ request, group, dependsOn }) {
+  function submit({ request, group, dependsOn }, expected) {
     if (
       !valid(request) ||
       (group !== undefined && (typeof group !== 'string' || !uuid.test(group))) ||
@@ -312,7 +319,10 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       explicit: dependsOn,
     }
     try {
-      job.path = read(job)
+      // Only a private host adapter can supply this guard. Rust checks it
+      // in the insert transaction without materializing message bodies.
+      if (expected !== undefined && !store.enqueue) return invalid
+      job.path = expected ?? read(job)
     } catch {
       return problem(409, changed)
     }
@@ -337,7 +347,8 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     }
     const blocked = prior.some((row) => row.state === 'paused' || row.state === 'unknown')
     jobs.set(requestId, job)
-    status(job, blocked ? 'paused' : 'queued', blocked ? afterFailure : undefined, true)
+    if (!status(job, blocked ? 'paused' : 'queued', blocked ? afterFailure : undefined, true))
+      return problem(409, changed)
     wake()
     return ok({ job: summary(job) })
   }
@@ -513,7 +524,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     }
   }
 
-  function handle(data) {
+  function handle(data, expected) {
     sync()
     const action = data?.action
     if (
@@ -523,7 +534,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     )
       return invalid
     if (action === 'list') return ok({ jobs: [...jobs.values()].map(summary) })
-    if (action === 'submit') return submit(data)
+    if (action === 'submit') return submit(data, expected)
     if (typeof data.requestId !== 'string' || !uuid.test(data.requestId)) return invalid
     const job = jobs.get(data.requestId)
     if (!job) return problem(404, 'Задание не найдено.')
@@ -616,10 +627,10 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
   gc.unref()
   return {
     ready,
-    request(data) {
+    request(data, expected) {
       if (stopped || fault || restoring) return unavailable
       try {
-        return handle(data)
+        return handle(data, expected)
       } catch {
         halt()
         return unavailable

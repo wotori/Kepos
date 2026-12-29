@@ -57,6 +57,68 @@ class JobMonitorTests(unittest.TestCase):
         display.workspace(self.ui, put, h, w)
         return " ".join(text)
 
+    def test_queue_requires_a_distinct_local_capability_and_chat_editor(self):
+        for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
+                           (client.Local(), 1), (client.Local(rust=True), True),
+                           (client.Local(rust=True), "1"), (client.Local(rust=True), 2)]:
+            with self.subTest(peer=peer.name, flag=flag):
+                ui = self.connect(peer)
+                self.data["/catalog"]["queueChat"] = flag
+                ui.refresh()
+                self.drain()
+                self.calls.clear()
+                ui.compose()
+                ui.insert("text")
+                ui.handle("\x14")
+                self.assertIsNotNone(ui.edit)
+                self.assertNotIn("Ctrl+T", ui.status())
+                with self.assertRaises(client.Problem):
+                    client.call(peer, "/queue-chat", {})
+                self.assertEqual(self.calls, [])
+
+    def test_queue_keeps_an_unconfirmed_draft_and_reuses_its_id_only_on_explicit_retry(self):
+        ui = self.connect(client.Local(rust=True))
+        self.data["/catalog"].update(queueChat=1, replyThinking=True)
+        ui.refresh()
+        self.drain()
+        ui.model, ui.thinking, ui.length = "llama", True, "medium"
+        ui.set_view(dict(app.EMPTY, id="chat", branch="fork", turns=[{"id": "a"}, {"id": "b"}]))
+        ui.compose()
+        ui.insert("пример 中文")
+        self.assertIn("Ctrl+T", ui.status())
+        ui.handle(curses.KEY_F1)
+        self.assertIn("F6", str(ui.guide.lines(60, 200)))
+        ui.handle(app.ESC)
+        self.calls.clear()
+        self.data["/queue-chat"] = {"state": "queued", "requestId": "wrong"}
+        ui.handle("\x14")
+        until = time.monotonic() + 2
+        while ui.busy and time.monotonic() < until:
+            ui.poll()
+            time.sleep(0.001)
+        self.assertTrue(ui.error)
+        self.assertEqual(ui.draft(), "пример 中文")
+        self.assertEqual(len(self.calls), 1)
+        route, data = self.calls[0]
+        self.assertEqual(route, "/queue-chat")
+        self.assertEqual(data, dict(id="chat", branch="fork", path=["a", "b"], question=ui.draft(),
+                                    thinking=True, model="llama", replyLength="medium",
+                                    requestId=data["requestId"]))
+        self.data["/queue-chat"]["requestId"] = data["requestId"]
+        ui.compose()
+        ui.handle(curses.KEY_F6)
+        self.drain()
+        self.assertEqual(self.calls, [(route, data)] * 2)
+        self.assertIn("В очереди", ui.message)
+        self.assertFalse(ui.draft())
+        self.assertEqual(len(ui.view["turns"]), 2)
+        ui.prompt("test", lambda value: self.fail("not a message"))
+        ui.insert("unrelated")
+        ui.handle("\x14")
+        self.assertEqual(len(self.calls), 2)
+        ui.client.close()
+        self.assertFalse(client.can_queue(ui.client))
+
     def test_only_local_rust_with_exact_catalog_version_can_request_a_snapshot(self):
         for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
                            (client.Local(), 1), (client.Local(rust=True), True),
