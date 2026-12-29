@@ -1,4 +1,5 @@
 import rules from '../../kepos-core/src/library/rules.json' with { type: 'json' }
+import { excerpt } from './excerpt.mjs'
 // One optional reading of a conversation. Only the server/tab maps model
 // ordinals to local IDs. This never changes the context used for generation.
 export const reflectionTokens = 1536
@@ -209,12 +210,7 @@ export function prepareReflection(load, save, { id }) {
 }
 
 export function reflectionMessages(saved, pending, limit, hints) {
-  const question = (turn) => {
-    const text = turn.question.replace(/\s+/g, ' ')
-    const split =
-      text.length > limit && /[\uD800-\uDBFF]/.test(text[limit - 1]) && /[\uDC00-\uDFFF]/.test(text[limit])
-    return text.slice(0, split ? limit - 1 : limit)
-  }
+  const question = (turn) => excerpt(turn.question.replace(/\s+/g, ' '), limit)
   const content = saved.length
     ? JSON.stringify({
         topics: saved.map(({ title }, i) => ({ number: i + 1, title })),

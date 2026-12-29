@@ -6,7 +6,9 @@ import { accessSync, constants } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createChannelHost } from './core-host.mjs'
 import { CoreTransportError } from './core-wire.mjs'
-import { conversationGraph, conversationView, sessionIndex } from './conversations.mjs'
+import { sessionIndex } from './conversations.mjs'
+import { path } from '../tree/document.mjs'
+import { isExecution } from './turn-protocol.mjs'
 import { searchTerms } from './sqlite.mjs'
 import { reflectionMessages } from './reflection.mjs'
 
@@ -19,6 +21,52 @@ export function checkHistoryBinary() {
 
 function ensure(ok) {
   if (!ok) throw new CoreTransportError()
+}
+
+// Independently check the selected path without requesting any other
+// branch's messages. The private ownership list stays inside the host.
+function checkedView({ type, chat, owners }, id, branch) {
+  ensure(type === 'view' && chat?.id === id && chat.branch === branch)
+  ensure(
+    Array.isArray(owners) &&
+      Array.isArray(chat.turns) &&
+      Array.isArray(chat.branches) &&
+      Array.isArray(chat.notes),
+  )
+  const expected = path({ branches: chat.branches, turns: owners }, branch)
+  const visible = new Set(expected.map((t) => t.id))
+  ensure(visible.size === expected.length && chat.turns.length === expected.length)
+  ensure(
+    chat.turns.every(
+      (t, i) =>
+        t.id === expected[i].id &&
+        t.branch === expected[i].branch &&
+        (t.execution === undefined || isExecution(t.execution)),
+    ),
+  )
+  ensure(chat.notes.every((n) => visible.has(n.at)))
+  return chat
+}
+
+function checkedGraph(value, id, detailed) {
+  const { graph } = value
+  ensure(value.type === 'graph' && value.id === id && value.detailed === detailed)
+  ensure(Array.isArray(graph?.turns) && Array.isArray(graph.branches))
+  const only = (item, allowed) => Object.keys(item).every((key) => allowed.includes(key))
+  ensure(only(graph, detailed ? ['title', 'turns', 'branches', 'topics'] : ['title', 'turns', 'branches']))
+  ensure(graph.branches.every((b) => only(b, ['id', 'at', 'title', 'quote', 'side', 'start'])))
+  const fields = ['id', 'branch', 'question', 'preview', 'notes', 'execution']
+  if (detailed) fields.push('insights', 'analyzed', 'ideas')
+  ensure(
+    graph.turns.every(
+      (t) =>
+        only(t, fields) &&
+        typeof t.preview === 'string' &&
+        t.preview.length <= 321 &&
+        (t.execution === undefined || isExecution(t.execution)),
+    ),
+  )
+  return graph
 }
 
 // Only values created inside this adapter go to the store. A request cannot
@@ -83,25 +131,6 @@ export function createHistoryReader(dir, chats, launch = spawn) {
     )
       throw Error('branch')
   }
-  function load(id, branch, signal, project, legacy) {
-    checkTarget(id, branch)
-    return snapshot(
-      { type: 'load', id, branch },
-      signal,
-      ({ type, chat, path }) => {
-        ensure(
-          type === 'chat' &&
-            chat?.id === id &&
-            Array.isArray(chat.turns) &&
-            Array.isArray(chat.branches) &&
-            Array.isArray(chat.notes),
-        )
-        ensure(branch === undefined ? path === null : Array.isArray(path))
-        return project(chat, path)
-      },
-      legacy,
-    )
-  }
   function index(signal, project, legacy) {
     return snapshot(
       { type: 'index' },
@@ -119,6 +148,41 @@ export function createHistoryReader(dir, chats, launch = spawn) {
       host.stop()
     },
     ready: host.checkCore,
+    async title({ id, branch = 'root', turn }, signal) {
+      checkTarget(id, branch)
+      checkTarget(turn)
+      return snapshot(
+        { type: 'title', id, branch, turn },
+        signal,
+        (value) => {
+          ensure(value.type === 'title' && value.id === id)
+          const entry = value.request
+          if (entry === null) return undefined
+          ensure(entry?.id === id && entry.branch === branch && entry.turn === turn)
+          const { model, question, quote, answer } = entry
+          ensure(
+            typeof model === 'string' &&
+              typeof question === 'string' &&
+              question.length <= 900 &&
+              typeof quote === 'string' &&
+              quote.length <= 320 &&
+              typeof answer === 'string' &&
+              answer.length <= 420,
+          )
+          return {
+            model,
+            question,
+            quote,
+            answer,
+            apply(raw) {
+              signal?.throwIfAborted()
+              return chats.saveTitle(entry, raw)
+            },
+          }
+        },
+        () => chats.titleRequest({ id, branch, turn }),
+      )
+    },
     async reflection(id, signal) {
       checkTarget(id)
       return snapshot(
@@ -188,12 +252,12 @@ export function createHistoryReader(dir, chats, launch = spawn) {
         () => chats.list(),
       ),
     async graph(id, withThoughts = false, signal, layout) {
+      checkTarget(id)
       const current = () => chats.graph(id, withThoughts)
-      const graph = await load(
-        id,
-        undefined,
+      const graph = await snapshot(
+        { type: 'graph', id, detailed: withThoughts },
         signal,
-        (chat) => conversationGraph(chat, withThoughts),
+        (value) => checkedGraph(value, id, withThoughts),
         current,
       )
       if (!layout) return graph
@@ -205,11 +269,11 @@ export function createHistoryReader(dir, chats, launch = spawn) {
       return revision === check(chats.readStamp()) ? result : current()
     },
     async read({ id, branch = 'root' }, signal) {
-      return load(
-        id,
-        branch,
+      checkTarget(id, branch)
+      return snapshot(
+        { type: 'view', id, branch },
         signal,
-        (chat, path) => conversationView(chat, branch, path),
+        (value) => checkedView(value, id, branch),
         () => chats.edit('/read', { id, branch }),
       )
     },

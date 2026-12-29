@@ -5,9 +5,10 @@
 pub mod ideas;
 #[cfg(feature = "sqlite")]
 pub(crate) mod projection;
-mod title;
+pub mod title;
 pub mod topics;
 pub mod tree;
+pub mod view;
 pub use title::short_title;
 
 use regex::{Regex, RegexSet};
@@ -131,6 +132,18 @@ fn directions(chat: &Chat) -> Value {
 
 fn space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+}
+
+/// Never emit half a surrogate pair at a browser's UTF-16 limit.
+pub(crate) fn prefix(text: &str, limit: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in text.char_indices() {
+        units += c.len_utf16();
+        if units > limit {
+            return &text[..i];
+        }
+    }
+    text
 }
 
 fn condensed(text: &str) -> String {

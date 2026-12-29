@@ -46,14 +46,7 @@ pub(super) fn unfence(raw: &str) -> &str {
 
 /// Trim the answer at a Unicode scalar boundary within the model's input budget.
 pub fn excerpt(answer: &str) -> &str {
-    let mut units = 0;
-    for (i, c) in answer.char_indices() {
-        units += c.len_utf16();
-        if units > 8000 {
-            return &answer[..i];
-        }
-    }
-    answer
+    super::prefix(answer, 8000)
 }
 
 /// A deliberate empty result is cacheable. A nonempty proposal without any

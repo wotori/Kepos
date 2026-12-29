@@ -16,7 +16,7 @@ fn marker(raw: &str) -> bool {
     )
 }
 
-fn previous(note: &Value) -> &str {
+pub(in crate::library) fn previous(note: &Value) -> &str {
     note["marker"]
         .as_str()
         .filter(|s| marker(s))

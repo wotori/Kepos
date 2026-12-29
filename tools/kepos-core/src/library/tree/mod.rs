@@ -2,6 +2,7 @@
 //! host supplies fresh IDs and the clock. Paths depend only on topology.
 //! A rejected operation never publishes a partial tree.
 mod notes;
+pub(super) use notes::previous as marker;
 mod prune;
 
 use crate::lineage::{self, Fork, Selection, Tree};

@@ -49,6 +49,8 @@ const sources = digest([
   '../kepos/python-traceback.mjs',
   '../../power/profiles.json',
   '../kepos/reflection.mjs',
+  '../kepos/ideas.mjs',
+  '../kepos/excerpt.mjs',
   '../titles.mjs',
   'build.mjs',
   'tsconfig.json',

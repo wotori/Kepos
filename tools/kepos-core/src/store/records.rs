@@ -2,7 +2,8 @@
 //! JSON objects stay open to extension: reading a chat must preserve metadata,
 //! per-turn fields and annotations unknown to this version of the core.
 
-use super::{Error, MAX_BYTES};
+use super::{Error, MAX_BYTES, Snapshot, select_branch};
+use crate::library::{prefix, view};
 use rusqlite::{Connection, Row};
 use serde_json::{Value, json};
 
@@ -73,17 +74,22 @@ pub(super) fn parse(db: &Connection, raw: &str) -> Result<Value, Error> {
 /// Reassemble a full document in stored collection order. An explicit empty
 /// topics array lives in metadata, while an unreflected chat has no such key.
 pub(super) fn load(db: &Connection, id: &str) -> Result<Value, Error> {
-    read(db, id, false)
+    read(db, id, Read::Document, &mut Budget(MAX_BYTES))
 }
 
 /// Editing a tree only needs the question for generated titles. Never
 /// materialize answers, model traces or attachments in the edit engine.
 pub(super) fn outline(db: &Connection, id: &str) -> Result<Value, Error> {
-    read(db, id, true)
+    read(db, id, Read::Outline, &mut Budget(MAX_BYTES))
 }
 
-fn read(db: &Connection, id: &str, outline: bool) -> Result<Value, Error> {
-    let mut budget = Budget(MAX_BYTES);
+enum Read {
+    Document,
+    Outline,
+    Graph(bool),
+}
+
+fn read(db: &Connection, id: &str, mode: Read, budget: &mut Budget) -> Result<Value, Error> {
     let mut chat = {
         let mut get = db.prepare("SELECT metadata FROM chats WHERE id=?1")?;
         let mut rows = get.query([id])?;
@@ -91,11 +97,21 @@ fn read(db: &Connection, id: &str, outline: bool) -> Result<Value, Error> {
     };
     let metadata = chat.as_object_mut().ok_or(Error::Invalid)?;
     for (key, sql) in COLLECTIONS {
-        let sql = if outline && key == "turns" {
-            "SELECT json_object('id',id,'branch',branch,'question',question)
+        let sql = match (&mode, key) {
+            (Read::Outline, "turns") => {
+                "SELECT json_object('id',id,'branch',branch,'question',question)
              FROM turns WHERE chat=?1 ORDER BY position"
-        } else {
-            sql
+            }
+            (Read::Graph(detailed), "turns") => {
+                metadata.insert("turns".to_owned(), graph_turns(db, id, *detailed, budget)?);
+                continue;
+            }
+            (Read::Graph(false), "notes") => {
+                "SELECT json_object('at',json_extract(data,'$.at'))
+                FROM notes WHERE chat=?1 ORDER BY position"
+            }
+            (Read::Graph(false), "topics") => continue,
+            _ => sql,
         };
         let mut statement = db.prepare(sql)?;
         let mut rows = statement.query([id])?;
@@ -183,4 +199,77 @@ pub(super) fn search(db: &Connection, words: &[String]) -> Result<Vec<Value>, Er
         }));
     }
     Ok(matches)
+}
+
+/// Fetch full message rows only for the authorized branch. The host checks
+/// order and ownership using an ID-only outline, never sibling message bodies.
+pub(super) fn conversation(db: &Connection, id: &str, branch: &str) -> Result<Snapshot, Error> {
+    let mut budget = Budget(MAX_BYTES);
+    let mut chat = read(db, id, Read::Outline, &mut budget)?;
+    if chat["id"] != id {
+        return Err(Error::Invalid);
+    }
+    let path = select_branch(&chat, branch)?;
+    let turns = chat["turns"].as_array_mut().ok_or(Error::Invalid)?;
+    let owners = turns
+        .iter()
+        .map(|t| json!({"id":t["id"],"branch":t["branch"]}))
+        .collect();
+    let mut get = db.prepare_cached("SELECT data FROM turns WHERE chat=? AND position=?")?;
+    for &pos in &path {
+        let mut rows = get.query((id, pos))?;
+        let row = rows.next()?.ok_or(Error::Invalid)?;
+        let turn = parse(db, budget.text(row, 0)?)?;
+        if turn["id"] != turns[pos]["id"] || turn["branch"] != turns[pos]["branch"] {
+            return Err(Error::Invalid);
+        }
+        turns[pos] = turn;
+    }
+    let chat = view::selected(chat, branch, &path).map_err(|_| Error::Incompatible)?;
+    Ok(Snapshot::View { chat, owners })
+}
+
+/// Copy just enough UTF-16 to tell whether the preview needs an ellipsis,
+/// including a complete surrogate pair crossing the 320-unit boundary.
+fn graph_turns(
+    db: &Connection,
+    id: &str,
+    detailed: bool,
+    budget: &mut Budget,
+) -> Result<Value, Error> {
+    let mut stmt = db.prepare_cached(
+        "SELECT id,branch,question,answer,data->'$.execution',
+        CASE WHEN ?2 THEN data->'$.ideas' END FROM turns WHERE chat=?1 ORDER BY position",
+    )?;
+    let mut rows = stmt.query((id, detailed))?;
+    let mut turns = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut turn = json!({"id":budget.text(row,0)?,"branch":budget.text(row,1)?,"question":budget.text(row,2)?});
+        let answer = prefix(
+            row.get_ref(3)?.as_str().map_err(|_| Error::Incompatible)?,
+            322,
+        );
+        budget.0 = budget.0.checked_sub(answer.len()).ok_or(Error::Limit)?;
+        turn["answer"] = answer.into();
+        for (index, key) in [(4, "execution"), (5, "ideas")] {
+            if !matches!(row.get_ref(index)?, rusqlite::types::ValueRef::Null) {
+                turn[key] = parse(db, budget.text(row, index)?)?;
+            }
+        }
+        turns.push(turn);
+    }
+    Ok(Value::Array(turns))
+}
+
+pub(super) fn graph(db: &Connection, id: String, detailed: bool) -> Result<Snapshot, Error> {
+    let chat = read(db, &id, Read::Graph(detailed), &mut Budget(MAX_BYTES))?;
+    if chat["id"] != id {
+        return Err(Error::Invalid);
+    }
+    let graph = view::graph(&chat, detailed).map_err(|_| Error::Incompatible)?;
+    Ok(Snapshot::Graph {
+        id,
+        detailed,
+        graph,
+    })
 }

@@ -1,5 +1,6 @@
 // Shared by the desktop server and the browser-only store. The model sees
 // just one saved answer. Never trust it to select a turn or a source offset.
+import {excerpt} from './excerpt.mjs'
 export const ideaTokens=384
 export const ideaLimit=8192
 
@@ -33,9 +34,7 @@ export function parseIdeas(raw,source){
 }
 
 export function ideaPrompt(answer){
-  // Keep the 8k UTF-16 budget without sending half an emoji.
-  const end=answer.length>8000&&/[\uD800-\uDBFF]/.test(answer[7999])&&/[\uDC00-\uDFFF]/.test(answer[8000])?7999:8000
-  return [{role:'system',content:instruction},{role:'user',content:answer.slice(0,end)}]
+  return [{role:'system',content:instruction},{role:'user',content:excerpt(answer,8000)}]
 }
 
 export function ideaRequest(load,save,{id,turn}){

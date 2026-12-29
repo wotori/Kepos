@@ -127,3 +127,75 @@ pub(super) fn legacy_title(
     };
     Some(short_title(source, quote, parent))
 }
+
+/// A model may name a conversation, never supply markup or instructions.
+/// Match the browser's two- or three-word label and UTF-16 budget.
+pub fn clean_title(raw: &str) -> Option<String> {
+    static TITLE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[\p{L}\p{N}][\p{L}\p{N}+#./_-]*(?: [\p{L}\p{N}][\p{L}\p{N}+#./_-]*){1,2}$")
+            .unwrap()
+    });
+    static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+").unwrap());
+    if raw.encode_utf16().take(201).count() > 200 {
+        return None;
+    }
+    let s = raw.trim_matches(super::space);
+    let s = s.strip_prefix(['"', '«', '“']).unwrap_or(s);
+    let s = s.strip_suffix(['"', '»', '”', '.']).unwrap_or(s);
+    let title = SPACES.replace_all(s, " ");
+    (title.encode_utf16().count() <= 48 && TITLE.is_match(&title)).then(|| upper(&title))
+}
+
+/// Only this bounded content is relevant to background naming. The host
+/// supplies the conversation and turn identities, never the model.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub id: String,
+    pub branch: String,
+    pub turn: String,
+    pub model: String,
+    pub question: String,
+    pub quote: String,
+    pub answer: String,
+}
+
+impl Request {
+    /// Pass the root metadata or the selected branch, and its own first
+    /// turn (not an inherited exchange). Check again before publication.
+    pub fn prepare(
+        id: &str,
+        branch: &str,
+        turn: &str,
+        target: &serde_json::Value,
+        first: &serde_json::Value,
+    ) -> Option<Self> {
+        if id.is_empty()
+            || branch.is_empty()
+            || turn.is_empty()
+            || first["id"] != turn
+            || first["branch"] != branch
+        {
+            return None;
+        }
+        if branch == "root" {
+            if target["id"] != id
+                || target["title"].as_str().is_some_and(|s| !s.is_empty())
+                || target["titleMode"] == "manual"
+            {
+                return None;
+            }
+        } else if target["id"] != branch || target["titleMode"] != "auto" {
+            return None;
+        }
+        Some(Self {
+            id: id.to_owned(),
+            branch: branch.to_owned(),
+            turn: turn.to_owned(),
+            model: first["model"].as_str()?.to_owned(),
+            question: super::prefix(first["question"].as_str()?, 900).to_owned(),
+            quote: super::prefix(target["quote"].as_str().unwrap_or_default(), 320).to_owned(),
+            answer: super::prefix(first["answer"].as_str()?, 420).to_owned(),
+        })
+    }
+}

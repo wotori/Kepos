@@ -487,6 +487,33 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     return {
       ...storage,
       ideaRequest: nativeIdeas(db, writer, read, store),
+      saveTitle(request, raw) {
+        const { id, branch } = request
+        try {
+          writer.transaction(read, () => {
+            writer.change({
+              type: 'edit',
+              id,
+              updated: Date.now(),
+              edit: { type: 'auto_title', request, raw },
+            })
+          })
+        } catch (error) {
+          if (error.message === 'stale') return undefined
+          throw error
+        }
+        // A manual rename between commit and acknowledgement wins as well.
+        return read(() => {
+          const row =
+            branch === 'root'
+              ? db.prepare('SELECT metadata AS data FROM chats WHERE id=?').get(id)
+              : db
+                  .prepare("SELECT data FROM branches WHERE chat=? AND json_extract(data,'$.id')=?")
+                  .get(id, branch)
+          const target = row && JSON.parse(row.data)
+          return target?.titleMode === 'summary' ? target.title : undefined
+        })
+      },
       saveReflection(id, guard, raw) {
         writer.transaction(read, () => {
           if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(id)) throw Error('stale')

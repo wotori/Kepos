@@ -107,8 +107,12 @@ chats only when Rust reports an incompatible representation. The Rust writer
 handles renames, project labels, forks, notes, insights and pruning. The
 [tree operations](tools/kepos-core/src/library/tree/mod.rs) also work in
 other Rust applications without SQLite. Unchanged rows can stay in
-SQLite even when deleting an earlier question shifts their positions. The host
-still loads chats for display and encodes incompatible records. Idea extraction
+SQLite even when deleting an earlier question shifts their positions.
+The [view module](tools/kepos-core/src/library/view.rs) selects visible
+messages and notes for a branch and builds compact and detailed maps. Node
+checks the result and handles incompatible records. The Rust web host
+rechecks the first exchange before accepting a background title so a
+manual rename wins. Idea extraction
 checks citations against one answer and updates only that turn. The
 [citation validator](tools/kepos-core/src/library/ideas.rs) and
 [topic planner](tools/kepos-core/src/library/topics.rs) also work without SQLite.

@@ -151,3 +151,56 @@ test('a live worker rechecks sidecars and inode even when the replacement has id
     await closed
   }
 })
+
+test('private reader emits a selected path and bounded graph and naming inputs directly', (t) => {
+  const { id, options, run } = fixture(t)
+  const chats = history(options.cwd)
+  const at = chats.graph(id).turns[0].id
+  const { branch } = chats.edit('/branch', {
+    id,
+    at,
+    side: 'answer',
+    start: 0,
+    quote: 'private',
+    question: 'Other topic',
+  })
+  const sibling = chats.begin({ id, model: 'fake', question: 'sibling-question' }).finish('sibling-reply')
+  chats.edit('/note', {
+    id,
+    at: sibling.turn,
+    side: 'answer',
+    quote: 'sibling',
+    start: 0,
+    text: 'hidden-note',
+  })
+  const { turn } = chats
+    .begin({ id, branch, model: 'fake', question: 'child-question' })
+    .finish('x'.repeat(500) + 'hidden-tail')
+  chats.close()
+  const read = (command) => {
+    const reply = run(line(query(1, command)))
+    assert.equal(reply.status, 0)
+    return JSON.parse(reply.stdout).event.value
+  }
+  const view = read({ type: 'view', id, branch })
+  assert.equal(view.type, 'view')
+  assert.deepEqual(
+    view.chat.turns.map((t) => t.id),
+    [at, turn],
+  )
+  assert.deepEqual(
+    view.owners.map((t) => t.id),
+    [at, sibling.turn, turn],
+  )
+  assert.doesNotMatch(JSON.stringify(view), /sibling-question|sibling-reply|hidden-note/)
+  const compact = read({ type: 'graph', id, detailed: false })
+  assert.equal(compact.graph.turns[1].notes, 1)
+  assert.equal(compact.graph.turns[2].preview, 'x'.repeat(320) + '…')
+  assert.doesNotMatch(JSON.stringify(compact), /hidden-note|hidden-tail|private-provider|ideas/)
+  const detail = read({ type: 'graph', id, detailed: true })
+  assert.equal(detail.graph.turns[1].ideas[0].text, 'hidden-note')
+  assert.doesNotMatch(JSON.stringify(detail), /hidden-tail/)
+  const title = read({ type: 'title', id, branch, turn })
+  assert.equal(title.request.answer, 'x'.repeat(420))
+  assert.doesNotMatch(JSON.stringify(title), /hidden-|sibling-|private-provider|private-question/)
+})

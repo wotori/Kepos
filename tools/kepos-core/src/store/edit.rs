@@ -9,6 +9,10 @@ use serde_json::json;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    AutoTitle {
+        request: Box<crate::library::title::Request>,
+        raw: String,
+    },
     Reflect {
         guard: String,
         raw: String,
@@ -90,6 +94,9 @@ pub(super) fn apply(db: &Connection, id: &str, updated: i64, edit: Edit) -> Resu
         .optional()?
         .ok_or(Error::Missing)?;
     match edit {
+        Edit::AutoTitle { request, raw } => {
+            metadata = super::title::publish(db, id, &metadata, &request, &raw)?;
+        }
         Edit::Reflect { guard, raw } => {
             super::topics::publish(db, id, &guard, &raw)?;
             // A legacy explicit empty array lives on the chat until the

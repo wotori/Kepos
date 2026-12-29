@@ -11,6 +11,7 @@ import {prepareReflection,pruneTopics,reflectionLabels,reflectionRequest} from '
 import {ideaRequest} from './ideas.mjs'
 import {temporaryConversation} from './temporary.mjs'
 import {isExecution} from './turn-protocol.mjs'
+import {excerpt} from './excerpt.mjs'
 
 function text(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max)throw Error('text')
@@ -150,7 +151,7 @@ export function conversationGraph(chat,withThoughts=false){
     ...(withThoughts&&chat.topics?{topics:chat.topics}:{}),
     title:chat.title||shortTitle(chat.turns[0].question),
     turns:chat.turns.map(({id,branch,question,answer,ideas,execution})=>{
-      const turn={id,branch,question,preview:answer.length>320?answer.slice(0,320)+'…':answer,notes:counts.get(id)||0}
+      const turn={id,branch,question,preview:answer.length>320?excerpt(answer,320)+'…':answer,notes:counts.get(id)||0}
       if(isExecution(execution))turn.execution=execution
       if(!withThoughts)return turn
       const extracted=Array.isArray(ideas)?ideas.map(({text,start,quote})=>({kind:'model',side:'answer',text,start,quote})):[]

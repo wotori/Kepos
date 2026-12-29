@@ -49,7 +49,8 @@ function connect(dir, { dev, ino }, bootstrap = false) {
     Atomics.wait(state, 0, 0, 15000)
     const outcome = Atomics.load(state, 0)
     if (outcome === 2) {
-      const stale = command.change?.edit?.type === 'reflect' && Atomics.load(state, 1) === 1
+      const stale =
+        ['reflect', 'auto_title'].includes(command.change?.edit?.type) && Atomics.load(state, 1) === 1
       throw Object.assign(new CoreTransportError(), { code: stale ? 'stale' : 'storage' })
     }
     if (outcome !== 1) fail(writes)

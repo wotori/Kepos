@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.119.0 — 2026-12-29
+
+- Kepos Core 0.29.0 projects a selected conversation and compact or detailed maps for local Rust web and terminal clients. Opening a fork reads full answers only for its visible path. Compact maps omit annotation text and model ideas. The local host checks the returned path against the ordered turn IDs and branch owners.
+- The local Rust web host requests a short title from the first exchange of a branch. The writer validates the result and rechecks the exact model inputs before committing. A manual rename, deletion or a changed excerpt cancels publication.
+- Shared excerpts for map previews, reflection, idea extraction and titles keep complete Unicode characters at UTF-16 boundaries. No new dependencies, database changes or changes to the default launcher.
+
 ## 0.118.0 — 2026-12-29
 
 - Kepos Core 0.28.0 exposes incremental topic planning, classification and merging to Rust applications through `library::topics`. The library also validates manual goals and subjects using the shared catalog.

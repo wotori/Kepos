@@ -11,6 +11,7 @@ mod edit;
 mod journal;
 mod prompt;
 mod records;
+mod title;
 mod topics;
 pub mod writer;
 
@@ -68,6 +69,19 @@ pub struct Identity {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
     Index {},
+    Title {
+        id: String,
+        branch: String,
+        turn: String,
+    },
+    View {
+        id: String,
+        branch: String,
+    },
+    Graph {
+        id: String,
+        detailed: bool,
+    },
     Reflection {
         id: String,
     },
@@ -89,6 +103,19 @@ pub enum Query {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Snapshot {
+    Title {
+        id: String,
+        request: Option<crate::library::title::Request>,
+    },
+    View {
+        chat: Value,
+        owners: Vec<Value>,
+    },
+    Graph {
+        id: String,
+        detailed: bool,
+        graph: Value,
+    },
     Reflection {
         id: String,
         guard: Option<String>,
@@ -213,6 +240,9 @@ impl Reader {
         let tx = db.transaction()?;
         self.verify(&tx)?;
         let result = match query {
+            Query::Title { id, branch, turn } => title::read(&tx, id, &branch, &turn)?,
+            Query::View { id, branch } => records::conversation(&tx, &id, &branch)?,
+            Query::Graph { id, detailed } => records::graph(&tx, id, detailed)?,
             Query::Reflection { id } => topics::read(&tx, id)?,
             Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall)?,
             Query::Index {} => {

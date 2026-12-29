@@ -111,7 +111,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const cancel=naming=new AbortController()
     const signal=AbortSignal.any([disconnected,cancel.signal,AbortSignal.timeout(12000)])
     try{
-      const job=chats.titleRequest(data)
+      const job=rust&&reader?.title?await reader.title(data,signal):chats.titleRequest(data)
       if(!job||!(await memory.snapshot()).rows.some(r=>r.id===residentId(job.model))||signal.aborted)return {}
       return await withModel(signal,()=>({}),async operation=>{
         let raw=''
