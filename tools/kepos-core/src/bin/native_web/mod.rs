@@ -1,6 +1,7 @@
 //! HTTP is a transport for the same fixed-profile host as the local terminal.
 //! The local session exposes only explicit routes on the fixed owner profile.
 mod assets;
+mod bookmark;
 mod cloud;
 mod personal;
 mod response;
@@ -46,7 +47,7 @@ fn session() -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn open(url: &str) {
+fn open(url: &str) -> bool {
     let opener = if cfg!(target_os = "macos") {
         "/usr/bin/open"
     } else {
@@ -59,8 +60,10 @@ fn open(url: &str) {
         .stderr(Stdio::null())
         .status();
     if !result.is_ok_and(|s| s.success()) {
-        eprintln!("Не удалось открыть браузер. Нажмите Enter для повтора.")
+        eprintln!("Не удалось открыть браузер. Нажмите Enter для повтора.");
+        return false;
     }
+    true
 }
 
 pub(super) fn run() -> Result<(), &'static str> {
@@ -71,6 +74,7 @@ pub(super) fn run() -> Result<(), &'static str> {
             if matches!(
                 arg.as_str(),
                 "--pipe"
+                    | "--math"
                     | "--remote"
                     | "--public"
                     | "--quick"
@@ -92,6 +96,15 @@ pub(super) fn run() -> Result<(), &'static str> {
     }
     let pipe = mode == "--pipe";
     let remote = matches!(mode, "--remote" | "--quick" | "--public");
+    let local = !remote && !pipe;
+    let link = match mode {
+        "--math" => "math".to_string(),
+        "" => std::env::var("KEPOS_LINK").unwrap_or_default(),
+        _ => String::new(),
+    };
+    if local && link != "math" && bookmark::path(&link).is_none() {
+        return Err(bookmark::INVALID);
+    }
     if pipe {
         use std::os::unix::fs::FileTypeExt;
         let kind = std::fs::metadata("/dev/fd/1")
@@ -101,9 +114,19 @@ pub(super) fn run() -> Result<(), &'static str> {
             return Err("Нужен закрытый канал запуска.");
         }
     }
-    let listener = TcpListener::bind(("127.0.0.1", if pipe || remote { 0 } else { PORT })).map_err(|_| {
-        "Порт недоступен. Если Kepos уже открыт, используйте его окно или остановите его через Ctrl+C."
-    })?;
+    let listener = match TcpListener::bind(("127.0.0.1", if local { PORT } else { 0 })) {
+        Ok(listener) => listener,
+        Err(e) if local && e.kind() == io::ErrorKind::AddrInUse => {
+            if transport::reopen(&link).unwrap_or(false) {
+                println!("Kepos уже работает. Вкладка открыта без изменения параметров сервера.");
+                return Ok(());
+            }
+            return Err(
+                "Порт 8788 занят. Вкладку открыть не удалось. Проверьте уже запущенный сервер Kepos.",
+            );
+        }
+        Err(_) => return Err("Порт недоступен."),
+    };
     let authority = listener
         .local_addr()
         .map_err(|_| "Не удалось определить адрес.")?
@@ -111,15 +134,34 @@ pub(super) fn run() -> Result<(), &'static str> {
     let origin = format!("http://{authority}");
     let assets = Assets::installed()
         .map_err(|_| "Не найден интерфейс Kepos. Восстановите папку libexec или выполните make kepos-build в репозитории.")?;
-    let service = transport::listen().map_err(|err| match err.kind() {
+    let session = session().map_err(|_| "Не удалось создать сеанс.")?;
+    let url = format!("{origin}/#{session}");
+    let opener: transport::Opener = {
+        let origin = origin.clone();
+        let session = session.clone();
+        Arc::new(move |input| {
+            let path = match input {
+                "math" => "/?view=math".to_owned(),
+                _ => match bookmark::path(input) {
+                    Some(path) => path,
+                    None => {
+                        eprintln!("{}", bookmark::INVALID);
+                        return false;
+                    }
+                },
+            };
+            open(&format!("{origin}{path}#{session}"))
+        })
+    };
+    let service = transport::listen_with(local.then(|| opener.clone())).map_err(|err| match err
+        .kind()
+    {
         io::ErrorKind::AddrInUse => {
             "Профиль занят. Завершите текущую операцию или используйте уже запущенный сервер Kepos."
         }
         io::ErrorKind::InvalidData => "Не удалось открыть хранилище Kepos.",
         _ => "Проверьте права на профиль и локальный канал терминала.",
     })?;
-    let session = session().map_err(|_| "Не удалось создать сеанс.")?;
-    let url = format!("{origin}/#{session}");
     if pipe {
         // Private supervisor protocol. Never print the URL to a terminal or a file.
         let mut out = io::stdout().lock();
@@ -133,11 +175,13 @@ pub(super) fn run() -> Result<(), &'static str> {
             std::process::exit(0);
         });
     } else if !remote {
-        println!("Kepos · Rust · {origin}/ · Enter откроет вкладку, Ctrl+C остановит сервер.");
+        println!(
+            "Kepos · Rust · {origin}/ · Enter откроет вкладку. Можно вставить ссылку на беседу. Ctrl+C остановит сервер."
+        );
         std::thread::spawn(move || {
-            open(&url);
-            for _ in io::stdin().lock().lines().map_while(Result::ok) {
-                open(&url)
+            opener(&link);
+            for line in io::stdin().lock().lines().map_while(Result::ok) {
+                opener(line.trim());
             }
         });
     }

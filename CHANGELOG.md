@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.158.2 — 2026-12-29
+
+- Reopen a local Rust browser session via Enter, a pasted conversation bookmark, or a second launch. The profile owner reconstructs the address on port 8788 and never sends its key back to the launcher. `make math` reuses that owner.
+- Tested repeated launches and old-port links in an isolated Linux container with a recording browser fixture.
+
 ## 0.158.1 — 2026-12-29
 
 - Move personal Cloudflare Access and temporary two-hour Quick Tunnel commands to the standalone Rust host. Require an anonymous sign-in redirect before opening the gate, plus code pairing. Named Access checks signed application assertions for every request.

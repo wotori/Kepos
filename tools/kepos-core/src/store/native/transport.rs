@@ -21,13 +21,16 @@ pub(super) const SOCKET: &str = "native.sock";
 const HELLO: &[u8] = b"kepos-native 1\n";
 
 pub fn serve(host: Result<Host, Error>, input: impl BufRead, output: impl Write) -> io::Result<()> {
-    process(Some(host), input, output)
+    process(Some(host), input, output, None)
 }
+
+pub type Opener = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 fn process(
     owner: Option<Result<Host, Error>>,
     mut input: impl BufRead,
     mut output: impl Write,
+    opener: Option<&Opener>,
 ) -> io::Result<()> {
     fn send(output: &mut impl Write, body: Value) -> io::Result<()> {
         let bytes = serde_json::to_vec(&body)?;
@@ -54,6 +57,12 @@ fn process(
         }
         if bytes.pop() != Some(b'\n') {
             return Err(io::ErrorKind::InvalidData.into());
+        }
+        if let Some(line) = bytes.strip_prefix(b"open ") {
+            let ok = opener.is_some_and(|open| {
+                line.len() <= 4096 && std::str::from_utf8(line).is_ok_and(|s| open(s))
+            });
+            return output.write_all(if ok { b"1" } else { b"0" });
         }
         // A terminal opened first must not prevent a later web launch while
         // idle. Recheck ownership before every standalone command and keep
@@ -130,6 +139,27 @@ pub fn terminal() -> io::Result<()> {
     connect(discover(&local_profile()?)?)
 }
 
+/// Only the owner opens the browser. The launcher receives one status byte.
+pub fn reopen(link: &str) -> io::Result<bool> {
+    if link.len() > 4096 || link.chars().any(char::is_control) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let Some(mut peer) = discover(&local_profile()?)? else {
+        return Ok(false);
+    };
+    peer.set_read_timeout(Some(Duration::from_secs(8)))?;
+    peer.set_write_timeout(Some(Duration::from_secs(2)))?;
+    writeln!(peer, "open {link}")?;
+    peer.shutdown(Shutdown::Write)?;
+    let mut status = [0];
+    peer.read_exact(&mut status)?;
+    if status == *b"1" {
+        Ok(true)
+    } else {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+}
+
 /// Negotiate before the first command. A missing owner permits an isolated
 /// terminal only if the caller was not already bound to a shared session.
 pub fn bridge() -> io::Result<()> {
@@ -142,7 +172,7 @@ pub fn bridge() -> io::Result<()> {
 
 fn connect(peer: Option<UnixStream>) -> io::Result<()> {
     let Some(mut peer) = peer else {
-        return process(None, io::stdin().lock(), io::stdout().lock());
+        return process(None, io::stdin().lock(), io::stdout().lock(), None);
     };
     let mut outgoing = peer.try_clone()?;
     thread::spawn(move || {
@@ -202,6 +232,10 @@ impl Service {
 /// Call once after acquiring the fixed HTTP port. The owner directory is
 /// private and shared with the older launcher, which uses a separate socket.
 pub fn listen() -> io::Result<Service> {
+    listen_with(None)
+}
+
+pub fn listen_with(opener: Option<Opener>) -> io::Result<Service> {
     let editor = generation::EditorConfig::local()?;
     let lease = Host::acquire().map_err(|err| {
         if err == Failure::Busy {
@@ -276,11 +310,17 @@ pub fn listen() -> io::Result<Service> {
                     continue;
                 }
                 let source = source.clone();
+                let opener = opener.clone();
                 let _ = thread::Builder::new().spawn(move || -> io::Result<()> {
                     peer.set_write_timeout(Some(Duration::from_secs(15)))?;
                     let host = source.terminal().map_err(|_| io::ErrorKind::NotConnected)?;
                     peer.write_all(HELLO)?;
-                    serve(Ok(host), io::BufReader::new(peer.try_clone()?), peer)
+                    process(
+                        Some(Ok(host)),
+                        io::BufReader::new(peer.try_clone()?),
+                        peer,
+                        opener.as_ref(),
+                    )
                 });
             }
         })?;

@@ -92,6 +92,10 @@ the file and permissions independently. See the [embedding API](tools/kepos-core
 
 **Which server runs?** `make kepos-rust` runs the full Node.js host with Rust modules.
 `make kepos-native-web` runs the standalone Rust server with a smaller feature set.
+Press Enter in its terminal for a new tab or paste an old bookmark and press Enter.
+Running the same command again with `KEPOS_LINK='…'` opens that branch through the
+running owner. The link can point at an earlier port. Only the owner adds the
+session key. `make math` opens the math view on the same local Rust host.
 Use `make kepos` for daily work during the [transition to one server](docs/evolution/kepos-core.md#как-закончить-переход).
 
 **Local startup.** Run `make kepos-core` once to build the Rust modules in this checkout.
