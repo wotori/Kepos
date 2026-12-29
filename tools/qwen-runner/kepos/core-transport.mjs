@@ -1,46 +1,17 @@
-// One private process per interaction. Only the local host can opt in. The model
-// and HTTP clients never select an executable, arguments or environment.
+// Keep the isolated v1 transport for explicit single-use calls and embedding.
+// Owner requests bind a private v2 host for the lifetime of the local app.
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { CoreTransportError, isEvent, maxBytes, launchCore, verifyFeatures } from './core-wire.mjs'
+export { CoreTransportError } from './core-wire.mjs'
+export { createCoreHost } from './core-host.mjs'
 
-const binary =
-  fileURLToPath(new URL('../../kepos-core/target/release/kepos-core', import.meta.url)) +
-  (process.platform === 'win32' ? '.exe' : '')
-const maxBytes = 256 * 1024 // UTF-8 bytes per JSON value, excluding the final LF
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-const isEvent = (value) =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  typeof value.type === 'string' &&
-  value.type.trim().length > 0
-
-// Neither parse errors (which may quote the source) nor subprocess diagnostics
-// belong in a conversation, a progress event or the durable task journal.
-export class CoreTransportError extends Error {
-  constructor() {
-    super('Не удалось связаться с ядром Kepos. Проверьте сборку Rust.')
-    this.name = 'CoreTransportError'
-  }
-}
-
-// The injection seam is for local fixtures. Production callers use the
-// fixed withCore/checkCore exports below.
+// The injection seam is for local fixtures.
 export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs = timeoutMs) {
   async function withCore(signal, use) {
     if (signal?.aborted) throw new CoreTransportError()
-    let child
-    try {
-      child = launch(binary, ['stdio'], {
-        shell: false,
-        windowsHide: true,
-        env: {},
-        stdio: ['pipe', 'pipe', 'ignore'],
-      })
-    } catch {
-      throw new CoreTransportError()
-    }
-
+    const child = launchCore(launch, 'stdio')
     const done = Promise.withResolvers()
     let seq = 0,
       pending,
@@ -133,32 +104,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs 
 
   async function checkCore() {
     const reply = await withCore(undefined, (request) => request({ type: 'describe' }))
-    const required = [
-      'edit',
-      'generate',
-      'lineage',
-      'reserve',
-      'recall',
-      'admit',
-      'plan',
-      'batch',
-      'compare_screen',
-      'recover',
-      'schedule',
-      'resolve',
-      'inference',
-      'provider_stream',
-      'reflect',
-      'partition',
-    ]
-    if (
-      reply.type !== 'capabilities' ||
-      Object.keys(reply).length !== 2 ||
-      !Array.isArray(reply.features) ||
-      !reply.features.every((feature) => typeof feature === 'string') ||
-      !required.every((feature) => reply.features.includes(feature))
-    )
-      throw new CoreTransportError()
+    verifyFeatures(reply)
   }
   return { withCore, checkCore }
 }
@@ -166,4 +112,24 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs 
 // A freshly built executable can take longer to start under concurrent
 // load. Keep the per-message and clean-exit deadlines short. Owner abort
 // and the total task deadline remain in force during startup.
-export const { withCore, checkCore } = createCoreTransport(spawn, 5000, 15000)
+const isolated = createCoreTransport(spawn, 5000, 15000)
+export const checkCore = isolated.checkCore
+const owners = new AsyncLocalStorage()
+
+// Each owner supplies its own process. Even a nested inference inside an
+// edit gets a fresh channel. Never use enterWith or a global singleton.
+export function bindCore(host, fn) {
+  return host ? (...args) => owners.run({ host }, fn, ...args) : fn
+}
+
+export function withCore(signal, use) {
+  const scope = owners.getStore()
+  if (!scope) return isolated.withCore(signal, use)
+  const { host, lifetime } = scope
+  // An old callback may still be unwinding after the child exited. It
+  // cannot open nested work against a replacement process.
+  const parent = lifetime && signal ? AbortSignal.any([lifetime, signal]) : (lifetime ?? signal)
+  return host.withCore(parent, (request, channel) =>
+    owners.run({ host, lifetime: channel }, use, request, channel),
+  )
+}

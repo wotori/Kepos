@@ -94,8 +94,8 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
   const context=contextMeter(meter?.context,capacity,window.input,window.limit,window.omitted,window.recalled)
   // Only this host owns the verified model identity, endpoints and schema.
   // A plan can select generation options, never supply an arbitrary body.
-  async function connect(plan){
-    signal.throwIfAborted()
+  async function connect(plan,transportSignal=signal){
+    transportSignal.throwIfAborted()
     if(isOllama){
       body.options.num_predict=plan.limit
       if(plan.thinking!==null)body.think=plan.thinking
@@ -110,7 +110,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
         body.temperature=0
       }
     }
-    const res=await fetch(url,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    const res=await fetch(url,{method:'POST',redirect:'error',signal:transportSignal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     if(!res.ok) throw Error('api_'+res.status)
     return res
   }

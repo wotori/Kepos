@@ -1,5 +1,7 @@
 //! Local, versioned JSON Lines transport. No listeners or filesystem access.
 #![forbid(unsafe_code)]
+mod daemon;
+
 use kepos_core::protocol::{Engine, Request, Response};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Read, Write};
@@ -23,8 +25,12 @@ struct Output {
     event: Response,
 }
 
-fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-    let mut session = Engine::default();
+/// Both transports use the same bounded framing, global sequence and flush.
+fn exchange(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    mut process: impl FnMut(u32, &[u8]) -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
     let mut frame = Vec::new();
     for seq in 1..=u32::MAX {
         frame.clear();
@@ -38,8 +44,22 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         if frame.pop() != Some(b'\n') || frame.first() != Some(&b'{') {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let encoded = process(seq, &frame)?;
+        if encoded.len() as u64 > MAX_FRAME {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        output.write_all(&encoded)?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+    }
+    Err(io::ErrorKind::InvalidData.into())
+}
+
+fn serve(input: impl BufRead, output: impl Write) -> io::Result<()> {
+    let mut session = Engine::default();
+    exchange(input, output, |seq, frame| {
         let request: Input =
-            serde_json::from_slice(&frame).map_err(|_| io::ErrorKind::InvalidData)?;
+            serde_json::from_slice(frame).map_err(|_| io::ErrorKind::InvalidData)?;
         if request.seq != seq || request.v != VERSION {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -50,15 +70,8 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
                 .handle(request.event)
                 .ok_or(io::ErrorKind::InvalidData)?,
         };
-        let encoded = serde_json::to_vec(&response)?;
-        if encoded.len() as u64 > MAX_FRAME {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        output.write_all(&encoded)?;
-        output.write_all(b"\n")?;
-        output.flush()?;
-    }
-    Err(io::ErrorKind::InvalidData.into())
+        Ok(serde_json::to_vec(&response)?)
+    })
 }
 
 fn main() -> ExitCode {
@@ -78,8 +91,15 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     match (mode.as_deref().and_then(|s| s.to_str()), args.next()) {
-        (Some("stdio"), None) => {
-            if serve(io::stdin().lock(), io::stdout().lock()).is_ok() {
+        (Some(command @ ("stdio" | "serve")), None) => {
+            let input = io::stdin().lock();
+            let output = io::stdout().lock();
+            let result = if command == "serve" {
+                daemon::serve(input, output)
+            } else {
+                serve(input, output)
+            };
+            if result.is_ok() {
                 ExitCode::SUCCESS
             } else {
                 // A failed request may contain private source. Never echo it.
@@ -95,7 +115,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Usage: kepos-core stdio | art SEED INDEX | --version");
+            eprintln!("Usage: kepos-core stdio | serve | art SEED INDEX | --version");
             ExitCode::FAILURE
         }
     }

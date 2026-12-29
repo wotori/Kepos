@@ -105,6 +105,7 @@ impl Engine {
                             "resolve",
                             "inference",
                             "provider_stream",
+                            "sessions",
                             "reflect",
                             "partition",
                         ],

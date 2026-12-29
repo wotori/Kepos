@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createCoreTransport, CoreTransportError } from './core-transport.mjs'
+import { createCoreHost, createCoreTransport, CoreTransportError } from './core-transport.mjs'
 
 const ping = { type: 'ping' }
 const pong = { type: 'pong' }
@@ -31,7 +31,7 @@ const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + 
 const limit = 256 * 1024
 
 // A local peer can deliver arbitrary chunks, including a partial UTF-8 character.
-function fixture(onRequest, { close = (child) => child.emit('close', 0), timeout = 1000, startup } = {}) {
+function mockChild(onRequest, close = (child) => child.emit('close', 0)) {
   const child = new EventEmitter()
   child.stdout = new PassThrough()
   child.stdin = new PassThrough()
@@ -43,9 +43,14 @@ function fixture(onRequest, { close = (child) => child.emit('close', 0), timeout
   const lines = []
   child.stdin.on('data', (chunk) => {
     lines.push(chunk.toString())
-    onRequest(child)
+    onRequest(child, chunk)
   })
   child.stdin.on('end', () => close(child))
+  return { child, lines }
+}
+
+function fixture(onRequest, { close, timeout = 1000, startup } = {}) {
+  const { child, lines } = mockChild(onRequest, close)
   const core = createCoreTransport(() => child, timeout, startup)
   return { ...core, child, lines }
 }
@@ -245,4 +250,104 @@ test('host errors survive cleanup and are never retried by the transport', async
   )
   assert.equal(core.child.killed, 'SIGKILL')
   assert.deepEqual(core.lines, [frame(ping)])
+})
+
+const sessionCapabilities = { ...capabilities, features: [...features, 'sessions'] }
+const line = (reply) => JSON.stringify(reply) + '\n'
+function hostFixture(t, respond, hello = sessionCapabilities) {
+  const { child, lines } = mockChild(({ stdout }, chunk) => {
+    const { v, seq, channel, op, event } = JSON.parse(chunk)
+    const reply = { v, seq, channel }
+    if (op === 'close' || op === 'cancel') reply.op = op === 'close' ? 'closed' : 'cancelled'
+    else Object.assign(reply, { op: 'result', event: event.type === 'describe' ? hello : pong })
+    if (channel === 1) stdout.write(line(reply))
+    else respond(stdout, reply, event)
+  })
+  const host = createCoreHost(() => child, 100, 1000)
+  t.after(host.stop)
+  return { ...host, child, lines }
+}
+
+test('v2 requires sessions before admitting any user work', async (t) => {
+  const host = hostFixture(t, () => {}, capabilities)
+  let started = false
+  await assert.rejects(
+    host.withCore(undefined, () => {
+      started = true
+    }),
+    CoreTransportError,
+  )
+  assert.equal(started, false)
+  assert.equal(host.child.killed, 'SIGKILL')
+})
+
+for (const [name, corrupt] of [
+  ['wrong channel', (out, reply) => out.write(line({ ...reply, channel: 1 }))],
+  ['wrong sequence', (out, reply) => out.write(line({ ...reply, seq: reply.seq + 1 }))],
+  ['wrong operation', (out, reply) => out.write(line({ ...reply, op: 'closed', event: undefined }))],
+  [
+    'invalid UTF-8',
+    (out, reply) => {
+      const bytes = Buffer.from(line({ ...reply, event: { ...pong, text: 'X' } }))
+      bytes[bytes.indexOf('X')] = 255
+      out.write(bytes)
+    },
+  ],
+  [
+    'oversized reply',
+    (out, reply) => {
+      const bytes = Buffer.from(line({ ...reply, event: { ...pong, text: 'я'.repeat(limit / 2) } }))
+      out.write(bytes.subarray(0, limit))
+      out.write(bytes.subarray(limit))
+    },
+  ],
+  [
+    'missing close acknowledgement',
+    (out, reply) => (reply.op === 'closed' ? out.end() : out.write(line(reply))),
+  ],
+  ['timeout', () => {}],
+]) {
+  test('v2 poisons the connection before publishing on ' + name, async (t) => {
+    const host = hostFixture(t, corrupt)
+    await host.checkCore()
+    await assert.rejects(
+      host.withCore(undefined, (send) => send(ping)),
+      CoreTransportError,
+    )
+    assert.equal(host.child.killed, 'SIGKILL')
+  })
+}
+
+test('v2 separates coalesced replies with a partial UTF-8 character in the second', async (t) => {
+  let first
+  const host = hostFixture(t, (out, reply, event) => {
+    if (reply.op === 'closed') return out.write(line(reply))
+    const data = line({ ...reply, event: { ...pong, text: '🌱' + event.id } })
+    if (!first) {
+      first = data
+      return
+    }
+    const bytes = Buffer.from(first + data)
+    const cut = bytes.lastIndexOf('🌱') + 1
+    out.write(bytes.subarray(0, cut))
+    out.write(bytes.subarray(cut))
+  })
+  const call = (id) => host.withCore(undefined, (send) => send({ ...ping, id }))
+  assert.deepEqual(await Promise.all([call(1), call(2)]), [
+    { ...pong, text: '🌱1' },
+    { ...pong, text: '🌱2' },
+  ])
+})
+
+test('v2 parallel requests poison their channel even when the callback catches both', async (t) => {
+  const host = hostFixture(t, (out, reply) => out.write(line(reply)))
+  await assert.rejects(
+    host.withCore(undefined, async (send) => {
+      const results = await Promise.allSettled([send(ping), send(ping)])
+      for (const result of results) assert.ok(result.reason instanceof CoreTransportError)
+    }),
+    CoreTransportError,
+  )
+  assert.equal(JSON.parse(host.lines.at(-1)).op, 'cancel')
+  assert.deepEqual(await host.withCore(undefined, (send) => send(ping)), pong)
 })

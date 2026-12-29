@@ -16,7 +16,7 @@ import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
-import {checkCore} from './kepos/core-transport.mjs'
+import {bindCore,createCoreHost} from './kepos/core-transport.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -34,7 +34,7 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false) {
+export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
@@ -49,15 +49,16 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
   const native=primary===true&&!remote&&rust===true
+  const core=native?(ownerCore??createCoreHost()):null
   const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
     desktop:discover===available&&!remote?.restricted,rust:native})
   const {share,occupied}=runtime
   let jobs
   function stop(){
     jobs?.stop()
-    runtime.stop()
+    try{runtime.stop()}finally{core?.stop()}
   }
-  const server=createServer(async(req,res)=>{
+  const server=createServer(bindCore(core,async(req,res)=>{
     const send=(status,body)=>json(res,status,body)
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
@@ -217,11 +218,11 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(streamed)res.end()
       else send(status,error?{error}:body??{})
     }catch(error){failure(res,error)}
-  })
+  }))
   // A losing double-launch must not mark the active owner's jobs interrupted.
-  server.once('listening',()=>{
+  server.once('listening',bindCore(core,()=>{
     if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks,rust:native})
-  })
+  }))
   server.once('close',()=>{stop();chats.close()})
   return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
 }
@@ -260,9 +261,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     }catch(error){console.error(error.message);process.exit(1)}
   }
   if(!remote&&!view)await tryReopen()
-  if(rust){
-    try{await checkCore()}
+  const core=rust?createCoreHost():null
+  if(core){
+    try{await core.checkCore()}
     catch{
+      core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')
       process.exit(1)
     }
@@ -270,8 +273,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   let app
   try{
     app=conversationServer(join(base,'conversations'),streamChat,
-      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view,rust)
+      process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view,rust,core)
   }catch(error){
+    core?.stop()
     console.error('Не удалось открыть Kepos. '+error.message)
     process.exit(1)
   }

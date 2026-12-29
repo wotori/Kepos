@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.105.0 — 2026-12-29
+
+- `make kepos-rust` and `make kepos-cli-rust` each reuse one private Kepos Core 0.12.0 process across requests. No additional listener or login is required. Each owner still controls its own model access.
+- The new `kepos-core serve` stdio v2 protocol isolates up to 32 live channels. Agent budgets, drafts and inference streams can overlap without sharing their state. The original `stdio` command, library and art clients remain compatible.
+- An interrupted channel is discarded. Process loss aborts active channels and their provider streams. The host can start a verified replacement on a new request without replaying the interrupted work. An unavailable queue journal still requires restarting the host.
+- `make kepos-core-bench` compares JavaScript, single-use Rust and persistent Rust using the same synthetic inputs. It reports startup separately from per-request overhead.
+
 ## 0.104.3 — 2026-12-29
 
 - The local Rust web host uses Kepos Core 0.11.0 to plan incremental reflection. A new question inherits a topic hint from its own branch or fork point, even when several new questions precede it. Fully covered trees skip generation.

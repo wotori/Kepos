@@ -11,12 +11,13 @@ import {dataDirectory} from './desktop.mjs'
 import {failureMessage} from './http.mjs'
 import {ProjectError} from './projects.mjs'
 import {modelRuntime} from './runtime.mjs'
-import {checkCore,CoreTransportError} from './core-transport.mjs'
+import {bindCore,createCoreHost,CoreTransportError} from './core-transport.mjs'
 
-export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false}={}){
+export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
   const chats=history(dir)
+  const core=rust===true?(ownerCore??createCoreHost()):null
   const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true})
   async function request(route,data,signal,emit){
     switch(route){
@@ -36,7 +37,7 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
       default:return {status:403}
     }
   }
-  return {request,close(){runtime.stop();chats.close()}}
+  return {request:bindCore(core,request),close(){try{runtime.stop()}finally{core?.stop();chats.close()}}}
 }
 
 async function serve(){
@@ -44,14 +45,18 @@ async function serve(){
   const rust=process.argv.slice(2).includes('--rust')
   const write=value=>process.stdout.write(JSON.stringify(value)+'\n')
   const coreError='Ядро Rust недоступно. Выполните make kepos-core и повторите запуск.'
-  if(rust){
-    try{await checkCore()}catch{
+  const ownerCore=rust?createCoreHost():null
+  if(ownerCore){
+    try{await ownerCore.checkCore()}catch{
+      ownerCore.stop()
       write({body:{error:coreError}})
       process.exitCode=1
       return
     }
   }
-  const bridge=terminalBridge(join(dataDirectory(),'conversations'),{rust})
+  let bridge
+  try{bridge=terminalBridge(join(dataDirectory(),'conversations'),{rust,ownerCore})}
+  catch(error){ownerCore?.stop();throw error}
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity})
   const controller=new AbortController()
   lines.once('close',()=>controller.abort())

@@ -130,12 +130,17 @@ export async function nativeProvider(call) {
   signal.throwIfAborted()
   let result
   try {
-    result = await withCore(signal, async (request) => {
+    result = await withCore(signal, async (request, channelSignal = signal) => {
       const plan = await request({ type: 'inference', settings })
       validatePlan(plan, settings)
-      signal.throwIfAborted()
-      const response = await connect(plan)
-      return readStream(response, request, call, plan.thinking ? thinking : undefined)
+      channelSignal.throwIfAborted()
+      const response = await connect(plan, channelSignal)
+      return readStream(
+        response,
+        request,
+        { ...call, signal: channelSignal },
+        plan.thinking ? thinking : undefined,
+      )
     })
   } catch (error) {
     signal.throwIfAborted()
