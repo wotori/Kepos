@@ -1,9 +1,15 @@
 import { tr, uiText } from '../i18n'
+import type { GenerationBudget } from '../state/energy'
 import { useState } from 'react'
 import { maxReplyTokens, replyLengths, type ReplyLength, type ReplyMode } from '../../../kepos/prompt.mjs'
 
 export type ReplyProps = {
-  continuation?: { enabled: boolean; change: (enabled: boolean) => void }
+  continuation?: {
+    enabled: boolean
+    change: (enabled: boolean) => void
+    budget?: GenerationBudget
+    setBudget?: (value: GenerationBudget) => void
+  }
   replyLength: ReplyLength
   setReplyLength: (length: ReplyLength) => void
   autoTokens?: number

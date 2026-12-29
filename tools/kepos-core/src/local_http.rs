@@ -8,7 +8,7 @@ use reqwest::blocking::{Client, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub mod catalog;
 pub mod memory;
@@ -20,10 +20,15 @@ mod tests;
 pub(crate) fn text_fixture(
     parts: &[&'static str],
 ) -> (Session, std::thread::JoinHandle<Vec<Value>>) {
-    let mut replies = vec![
-        ("GET /api/tags", tests::TAGS),
-        ("POST /api/show", r#"{"capabilities":[]}"#),
-    ];
+    text_fixture_with(r#"{"capabilities":[]}"#, parts)
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+pub(crate) fn text_fixture_with(
+    show: &'static str,
+    parts: &[&'static str],
+) -> (Session, std::thread::JoinHandle<Vec<Value>>) {
+    let mut replies = vec![("GET /api/tags", tests::TAGS), ("POST /api/show", show)];
     for &part in parts {
         replies.extend([("GET /api/tags", tests::TAGS), ("POST /api/chat", part)]);
     }
@@ -80,6 +85,8 @@ pub struct Identity {
     pub digest: Option<String>,
     pub supported: bool,
     pub capacity: u64,
+    #[serde(skip)]
+    advertised: u64,
 }
 
 #[derive(Deserialize)]
@@ -115,9 +122,26 @@ pub struct Prepared {
 }
 
 fn request(builder: RequestBuilder) -> Result<reqwest::blocking::Response, Error> {
+    checked_request(builder, false)
+}
+
+fn checked_request(
+    builder: RequestBuilder,
+    generation: bool,
+) -> Result<reqwest::blocking::Response, Error> {
     let response = builder.send().map_err(|_| Error::Interrupted)?;
     if !response.status().is_success() {
-        return Err(Error::Api(response.status().as_u16()));
+        let status = response.status().as_u16();
+        // Never retry generic API errors or classify by arbitrary prose.
+        if generation
+            && matches!(status, 400 | 422)
+            && let Ok(body) = serde_json::from_reader::<_, Value>(response.take(8192))
+            && (body["error"]["type"] == "exceed_context_size_error"
+                || body["error"]["code"] == "context_length_exceeded")
+        {
+            return Err(Error::Api(413));
+        }
+        return Err(Error::Api(status));
     }
     Ok(response)
 }
@@ -203,11 +227,18 @@ fn ollama(client: &Client, base: &str, name: String, vision: bool) -> Result<Ide
     if vision && !supports(&details, "vision") {
         return Err(Error::Vision);
     }
+    let info = &details["model_info"];
+    let advertised = info["general.architecture"]
+        .as_str()
+        .and_then(|arch| info[format!("{arch}.context_length")].as_u64())
+        .filter(|&n| n > 0)
+        .unwrap_or(8192);
     Ok(Identity {
         model: name,
         digest: Some(digest),
         supported: supports(&details, "thinking"),
-        capacity: 8192,
+        capacity: advertised.min(8192),
+        advertised,
     })
 }
 
@@ -256,6 +287,7 @@ impl Session {
                         digest: None,
                         supported: true,
                         capacity,
+                        advertised: capacity,
                     },
                 )
             }
@@ -271,6 +303,16 @@ impl Session {
 
     pub fn identity(&self) -> &Identity {
         &self.identity
+    }
+
+    /// Constrain both the planner and Ollama's allocation. A larger window
+    /// needs an explicit choice and a provider-declared upper bound. An
+    /// existing llama.cpp service keeps its original allocation.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn set_window(&mut self, requested: Option<u64>) {
+        if let Some(window) = requested {
+            self.identity.capacity = window.min(self.identity.advertised).min(32768);
+        }
     }
 
     /// Match the llama.cpp host's allowance for role tags and the reply prefix.
@@ -373,6 +415,15 @@ impl Prepared {
         payload: Payload,
         emit: impl FnMut(Response) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.generate_until(payload, None, emit)
+    }
+
+    pub(crate) fn generate_until(
+        self,
+        payload: Payload,
+        deadline: Option<Instant>,
+        emit: impl FnMut(Response) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let body = self.body(payload)?;
         let session = self.session;
         let suffix = match session.kind {
@@ -392,13 +443,26 @@ impl Prepared {
                 "/v1/chat/completions"
             }
         };
-        let res = request(post(
+        let mut builder = post(
             session.client.post(format!("{}{suffix}", session.base)),
             &body,
-        )?)?;
+        )?;
+        if let Some(deadline) = deadline {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(Error::Interrupted)?;
+            builder = builder.timeout(left);
+        }
+        let res = checked_request(builder, deadline.is_some())?;
         drop(body);
         let inference::Response::InferenceReady { thinking, .. } = self.plan;
-        decode(res, session.kind, thinking == Some(true), emit)
+        decode(
+            res,
+            session.kind,
+            thinking == Some(true),
+            deadline.is_some(),
+            emit,
+        )
     }
 }
 
@@ -406,6 +470,7 @@ fn decode(
     mut reader: impl Read,
     provider: Provider,
     preview: bool,
+    account_length: bool,
     mut emit: impl FnMut(Response) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut stream = Stream::default();
@@ -439,7 +504,21 @@ fn decode(
             }
             Request::ProviderData { chunk }
         };
-        let reply = stream.handle(event).ok_or(Error::Invalid)?;
+        let mut reply = stream.handle(event).ok_or(Error::Invalid)?;
+        let Response::ProviderEvents {
+            ref mut outcome, ..
+        } = reply;
+        if account_length
+            && matches!(
+                outcome,
+                Some(provider::Outcome::Error {
+                    code: provider::Code::ThinkingOnly
+                })
+            )
+            && let Some(usage) = stream.length_usage()
+        {
+            *outcome = Some(usage);
+        }
         let Response::ProviderEvents {
             ref events,
             ref outcome,

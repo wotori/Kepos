@@ -1,12 +1,20 @@
 import profiles from '../../../../kepos-core/src/library/power.json'
 export { profiles }
 export type PowerMode = keyof typeof profiles
+export type GenerationBudget = {
+  contextTokens?: number
+  maxCalls?: number
+  maxSeconds?: number
+  maxTokens?: number
+}
 export type Energy = {
   generation?: {
+    budget?: GenerationBudget
     stop: string
     capacity: number
     calls: Array<{
       capacity?: number
+      rejected?: boolean
       input: number
       output: number | null
       estimated: boolean

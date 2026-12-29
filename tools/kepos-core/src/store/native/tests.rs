@@ -245,6 +245,141 @@ fn strict_limits_and_manual_mode_never_force_a_continuation() {
 }
 
 #[test]
+fn rejected_context_retries_once_and_only_for_a_definitive_size_error() {
+    fixture(|host| {
+        const REJECT: &str = r#"400 {"error":{"type":"exceed_context_size_error"}}"#;
+        const OTHER: &str = r#"400 {"error":{"message":"context_length_exceeded"}}"#;
+        const OK: &str =
+            "{\"message\":{\"content\":\"Готово\"},\"done\":true,\"done_reason\":\"stop\"}\n";
+        for replies in [vec![REJECT, OK], vec![REJECT, REJECT], vec![OTHER]] {
+            let (session, wire) = local_http::text_fixture(&replies);
+            let result = host.send(input("", &[]), &mut |_| true, |i, o, e| {
+                generation::infer_session(i, o, e, session)
+            });
+            let bodies = wire.join().unwrap();
+            assert_eq!(bodies.len(), replies.len() + 1);
+            if replies.last() == Some(&OK) {
+                let saved = result.unwrap();
+                assert_eq!(saved["energy"]["generation"]["calls"][0]["rejected"], true);
+                assert!(bodies[2]["options"]["num_predict"].as_u64().unwrap() < 2048);
+                assert_eq!(
+                    bodies[1]["messages"][1]["content"],
+                    bodies[2]["messages"][1]["content"]
+                );
+            } else {
+                assert!(result.is_err())
+            }
+        }
+    })
+}
+
+#[test]
+fn empty_length_uses_one_short_final_call_with_no_auxiliary_content() {
+    fixture(|host| {
+        const SHOW: &str = r#"{"capabilities":["thinking"],"model_info":{"general.architecture":"fixture","fixture.context_length":65536}}"#;
+        const EMPTY: &str = "{\"message\":{\"thinking\":\"private\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":2048}\n";
+        const OK: &str = "{\"message\":{\"content\":\"Итог\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":4}\n";
+        for (limit, replies) in [
+            (2048, vec![EMPTY]),
+            (2200, vec![EMPTY, OK]),
+            (8192, vec![EMPTY, EMPTY]),
+        ] {
+            let (session, wire) = local_http::text_fixture_with(SHOW, &replies);
+            let request =
+                serde_json::from_value(json!({"question":"Тест","model":"ollama:fixture",
+                "path":[],"replyThinking":true,"budget":{"contextTokens":32768,"maxTokens":limit}}))
+                .unwrap();
+            let mut events = vec![];
+            let result = host.send(
+                request,
+                &mut |event| {
+                    events.push(event);
+                    true
+                },
+                |i, o, e| generation::infer_session(i, o, e, session),
+            );
+            let bodies = wire.join().unwrap();
+            assert_eq!(bodies.len(), replies.len() + 1);
+            assert_eq!(bodies[1]["think"], true);
+            assert_eq!(bodies[1]["options"]["num_ctx"], 32768);
+            assert!(!json!(events).to_string().contains("private"));
+            if replies.last() == Some(&OK) {
+                let saved = result.unwrap();
+                assert_eq!(bodies[2]["think"], false);
+                assert_eq!(bodies[2]["options"]["num_predict"], 152);
+                assert!(!bodies[2].to_string().contains("private"));
+                assert_eq!(saved["energy"]["tokens"], 2052);
+            } else {
+                assert_eq!(result, Err(Failure::EmptyBudget))
+            }
+        }
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    })
+}
+
+#[test]
+fn task_budget_is_shared_by_calls_and_can_only_lower_existing_caps() {
+    fixture(|host| {
+        let payload = |budget: Value| {
+            serde_json::from_value::<generation::Send>(json!({
+                "question":"Тест","model":"ollama:fixture","path":[],"budget":budget
+            }))
+            .unwrap()
+        };
+        for invalid in [
+            json!({"contextTokens":4097}),
+            json!({"maxCalls":4}),
+            json!({"maxTokens":0}),
+            json!({"maxSeconds":301}),
+        ] {
+            assert!(payload(invalid).plan().is_err());
+        }
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"А\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":2048}\n",
+            "{\"message\":{\"content\":\"Б\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":12}\n",
+        ]);
+        let saved = host
+            .send(
+                payload(
+                    json!({"contextTokens":4096,"maxCalls":2,"maxTokens":2060,"maxSeconds":30}),
+                ),
+                &mut |_| true,
+                |i, o, e| generation::infer_session(i, o, e, session),
+            )
+            .unwrap();
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies[1]["options"]["num_ctx"], 4096);
+        assert_eq!(bodies[1]["options"]["num_predict"], 2048);
+        assert_eq!(bodies[2]["options"]["num_predict"], 12);
+        let generation = &saved["energy"]["generation"];
+        assert_eq!(
+            generation["budget"],
+            json!({"maxCalls":2,"maxTokens":2060,"maxSeconds":30})
+        );
+        assert_eq!(generation["stop"], "budget");
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"А\"},\"done\":true,\"done_reason\":\"stop\"}\n",
+        ]);
+        let request = serde_json::from_value(json!({"question":"Тест","model":"ollama:fixture",
+            "path":[],"power":"eco","budget":{"contextTokens":32768,"maxTokens":8192}}))
+        .unwrap();
+        host.send(request, &mut |_| true, |i, o, e| {
+            generation::infer_session(i, o, e, session)
+        })
+        .unwrap();
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies[1]["options"]["num_ctx"], 8192);
+        assert_eq!(bodies[1]["options"]["num_predict"], 64);
+    })
+}
+
+#[test]
 fn confirmed_parts_recover_once_after_disconnect_or_process_loss() {
     for mode in ["disconnect", "crash", "advanced", "deleted", "normal"] {
         fixture(|host| {

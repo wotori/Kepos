@@ -211,6 +211,29 @@
   height: 16px;
   accent-color: var(--accent);
 }
+.generation-budget {
+  margin-top: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.generation-budget summary {
+  cursor: pointer;
+  color: var(--ink);
+  padding: 5px 0;
+}
+.generation-budget label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.generation-budget select {
+  min-width: 6em;
+  padding: 4px 8px;
+  background: var(--panel);
+  color: var(--ink);
+}
 .reasoning-row button {
   font: inherit;
   font-size: 13px;

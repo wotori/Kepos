@@ -6,7 +6,7 @@ import { type agentSettings, editProfiles } from '../../../kepos/strategy-settin
 import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
 import type { Marker } from '../../../kepos/markers.mjs'
 import { ekzaTransport } from './access'
-import type { Energy, PowerMode } from '../state/energy'
+import type { Energy, GenerationBudget, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
@@ -230,6 +230,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
 type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type SendRequest = Target &
   Policy & {
+    budget?: GenerationBudget
     autoContinue?: boolean
     question: string
     model: string
@@ -340,7 +341,7 @@ export function ownerApi(token: string, remote = false) {
       412: nativeHost
         ? tr('В памяти уже есть другая модель. Сначала выгрузите её.')
         : 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
-      422: 'Беседа заполнена. Начните новую.',
+      422: nativeHost ? tr('Недостаточно места в контексте') : 'Беседа заполнена. Начните новую.',
     },
     reopen,
   )
@@ -421,6 +422,7 @@ export function ownerApi(token: string, remote = false) {
     ) => request('/temporary', token, data, signal),
     continueAnswer: (
       data: Target & {
+        budget?: GenerationBudget
         requestId: string
         path: string[]
         answer: string

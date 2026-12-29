@@ -91,9 +91,11 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
       route.fulfill({ json: { models: [{ id: 'llama', name: 'llama' }], replyThinking: true } }),
     )
     const paths: string[][] = []
+    const budgets: unknown[] = []
     await page.route('**/send', async (route) => {
       const body = route.request().postDataJSON()
       paths.push(body.path)
+      budgets.push(body.budget)
       if (paths.length > 1) return route.fulfill({ status: 409, json: {} })
       await gate
       return route.fulfill({
@@ -106,6 +108,13 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
     await expect(page.locator('.answer .content')).toHaveCount(1)
     for (const selector of ['#invite', '#memory', '#openTemporary', '.delete-turn'])
       await expect(page.locator(selector)).toBeHidden()
+    await page.click('.options-toggle')
+    await page.locator('.generation-budget summary').click()
+    await page.getByRole('combobox', { name: 'Контекст', exact: true }).selectOption('4096')
+    await page.getByRole('combobox', { name: 'Вызовы', exact: true }).selectOption('2')
+    await page.getByRole('combobox', { name: 'Токены на все части', exact: true }).selectOption('2048')
+    await page.getByRole('combobox', { name: 'Время генерации, с', exact: true }).selectOption('60')
+    await page.keyboard.press('Escape')
     const field = page.locator('#input')
     await field.fill('Первый')
     await field.press('Enter')
@@ -120,6 +129,8 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
     await expect(field).toHaveValue('')
     finish()
     await expect.poll(() => paths).toEqual([['t0'], ['t0', 'ok']])
+    const limits = { contextTokens: 4096, maxCalls: 2, maxTokens: 2048, maxSeconds: 60 }
+    expect(budgets).toEqual([limits, limits])
     await expect(field).toHaveValue('Второй')
     expect(await row!.evaluate((node) => node.isConnected)).toBe(true)
     await expect(page.locator('article.user .content').filter({ hasText: 'Первый' })).toHaveCount(1)

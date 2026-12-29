@@ -178,7 +178,13 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
                     {i + 1} · {tr('Контекст')} {part.estimated ? '≈' : ''}
                     {part.input} / {Number.isSafeInteger(part.capacity) ? part.capacity : generation.capacity}
                     {' · '}
-                    {tr('Ответ')} {Number.isSafeInteger(part.output) ? part.output : '—'} / {part.limit}
+                    {part.rejected === true ? (
+                      tr('Запрос отклонён')
+                    ) : (
+                      <>
+                        {tr('Ответ')} {Number.isSafeInteger(part.output) ? part.output : '—'} / {part.limit}
+                      </>
+                    )}
                     {part.sources && Number.isSafeInteger(part.sources)
                       ? ' · ' + tr('Источники') + ' ' + part.sources
                       : null}

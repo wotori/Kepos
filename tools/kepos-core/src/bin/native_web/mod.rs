@@ -239,8 +239,12 @@ impl Server {
             });
             let message = match (streaming, result) {
                 (true, Ok(_)) => return,
-                (true, Err(_)) => Reply::Line(Bytes::from(
-                    json!({"error":"Ответ прерван. Обновите историю перед повтором."}).to_string()
+                (true, Err(error)) => Reply::Line(Bytes::from(
+                    json!({"error":match error {
+                        Failure::EmptyBudget=>"Модель исчерпала лимит без текста. Выберите «Сразу» или увеличьте лимит ответа.",
+                        Failure::Model(kepos_core::local_http::Error::Context)=>"Недостаточно места в контексте",
+                        _=>"Ответ прерван. Обновите историю перед повтором."
+                    }}).to_string()
                         + "\n",
                 )),
                 (false, Err(e)) => Reply::Result(e.status(), Bytes::from_static(b"{}")),

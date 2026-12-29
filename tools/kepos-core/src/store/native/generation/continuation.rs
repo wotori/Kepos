@@ -135,7 +135,7 @@ fn fit(
 /// errors never cause automatic replay. Only a confirmed length stop can
 /// consume another part, and only from the remaining total allowance.
 pub(super) fn run(
-    input: Input,
+    mut input: Input,
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
     capacity: u64,
@@ -143,6 +143,8 @@ pub(super) fn run(
     mut count: impl FnMut(&[crate::chat::Message]) -> Option<u64>,
     mut generate: impl FnMut(
         window::Window,
+        Instant,
+        bool,
         &mut Output,
         &mut dyn FnMut(Value) -> bool,
     ) -> Result<(), Failure>,
@@ -156,9 +158,17 @@ pub(super) fn run(
     let calls = if input.schema.is_some() || !input.auto_continue {
         1
     } else {
-        3
+        input.budget.max_calls.unwrap_or(3)
     };
-    let mut remaining = input.plan.limit.map(u64::from).unwrap_or(per_call * calls);
+    let total = input
+        .plan
+        .limit
+        .map(u64::from)
+        .unwrap_or(per_call * calls)
+        .min(input.budget.max_tokens.unwrap_or(u64::MAX));
+    let timeout = input.budget.max_seconds.unwrap_or(300);
+    let deadline = started + Duration::from_secs(timeout);
+    let mut remaining = total;
     let mut stats = Vec::new();
     let mut known = Some(0_u64);
     let mut stop = if input.auto_continue {
@@ -166,22 +176,29 @@ pub(super) fn run(
     } else {
         "manual"
     };
-    let usable = capacity.saturating_sub((capacity / if estimated { 12 } else { 40 }).max(32));
+    let mut usable = capacity.saturating_sub((capacity / if estimated { 12 } else { 40 }).max(32));
+    let mut retry_context = false;
+    let mut finalize = false;
     for n in 1..=calls {
         if remaining == 0 {
             stop = "budget";
             break;
         }
-        if started.elapsed() >= Duration::from_secs(300) {
+        if started.elapsed() >= Duration::from_secs(timeout) {
+            if output.text.is_empty() {
+                return Err(local_http::Error::Interrupted.into());
+            }
             stop = "time";
             break;
         }
         let Some(mut window) = fit(
             &input,
             &output.text,
-            n == calls,
+            n == calls || finalize,
             usable,
-            remaining.min(per_call),
+            remaining
+                .min(per_call)
+                .min(if finalize { 512 } else { u64::MAX }),
             &mut count,
         ) else {
             if output.text.is_empty() {
@@ -206,7 +223,17 @@ pub(super) fn run(
         let context = json!({"input":prompt,"output":0,"limit":limit,"capacity":capacity,
             "estimated":estimated,"omitted":window.omitted,"recalled":window.recalled});
         if input.schema.is_none() {
-            if n > 1 && !emit(json!({"stage":format!("Продолжаю ответ · {n}/{calls}")}))
+            let stage = if finalize {
+                Some("Готовлю краткий вывод…".to_string())
+            } else if n == 2 && retry_context {
+                Some("Уменьшаю контекст…".to_string())
+            } else if n > 1 {
+                Some(format!("Продолжаю ответ · {n}/{calls}"))
+            } else {
+                None
+            };
+            if let Some(stage) = stage
+                && !emit(json!({"stage":stage}))
             {
                 return Err(Failure::Disconnected);
             }
@@ -217,7 +244,7 @@ pub(super) fn run(
         let mut part = Output::default();
         let mut join = Join::default();
         let mut error = None;
-        let result = generate(window, &mut part, &mut |event| {
+        let result = generate(window, deadline, finalize, &mut part, &mut |event| {
             let Some(text) = event["text"].as_str() else {
                 return true;
             };
@@ -234,12 +261,35 @@ pub(super) fn run(
             return Err(Failure::Disconnected);
         }
         if let Some(failure) = failure {
+            // Only a definitive rejection before generation is safe. Shrink
+            // the entire plan, keep the same session and charge a call.
+            if failure == Failure::Model(local_http::Error::Api(413))
+                && n == 1
+                && n < calls
+                && before == 0
+                && part.units == 0
+                && input.schema.is_none()
+            {
+                retry_context = true;
+                usable = usable.min(prompt.saturating_add(limit)) * 3 / 4;
+                stats.push(
+                    json!({"input":prompt,"output":0,"limit":limit,"estimated":true,
+                    "omitted":context["omitted"],"rejected":true}),
+                );
+                continue;
+            }
             if before == 0 || input.schema.is_some() {
-                return Err(failure);
+                return Err(if failure == Failure::Model(local_http::Error::Api(413)) {
+                    local_http::Error::Context.into()
+                } else {
+                    failure
+                });
             }
             known = None;
             stats.push(json!({"input":prompt,"estimated":true,"output":null,"limit":limit,"omitted":context["omitted"]}));
-            stop = if failure == Failure::Model(local_http::Error::Context) {
+            stop = if Instant::now() >= deadline {
+                "time"
+            } else if failure == Failure::Model(local_http::Error::Context) {
                 "storage"
             } else {
                 "interrupted"
@@ -262,6 +312,17 @@ pub(super) fn run(
             json!({"input":part.prompt.unwrap_or(prompt),"estimated":part.prompt.is_none(),
             "output":part.tokens,"limit":limit,"omitted":context["omitted"],"sources":sources}),
         );
+        if part.reason == Some(Reason::Length) && output.text.trim().is_empty() {
+            if finalize || n == calls || remaining == 0 || input.schema.is_some() {
+                return Err(Failure::EmptyBudget);
+            }
+            finalize = true;
+            input
+                .plan
+                .system
+                .push_str(" Дай только краткий итог по вопросу сразу, без вступления.");
+            continue;
+        }
         if before == output.units {
             stop = "repeat";
             break;
@@ -275,17 +336,22 @@ pub(super) fn run(
         }
         if let Some(checkpoint) = &input.checkpoint {
             let mut energy = json!({"mode":input.plan.power,"seconds":started.elapsed().as_secs_f64(),"samples":0,
-                "generation":{"calls":stats,"capacity":capacity,"stop":"interrupted"}});
+                "generation":{"calls":stats,"capacity":capacity,"stop":"interrupted",
+                    "budget":{"maxCalls":calls,"maxTokens":total,"maxSeconds":timeout}}});
             if let Some(tokens) = known {
                 energy["tokens"] = json!(tokens);
             }
             checkpoint.save(&output.text, energy, stats.len())?;
         }
+        if finalize {
+            stop = "budget";
+            break;
+        }
         if !input.auto_continue {
             stop = "manual";
             break;
         }
-        if n == calls && input.plan.limit.is_none() {
+        if n == calls && input.plan.limit.is_none() && input.budget.max_tokens.is_none() {
             stop = "calls";
             break;
         }
@@ -300,7 +366,8 @@ pub(super) fn run(
     }
     output.complete = !output.text.trim().is_empty();
     output.tokens = known;
-    output.usage = Some(json!({"calls":stats,"capacity":capacity,"stop":stop}));
+    output.usage = Some(json!({"calls":stats,"capacity":capacity,"stop":stop,
+        "budget":{"maxCalls":calls,"maxTokens":total,"maxSeconds":timeout}}));
     Ok(())
 }
 

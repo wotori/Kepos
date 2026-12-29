@@ -113,6 +113,18 @@ struct Completion {
 }
 
 impl Stream {
+    /// Only the bounded native loop can account for a length stop with
+    /// auxiliary output alone. Keep the public decoder's error contract.
+    #[cfg(feature = "local-http")]
+    pub(crate) fn length_usage(&self) -> Option<Outcome> {
+        let c = &self.completion;
+        (c.reason == Some(Reason::Length)).then_some(Outcome::Done {
+            reason: Reason::Length,
+            prompt: c.prompt,
+            tokens: c.tokens,
+        })
+    }
+
     /// A terminal outcome or a protocol violation closes this stream for good.
     pub fn handle(&mut self, req: Request) -> Option<Response> {
         use Request::*;

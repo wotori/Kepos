@@ -33,6 +33,27 @@ enum LengthChoice {
     Custom { mode: Length, tokens: u32 },
 }
 
+/// Per-answer upper bounds. Omitted values retain the provider defaults.
+/// A new budget never raises a preset, power cap or explicit token ceiling.
+#[derive(Default, Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Budget {
+    context_tokens: Option<u64>,
+    max_calls: Option<u64>,
+    max_seconds: Option<u64>,
+    max_tokens: Option<u64>,
+}
+
+impl Budget {
+    fn valid(self) -> bool {
+        self.context_tokens
+            .is_none_or(|v| matches!(v, 2048 | 4096 | 8192 | 16384 | 32768))
+            && self.max_calls.is_none_or(|v| (1..=3).contains(&v))
+            && self.max_seconds.is_none_or(|v| (1..=300).contains(&v))
+            && self.max_tokens.is_none_or(|v| (1..=9000).contains(&v))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Send {
@@ -55,6 +76,8 @@ pub(super) struct Send {
     #[serde(default)]
     reply_thinking: bool,
     auto_continue: Option<bool>,
+    #[serde(default)]
+    budget: Budget,
 }
 
 fn root() -> String {
@@ -62,6 +85,7 @@ fn root() -> String {
 }
 
 pub(super) struct Input {
+    budget: Budget,
     checkpoint: Option<super::requests::parts::Checkpoint>,
     history: Option<memory::Source>,
     schema: Option<Value>,
@@ -118,7 +142,7 @@ impl Output {
                 reason,
                 tokens,
                 prompt,
-            }) if !self.text.trim().is_empty() => {
+            }) if !self.text.trim().is_empty() || reason == Reason::Length => {
                 self.reason = Some(reason);
                 self.prompt = prompt;
                 self.tokens = tokens;
@@ -152,8 +176,9 @@ pub(super) fn infer_session(
     input: Input,
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
-    session: Session,
+    mut session: Session,
 ) -> Result<(), Failure> {
+    session.set_window(input.budget.context_tokens);
     let ollama = input.model.starts_with("ollama:");
     let capacity = session.identity().capacity;
     let schema = input.schema.clone();
@@ -180,19 +205,20 @@ pub(super) fn infer_session(
                     .map(|n| n as u64)
             }
         },
-        |window, output, emit| {
+        |window, deadline, finalize, output, emit| {
             let ready = session.clone().prepare(Options {
                 limit: window.limit,
                 structured: schema.is_some(),
-                preview: thinking,
+                preview: thinking && !finalize,
                 threads,
             })?;
             let mut failure = None;
-            let result = ready.generate(
+            let result = ready.generate_until(
                 Payload {
                     messages: window.messages,
                     schema: schema.clone(),
                 },
+                Some(deadline),
                 |response| {
                     output.receive(response, emit).map_err(|e| {
                         failure = Some(e);
@@ -234,7 +260,7 @@ impl Send {
         {
             return Err(Error::Invalid.into());
         }
-        if allow_multiple || (project.is_some() && !id.is_empty()) {
+        if allow_multiple || !self.budget.valid() || (project.is_some() && !id.is_empty()) {
             return Err(Error::Invalid.into());
         }
         let (length, tokens) = match reply_length {
@@ -308,6 +334,7 @@ impl Host {
         let Send {
             identity,
             auto_continue,
+            budget,
             id,
             branch,
             path,
@@ -377,6 +404,7 @@ impl Host {
         };
         let result = run(
             Input {
+                budget,
                 checkpoint: identity
                     .as_ref()
                     .and_then(|i| i.checkpoint(self, &target, &data)),

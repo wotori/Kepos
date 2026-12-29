@@ -33,6 +33,7 @@ pub enum Failure {
     Busy,
     Full,
     AnotherModel,
+    EmptyBudget,
     Disconnected,
 }
 impl Failure {
@@ -44,6 +45,7 @@ impl Failure {
             Self::Store(Error::Incompatible) => 415,
             Self::Store(_) | Self::Busy => 409,
             Self::AnotherModel => 412,
+            Self::EmptyBudget => 422,
             Self::Full => 429,
             Self::Model(local_http::Error::Context) => 422,
             Self::Model(local_http::Error::NotInstalled | local_http::Error::ModelChanged) => 424,

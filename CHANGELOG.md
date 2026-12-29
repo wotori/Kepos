@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.151.0 — 2026-12-29
+
+- Standalone chat now exposes per-answer context, calls, output and generation time settings. Queued questions retain the selection at submission. The server applies the tighter of the task, reply and power limits.
+- A provider size rejection can spend one remaining call on a smaller request. A length stop with no visible text can spend one remaining call on a short conclusion without auxiliary output. Both paths count against the same budget.
+- Verified the posted Ollama options, 32K capability checks, rejection handling and strict limits on loopback fixtures. Quality and latency on physical devices remain to be measured.
+
 ## 0.150.3 — 2026-12-29
 
 - The Rust owner checkpoints confirmed text parts of tracked foreground chat requests in SQLite. An interruption between calls or owner restart can restore the last checkpoint as an interrupted answer, without repeating inference.

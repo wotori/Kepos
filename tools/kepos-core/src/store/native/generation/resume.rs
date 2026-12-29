@@ -14,6 +14,8 @@ use std::time::Instant;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Resume {
+    #[serde(default)]
+    budget: super::Budget,
     id: String,
     branch: String,
     path: Vec<String>,
@@ -69,6 +71,7 @@ impl Host {
             .ok_or(Error::Invalid)?
             .remove("requestId");
         let Resume {
+            budget,
             id,
             branch,
             path,
@@ -111,6 +114,7 @@ impl Host {
             .to_owned();
         let model = row["model"].as_str().ok_or(Error::Incompatible)?.to_owned();
         let plan = Send {
+            budget,
             id: id.clone(),
             branch: branch.clone(),
             path: path.clone(),
@@ -157,6 +161,7 @@ impl Host {
         let begin = Instant::now();
         run(
             Input {
+                budget,
                 checkpoint: None,
                 history: Some(memory::Source {
                     reader: self.reader.clone(),

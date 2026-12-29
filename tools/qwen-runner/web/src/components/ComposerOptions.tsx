@@ -6,6 +6,81 @@ import { PowerSelector, type PowerControl } from './Energy'
 import { ReplyControl, type ReplyProps } from './ReplyControl'
 import './composer-options.css'
 
+function GenerationOptions({ continuation, replyLength, autoTokens, tokenCeiling }: ReplyProps) {
+  const budget = continuation?.budget
+  const update = continuation?.setBudget
+  if (!budget || !update) return null
+  const calls = continuation.enabled ? (budget.maxCalls ?? 3) : 1
+  const explicit = typeof replyLength === 'string' ? replyLengths[replyLength].tokens : replyLength.tokens
+  const total = Math.min(
+    explicit ?? (tokenCeiling == null && autoTokens ? autoTokens * calls : Infinity),
+    tokenCeiling ?? Infinity,
+    budget.maxTokens ?? Infinity,
+  )
+  return (
+    <details className="generation-budget">
+      <summary>
+        {tr('Бюджет ответа')}
+        {Number.isFinite(total) ? ' · ' + tr('до') + ' ' + total + ' ' + tr('ток.') : ''}
+      </summary>
+      <label>
+        {tr('Контекст')}
+        <select
+          value={budget.contextTokens ?? ''}
+          onChange={(e) => update({ ...budget, contextTokens: Number(e.target.value) || undefined })}
+        >
+          <option value="">{tr('Авто')}</option>
+          {[2048, 4096, 8192, 16384, 32768].map((n) => (
+            <option key={n} value={n}>
+              {n / 1024}K
+            </option>
+          ))}
+        </select>
+      </label>
+      <small>{tr('Предел зависит от модели. Большое окно требует больше памяти.')}</small>
+      <label>
+        {tr('Вызовы')}
+        <select
+          disabled={!continuation.enabled}
+          value={calls}
+          onChange={(e) => update({ ...budget, maxCalls: Number(e.target.value) })}
+        >
+          {!continuation.enabled && <option value={1}>1</option>}
+          {[2, 3].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {tr('Токены на все части')}
+        <select
+          value={budget.maxTokens ?? ''}
+          onChange={(e) => update({ ...budget, maxTokens: Number(e.target.value) || undefined })}
+        >
+          <option value="">{tr('Авто')}</option>
+          {[1024, 2048, 4096, 6144, 8192].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {tr('Время генерации, с')}
+        <select
+          value={budget.maxSeconds ?? 300}
+          onChange={(e) => update({ ...budget, maxSeconds: Number(e.target.value) })}
+        >
+          {[30, 60, 120, 300].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="minor" onClick={() => update({})}>
+        {tr('Сбросить бюджет')}
+      </button>
+    </details>
+  )
+}
+
 export type ModelControl = {
   name: string
   picker: ReactNode
@@ -101,13 +176,15 @@ export function ComposerOptions({
               />
             </label>
             <small>
-              {length === 'auto' &&
+              {!reply.continuation.budget &&
+              length === 'auto' &&
               reply.tokenCeiling == null &&
               reply.autoTokens &&
               reply.continuation.enabled
                 ? tr('До трёх частей по') + ' ' + reply.autoTokens + ' ' + tr('токенов')
                 : tr('Явный лимит и ограничение питания действуют на весь ответ.')}
             </small>
+            <GenerationOptions {...reply} />
           </div>
         )}
         {thinking && (

@@ -59,6 +59,8 @@ pub(super) fn fixture(
             }
             if text == "redirect" {
                 write!(socket,"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            } else if let Some(body) = text.strip_prefix("400 ") {
+                write!(socket,"HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
             } else {
                 write!(
                     socket,
@@ -235,7 +237,7 @@ fn single_byte_reads_preserve_utf8_and_reject_incomplete_encoding() {
     }
     let raw = r#"{"message":{"content":"Ёж 🌱","thinking":"private"},"done":true}"#;
     let mut output = vec![];
-    decode(Bytes(raw.as_bytes()), Provider::Ollama, false, |r| {
+    decode(Bytes(raw.as_bytes()), Provider::Ollama, false, false, |r| {
         output.push(serde_json::to_value(r).unwrap());
         Ok(())
     })
@@ -244,7 +246,13 @@ fn single_byte_reads_preserve_utf8_and_reject_incomplete_encoding() {
     assert!(!json!(output).to_string().contains("private"));
     for bytes in [&b"\xf0\x9f"[..], &b"\xff"[..]] {
         assert_eq!(
-            decode(Bytes(bytes), Provider::Ollama, false, |_| unreachable!()),
+            decode(
+                Bytes(bytes),
+                Provider::Ollama,
+                false,
+                false,
+                |_| unreachable!()
+            ),
             Err(Error::Generation)
         );
     }

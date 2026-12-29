@@ -5,7 +5,7 @@ import type { TaskRequest } from '../api/tasks'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
 import { markdownParts } from '../markdown/parser'
-import { ceiling, type PowerMode } from './energy'
+import { ceiling, type GenerationBudget, type PowerMode } from './energy'
 import { replyLengths, type ReplyLength } from '../../../kepos/prompt.mjs'
 import { minThinkingTokens } from '../../../kepos/strategy-settings.mjs'
 import type {
@@ -61,6 +61,7 @@ export type ThreadState = {
   power: PowerMode
   chatThinking: boolean
   autoContinue: boolean
+  budget: GenerationBudget
   replyLength: ReplyLength
   notice: string
   file?: WorkingFile
@@ -97,6 +98,7 @@ type RequestKind =
       requestId?: never
     }
 type Job = {
+  budget?: GenerationBudget
   autoContinue?: boolean
   path?: string[]
   id: number
@@ -207,6 +209,7 @@ export class Threads {
     power: 'standard',
     chatThinking: false,
     autoContinue: true,
+    budget: {},
     replyLength: 'auto',
     notice: '',
     busy: false,
@@ -324,6 +327,7 @@ export class Threads {
     this.update({ chatThinking: enabled && !thinkingLimit(this.state.replyLength, this.state.power) })
   }
   setAutoContinue = (autoContinue: boolean) => this.update({ autoContinue })
+  setBudget = (budget: GenerationBudget) => this.update({ budget })
   setMode = (mode: Mode) => {
     const { file } = this.state
     if (this.state.attachment && mode !== 'chat') return this.notice(tr('Сначала уберите вложение.'))
@@ -885,6 +889,7 @@ export class Threads {
         selection: { mode: 'chat' },
         thinking: this.state.chatThinking,
         autoContinue: this.state.autoContinue,
+        budget: this.state.budget,
         ...this.target(),
         model,
         question,
@@ -964,6 +969,7 @@ export class Threads {
             requestId,
             path: chat.turns.map((t) => t.id),
             answer: turn.answer,
+            budget: this.state.budget,
             power,
             replyLength,
           },
@@ -1041,6 +1047,7 @@ export class Threads {
         : this.jobs.filter((j) => key(j.target) === key(target))
     const job: Job = {
       autoContinue: nativeHost ? this.state.autoContinue : undefined,
+      budget: nativeHost && this.state.mode === 'chat' ? this.state.budget : undefined,
       path: nativeHost ? this.state.chat.turns.map((t) => t.id) : undefined,
       id: ++this.jobSequence,
       attachment,
@@ -1121,6 +1128,7 @@ export class Threads {
           ...job.request,
           ...(requestId ? { requestId } : {}),
           ...(job.autoContinue === undefined ? {} : { autoContinue: job.autoContinue }),
+          ...(job.budget && { budget: job.budget }),
           ...(job.path ? { path: job.path } : {}),
         },
         signal,
