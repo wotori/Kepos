@@ -5,6 +5,7 @@ mod background;
 mod edits;
 mod generation;
 mod library;
+mod media;
 mod models;
 mod requests;
 pub mod transport;
@@ -20,6 +21,9 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+pub const VOICE_LIMIT: usize = 90 * 32000 / 3 * 4 + 64;
+pub const UPLOAD_LIMIT: usize = (4usize * 1024 * 1024).div_ceil(3) * 4 + 33000;
 
 pub struct Host {
     reader: Reader,
@@ -42,6 +46,7 @@ pub enum Failure {
     Full,
     AnotherModel,
     EmptyBudget,
+    NoSpeech,
     Disconnected,
 }
 impl Failure {
@@ -53,9 +58,10 @@ impl Failure {
             Self::Store(Error::Incompatible) => 415,
             Self::Store(_) | Self::Busy => 409,
             Self::AnotherModel => 412,
-            Self::EmptyBudget => 422,
+            Self::EmptyBudget | Self::NoSpeech => 422,
             Self::Full => 429,
             Self::Model(local_http::Error::Context) => 422,
+            Self::Model(local_http::Error::Vision) => 415,
             Self::Model(local_http::Error::NotInstalled | local_http::Error::ModelChanged) => 424,
             Self::Model(_) => 502,
             Self::Disconnected => 504,
@@ -238,19 +244,29 @@ impl Host {
             > if self.terminal {
                 256 * 1024
             } else {
-                2 * 1024 * 1024 + 64
+                UPLOAD_LIMIT + 64
             }
         {
             return Err(Error::Limit.into());
         }
         let Envelope { route, data } = serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
-        if route != "/temporary" && frame.len() > 256 * 1024 {
+        let limit = match route.as_str() {
+            "/temporary" => 2 * 1024 * 1024 + 64,
+            "/voice" => VOICE_LIMIT + 64,
+            "/send" if data.get("attachment").is_some() => UPLOAD_LIMIT + 64,
+            _ => 256 * 1024,
+        };
+        if frame.len() > limit {
             return Err(Error::Limit.into());
         }
         if !data.is_object() {
             return Err(Error::Invalid.into());
         }
         match route.as_str() {
+            "/voice/status" if !self.terminal && data == json!({}) => {
+                Ok(json!({"available":media::available()}))
+            }
+            "/voice" if !self.terminal => media::recognize(data, &connected),
             "/tree/export" if !self.terminal => self.export_tree(data),
             "/title" | "/ideas" | "/reflect" if !self.terminal => {
                 self.analyze(frame, &mut emit, |input, out, delta, purpose| {
@@ -294,6 +310,9 @@ impl Host {
                     self.model_choices(ready)
                 };
                 let mut catalog = json!({"models":models,"replyThinking":true});
+                if !self.terminal {
+                    catalog["attachments"] = json!({"version":1,"pdf":media::pdf()});
+                }
                 if self.projects.is_some() && !self.terminal {
                     catalog["turnProtocol"] = json!(1);
                     catalog["projectReview"] = json!(1);
@@ -358,6 +377,16 @@ impl Host {
                         .transpose()
                         .map_err(|_| Error::Invalid)?
                 };
+                let attachment = if self.terminal {
+                    None
+                } else {
+                    data.as_object_mut()
+                        .unwrap()
+                        .remove("attachment")
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|_| Error::Invalid)?
+                };
                 let mut input: generation::Send =
                     serde_json::from_value(data).map_err(|_| Error::Invalid)?;
                 input.file = file;
@@ -365,7 +394,11 @@ impl Host {
                 if self.terminal && input.allow_multiple {
                     return Err(Error::Invalid.into());
                 }
-                let saved = self.send(input, &mut emit, generation::infer)?;
+                let saved = if let Some(media) = attachment {
+                    self.send_media(input, media, &mut emit, &connected, generation::infer)?
+                } else {
+                    self.send(input, &mut emit, generation::infer)?
+                };
                 if !emit(saved) {
                     return Err(Failure::Disconnected);
                 }

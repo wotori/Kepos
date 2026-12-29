@@ -138,7 +138,7 @@ function Kepos({ credential }: { credential: string }) {
   const writeCode = useCallback((snippet: Snippet) => openFile({ snippet }), [])
   const localOwner = !remote && !privateGpu && !ekzaTransport()
   const localFiles = !nativeHost && localOwner
-  const voice = useVoiceSupport(localFiles || ekzaTransport() ? api.voice : undefined)
+  const voice = useVoiceSupport(localOwner || ekzaTransport() ? api.voice : undefined)
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
     warn(message)

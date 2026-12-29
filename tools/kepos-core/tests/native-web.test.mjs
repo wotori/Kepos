@@ -172,6 +172,12 @@ test(
     assert.equal((await fetch(origin + '/sessions')).status, 404)
     assert.equal((await fetch(origin + '/assets/secret.sqlite')).status, 404)
     assert.equal((await post('/session')).status, 200)
+    assert.equal((await post('/voice/status', {}, { 'X-Session': '' })).status, 403)
+    assert.deepEqual(await (await post('/voice/status')).json(), { available: false })
+    assert.equal((await post('/voice', { pcm: 'AAAA' })).status, 400)
+    assert.equal((await post('/voice', { pcm: 'A'.repeat(320000) })).status, 503)
+    assert.equal((await post('/voice', { pcm: 'A'.repeat(320000) }, { Origin: 'null' })).status, 403)
+    assert.equal((await post('/sessions', { pcm: 'A'.repeat(320000) })).status, 413)
     for (const override of [{ 'X-Session': '' }, { Origin: 'null' }, { Origin: origin + '.invalid' }])
       assert.equal((await post('/sessions', {}, override)).status, 403)
     const wrong = request(origin + '/sessions', {
@@ -209,6 +215,14 @@ test(
     assert.equal((await post('/load', { id: join(models, 'fixture.gguf') })).status, 400)
     assert.equal((await post('/release', { id: 'llama', key: 'stale', confirm: false })).status, 400)
     const catalog = await (await post('/catalog')).json()
+    assert.equal(catalog.attachments.version, 1)
+    const upload = { question: 'read', path: [], model: 'ollama:fixture',
+      attachment: { kind: 'image', data: 'A'.repeat(320000) } }
+    assert.equal((await post('/send', upload, { 'X-Session': '' })).status, 403)
+    assert.equal((await post('/send', upload)).status, 400)
+    assert.equal((await post('/turn', upload)).status, 413)
+    assert.equal((await post('/send', { ...upload, attachment: { kind: 'text', data: 'dGVzdA==', path: '/file' } })).status, 400)
+    assert.equal((await post('/send', { ...upload, model: 'llama', attachment: { kind: 'text', data: 'dGVzdA==' } })).status, 400)
     assert.equal(catalog.core.tools, true)
     assert.equal(catalog.core.recovery, true)
     const inspect = { action: 'inspect' }

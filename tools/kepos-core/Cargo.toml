@@ -15,7 +15,7 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 
 [features]
 web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio"]
-local-http = ["dep:reqwest", "dep:sha2"]
+local-http = ["dep:reqwest", "dep:sha2", "dep:base64"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
 
@@ -60,6 +60,7 @@ path = "src/bin/kepos-writer.rs"
 required-features = ["sqlite"]
 
 [dependencies]
+base64 = { version = "0.22.1", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 http-body-util = { version = "0.1", optional = true }

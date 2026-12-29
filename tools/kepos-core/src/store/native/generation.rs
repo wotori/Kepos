@@ -215,7 +215,12 @@ pub(super) fn infer_for(
     if ollama && (snapshot.ollama != Status::Online || snapshot.llama == Status::Unknown) {
         return Err(local_http::Error::NotInstalled.into());
     }
-    let session = Session::open_selected(model, false)?;
+    let vision = input
+        .context
+        .messages
+        .last()
+        .is_some_and(|m| m.images.is_some());
+    let session = Session::open_selected(model, vision)?;
     let identity = session.identity();
     let stamp = (identity.model.clone(), identity.digest.clone());
     if input.pin.get_or_init(|| stamp.clone()) != &stamp {
@@ -225,7 +230,7 @@ pub(super) fn infer_for(
 }
 
 pub(super) fn infer_session(
-    input: Input,
+    mut input: Input,
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
     mut session: Session,
@@ -236,6 +241,16 @@ pub(super) fn infer_session(
     let schema = input.schema.clone();
     let thinking = input.plan.thinking == Thinking::Quiet;
     let threads = input.plan.threads;
+    // Keep pixels out of the text window, compaction and checkpoint data.
+    // Reserve an estimated token allowance per frame for every provider call.
+    let images = input
+        .context
+        .messages
+        .last_mut()
+        .and_then(|m| m.images.take());
+    let image_cost = images
+        .as_ref()
+        .map_or(0, |frames| frames.len() as u64 * 1024);
     continuation::run(
         input,
         output,
@@ -244,7 +259,7 @@ pub(super) fn infer_session(
         ollama,
         |messages| {
             if ollama {
-                Some(window::estimate(messages))
+                Some(window::estimate(messages) + image_cost)
             } else {
                 session
                     .count(
@@ -257,7 +272,10 @@ pub(super) fn infer_session(
                     .map(|n| n as u64)
             }
         },
-        |window, deadline, finalize, output, emit| {
+        |mut window, deadline, finalize, output, emit| {
+            if let Some(frames) = &images {
+                window.messages.last_mut().ok_or(Error::Invalid)?.images = Some(frames.clone());
+            }
             let ready = session.clone().prepare(Options {
                 limit: window.limit,
                 structured: schema.is_some(),
@@ -379,6 +397,24 @@ impl Host {
         })?;
         Ok(ModelSlot(slot))
     }
+    pub(super) fn send_media(
+        &self,
+        request: Send,
+        attachment: super::media::Attachment,
+        emit: &mut dyn FnMut(Value) -> bool,
+        connected: &impl Fn() -> bool,
+        run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
+    ) -> Result<Value, Failure> {
+        if self.terminal || request.file.is_some() || !request.model.starts_with("ollama:") {
+            return Err(Error::Invalid.into());
+        }
+        self.send(request, emit, |mut input, out, emit| {
+            let last = input.context.messages.last_mut().ok_or(Error::Invalid)?;
+            attachment.attach(last, connected)?;
+            run(input, out, emit)
+        })
+    }
+
     pub(super) fn send(
         &self,
         mut request: Send,

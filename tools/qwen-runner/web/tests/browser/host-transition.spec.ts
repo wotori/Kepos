@@ -42,6 +42,43 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('standalone owner offers dictation and keeps the photo after a vision error', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      await page.route('**/catalog', async (route) => {
+        const json = await (await route.fetch()).json()
+        json.models = [{ id: 'ollama:fixture', name: 'fixture' }]
+        await route.fulfill({ json })
+      })
+      await page.route('**/voice/status', (route) => route.fulfill({ json: { available: true } }))
+      await page.route('**/send', (route) => route.fulfill({ status: 415, json: {} }))
+      await page.goto(url.href)
+      await expect(page.locator('.voice-mic')).toBeVisible()
+      await page.locator('#chatAttachment').setInputFiles({
+        name: 'test.png',
+        mimeType: 'image/png',
+        buffer: await page.screenshot(),
+      })
+      await expect(page.locator('.media-preview canvas')).toBeVisible()
+      await page.locator('#input').fill('Переведи')
+      const request = page.waitForRequest('**/send')
+      await page.click('#send')
+      expect((await request).postDataJSON()).toMatchObject({
+        model: 'ollama:fixture',
+        path: [],
+        attachment: { kind: 'image', data: expect.stringMatching(/^\/9j\//) },
+      })
+      await expect(page.locator('#notice')).toContainText('Выберите модель Ollama с поддержкой изображений.')
+      await expect(page.locator('#input')).toHaveValue('Переведи')
+      await expect(page.locator('.media-preview canvas')).toBeVisible()
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('standalone multi-file review accepts explicit names without opening any model or writing files', async ({ page }) => {
   test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')

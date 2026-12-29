@@ -10,7 +10,7 @@ import type { Energy, GenerationBudget, PowerMode } from '../state/energy'
 import type { ReplyLength } from '../../../kepos/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
-import { readEvents, transport, type Receipt } from './transport'
+import { readEvents, RequestError, transport, type Receipt } from './transport'
 export type { Marker }
 export type { Execution, Selection }
 export type BranchCut = {
@@ -445,7 +445,13 @@ export function ownerApi(token: string, remote = false) {
         return request('/turn', token, data, signal)
       }
       if (data.attachment && !acceptsMedia) throw Error(tr('Обновите сервер Kepos для отправки вложений.'))
-      return request('/send', token, data, signal)
+      try {
+        return await request('/send', token, data, signal)
+      } catch (error) {
+        if (nativeHost && data.attachment && error instanceof RequestError && error.status === 415)
+          throw Error(tr('Выберите модель Ollama с поддержкой изображений.'))
+        throw error
+      }
     },
   }
 }

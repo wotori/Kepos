@@ -35,7 +35,7 @@ pub(crate) fn text_fixture_with(
     let (port, handle) = tests::fixture(replies);
     let target = Target::Ollama {
         name: "fixture".into(),
-        vision: false,
+        vision: show.contains("\"vision\""),
     };
     (Session::connect(target, port).unwrap(), handle)
 }

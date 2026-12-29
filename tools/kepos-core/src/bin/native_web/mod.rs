@@ -195,6 +195,8 @@ impl Server {
         if !matches!(
             url,
             "/catalog"
+                | "/voice/status"
+                | "/voice"
                 | "/jobs"
                 | "/sessions"
                 | "/memory"
@@ -230,6 +232,10 @@ impl Server {
         let importing = url == "/tree/import";
         let limit = if importing {
             kepos_core::library::transfer::MAX_BYTES
+        } else if url == "/send" {
+            kepos_core::store::native::UPLOAD_LIMIT
+        } else if url == "/voice" {
+            kepos_core::store::native::VOICE_LIMIT
         } else if url == "/temporary" {
             2 * 1024 * 1024
         } else {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.156.0 — 2026-12-29
+
+- Bring local Whisper dictation and one-turn Ollama attachments to the Rust web owner. Process images, selected PDF pages and UTF-8 text with bounded inputs and private pipes. Only the displayed question and answer are kept in the transcript.
+
 ## 0.155.7 — 2026-12-29
 
 - Keep the last failed file creation available for one scoped retry in the Rust owner. Allow explicit desktop selection of a traceback's Python file after validating the exact path and identity. Release the model lock explicitly across concurrent child launches.
