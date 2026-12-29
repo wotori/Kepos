@@ -1,0 +1,337 @@
+//! Foreground agent adapter. Only the user's current instruction can nominate
+//! a file. The model may decline, or edit the private draft using the installed
+//! skills. Only a workflow receipt and a fresh SQLite reservation permit a save.
+mod check;
+mod draft;
+#[cfg(test)]
+mod tests;
+
+use super::super::workspace::{self, Scope, Snapshot};
+use super::{Error, Failure, Host, Input, Output, Runner, project};
+use crate::{
+    instruction::{self, Clause},
+    intent::{self, Probe, Recovery, Resolution},
+    policy::{Decision, Operation, Target},
+    workflow::{self, Check, Observation, Response, Step, Workflow},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+pub(super) struct Artifact {
+    scope: Scope,
+    prior: Snapshot,
+    source: Option<String>,
+}
+impl Artifact {
+    pub fn publish(self, host: &Host) -> Result<(Scope, Snapshot), Error> {
+        let file = if let Some(source) = self.source {
+            host.publish_file(&self.scope, &self.prior, &source)
+                .map_err(|e| match e {
+                    Failure::Store(e) => e,
+                    _ => Error::Unavailable,
+                })?
+        } else {
+            let file = host.read_file(&self.scope, &self.prior.name)?;
+            if file.version != self.prior.version || file.identity != self.prior.identity {
+                return Err(Error::Stale);
+            }
+            file
+        };
+        Ok((self.scope, file))
+    }
+}
+pub(super) struct Task<'a> {
+    pub host: &'a Host,
+    pub question: &'a str,
+    pub branch: &'a str,
+    pub selection: project::Selection,
+    pub run: Runner,
+}
+
+type Stream<'a> = dyn FnMut(Value) -> bool + 'a;
+
+fn send(emit: &mut Stream<'_>, event: Value) -> Result<(), Failure> {
+    emit(event).then_some(()).ok_or(Failure::Disconnected)
+}
+
+fn clarify(output: &mut Output, emit: &mut Stream<'_>, message: &str) -> Result<(), Failure> {
+    output.execution = Some(json!({"mode":"agent","outcome":"needs_input"}));
+    output.complete = true;
+    output.push(message.to_owned(), emit)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Vote {
+    #[serde(deserialize_with = "workflow::label")]
+    tool: Decision,
+    plan: Option<String>,
+}
+
+impl Task<'_> {
+    pub(super) fn execute(
+        mut self,
+        input: Input,
+        output: &mut Output,
+        emit: &mut Stream<'_>,
+    ) -> Result<(), Failure> {
+        let scope = Scope::new(&output.chat_id, self.branch)?;
+        let clause = instruction::parse(self.question).ok_or(Error::Invalid)?;
+        let file = match &clause {
+            Clause::Edit(f) | Clause::Create(f) | Clause::Run(f) => Some(f),
+            _ => None,
+        };
+        let selected = self.selection.target.take();
+        let name = file.map_or("", |f| f.name.as_str());
+        let target = match &selected {
+            None => Target::None,
+            Some(t) if name.is_empty() || name == t.name => Target::Matched,
+            _ => Target::Conflict,
+        };
+        let Some(Resolution::IntentReady { intent }) = intent::resolve(Probe {
+            action: clause.action(),
+            target,
+            recovery: Recovery::Absent,
+            previous: false,
+            strategy: self.selection.strategy,
+            max_repairs: self.selection.max_repairs,
+        }) else {
+            return clarify(
+                output,
+                emit,
+                "Укажите имя файла из этой ветки или выберите его в редакторе. Файлы не изменены.",
+            );
+        };
+        let guide = intent.route_prompt(self.selection.preview);
+        let preview = guide.properties.get("plan").is_some();
+        let required = if preview {
+            json!(["tool", "plan"])
+        } else {
+            json!(["tool"])
+        };
+        send(emit, json!({"stage":"Определяю действие…"}))?;
+        let result = project::choose(
+            &input,
+            &guide.instruction,
+            self.question.into(),
+            json!({
+                "type":"object","properties":guide.properties,"required":required,"additionalProperties":false
+            }),
+            self.run,
+        )?;
+        let Some((begin, plan)) = serde_json::from_str::<Vote>(&result.text)
+            .ok()
+            .filter(|_| {
+                result.text.trim_start().starts_with('{')
+                    && result.reason != Some(super::Reason::Length)
+            })
+            .filter(|vote| preview || vote.plan.is_none())
+            .and_then(|vote| {
+                intent
+                    .confirm(vote.tool)
+                    .map(|request| (request, vote.plan))
+            })
+        else {
+            return clarify(
+                output,
+                emit,
+                "Модель не подтвердила действие. Файлы не изменены.",
+            );
+        };
+        output.tokens = result.tokens;
+        let mut workflow = Workflow::default();
+        let mut next = workflow.handle(begin);
+        if matches!(next, Some(Response::Declined {})) {
+            (self.run)(input, output, emit)?;
+            output.tokens = output
+                .tokens
+                .zip(result.tokens)
+                .map(|(a, b)| a.saturating_add(b));
+            output.execution =
+                Some(json!({"mode":"agent","operation":"answer","outcome":"completed"}));
+            return Ok(());
+        }
+        if let Some(label) = plan.filter(|s| {
+            s.chars().count() <= 160 && !s.trim().is_empty() && !s.chars().any(char::is_control)
+        }) {
+            send(emit, json!({"plan":label}))?;
+        }
+        if let Some(Response::Propose {
+            seq,
+            step: Step::List,
+            ..
+        }) = next
+        {
+            let listing = self.host.list_files(&scope)?;
+            let names = listing["names"].as_array().ok_or(Error::Invalid)?;
+            let mut answer = String::new();
+            for name in names.iter().take(100).filter_map(Value::as_str) {
+                answer.push_str(&format!("- `{name}`\n"));
+            }
+            if names.is_empty() {
+                answer = "В этой ветке пока нет файлов.".into()
+            }
+            if names.len() > 100 {
+                answer.push_str("Показаны первые 100 файлов.")
+            }
+            if !matches!(
+                workflow.handle(workflow::Request::ObservedStep {
+                    seq,
+                    observation: Observation::Listed {}
+                }),
+                Some(Response::Receipt {
+                    operation: Operation::List,
+                    ..
+                })
+            ) {
+                return Err(Error::Invalid.into());
+            }
+            output.execution =
+                Some(json!({"mode":"agent","operation":"list","outcome":"completed"}));
+            output.complete = true;
+            return output.push(answer, emit);
+        }
+        let file = file.ok_or(Error::Invalid)?;
+        let create = intent.operation() == Operation::Create;
+        let prior = match selected {
+            Some(s) => self.host.snapshot_file(&scope, s),
+            None if create => self.host.snapshot_file(
+                &scope,
+                workspace::Selection {
+                    name: name.into(),
+                    version: None,
+                },
+            ),
+            None => self.host.read_file(&scope, name),
+        };
+        let Ok(prior) = prior else {
+            return clarify(
+                output,
+                emit,
+                if create {
+                    "Не удалось создать файл. Укажите свободное имя в ветке или в существующей папке внутри ~."
+                } else {
+                    "Файл недоступен или изменился. Откройте актуальную версию в этой ветке."
+                },
+            );
+        };
+        let command = self.host.file_command(&scope, &prior.name)?;
+        let mut draft = draft::Draft::new(&self, &input, &prior, file, result.tokens);
+        let mut candidate = None;
+        let mut check = check::Report::default();
+        let (operation, verdict, publish, outcome) = loop {
+            let (seq, observation) = match next.ok_or(Error::Invalid)? {
+                Response::Propose { seq, step, .. } => {
+                    let observation = match step {
+                        Step::Bind if file.expected.is_some() && command.is_some() => {
+                            Observation::BoundOutput {}
+                        }
+                        Step::Bind => Observation::Bound {
+                            runnable: command.is_some(),
+                        },
+                        Step::Draft => {
+                            let source = draft.propose(emit, check.detail.as_deref())?;
+                            check = check::validate(&prior.name, source.as_deref());
+                            candidate = source;
+                            Observation::Validated {
+                                valid: check.detail.is_none(),
+                            }
+                        }
+                        Step::Probe | Step::Verify => {
+                            send(emit, json!({"stage":"Проверяю запуск…"}))?;
+                            let source = if step == Step::Probe {
+                                prior.source.as_deref()
+                            } else {
+                                candidate.as_deref()
+                            };
+                            check = check::run(
+                                &prior.name,
+                                source.ok_or(Error::Invalid)?,
+                                self.selection.check_seconds,
+                                file.expected.is_some(),
+                            );
+                            Observation::Checked {
+                                result: check.result,
+                            }
+                        }
+                        Step::CompareOutput => {
+                            let expected = file.expected.clone().ok_or(Error::Invalid)?;
+                            let matched = check.stdout.take().is_some_and(|actual| {
+                                crate::output::compare(crate::output::Sample { expected, actual })
+                                    == crate::output::Verdict::OutputMatched {}
+                            });
+                            if !matched {
+                                check.detail = Some("Вывод отличается от ожидаемого.".into())
+                            }
+                            Observation::Compared { matched }
+                        }
+                        _ => return Err(Error::Invalid.into()),
+                    };
+                    (seq, observation)
+                }
+                Response::Receipt {
+                    operation,
+                    check,
+                    publish,
+                    outcome,
+                    ..
+                } => break (operation, check, publish, outcome),
+                _ => return Err(Error::Invalid.into()),
+            };
+            next = workflow.handle(workflow::Request::ObservedStep { seq, observation });
+        };
+        output.tokens = draft.tokens;
+        let mut execution = json!({"mode":"agent","operation":operation,"outcome":outcome});
+        if let Some(check) = &verdict {
+            execution["check"] = json!(check)
+        }
+        let success = outcome == workflow::Outcome::Completed;
+        let mut text = if publish {
+            format!(
+                "{} `{}`.",
+                if create {
+                    "Создал"
+                } else {
+                    "Обновил"
+                },
+                prior.name
+            )
+        } else {
+            "Файлы не изменены.".to_owned()
+        };
+        let details = match verdict {
+            Some(Check::Passed) if file.expected.is_some() => "Вывод совпал с ожидаемым.",
+            Some(Check::Passed) => "Проверка запуска пройдена.",
+            Some(Check::Skipped) => "Без запуска.",
+            Some(Check::Unavailable) => "Изолированный запуск недоступен.",
+            _ => check.detail.as_deref().unwrap_or("Проверка не пройдена."),
+        };
+        text.push_str(&format!(" {details}"));
+        if success {
+            if command.is_some() {
+                text.push_str(" Команда запуска доступна в карточке файла.")
+            }
+            let source = if publish {
+                Some(candidate.ok_or(Error::Invalid)?)
+            } else {
+                None
+            };
+            output.artifact = Some(Artifact {
+                scope,
+                prior,
+                source,
+            });
+            send(
+                emit,
+                json!({"stage":if publish{"Сохраняю файл…"}else{"Завершаю проверку…"}}),
+            )?;
+            // Success is visible only after publication and SQLite commit.
+            output.text = text;
+        } else {
+            output.push(text, emit)?;
+        }
+        output.execution = Some(execution);
+        output.complete = true;
+        Ok(())
+    }
+}

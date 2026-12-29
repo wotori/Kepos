@@ -1,3 +1,4 @@
+mod agent;
 mod analysis;
 mod continuation;
 pub(super) mod memory;
@@ -113,6 +114,8 @@ pub(super) fn test_manual_context(input: &Input) {
 
 #[derive(Default)]
 pub(super) struct Output {
+    chat_id: String,
+    artifact: Option<agent::Artifact>,
     execution: Option<Value>,
     text: String,
     units: usize,
@@ -447,7 +450,10 @@ impl Host {
             identity.claim(self, &id, &branch)?;
         }
         let begin = Instant::now();
-        let mut output = Output::default();
+        let mut output = Output {
+            chat_id: id.clone(),
+            ..Output::default()
+        };
         let turn = uuid()?;
         let mut data = json!({
             "id":turn, "branch":branch, "model":model, "question":question,
@@ -506,6 +512,7 @@ impl Host {
         } else {
             None
         };
+        let deferred = output.artifact.is_some().then(|| data["answer"].clone());
         let data = data.to_string();
         pending.prepare_turn(target).map_err(|e| match e {
             // The low-level reservation treats path mismatches as invalid
@@ -513,14 +520,29 @@ impl Host {
             Error::Invalid => Error::Stale,
             other => other,
         })?;
-        pending.commit(
+        let mut file = None;
+        pending.commit_with(
             Some(Change::Append {
                 data,
                 updated: now()?,
             }),
             receipt,
+            || {
+                if let Some(artifact) = output.artifact {
+                    file = Some(artifact.publish(self)?);
+                }
+                Ok(())
+            },
         )?;
         let mut result = json!({"id":id,"turn":turn,"energy":energy});
+        if let Some((scope, saved)) = file {
+            result["activeFile"] = self.bind_file(scope, &turn, saved)?;
+        }
+        if let Some(text) = deferred
+            && !emit(json!({"text":text}))
+        {
+            return Err(Failure::Disconnected);
+        }
         if let Some(execution) = output.execution {
             result["execution"] = execution;
         }

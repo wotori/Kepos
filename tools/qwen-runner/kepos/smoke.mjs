@@ -1,7 +1,7 @@
 // A smoke test runs a copy, never a command or destination provided by the model.
 // Only a verified platform launcher is supported. Never fall back to a bare interpreter.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
@@ -9,56 +9,18 @@ import { checkDurations } from './strategy-settings.mjs'
 import { inspectScreen } from './core-screen.mjs'
 import { CoreTransportError } from './core-transport.mjs'
 
-const profile = `(version 1)
-(deny default (with no-log))
-(allow process-exec (literal (param "BIN")))
-(allow file-read* file-map-executable
-  (literal (param "BIN")) (subpath (param "RT")) (subpath (param "TMP"))
-  (subpath "/usr/lib") (subpath "/System/Library/Frameworks")
-  (subpath "/System/Library/OpenSSL") (literal "/dev/null") (literal "/dev/urandom"))
-(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name-prefix "kern.os")
-  (sysctl-name "kern.version") (sysctl-name "kern.hostname"))
-(allow file-read* (literal "/"))
-(allow file-read-metadata (literal "/private") (literal "/private/tmp"))`
+const asset = name => readFileSync(new URL('../../kepos-core/sandbox/' + name, import.meta.url), 'utf8')
+const profile = asset('base.sb')
 
 // No permission to open terminals. The launcher supplies exactly one fresh
 // slave device for termios, and ncurses needs the system xterm description.
 const ttyProfile =
   profile +
-  `
-(allow file-ioctl (literal (param "TTY")))
-(allow file-read-metadata (literal "/usr/share/terminfo"))
-(allow file-read* (literal "/usr/share/terminfo/78/xterm"))`
-const ttyLauncher = fileURLToPath(new URL('./smoke-pty.py', import.meta.url))
+  asset('tty.sb')
+const ttyLauncher = fileURLToPath(new URL('../../kepos-core/sandbox/pty.py', import.meta.url))
 
 const ready = 'KEPOS_READY\n'
-const python = `import os, resource, runpy, sys
-cpu_limit = int(sys.argv.pop()) + 1
-for kind, limit in [(resource.RLIMIT_CPU, cpu_limit), (resource.RLIMIT_FSIZE, 0),
-                    (resource.RLIMIT_NOFILE, 64), (resource.RLIMIT_NPROC, 0),
-                    (resource.RLIMIT_CORE, 0)]:
-    resource.setrlimit(kind, (limit, limit))
-os.write(2, b"KEPOS_READY\\n")
-method = sys.argv.pop()
-if method:
-    # A short launch cannot exercise all event handlers. For a reported
-    # bound-method arity error, reject the same defect before starting.
-    import ast
-    with open("main.py", "rb") as f:
-        tree = ast.parse(f.read(), filename="main.py")
-    for cls in (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)):
-        functions = [node for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        for fn in functions:
-            if fn.name != method or fn.decorator_list or fn.args.args or fn.args.posonlyargs or fn.args.vararg:
-                continue
-            for other in functions:
-                for call in ast.walk(other):
-                    if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                            and call.func.attr == method and isinstance(call.func.value, ast.Name)
-                            and call.func.value.id == "self"):
-                        raise TypeError(f"line {fn.lineno}: self.{method}() requires def {method}(self)")
-runpy.run_path("main.py", run_name="__main__")
-`
+const python = asset('runner.py')
 
 export function hasSandbox() {
   return process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec') && existsSync('/bin/ps')

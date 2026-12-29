@@ -202,6 +202,8 @@ test(
     assert.equal((await post('/load', { id: join(models, 'fixture.gguf') })).status, 400)
     assert.equal((await post('/release', { id: 'llama', key: 'stale', confirm: false })).status, 400)
     const catalog = await (await post('/catalog')).json()
+    assert.equal(catalog.core.tools, true)
+    assert.deepEqual(catalog.core.editVariants, ['classic-v1', 'precise-v1'])
     const disk = catalog.models.find((m) => m.load === settings.models[0].id)
     assert.equal(disk.id, 'gguf:' + settings.models[0].id)
     assert.equal(disk.path, undefined)

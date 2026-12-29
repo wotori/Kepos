@@ -332,6 +332,9 @@ pub(super) fn run(
             break;
         }
         if input.schema.is_some() {
+            // Only the file assembler knows how to resume incomplete JSON.
+            output.reason = Some(Reason::Length);
+            output.tokens = known;
             return Err(local_http::Error::Generation.into());
         }
         if let Some(checkpoint) = &input.checkpoint {

@@ -175,9 +175,8 @@ pub(in crate::store::native) fn recover(host: &Host) -> Result<(), Error> {
     drop(query);
     drop(db);
     for identity in rows {
-        match identity.restore(host) {
-            Err(Error::Unavailable) => return Err(Error::Unavailable),
-            Ok(()) | Err(_) => (),
+        if let Err(Error::Unavailable) = identity.restore(host) {
+            return Err(Error::Unavailable);
         }
     }
     Ok(())

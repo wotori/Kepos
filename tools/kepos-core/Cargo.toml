@@ -8,7 +8,7 @@ publish = false
 description = "Bounded conversation and agent decisions for local Kepos hosts"
 repository = "https://github.com/wotori/Kepos"
 # Node integration fixtures rely on the surrounding host repository.
-include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.rs", "/packs/*.json", "/prompts/*.txt", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
+include = ["/sandbox/*.py", "/sandbox/*.sb", "/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.rs", "/packs/*.json", "/prompts/*.txt", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]

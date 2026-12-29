@@ -199,13 +199,26 @@ impl Pending<'_> {
         Ok(())
     }
 
-    pub fn commit(mut self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
+    pub fn commit(self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
+        self.commit_with(change, receipt, || Ok(()))
+    }
+
+    /// Validate and stage the full append before publishing a local artifact.
+    /// A failed publication rolls back the append. If SQLite fails afterwards,
+    /// the already durable request claim prevents replay of the write.
+    pub(super) fn commit_with(
+        mut self,
+        change: Option<Change>,
+        receipt: Option<Job>,
+        publish: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), Error> {
         self.profile.check()?;
         if let Some(turn) = self.turn.take() {
             let Some(Change::Append { data, updated }) = change else {
                 return Err(Error::Invalid);
             };
             turn.append(&self.tx, &data, updated, receipt)?;
+            publish()?;
             return self.finish();
         }
         match change {

@@ -2,6 +2,7 @@
 //! file. Outside it, only a new file under Home may be created. Permissions
 //! are bound to a single live owner, chat, branch, name and disk identity.
 mod disk;
+mod managed;
 use super::{Error, Failure, Host, background, browse, uuid};
 use disk::Folder;
 pub(super) use disk::Snapshot;
@@ -21,7 +22,7 @@ pub(super) struct Scope {
 
 impl Scope {
     pub fn new(id: &str, branch: &str) -> Result<Self, Error> {
-        if (!background::uuid_key(id) && !(id.is_empty() && branch == "root"))
+        if !(background::uuid_key(id) || id.is_empty() && branch == "root")
             || branch.is_empty()
             || branch.len() > 80
             || !branch
@@ -41,6 +42,7 @@ impl Scope {
 struct Grant {
     identity: (u64, u64),
     version: String,
+    turn: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -212,7 +214,7 @@ impl Host {
         Ok(current)
     }
 
-    fn read_file(&self, scope: &Scope, name: &str) -> Result<Snapshot, Error> {
+    pub(super) fn read_file(&self, scope: &Scope, name: &str) -> Result<Snapshot, Error> {
         let place = self.location(scope, name, false)?;
         let grant = if place.external {
             Some(
@@ -254,6 +256,7 @@ impl Host {
                 Grant {
                     identity: saved.identity.ok_or(Error::Stale)?,
                     version: saved.version.clone().ok_or(Error::Stale)?,
+                    turn: None,
                 },
             );
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.0 — 2026-12-29
+
+- The standalone local web Agent now lists, creates, edits and checks single branch files. It can resume a truncated draft from complete lines, repair a failed check and compare exact stdout. macOS checks run on an isolated copy. Program source and launch paths stay out of automatic success messages. No background or remote file execution in this host yet.
+
 ## 0.154.1 — 2026-12-29
 
 - The standalone owner supports the manual file editor, including code blocks, branch files and explicit creation under Home. The editor sends the current file only to the selected model and requires confirmation before writing.

@@ -545,9 +545,9 @@ function Kepos({ credential }: { credential: string }) {
               </button>
             ) : canAct && !manual ? (
               <ModePicker
-                showFileHints={!nativeHost}
-                outputCheck={localFiles && hub.capabilities?.core?.outputCheck}
-                conditionalRepair={localFiles && hub.capabilities?.core?.conditionalRepair}
+                showFileHints={!nativeHost || hub.capabilities?.core?.tools}
+                outputCheck={localOwner && hub.capabilities?.core?.outputCheck}
+                conditionalRepair={localOwner && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}
                 change={threads.setMode}
                 draft={draft}
@@ -705,7 +705,9 @@ function Kepos({ credential }: { credential: string }) {
           close={close}
           working={working}
           agent={
-            !nativeHost && agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />
+            agent && canAct && (!nativeHost || hub.capabilities?.core?.tools) && (
+              <AgentPanel preferences={agent} core={hub.capabilities?.core} />
+            )
           }
         >
           {privateGpu ? (

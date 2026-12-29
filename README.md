@@ -280,7 +280,18 @@ make kepos-native-web
 
 This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
 
-Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection and idea extraction. The native web Agent can inspect a local project read-only. Use `make kepos` for file changes, program checks, voice and attachments. The native host offers no remote or guest access.
+Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection and idea extraction. The native web Agent supports read-only project inspection and foreground work on one file. Use `make kepos` for background agent jobs, multi-file review, voice and attachments. The native host offers no remote or guest access.
+
+**One-file agent.** Choose **Агент** and try the following in a new branch.
+
+```text
+Создай и запусти файл demo.py на Python
+Ожидаемый вывод: 42
+```
+
+The check requires a successful sandbox run and exact output. On macOS, install the Command Line Tools for Python checks. JavaScript checks require a local Node executable. Without a supported sandbox, a launch is unavailable and a required output check blocks publication. Choose **До успешной проверки** in agent settings to enable repairs, targeted edits and up to four parts per generated draft. Ask for a change in the same branch. The file card carries the launch command. Use **Чат** for discussion without agent actions.
+
+Unless the request specifies a new file under `~/`, files live in `conversations/files/<chat-id>/<branch>/`. Existing home files are inaccessible unless created by this owner in the same branch and still unchanged. The grant ends on restart. The request journal prevents automatic replay after a lost response. If publication succeeded but the database commit failed, inspect the file before issuing another command.
 
 **Models on the standalone host.** Open Settings to check GGUF folders or add one per line. Kepos reuses the saved folder list and also checks the configured Qwen launcher for its matching GGUF and LoRA. Select the model in the composer. Loading requires an installed llama.cpp server or a matching launcher. The memory panel can unload a verified Ollama runner or an idle llama.cpp child launched by this host. Stop independently launched llama.cpp servers in their original terminal. Allowing multiple models applies to foreground requests in this tab only.
 

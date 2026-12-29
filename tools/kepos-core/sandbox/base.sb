@@ -1,0 +1,11 @@
+(version 1)
+(deny default (with no-log))
+(allow process-exec (literal (param "BIN")))
+(allow file-read* file-map-executable
+  (literal (param "BIN")) (subpath (param "RT")) (subpath (param "TMP"))
+  (subpath "/usr/lib") (subpath "/System/Library/Frameworks")
+  (subpath "/System/Library/OpenSSL") (literal "/dev/null") (literal "/dev/urandom"))
+(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name-prefix "kern.os")
+  (sysctl-name "kern.version") (sysctl-name "kern.hostname"))
+(allow file-read* (literal "/"))
+(allow file-read-metadata (literal "/private") (literal "/private/tmp"))

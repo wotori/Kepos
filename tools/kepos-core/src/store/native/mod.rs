@@ -276,6 +276,7 @@ impl Host {
                     .ok_or(Error::Invalid)?
                     .handle(self, &route, data, self.terminal)
             }
+            "/read" if !self.terminal && data.get("fileTurn").is_some() => self.reopen_file(data),
             "/sessions" | "/read" | "/search" | "/graph" => {
                 let request: browse::Request =
                     serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
@@ -293,6 +294,9 @@ impl Host {
                     catalog["turnProtocol"] = json!(1);
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
+                    catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":false,
+                        "gameProbe":false,"draftProfiles":true,"editProfiles":true,"editVariants":["classic-v1","precise-v1"],
+                        "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                 }
                 if self.terminal {
                     catalog["jobMonitor"] = json!(1);
