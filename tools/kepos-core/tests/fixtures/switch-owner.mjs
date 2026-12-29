@@ -4,11 +4,11 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { conversationServer } from '../../../qwen-runner/talk.mjs'
 
-if (!process.send || !process.env.HOME || !['native', 'legacy'].includes(process.argv[2])) {
+if (!process.send || !process.env.HOME || !['hybrid', 'legacy'].includes(process.argv[2])) {
   throw Error('Run the host switch test')
 }
 const home = process.env.HOME
-const native = process.argv[2] === 'native'
+const hybrid = process.argv[2] === 'hybrid'
 const memory = { snapshot: async () => ({ rows: [{ id: 'llama', key: 'test' }] }) }
 const discover = async () => [{ id: 'llama', name: 'Test model', file: 'fixture.gguf' }]
 const generate = async (_model, messages, signal, emit) => {
@@ -32,7 +32,7 @@ const app = conversationServer(
   null,
   home,
   true,
-  native,
+  hybrid,
 )
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')

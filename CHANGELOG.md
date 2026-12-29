@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.148.3 — 2026-12-29
+
+- Added a browser check that takes a temporary profile from the full server to the standalone Rust binary and back. It covers a fork, an insight, a lost response after saving, and an interrupted job without automatic replay.
+- Revised the [migration plan](docs/evolution/kepos-core.md#как-закончить-переход) and specified [context compaction and answer continuation](docs/evolution/kepos-continuation.md). These features are planned. Runtime behavior is unchanged.
+
 ## 0.148.2 — 2026-12-29
 
 - Documented which Kepos commands still run Node.js and the [exit criteria for a single Rust server](docs/evolution/kepos-core.md#как-закончить-переход). Startup behavior is unchanged.

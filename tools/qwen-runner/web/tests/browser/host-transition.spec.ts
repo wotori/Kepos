@@ -1,0 +1,158 @@
+import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { boot } from '../../../../kepos-core/tests/fixtures/boot.mjs'
+
+const root = fileURLToPath(new URL('../../../../../', import.meta.url))
+
+// Start the release binary with no Node in PATH. The pipe supplies a private
+// tab URL on a random loopback port and keeps the interactive launcher off.
+async function standalone(home: string, run: (url: URL) => Promise<void>, crash = false) {
+  const child = spawn(join(root, 'tools/kepos-core/target/release/kepos-web-host'), ['--pipe'], {
+    cwd: root,
+    env: { HOME: home, PATH: '' },
+  })
+  const closed = once(child, 'close')
+  const lines = createInterface({ input: child.stdout })
+  const timer = setTimeout(() => child.kill('SIGKILL'), 15000)
+  try {
+    const { value } = await lines[Symbol.asyncIterator]().next()
+    if (!value) throw Error('Rust host failed to open the temporary profile')
+    await run(new URL(JSON.parse(value).url))
+  } finally {
+    if (crash) child.kill('SIGKILL')
+    else child.stdin.end()
+    try {
+      expect(await closed).toEqual(crash ? [null, 'SIGKILL'] : [0, null])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+async function openBranch(page: Page, url: URL, id: string, branch: string) {
+  url.search = new URLSearchParams({ chat: id, branch }).toString()
+  await page.goto(url.href)
+  await expect(page.locator('html')).toHaveAttribute('data-native', 'true')
+  await expect(page.locator('.answer .content').first()).toContainText('Ответ начало')
+  expect(new URL(page.url()).hash).toBe('')
+}
+
+test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork and confirmed work', async ({
+  page,
+}) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  const profile = join(home, 'Library/Application Support/QwenRunner')
+  const calls: string[] = []
+  let hybrid: Awaited<ReturnType<typeof boot>> | undefined
+  try {
+    mkdirSync(profile, { recursive: true, mode: 0o700 })
+    mkdirSync(join(home, 'example'))
+    writeFileSync(join(home, 'example/Cargo.toml'), '[package]')
+    hybrid = await boot(profile, 'hybrid', calls)
+    const { id, turn } = await hybrid.submit('', 'root', 'начало')
+    const anchor = { id, branch: 'root', at: turn, side: 'answer', start: 0, quote: 'Ответ' }
+    await hybrid.post('/note', { ...anchor, text: '发现', insight: true })
+    const { branch } = await hybrid.post('/branch', { ...anchor, title: 'Проверка' })
+    const interrupted = await hybrid.submit(id, 'root', 'interrupt')
+    await hybrid.stop(true)
+
+    // Stub only discovery. This exact project query reads a fixture manifest
+    // without inference. HTML, session, /read, /turn, stream and DB are real.
+    await page.route('**/catalog', (route) =>
+      route.fulfill({
+        json: {
+          models: [{ id: 'llama', name: 'fixture' }],
+          replyThinking: true,
+          turnProtocol: 1,
+          agentAvailable: true,
+          projectReview: 1,
+          ownerTasks: 1,
+        },
+      }),
+    )
+    const query = 'а теперь видишь проект?\n~/example'
+    const followUp = 'видишь проект?'
+    let sends = 0
+    page.on('request', (req) => {
+      if (['/turn', '/send'].includes(new URL(req.url()).pathname)) sends++
+    })
+    await standalone(
+      home,
+      async (url) => {
+        await openBranch(page, url, id, branch)
+        await expect(page.locator('#model')).toHaveValue('llama')
+        const picker = page.locator('.turn-picker')
+        await expect(picker).toBeVisible()
+        const select = picker.locator('select')
+        if (await select.isVisible()) await select.selectOption('agent')
+        else await picker.getByRole('button', { name: 'Агент', exact: true }).click()
+        await page.fill('#input', query)
+        await page.press('#input', 'Enter')
+        await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
+        await expect(page.locator('.answer .content').last()).toHaveAttribute(
+          'data-at',
+          /^(?!pending|unsaved).+/,
+        )
+        // Lose the second response after the real server commits. The browser
+        // must keep the draft, warn about ambiguity and never retry on reload.
+        await page.route(
+          '**/turn',
+          async (route) => {
+            const response = await route.fetch({ maxRetries: 0 })
+            expect(response.status()).toBe(200)
+            expect(await response.text()).toContain('"type":"result"')
+            await route.abort()
+          },
+          { times: 1 },
+        )
+        await page.fill('#input', followUp)
+        await page.press('#input', 'Enter')
+        await expect(page.locator('#notice')).toContainText('Результат действия неизвестен')
+        await expect(page.locator('#input')).toHaveValue(followUp)
+        await page.reload()
+        await expect(page.locator('.answer .content')).toHaveCount(3)
+        await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
+        await expect(page.locator('#input')).toHaveValue(followUp)
+      },
+      true,
+    )
+    await standalone(home, async (url) => {
+      await openBranch(page, url, id, branch)
+      await expect(page.locator('.answer .content')).toHaveCount(3)
+      await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
+    })
+    expect(sends).toBe(2)
+
+    hybrid = await boot(profile, 'hybrid', calls)
+    const jobs = await hybrid.jobs()
+    expect(jobs).toContainEqual(
+      expect.objectContaining({ requestId: interrupted.requestId, state: 'unknown' }),
+    )
+    expect(jobs).toContainEqual(expect.objectContaining({ turn, state: 'completed' }))
+    const fork = await hybrid.post('/read', { id, branch })
+    expect(fork.turns).toMatchObject([
+      { id: turn },
+      { question: query, execution: { operation: 'inspect' } },
+      { question: followUp, execution: { operation: 'inspect' } },
+    ])
+    expect(fork.notes).toMatchObject([{ insight: true, text: '发现' }])
+    // Review the ambiguous result before clearing the queue blocker in this fixture.
+    const original = await hybrid.post('/read', { id, branch: 'root' })
+    expect(original.turns).toMatchObject([{ id: turn }])
+    expect(calls).toEqual(['начало', 'interrupt'])
+    await hybrid.post('/jobs', { action: 'remove', requestId: interrupted.requestId })
+    await hybrid.submit(id, 'root', 'продолжение')
+    const main = await hybrid.post('/read', { id, branch: 'root' })
+    expect(main.turns).toMatchObject([{ id: turn }, { question: 'продолжение' }])
+    expect(calls).toEqual(['начало', 'interrupt', 'продолжение'])
+  } finally {
+    await hybrid?.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
