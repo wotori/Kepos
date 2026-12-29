@@ -1,6 +1,7 @@
 mod agent;
 mod analysis;
 mod continuation;
+mod guest;
 pub(super) mod memory;
 pub(super) mod project;
 mod resume;
@@ -28,6 +29,7 @@ pub(super) use agent::EditorConfig;
 pub(super) use agent::set::Sets;
 pub(super) use agent::supports_probe;
 pub(super) use analysis::Analysis;
+pub use guest::GuestModel;
 pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};
 use serde::Deserialize;
@@ -381,6 +383,19 @@ fn completed_slot_is_free_before_a_forked_child_execs() {
     });
 }
 
+fn try_slot(profile: &super::Reader) -> Result<ModelSlot, Failure> {
+    profile.check()?;
+    let slot = File::open(&profile.directory).map_err(|_| Error::Unavailable)?;
+    flock(&slot, FlockOperation::NonBlockingLockExclusive).map_err(|e| {
+        if e == rustix::io::Errno::WOULDBLOCK {
+            Failure::Busy
+        } else {
+            Failure::Store(Error::Unavailable)
+        }
+    })?;
+    Ok(ModelSlot(slot))
+}
+
 impl Host {
     pub(super) fn acquire_slot(&self) -> Result<ModelSlot, Failure> {
         self.analysis.interrupt();
@@ -390,16 +405,7 @@ impl Host {
     pub(super) fn try_slot(&self) -> Result<ModelSlot, Failure> {
         // Same directory lock as the web and terminal owners. Dropping this
         // descriptor releases it on failure, cancellation or process death.
-        self.reader.check()?;
-        let slot = File::open(&self.reader.directory).map_err(|_| Error::Unavailable)?;
-        flock(&slot, FlockOperation::NonBlockingLockExclusive).map_err(|e| {
-            if e == rustix::io::Errno::WOULDBLOCK {
-                Failure::Busy
-            } else {
-                Failure::Store(Error::Unavailable)
-            }
-        })?;
-        Ok(ModelSlot(slot))
+        try_slot(&self.reader)
     }
     pub(super) fn send_media(
         &self,

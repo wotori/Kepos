@@ -69,74 +69,80 @@ fn meter(data: Value) -> Result<Value, Error> {
     Ok(out)
 }
 
+pub(super) fn prepare(mut data: Value) -> Result<(Input, Power), Failure> {
+    let map = data.as_object_mut().ok_or(Error::Invalid)?;
+    if map
+        .keys()
+        .any(|k| matches!(k.as_str(), "path" | "branch" | "id" | "project"))
+    {
+        return Err(Error::Invalid.into());
+    }
+    let turns: Vec<Pair> = serde_json::from_value(map.remove("turns").ok_or(Error::Invalid)?)
+        .map_err(|_| Error::Invalid)?;
+    if turns.len() > 12 {
+        return Err(Error::Invalid.into());
+    }
+    map.insert("path".into(), json!([]));
+    let request: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+    let plan = request.plan()?;
+    let mut messages = Vec::with_capacity(turns.len() * 2 + 1);
+    for Pair { question, answer } in turns {
+        validate(&question, &answer)?;
+        messages.push(Message {
+            role: Role::User,
+            content: question,
+            images: None,
+        });
+        messages.push(Message {
+            role: Role::Assistant,
+            content: answer,
+            images: None,
+        });
+    }
+    messages.push(Message {
+        role: Role::User,
+        content: request.question,
+        images: None,
+    });
+    Ok((
+        Input {
+            pin: Default::default(),
+            multiple: request.allow_multiple,
+            budget: request.budget,
+            checkpoint: None,
+            history: None,
+            schema: None,
+            model: request.model,
+            context: Prepared {
+                messages,
+                memory: None,
+            },
+            start: 0,
+            plan,
+            auto_continue: request.auto_continue.unwrap_or(true),
+        },
+        request.power,
+    ))
+}
+
 impl Host {
     pub(in crate::store::native) fn temporary(
         &self,
-        mut data: Value,
+        data: Value,
         emit: &mut dyn FnMut(Value) -> bool,
         run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
     ) -> Result<Value, Failure> {
-        let map = data.as_object_mut().ok_or(Error::Invalid)?;
-        if map
-            .keys()
-            .any(|k| matches!(k.as_str(), "path" | "branch" | "id" | "project"))
-        {
-            return Err(Error::Invalid.into());
-        }
-        let turns: Vec<Pair> = serde_json::from_value(map.remove("turns").ok_or(Error::Invalid)?)
-            .map_err(|_| Error::Invalid)?;
-        if turns.len() > 12 {
-            return Err(Error::Invalid.into());
-        }
-        map.insert("path".into(), json!([]));
-        let request: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
-        let plan = request.plan()?;
-        let mut messages = Vec::with_capacity(turns.len() * 2 + 1);
-        for Pair { question, answer } in turns {
-            validate(&question, &answer)?;
-            messages.push(Message {
-                role: Role::User,
-                content: question,
-                images: None,
-            });
-            messages.push(Message {
-                role: Role::Assistant,
-                content: answer,
-                images: None,
-            });
-        }
-        messages.push(Message {
-            role: Role::User,
-            content: request.question,
-            images: None,
-        });
+        let (input, power) = prepare(data)?;
         let _slot = self.acquire_slot()?;
         let meter = Meter::start();
         let mut output = Output::default();
-        run(
-            Input {
-                pin: Default::default(),
-                multiple: request.allow_multiple,
-                budget: request.budget,
-                checkpoint: None,
-                history: None,
-                schema: None,
-                model: request.model,
-                context: Prepared {
-                    messages,
-                    memory: None,
-                },
-                start: 0,
-                plan,
-                auto_continue: request.auto_continue.unwrap_or(true),
-            },
-            &mut output,
-            &mut |event| meter.report(request.power, emit, event),
-        )?;
+        run(input, &mut output, &mut |event| {
+            meter.report(power, emit, event)
+        })?;
         if !output.complete {
             return Err(local_http::Error::Interrupted.into());
         }
-        Ok(json!({"id":"temporary","energy":output.energy(request.power,meter.finish())}))
+        Ok(json!({"id":"temporary","energy":output.energy(power,meter.finish())}))
     }
 
     pub(in crate::store::native) fn save_temporary(

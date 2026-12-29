@@ -242,12 +242,14 @@ Cloudflare. The Mac still runs the models and stores the history.
 
 In Kepos, open **Гостевой доступ**, choose a local model and create a 30-minute
 invitation. `make guest` opens the picker. `make guest MODEL=ollama:gemma4:26b`
-or `make guest MODEL=llama` explicitly starts an invitation for that model.
+or `make guest MODEL=llama` explicitly starts an invitation for that model
+on first launch. If the owner is already running, confirm the model in the picker.
 The owner stays on loopback. A separate HTTP listener binds to a private IPv4
-address on a Mac LAN interface and checks the peer subnet. Use a trusted network.
+address on a physical LAN interface and checks the peer subnet. The Rust host
+uses `ifconfig` on macOS and `ip` on Linux. Use a trusted network.
 HTTP traffic including the messages is unencrypted.
 
-Share only the QR code or link from the invitation panel. The first person
+Share only the link or macOS QR code from the invitation panel. The first person
 who taps **Начать беседу** exchanges the fragment for a guest session tied to
 that IP and browser tab. Subsequent use of the invitation fails. The guest
 server keeps up to 12 turns in memory. It has no routes for owner history,

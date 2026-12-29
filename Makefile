@@ -192,8 +192,9 @@ kepos-public-setup kepos-public-check:
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
 	@tools/kepos-core/target/release/kepos-web-host --$(patsubst kepos-%,%,$@)
 
-guest:
-	@./Kepos.command --guest
+guest: kepos-build
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
+	@tools/kepos-core/target/release/kepos-web-host --guest
 
 math: kepos-build
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target

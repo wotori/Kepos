@@ -186,7 +186,7 @@ impl Models {
         }
     }
 
-    pub(super) fn observations(&self) -> Option<Vec<Process>> {
+    pub(in crate::store::native) fn observations(&self) -> Option<Vec<Process>> {
         let mut rows = process::inspect()?;
         if let Ok(mut guard) = self.0.try_lock()
             && let Some(server) = guard.as_mut()

@@ -79,16 +79,18 @@ esac
 exec python3 -I -B libexec/terminal "$@"''')
     if platform.system() == "Linux":
         launcher(folder / "kepos-lite", 'export KEPOS_LITE=1\nexec ./kepos "$@"')
-    for name in ("public/kepos.svg", "dist/owner/index.html", "dist/frame/diagram.js"):
+    for name in ("public/kepos.svg", "dist/owner/index.html", "dist/guest/guest.html", "dist/frame/diagram.js"):
         copy(WEB / name, lib / "web" / name)
-    for path in (WEB / "dist/owner/assets").iterdir():
-        if re.fullmatch(r"[a-zA-Z0-9_.-]+-[a-zA-Z0-9_-]{8}\.(js|css)", path.name):
-            copy(path, lib / "web/dist/owner/assets" / path.name)
+    for app in ("owner","guest"):
+        for path in (WEB / f"dist/{app}/assets").iterdir():
+            if re.fullmatch(r"[a-zA-Z0-9_.-]+-[a-zA-Z0-9_-]{8}\.(js|css)", path.name):
+                copy(path, lib / f"web/dist/{app}/assets" / path.name)
     copy(CORE / "packs/code.json", folder / "packs/code.json")
     (folder / "NOTICES.txt").write_text("".join(license_text()))
     (folder / "README.txt").write_text(
         "Kepos\n\n./kepos  — локальный сервер, Enter открывает вкладку, Ctrl+C завершает работу.\n"
         "./kepos --remote  — личный вход по коду через Tailscale Serve.\n"
+        "./kepos --guest  — пригласить гостя на 30 минут в доверенной локальной сети. HTTP без шифрования.\n"
         "KEPOS_EMAIL=owner@example.com ./kepos --quick  — временный вход на 2 часа через cloudflared.\n"
         "./kepos --public-setup, --public-check, --public  — вход через Cloudflare Access. Cloudflare обрабатывает трафик.\n"
         "./kepos-cli  — терминал. Нужен Python 3.9+ с curses. Для Tailscale добавьте --server АДРЕС.\n"

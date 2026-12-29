@@ -597,7 +597,8 @@ Choose a model in the dialog and close it to discard the conversation, or choose
 **Сохранить в историю** to continue it as a new saved chat. Tailscale still checks the owner's identity.
 
 Use **Гостевой доступ** or `make guest` for a separate 30-minute chat on a
-trusted LAN. The one-use QR code or link grants access to one model. The guest
+trusted LAN. In the portable build run `./kepos --guest`. The one-use link
+(also a QR code on macOS) grants access to one model. The guest
 has no access to owner data or controls. Local HTTP traffic is unencrypted.
 See [guest access](tools/qwen-runner/README.md#guest-access).
 

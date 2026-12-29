@@ -196,6 +196,10 @@ pub struct Service {
 }
 
 impl Service {
+    pub fn guest(&self, model: String) -> Result<super::GuestModel, Failure> {
+        super::GuestModel::bind(&self.terminal()?, model)
+    }
+
     /// The supervisor closes its private pipe before exiting. Shut down only
     /// the provider we spawned. Never signal other desktop applications.
     pub fn stop_models(&self) {

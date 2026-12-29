@@ -19,27 +19,32 @@ impl Assets {
     /// Never pick the UI from the directory in which a user opens a terminal.
     /// A release carries a private asset tree next to the executable.
     pub fn installed() -> io::Result<Self> {
+        Self::load(&Self::dist()?.join("owner"))
+    }
+    pub fn guest() -> io::Result<Self> {
+        Self::load(&Self::dist()?.join("guest"))
+    }
+    fn dist() -> io::Result<std::path::PathBuf> {
         let exe = std::env::current_exe()?;
         let bin = exe.parent().ok_or(io::ErrorKind::NotFound)?;
         let bundled = bin.join("libexec/web");
         if bundled.try_exists()? {
-            return Self::load(&bundled.join("dist/owner"));
+            return Ok(bundled.join("dist"));
         }
         let target = bin.parent().ok_or(io::ErrorKind::NotFound)?;
         let core = target.parent().ok_or(io::ErrorKind::NotFound)?;
         if !target.ends_with("target") || !core.ends_with("kepos-core") {
             return Err(io::ErrorKind::NotFound.into());
         }
-        Self::load(
-            &core
-                .parent()
-                .ok_or(io::ErrorKind::NotFound)?
-                .join("qwen-runner/web/dist/owner"),
-        )
+        Ok(core
+            .parent()
+            .ok_or(io::ErrorKind::NotFound)?
+            .join("qwen-runner/web/dist"))
     }
 
     pub fn load(dir: &Path) -> io::Result<Self> {
-        let index = read(&dir.join("index.html"))?;
+        let guest = dir.ends_with("guest");
+        let index = read(&dir.join(if guest { "guest.html" } else { "index.html" }))?;
         let html = std::str::from_utf8(&index).map_err(|_| io::ErrorKind::InvalidData)?;
         if !html.contains("<html ") || !html.contains("/assets/") {
             return Err(io::ErrorKind::InvalidData.into());
@@ -82,6 +87,9 @@ impl Assets {
             "/kepos.svg".into(),
             ("image/svg+xml", read(&public.join("kepos.svg"))?),
         );
+        if guest {
+            return Ok(Self { page, files });
+        }
         let math = [
             "/opt/homebrew/lib/node_modules/katex/dist/katex.min.js",
             "/usr/local/lib/node_modules/katex/dist/katex.min.js",
@@ -101,7 +109,8 @@ impl Assets {
     }
 
     pub fn get(&self, url: &str) -> Option<(&'static str, Bytes)> {
-        if url == "/" || url.starts_with("/?chat=") || url == "/?view=math" {
+        if url == "/" || url.starts_with("/?chat=") || matches!(url, "/?view=math" | "/?view=guest")
+        {
             return Some(("text/html", self.page.clone()));
         }
         self.files.get(url).cloned()

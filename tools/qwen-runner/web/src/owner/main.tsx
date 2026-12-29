@@ -326,7 +326,7 @@ function Kepos({ credential }: { credential: string }) {
           </>
         }
         threads={threads}
-        invite={nativeHost ? undefined : invite}
+        invite={localOwner && (!nativeHost || hub.capabilities?.core?.guestSharing) ? invite : undefined}
         {...{ chats, projects, hide, guest, busy: working, actions, open }}
         lock={ekzaTransport()?.leave ?? (remote ? lockRemote : undefined)}
         id={chat.id}

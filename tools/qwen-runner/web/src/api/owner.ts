@@ -146,6 +146,7 @@ export const themes = {
 }
 export type Theme = keyof typeof themes
 export type CoreCapabilities = {
+  guestSharing?: boolean
   version: 1
   engine: 'rust'
   context: true

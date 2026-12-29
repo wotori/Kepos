@@ -4,6 +4,7 @@
 mod background;
 mod edits;
 mod generation;
+pub use generation::GuestModel;
 mod library;
 mod media;
 mod models;

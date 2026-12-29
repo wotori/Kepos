@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.158.3 — 2026-12-30
+
+- Add single-use LAN invitations to the Rust desktop owner. Share one pinned model for 30 minutes on a private IPv4 subnet. Guest history stays in RAM with no owner routes, job access or file tools. The portable build includes a separate guest UI.
+- Checked guest join, replay rejection, generation, isolation from SQLite, clearing and revocation on a loopback-only test network.
+
 ## 0.158.2 — 2026-12-29
 
 - Reopen a local Rust browser session via Enter, a pasted conversation bookmark, or a second launch. The profile owner reconstructs the address on port 8788 and never sends its key back to the launcher. `make math` reuses that owner.

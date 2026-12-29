@@ -3,6 +3,7 @@
 mod assets;
 mod bookmark;
 mod cloud;
+mod guest;
 mod personal;
 mod response;
 mod tailscale;
@@ -39,6 +40,7 @@ struct Server {
     origin: String,
     session: String,
     remote: Option<personal::Access>,
+    sharing: Option<Arc<guest::Sharing>>,
 }
 
 fn session() -> io::Result<String> {
@@ -75,6 +77,7 @@ pub(super) fn run() -> Result<(), &'static str> {
                 arg.as_str(),
                 "--pipe"
                     | "--math"
+                    | "--guest"
                     | "--remote"
                     | "--public"
                     | "--quick"
@@ -99,10 +102,11 @@ pub(super) fn run() -> Result<(), &'static str> {
     let local = !remote && !pipe;
     let link = match mode {
         "--math" => "math".to_string(),
+        "--guest" => "guest".to_string(),
         "" => std::env::var("KEPOS_LINK").unwrap_or_default(),
         _ => String::new(),
     };
-    if local && link != "math" && bookmark::path(&link).is_none() {
+    if local && !matches!(link.as_str(), "math" | "guest") && bookmark::path(&link).is_none() {
         return Err(bookmark::INVALID);
     }
     if pipe {
@@ -142,6 +146,7 @@ pub(super) fn run() -> Result<(), &'static str> {
         Arc::new(move |input| {
             let path = match input {
                 "math" => "/?view=math".to_owned(),
+                "guest" => "/?view=guest".to_owned(),
                 _ => match bookmark::path(input) {
                     Some(path) => path,
                     None => {
@@ -162,6 +167,16 @@ pub(super) fn run() -> Result<(), &'static str> {
         io::ErrorKind::InvalidData => "Не удалось открыть хранилище Kepos.",
         _ => "Проверьте права на профиль и локальный канал терминала.",
     })?;
+    let sharing = local.then(|| Arc::new(guest::Sharing::default()));
+    if mode == "--guest"
+        && let Ok(model) = std::env::var("MODEL")
+        && !model.is_empty()
+        && let Some(s) = &sharing
+        && let Err(message) =
+            runtime.block_on(s.control(&service, &json!({"action":"open","model":model})))
+    {
+        eprintln!("{message}");
+    }
     if pipe {
         // Private supervisor protocol. Never print the URL to a terminal or a file.
         let mut out = io::stdout().lock();
@@ -192,6 +207,7 @@ pub(super) fn run() -> Result<(), &'static str> {
         origin,
         session,
         remote: None,
+        sharing,
     };
     listener
         .set_nonblocking(true)
@@ -333,6 +349,7 @@ impl Server {
         if !matches!(
             url,
             "/catalog"
+                | "/guest"
                 | "/voice/status"
                 | "/voice"
                 | "/jobs"
@@ -420,6 +437,27 @@ impl Server {
         {
             return problem(403);
         }
+        if url == "/guest" {
+            let Some(sharing) = &self.sharing else {
+                return problem(403);
+            };
+            let data = sharing
+                .control(&self.service, &Value::Object(data))
+                .await
+                .unwrap_or_else(|e| json!({"error":e}));
+            return answer(
+                200,
+                "application/json",
+                Body::one(Bytes::from(data.to_string())),
+            );
+        }
+        let guest = if url == "/catalog"
+            && let Some(sharing) = &self.sharing
+        {
+            Some(sharing.active().await)
+        } else {
+            None
+        };
         let frame = json!({"route":url,"data":data}).to_string();
         // Blocking inference and SQLite stay off the reactor. The first event
         // selects NDJSON, so preflight errors retain their HTTP status.
@@ -451,7 +489,13 @@ impl Server {
                         + "\n",
                 )),
                 (false, Err(e)) => Reply::Result(e.status(), Bytes::from_static(b"{}")),
-                (false, Ok(value)) => Reply::Result(200, Bytes::from(value.to_string())),
+                (false, Ok(mut value)) => {
+                    if let Some(active)=guest {
+                        value["core"]["guestSharing"]=json!(true);
+                        value["guest"]=json!(active);
+                    }
+                    Reply::Result(200, Bytes::from(value.to_string()))
+                }
             };
             let _ = tx.blocking_send(message);
         });
