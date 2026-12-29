@@ -15,7 +15,7 @@ help:
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
-	  '  make kepos-cli-rust  Локальный терминал · контекст через Rust' \
+	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \

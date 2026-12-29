@@ -103,6 +103,7 @@ impl Engine {
                             "recover",
                             "schedule",
                             "resolve",
+                            "observe",
                             "inference",
                             "provider_stream",
                             "sessions",

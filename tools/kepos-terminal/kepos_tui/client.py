@@ -50,6 +50,8 @@ class Local:
                 raise Problem("Для локального режима Rust запустите make kepos-cli-rust из репозитория.")
             raise Problem("Укажите --server с адресом из make kepos-remote.")
         self.name = "локально · Rust" if rust else "локально"
+        self.rust = rust
+        self.job_monitor = False
         self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
@@ -75,6 +77,7 @@ class Local:
     def close(self):
         with self.lock:
             child, self.child = self.child, None
+            self.job_monitor = False
         if child:
             if child.poll() is None:
                 child.terminate()
@@ -165,8 +168,17 @@ class Remote:
                     pass
 
 
+def can_monitor(client):
+    return isinstance(client, Local) and client.rust is True and client.job_monitor is True
+
+
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
+    if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
+        raise Problem("Просмотр заданий недоступен.")
+    discover_jobs = route == "/catalog" and isinstance(client, Local) and client.rust is True
+    if discover_jobs:
+        client.job_monitor = False
     receipt = {}
 
     def event(item):
@@ -179,6 +191,9 @@ def call(client, route, data=None, emit=None, stop=None):
         body = client.request(route, data or {}, event, stop or threading.Event())
     except (ValueError, OSError, http.client.HTTPException) as exc:
         raise Problem("Связь с Kepos прервана. Проверьте подключение и обновите историю.") from exc
+    if discover_jobs:
+        version = body.get("jobMonitor")
+        client.job_monitor = type(version) is int and version == 1
     if route != "/send":
         return body
     if not receipt:

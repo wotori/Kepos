@@ -51,8 +51,9 @@ PAGES = (
 
 
 class Guide:
-    def __init__(self, topic=0):
+    def __init__(self, topic=0, jobs=False):
         self.topic = topic
+        self.jobs = jobs
         self.top = self.limit = 0
         self.height = 1
 
@@ -74,7 +75,12 @@ class Guide:
 
     def lines(self, width, height):
         rows = []
-        for title, body in PAGES[self.topic][1]:
+        sections = PAGES[self.topic][1]
+        if self.jobs and self.topic == 0:
+            sections = (("Фоновые задания", "o или щ открывает последнее сохранённое состояние очереди. "
+                         "Веб-хост мог остановиться. u или г обновляет снимок. Enter открывает сохранённый "
+                         "ответ. Управлять заданиями можно в веб-интерфейсе."),) + sections
+        for title, body in sections:
             if rows:
                 rows.append((False, ""))
             rows.append((True, title))

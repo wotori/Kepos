@@ -87,6 +87,9 @@ Each local host reuses one private Rust process over standard input and output.
 On macOS and Linux, both Rust hosts coordinate model access when they use the
 same history directory. You can keep reading while the model is busy. Web
 jobs wait in the queue. No additional network ports are opened.
+In `make kepos-cli-rust`, press **O** to see a read-only snapshot of web jobs
+from the past seven days. Press **U** to refresh or **Enter** to open a saved
+answer on its original branch. Status can be stale if the web host stopped.
 Check **Настройки → Агент** for the **Kepos Core · Rust** indicator on the local server.
 Stop the previous web owner with Ctrl+C before switching web modes.
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)

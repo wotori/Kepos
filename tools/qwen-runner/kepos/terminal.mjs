@@ -13,6 +13,7 @@ import {ProjectError} from './projects.mjs'
 import {modelRuntime} from './runtime.mjs'
 import {bindCore,CoreTransportError} from './core-transport.mjs'
 import {createOwnerCore} from './core-slot.mjs'
+import {observeJobs} from './job-monitor.mjs'
 
 export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
@@ -23,7 +24,10 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
   async function request(route,data,signal,emit){
     switch(route){
       case '/sessions':return chats.sessions()
-      case '/catalog':return runtime.catalog()
+      case '/catalog':return core?{...await runtime.catalog(),jobMonitor:1}:runtime.catalog()
+      case '/jobs':
+        if(!core||data?.action!=='list'||Object.keys(data).length!==1)return {status:403}
+        return observeJobs(chats.tasks,signal)
       case '/memory':return runtime.snapshot()
       case '/search':return {hits:chats.search(data.query)}
       case '/projects':return chats.project(data)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.105.2 — 2026-12-29
+
+- Press **O** in `make kepos-cli-rust` to see the last saved web queue, **U** to refresh and **Enter** to open a saved answer on its original branch. The local terminal reads the same seven-day journal without launching a second scheduler or taking over jobs.
+- Kepos Core 0.14.0 orders active work and resolves display states from receipt evidence. Questions and links stay on the host. A job marked as finished without a matching saved turn has no link. The view shows a snapshot and cannot tell whether the web process is still alive.
+
 ## 0.105.1 — 2026-12-29
 
 - The local Rust web host and Rust terminal now coordinate model access on macOS and Linux when they share a history directory. You can read history while another client generates an answer. Queued work waits for the model and can still be cancelled.

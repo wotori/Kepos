@@ -52,6 +52,11 @@ for (const rust of [false, true]) {
     for (const route of ['/turn', '/file-set', '/files', '/jobs']) {
       assert.equal((await request(route)).status, 403)
     }
+    assert.equal((await request('/catalog')).jobMonitor, rust ? 1 : undefined)
+    assert.deepEqual(await request('/jobs', { action: 'list' }), rust ? { jobs: [] } : { status: 403 })
+    for (const action of ['submit', 'cancel', 'resume', 'remove', 'events', 'list']) {
+      assert.equal((await request('/jobs', { action, requestId: 'test' })).status, 403)
+    }
     const input = { question: 'Создай файл demo.py', model: 'llama', replyLength: 'short' }
     assert.equal((await request('/send', { ...input, selection: { mode: 'agent' } })).status, 403)
     assert.equal((await request('/send', { ...input, file: { name: 'demo.py' } })).status, 403)

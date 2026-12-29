@@ -6,8 +6,8 @@ import sys
 import threading
 import time
 
-from . import battery, display
-from .client import Problem, call
+from . import battery, display, jobs
+from .client import Problem, call, can_monitor
 from .guide import Guide
 from .highlights import MARKERS, marker_of, message_rows
 from .library import LENGTHS, anchor, directions, filter_list, filters, model_choices, sidebar_rows
@@ -173,6 +173,40 @@ class App:
                 return sessions, {"models": []}, {"rows": []}
 
         self.work("Подключаюсь", load, received)
+
+    @property
+    def actions(self):
+        if can_monitor(self.client):
+            return ACTIONS[:1] + [("o", "Фоновые задания веб-хоста · просмотр")] + ACTIONS[1:]
+        return ACTIONS
+
+    def show_jobs(self):
+        # A manual read never starts, resumes or polls the web host's queue.
+        self.menu = None
+        self.work("Читаю журнал заданий",
+                  lambda req: jobs.rows(req("/jobs", {"action": "list"})),
+                  lambda rows: self.choose("Фоновые задания", rows, self.open_job, kind="jobs"))
+
+    def open_job(self, job):
+        chat, branch, turn = jobs.target(job)
+
+        def load(req):
+            # The web host may have created this conversation or fork since
+            # the terminal loaded its sidebar. Keep the current filter.
+            return req("/sessions"), req("/read", {"id": chat, "branch": branch})
+
+        def received(result):
+            sessions, view = result
+            self.update_list(sessions)
+            # A turn can disappear between the snapshot and the read. Never
+            # fall back to another answer or a turn inherited from an ancestor.
+            if (view.get("id") != chat or view.get("branch") != branch or
+                    not any(t["id"] == turn and t["branch"] == branch for t in view["turns"])):
+                self.message = "Ответ больше недоступен. Обновите журнал заданий."
+                return
+            self.set_view(view, turn)
+
+        self.work("Открываю ответ", load, received)
 
     def row(self):
         return next((row for row in self.chats if row["id"] == self.view.get("id")), {})
@@ -483,7 +517,9 @@ class App:
         if key == "q":
             self.running = False
         elif key == ":":
-            self.choose("Действия", [(f"{k}    {label}", k) for k, label in ACTIONS], self.action)
+            self.choose("Действия", [(f"{k}    {label}", k) for k, label in self.actions], self.action)
+        elif key == "o":
+            self.show_jobs()
         elif key == "n":
             self.set_view(EMPTY)
             self.compose()
@@ -618,7 +654,7 @@ class App:
                 topic = 2
             else:
                 topic = 1 if self.map else 0
-            self.guide = Guide(topic)
+            self.guide = Guide(topic, jobs=can_monitor(self.client))
             return
         if self.busy:
             if key == ESC:
@@ -643,7 +679,11 @@ class App:
                 self.map = None
         elif self.menu:
             _, rows, index, done, kind = self.menu
-            if kind == "color" and isinstance(key, str) and key in "123456789":
+            if kind == "jobs" and key == "u":
+                self.show_jobs()
+            elif kind == "jobs" and key in ENTER and not jobs.target(rows[index][1]):
+                return
+            elif kind == "color" and isinstance(key, str) and key in "123456789":
                 self.menu = None
                 done(rows[int(key) - 1][1])
             elif kind == "passage" and key in ("c", "a", "*", "f"):
@@ -671,7 +711,7 @@ class App:
                 self.compose()
         elif key == ESC:
             self.focus = "list"
-        elif key == ":" or any(k == key for k, _ in ACTIONS):
+        elif key == ":" or any(k == key for k, _ in self.actions):
             self.action(key)
         elif self.focus == "list":
             if key in (curses.KEY_LEFT, curses.KEY_RIGHT):

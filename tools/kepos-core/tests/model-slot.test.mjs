@@ -108,12 +108,56 @@ async function fixture(t) {
     web,
     tui: terminal(dir),
     independent: () => terminal(join(base, 'other')),
+    reconnect: () => terminal(dir),
+    release: () => release.resolve(),
     hold,
     calls,
     enqueue,
     wait,
   }
 }
+
+test(
+  'a second terminal can observe a disconnected web job, reconnect and open its only receipt',
+  { timeout: 30000 },
+  async (t) => {
+    const { web, tui, enqueue, wait, release, reconnect, independent, calls } = await fixture(t)
+    const list = async (client) => (await client('/jobs', { action: 'list' })).jobs
+    const first = await enqueue(held)
+    await wait(first, 'running')
+    const next = await enqueue('Следом')
+    const initial = await list(tui)
+    assert.deepEqual(
+      initial.map(({ state, question }) => [state, question]),
+      [
+        ['running', held],
+        ['queued', next.question],
+      ],
+    )
+    for (const entry of initial)
+      assert.deepEqual(Object.keys(entry).sort(), ['mode', 'model', 'question', 'state', 'updatedAt'])
+    assert.deepEqual(await list(independent()), [])
+    const other = reconnect()
+    assert.deepEqual(await list(other), initial)
+    assert.equal((await web('/jobs', { action: 'events', requestId: first.requestId })).job.state, 'running')
+    release()
+    const { job } = await wait(first, 'completed')
+    await wait(next, 'completed')
+    const saved = (await list(other)).find((entry) => entry.question === held)
+    assert.equal(saved.state, 'completed')
+    assert.equal(saved.id, job.id)
+    assert.equal(saved.turn, job.turn)
+    const view = await other('/read', { id: saved.id, branch: saved.branch })
+    assert.equal(view.turns.length, 1)
+    assert.equal(view.turns[0].id, saved.turn)
+    assert.deepEqual(calls, [held, next.question])
+    await web('/delete', { id: saved.id, confirm: true })
+    assert.deepEqual(
+      (await list(tui)).map((entry) => entry.question),
+      [next.question],
+    )
+  },
+)
 
 test('a guest of the web host shares only admission with the terminal', { timeout: 30000 }, async (t) => {
   const { web, tui, hold, calls } = await fixture(t)

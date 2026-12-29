@@ -47,6 +47,7 @@ export function verifyFeatures(reply, sessions = false) {
     'recover',
     'schedule',
     'resolve',
+    'observe',
     'inference',
     'provider_stream',
     'reflect',

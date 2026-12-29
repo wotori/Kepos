@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { history } from '../../qwen-runner/history.mjs'
 import { backgroundJobs } from '../../qwen-runner/kepos/background-jobs.mjs'
+import { observeJobs } from '../../qwen-runner/kepos/job-monitor.mjs'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 
 const completed = { mode: 'chat', outcome: 'completed' }
@@ -143,6 +144,16 @@ test('a saved turn wins over a lost acknowledgement, without starting the next r
   const before = f.events(first).job
   assert.equal(before.state, 'running')
   assert.equal(f.chats.tasks.list()[0].turn, saved.turn)
+  const journal = f.chats.tasks.list()
+  const { jobs } = await observeJobs(f.chats.tasks, t.signal)
+  assert.deepEqual(
+    jobs.map((entry) => [entry.state, entry.turn]),
+    [
+      ['queued', undefined],
+      ['completed', saved.turn],
+    ],
+  )
+  assert.deepEqual(f.chats.tasks.list(), journal)
   await f.boot()
   const after = f.events(first, before.seq)
   assert.equal(after.reset, false)

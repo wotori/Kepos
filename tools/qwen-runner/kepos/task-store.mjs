@@ -4,7 +4,8 @@
 // Neither the journal nor an imported conversation conveys editing rights.
 import { createHash } from 'node:crypto'
 
-const week = 7 * 86400000
+export const jobLifetime = 7 * 86400000
+export const jobCapacity = 64
 const digest = (value) => (value === null ? null : createHash('sha256').update(value).digest('hex'))
 
 export function taskStore(db) {
@@ -38,11 +39,27 @@ export function taskStore(db) {
   const recorded = db.prepare(`SELECT r.chat AS id,r.branch,r.turn,t.data FROM owner_receipts r
     JOIN turns t ON r.chat=t.chat AND r.turn=t.id AND r.branch=t.branch WHERE r.request=?`)
   const exists = db.prepare('SELECT 1 FROM owner_jobs WHERE request=?')
+  // A single SQLite read sees both the journal and the receipt in the same
+  // snapshot. Return no paths, tool permissions, log, answer or live events.
+  const monitor = db.prepare(`SELECT
+    json_extract(j.data,'$.state') AS state,
+    json_extract(j.data,'$.updatedAt') AS updatedAt,
+    json_extract(j.data,'$.request.question') AS question,
+    json_extract(j.data,'$.request.model') AS model,
+    json_extract(j.data,'$.request.selection.mode') AS mode,
+    r.request IS NOT NULL AND r.turn IS NULL AS pending,
+    t.chat AS id, t.branch, t.id AS turn, json_extract(t.data,'$.execution') AS execution
+    FROM owner_jobs j
+    LEFT JOIN owner_receipts r ON r.request=j.request AND r.branch=j.branch
+    LEFT JOIN turns t ON t.chat=r.chat AND t.branch=r.branch AND t.id=r.turn
+      AND j.chat=r.chat AND j.turn=r.turn
+    WHERE json_extract(j.data,'$.updatedAt')>?
+    ORDER BY json_extract(j.data,'$.order'),j.rowid LIMIT ${jobCapacity + 1}`)
   const pending = db.prepare(`SELECT request AS requestId,chat AS id,branch,stamp,paths
     FROM owner_receipts WHERE turn IS NULL ORDER BY stamp DESC`)
   const forget = db.prepare('DELETE FROM owner_receipts WHERE turn IS NULL AND request=?')
   const expire = db.prepare('DELETE FROM owner_receipts WHERE stamp<?')
-  const purge = () => expire.run(Date.now() - week)
+  const purge = () => expire.run(Date.now() - jobLifetime)
   purge()
   const trim = ['owner_jobs', 'owner_receipts'].map((table) =>
     db.prepare(`
@@ -52,6 +69,7 @@ export function taskStore(db) {
     )`),
   )
   return {
+    monitor: (since) => monitor.all(since),
     list: () =>
       db
         .prepare('SELECT data FROM owner_jobs ORDER BY rowid')

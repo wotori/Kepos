@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--server", default=os.environ.get("KEPOS_SERVER") or None,
                         help="личный адрес Tailscale из make kepos-remote")
     parser.add_argument("--rust", action="store_true",
-                        help="локальный расчёт окна контекста через ядро Rust")
+                        help="локальное ядро Rust и просмотр очереди веб-версии (только из репозитория)")
     parser.add_argument("--check", action="store_true", help="проверить связь без генерации")
     args = parser.parse_args()
     if args.rust and args.server is not None:

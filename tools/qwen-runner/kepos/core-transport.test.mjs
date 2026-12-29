@@ -21,6 +21,7 @@ const features = [
   'recover',
   'schedule',
   'resolve',
+  'observe',
   'inference',
   'provider_stream',
   'reflect',

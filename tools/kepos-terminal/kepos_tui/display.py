@@ -2,7 +2,7 @@
 from collections import defaultdict
 import curses
 
-from . import library_view, map_view, mathtext
+from . import jobs, library_view, map_view, mathtext
 from .guide import PAGES
 from .highlights import MARKERS, marker_of, message_rows
 from .library import LENGTHS
@@ -217,7 +217,10 @@ def workspace(app, put, h, w):
         put(0, w - len(battery) - 2, battery, GOLD)
     bar(put, 1, w, split)
     if app.menu:
-        menu(app.menu, put, h, w)
+        if app.menu[4] == "jobs":
+            jobs.draw(app, put, h, w)
+        else:
+            menu(app.menu, put, h, w)
         return
 
     if sidebar or split:

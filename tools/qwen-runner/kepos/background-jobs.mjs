@@ -4,12 +4,11 @@ import { recoverJobs, resolveJob, scheduleJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
 import { replySettings } from './prompt.mjs'
 import { isExecution, validTurn } from './turn-protocol.mjs'
+import { jobLifetime as lifetime, jobCapacity as capacity } from './task-store.mjs'
 
 // A background submission grants one attempt through the same admission path
 // as /turn. The HTTP connection is only a reader. No persisted row grants
 // permission to start a model, open a workspace, or repeat a publication.
-const lifetime = 7 * 24 * 60 * 60 * 1000
-const capacity = 64
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const active = (job) => ['queued', 'running', 'paused'].includes(job.state)
 const sameBranch = (a, b) =>
