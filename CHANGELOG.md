@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.103.5 — 2026-12-29
+
+- The local Rust owner now reconciles background jobs with SQLite receipts during startup and after inference. A pending file operation without a receipt is marked unknown, including queued followers. Restart does not resubmit work.
+- Polling a committed job or cancelling its followers can no longer erase their link to the chat. Deleting that chat also clears its queue records during the acknowledgement window.
+- A cold Rust process gets up to 15 seconds for its first reply. Later messages retain their five-second timeout. Cancellation and the task deadline still apply.
+
 ## 0.103.4 — 2026-12-29
 
 - On a Mac with the isolated Python runner, `make kepos-rust` tests newly generated terminal games with fixed D and Q inputs. Rust compares the displayed cells before and after D. Unchanged output, early exits and failure to quit can trigger a repair before saving.

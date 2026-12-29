@@ -8,13 +8,24 @@ import { createCoreTransport, CoreTransportError } from './core-transport.mjs'
 
 const ping = { type: 'ping' }
 const pong = { type: 'pong' }
-const features = ['edit', 'generate', 'lineage', 'reserve', 'admit', 'plan', 'batch', 'compare_screen']
+const features = [
+  'edit',
+  'generate',
+  'lineage',
+  'reserve',
+  'admit',
+  'plan',
+  'batch',
+  'compare_screen',
+  'recover',
+  'resolve',
+]
 const capabilities = { type: 'capabilities', features }
 const frame = (event = pong, seq = 1) => JSON.stringify({ v: 1, seq, event }) + '\n'
 const limit = 256 * 1024
 
 // A local peer can deliver arbitrary chunks, including a partial UTF-8 character.
-function fixture(onRequest, { close = (child) => child.emit('close', 0), timeout = 1000 } = {}) {
+function fixture(onRequest, { close = (child) => child.emit('close', 0), timeout = 1000, startup } = {}) {
   const child = new EventEmitter()
   child.stdout = new PassThrough()
   child.stdin = new PassThrough()
@@ -29,7 +40,7 @@ function fixture(onRequest, { close = (child) => child.emit('close', 0), timeout
     onRequest(child)
   })
   child.stdin.on('end', () => close(child))
-  const core = createCoreTransport(() => child, timeout)
+  const core = createCoreTransport(() => child, timeout, startup)
   return { ...core, child, lines }
 }
 
@@ -187,10 +198,33 @@ test('aborts, missing response and unresponsive shutdown stop the child', async 
   )
   assert.equal(cancelled.child.killed, 'SIGKILL')
   for (const respond of [true, false]) {
-    const hung = fixture(({ stdout }) => respond && stdout.write(frame()), { close() {}, timeout: 15 })
+    const hung = fixture(({ stdout }) => respond && stdout.write(frame(capabilities)), {
+      close() {},
+      timeout: 15,
+    })
     await assert.rejects(hung.checkCore(), CoreTransportError)
     assert.equal(hung.child.killed, 'SIGKILL')
   }
+})
+
+test('only the first response has a longer startup allowance', async () => {
+  let first = true
+  const core = fixture(
+    ({ stdout }) => {
+      if (first) setTimeout(() => stdout.write(frame()), 40)
+      first = false
+    },
+    { timeout: 10, startup: 2000 },
+  )
+  await assert.rejects(
+    core.withCore(undefined, async (request) => {
+      assert.deepEqual(await request(ping), pong)
+      await request(ping)
+    }),
+    CoreTransportError,
+  )
+  assert.deepEqual(core.lines, [frame(ping), frame(ping, 2)])
+  assert.equal(core.child.killed, 'SIGKILL')
 })
 
 test('host errors survive cleanup and are never retried by the transport', async () => {

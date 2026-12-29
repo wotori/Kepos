@@ -1,6 +1,8 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
-use crate::{admission, batch, control, generation, lineage, policy, reservation, screen, session};
+use crate::{
+    admission, batch, control, generation, jobs, lineage, policy, reservation, screen, session,
+};
 use serde::{Deserialize, Serialize};
 
 /// Feature negotiation is independent of the wire version. An older binary
@@ -37,6 +39,7 @@ pub enum ContextRequest {
 pub enum Request {
     Meta(Meta),
     Probe(Probe),
+    Jobs(jobs::Request),
     Context(ContextRequest),
     Batch(batch::Request),
     Edit(session::Request),
@@ -48,6 +51,7 @@ pub enum Request {
 pub enum Response {
     Meta(Description),
     Probe(screen::Observation),
+    Jobs(jobs::Response),
     Context(reservation::Decision),
     Lineage(lineage::Selection),
     Admission(admission::Decision),
@@ -83,12 +87,18 @@ impl Engine {
                             "plan",
                             "batch",
                             "compare_screen",
+                            "recover",
+                            "resolve",
                         ],
                     }));
                 }
                 Request::Probe(Probe::CompareScreen { sample }) => {
                     *self = Self::Inspected;
                     return Some(Response::Probe(screen::compare(sample)));
+                }
+                Request::Jobs(event) => {
+                    *self = Self::Inspected;
+                    return jobs::decide(event).map(Response::Jobs);
                 }
                 Request::Context(_) | Request::Batch(_) => {
                     Self::Context(control::Controller::default())

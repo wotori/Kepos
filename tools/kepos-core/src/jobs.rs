@@ -1,0 +1,291 @@
+//! Queue reconciliation from host evidence alone. A persisted row cannot
+//! start a job or repeat file publication. The host validates each receipt
+//! and retains all identifiers, history, file references and error messages.
+
+use serde::{Deserialize, Serialize};
+
+const CAPACITY: usize = 64;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    Recover { rows: Vec<Row> },
+    Resolve { facts: Facts },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Queued,
+    Running,
+    Unknown,
+    Paused,
+    Completed,
+    NeedsInput,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub state: State,
+    pub receipt: bool,
+    pub pending: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facts {
+    pub receipt: bool,
+    pub pending: bool,
+    pub ambiguous: bool,
+    pub aborted: bool,
+    pub error: bool,
+    /// Zero when the host has no status code.
+    pub status: u16,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    Recovered { actions: Vec<Action> },
+    Resolved { action: Action },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Keep,
+    Receipt,
+    Pause,
+    Unknown,
+    Cancel,
+    Fail,
+}
+
+fn recover(row: Row) -> Action {
+    match row.state {
+        State::Running | State::Queued | State::Unknown if row.receipt => Action::Receipt,
+        State::Running => Action::Unknown,
+        State::Queued if row.pending => Action::Unknown,
+        State::Queued => Action::Pause,
+        State::Unknown
+        | State::Paused
+        | State::Completed
+        | State::NeedsInput
+        | State::Failed
+        | State::Cancelled => Action::Keep,
+    }
+}
+
+fn resolve(facts: Facts) -> Action {
+    // Cancellation and transport failures may arrive after publication.
+    if facts.receipt {
+        Action::Receipt
+    } else if facts.pending || facts.ambiguous {
+        Action::Unknown
+    } else if facts.aborted {
+        Action::Cancel
+    } else if matches!(facts.status, 409 | 412) {
+        Action::Pause
+    } else if !facts.error && facts.status == 0 {
+        Action::Unknown
+    } else {
+        Action::Fail
+    }
+}
+
+/// Recovery actions correspond to the caller's row order. Reject an oversized
+/// snapshot as a whole, so indexing cannot silently diverge from the journal.
+pub fn decide(event: Request) -> Option<Response> {
+    match event {
+        Request::Recover { rows } if rows.len() <= CAPACITY => Some(Response::Recovered {
+            actions: rows.into_iter().map(recover).collect(),
+        }),
+        Request::Recover { .. } => None,
+        Request::Resolve { facts } => Some(Response::Resolved {
+            action: resolve(facts),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const EMPTY: Facts = Facts {
+        receipt: false,
+        pending: false,
+        ambiguous: false,
+        aborted: false,
+        error: false,
+        status: 0,
+    };
+
+    #[test]
+    fn recovery_preserves_order_and_prefers_receipts_to_pending_writes() {
+        let wire = json!({"type": "recover", "rows": [
+            {"state": "running", "receipt": false, "pending": false},
+            {"state": "queued", "receipt": false, "pending": false},
+            {"state": "queued", "receipt": false, "pending": true},
+            {"state": "unknown", "receipt": false, "pending": true},
+            {"state": "unknown", "receipt": true, "pending": false},
+            {"state": "running", "receipt": true, "pending": true},
+            {"state": "queued", "receipt": true, "pending": true}
+        ]});
+        let response = decide(serde_json::from_value(wire).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            json!({
+                "type": "recovered",
+                "actions": ["unknown", "pause", "unknown", "keep", "receipt", "receipt", "receipt"]
+            })
+        );
+    }
+
+    #[test]
+    fn settled_and_paused_rows_never_resume() {
+        for state in [
+            State::Paused,
+            State::Completed,
+            State::NeedsInput,
+            State::Failed,
+            State::Cancelled,
+        ] {
+            for receipt in [false, true] {
+                for pending in [false, true] {
+                    assert_eq!(
+                        recover(Row {
+                            state,
+                            receipt,
+                            pending
+                        }),
+                        Action::Keep
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            recover(Row {
+                state: State::Unknown,
+                receipt: false,
+                pending: false
+            }),
+            Action::Keep
+        );
+    }
+
+    #[test]
+    fn a_commit_or_ambiguous_write_takes_precedence_over_cancellation() {
+        let cancelled = Facts {
+            aborted: true,
+            error: true,
+            status: 409,
+            ..EMPTY
+        };
+        assert_eq!(resolve(cancelled), Action::Cancel);
+        for pending in [false, true] {
+            for ambiguous in [false, true] {
+                let evidence = Facts {
+                    pending,
+                    ambiguous,
+                    ..cancelled
+                };
+                assert_eq!(
+                    resolve(Facts {
+                        receipt: true,
+                        ..evidence
+                    }),
+                    Action::Receipt
+                );
+                if pending || ambiguous {
+                    assert_eq!(resolve(evidence), Action::Unknown);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn conflicts_pause_and_silence_never_implies_success() {
+        for status in [409, 412] {
+            for error in [true, false] {
+                assert_eq!(
+                    resolve(Facts {
+                        status,
+                        error,
+                        ..EMPTY
+                    }),
+                    Action::Pause
+                );
+            }
+        }
+        assert_eq!(
+            resolve(Facts {
+                error: true,
+                ..EMPTY
+            }),
+            Action::Fail
+        );
+        for status in [200, 400, 500] {
+            assert_eq!(resolve(Facts { status, ..EMPTY }), Action::Fail);
+        }
+        let response = decide(Request::Resolve { facts: EMPTY }).unwrap();
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            json!({"type":"resolved","action":"unknown"})
+        );
+    }
+
+    #[test]
+    fn recovery_limit_applies_to_the_entire_snapshot() {
+        let queued = Row {
+            state: State::Queued,
+            receipt: false,
+            pending: false,
+        };
+        for size in [0, 64] {
+            assert_eq!(
+                decide(Request::Recover {
+                    rows: vec![queued; size]
+                }),
+                Some(Response::Recovered {
+                    actions: vec![Action::Pause; size]
+                })
+            );
+        }
+        assert_eq!(
+            decide(Request::Recover {
+                rows: vec![queued; 65]
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_states_private_data_and_invalid_evidence() {
+        for row in [
+            json!({"state":"new","receipt":false,"pending":true}),
+            json!({"state":"queued","receipt":false,"pending":true,"request":"private"}),
+            json!({"state":"running","receipt":"true","pending":false}),
+            json!({"state":"paused","pending":false}),
+        ] {
+            let wire = json!({"type":"recover","rows":[row]});
+            assert!(serde_json::from_value::<Request>(wire).is_err());
+        }
+        let mut facts = json!({
+            "receipt":false, "pending":false, "ambiguous":false, "aborted":true,
+            "error":true, "status":0
+        });
+        let event = |facts| json!({"type":"resolve","facts":facts});
+        assert!(serde_json::from_value::<Request>(event(facts.clone())).is_ok());
+        for status in [-1, 65_536] {
+            facts["status"] = json!(status);
+            assert!(serde_json::from_value::<Request>(event(facts.clone())).is_err());
+        }
+        facts["status"] = json!(0);
+        facts["message"] = json!("private");
+        assert!(serde_json::from_value::<Request>(event(facts)).is_err());
+    }
+}

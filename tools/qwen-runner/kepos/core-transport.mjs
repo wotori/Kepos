@@ -26,7 +26,7 @@ export class CoreTransportError extends Error {
 
 // The injection seam is for local fixtures. Production callers use the
 // fixed withCore/checkCore exports below.
-export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
+export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs = timeoutMs) {
   async function withCore(signal, use) {
     if (signal?.aborted) throw new CoreTransportError()
     let child
@@ -99,7 +99,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
       if (Buffer.byteLength(line) > maxBytes) throw fail()
       const reply = Promise.withResolvers()
       pending = { ...reply, chunks: [], size: 0 }
-      timer = setTimeout(fail, timeoutMs)
+      timer = setTimeout(fail, seq === 1 ? startupMs : timeoutMs)
       try {
         child.stdin.write(line + '\n')
       } catch {
@@ -133,7 +133,18 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
 
   async function checkCore() {
     const reply = await withCore(undefined, (request) => request({ type: 'describe' }))
-    const required = ['edit', 'generate', 'lineage', 'reserve', 'admit', 'plan', 'batch', 'compare_screen']
+    const required = [
+      'edit',
+      'generate',
+      'lineage',
+      'reserve',
+      'admit',
+      'plan',
+      'batch',
+      'compare_screen',
+      'recover',
+      'resolve',
+    ]
     if (
       reply.type !== 'capabilities' ||
       Object.keys(reply).length !== 2 ||
@@ -146,4 +157,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
   return { withCore, checkCore }
 }
 
-export const { withCore, checkCore } = createCoreTransport()
+// A freshly built executable can take longer to start under concurrent
+// load. Keep the per-message and clean-exit deadlines short. Owner abort
+// and the total task deadline remain in force during startup.
+export const { withCore, checkCore } = createCoreTransport(spawn, 5000, 15000)

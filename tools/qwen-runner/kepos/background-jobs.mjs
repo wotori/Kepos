@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { actionIntent } from './action-intent.mjs'
+import { recoverJobs, resolveJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
 import { replySettings } from './prompt.mjs'
 import { isExecution, validTurn } from './turn-protocol.mjs'
@@ -98,14 +99,23 @@ function replay(job, after) {
   return ok({ job: summary(job), events, reset })
 }
 
+function localDecision({ receipt, pending, ambiguous, aborted, status, error }) {
+  if (receipt) return 'receipt'
+  if (pending || ambiguous) return 'unknown'
+  if (aborted) return 'cancel'
+  if (status === 409 || status === 412) return 'pause'
+  return !error && !status ? 'unknown' : 'fail'
+}
+
 /**
  * One scheduler per local server. store is synchronous, backed by the same
  * repository as chats. recorded(requestId) reads the receipt committed
  * with the turn, closing the crash window before the final queue update.
  * Volatile file references and progress events never enter store.save.
  */
-export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
+export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = false }) {
   const jobs = new Map()
+  const lifecycle = new AbortController()
   const restored = new WeakSet()
   const savedSeq = new WeakMap()
   let running,
@@ -176,7 +186,8 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
         // Checkpoint the cursor before a reader can observe it, without
         // storing token deltas or doing a SQLite write for every token.
         // An interrupted session must never reuse an observed sequence ID.
-        save(job)
+        if (store.checkpoint(job.requestId, job.seq)) savedSeq.set(job, job.seq)
+        else forget(job)
       }
     }
   }
@@ -218,13 +229,40 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
       jobs.set(job.requestId, job)
     }
     sync()
-    for (const job of jobs.values()) {
-      if (job.state === 'running' || job.state === 'unknown') {
+    // Take all evidence before resolving the first job. A failed predecessor
+    // may pause its followers, but cannot erase their own pending writes.
+    const records = [...jobs.values()].filter((job) => ['running', 'unknown', 'queued'].includes(job.state))
+    const rows = records.map(({ state, requestId }) => ({
+      state,
+      receipt: !!store.recorded(requestId),
+      pending: store.pending(requestId),
+    }))
+    function apply(actions) {
+      if (stopped || fault) return
+      for (const [i, job] of records.entries()) {
+        if (!store.has(job.requestId)) {
+          forget(job)
+          continue
+        }
         const saved = store.recorded(job.requestId)
         if (saved) receipt(job, saved)
-        else if (job.state === 'running') settle(job, 'unknown', unknown)
-      } else if (job.state === 'queued') status(job, 'paused', interrupted)
+        else if (
+          actions[i] === 'receipt' ||
+          actions[i] === 'unknown' ||
+          (job.state !== 'unknown' && store.pending(job.requestId))
+        )
+          settle(job, 'unknown', unknown)
+        else if (actions[i] === 'pause' && job.state === 'queued') status(job, 'paused', interrupted)
+      }
     }
+    if (rust && rows.length) return recoverJobs(rows, lifecycle.signal).then(apply)
+    apply(
+      rows.map(({ state, receipt, pending }) => {
+        if (receipt) return 'receipt'
+        if (state === 'running' || (state === 'queued' && pending)) return 'unknown'
+        return state === 'queued' ? 'pause' : 'keep'
+      }),
+    )
   }
 
   function submit({ request, group, dependsOn }) {
@@ -361,18 +399,38 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
       }
       if (stopped || fault || jobs.get(job.requestId) !== job) return
       if (!store.has(job.requestId)) return forget(job)
-      if (result) return receipt(job, result)
       const saved = store.recorded(job.requestId)
-      if (saved) return receipt(job, saved)
-      if (error?.code === 'outcome_unknown' || store.pending(job.requestId))
-        return settle(job, 'unknown', unknown)
-      if (control.signal.aborted) return settle(job, 'cancelled', 'Задание отменено.')
-      if (response?.status === 409 || response?.status === 412) {
-        const reason =
-          response.status === 412 ? 'Другая модель уже в памяти. Проверьте настройки загрузки.' : changed
-        return settle(job, 'paused', response.error || reason)
+      const facts = {
+        receipt: !!saved,
+        pending: store.pending(job.requestId),
+        ambiguous: error?.code === 'outcome_unknown' || (!!result && !saved),
+        aborted: control.signal.aborted,
+        error: !!error,
+        status: response?.status ?? 0,
       }
-      if (!error && !response?.status) return settle(job, 'unknown', unknown)
+      // Cancelling inference cannot cancel reconciliation of a possible
+      // write. Only host shutdown aborts the decision itself.
+      const action = rust ? await resolveJob(facts, lifecycle.signal) : localDecision(facts)
+      if (stopped || fault || jobs.get(job.requestId) !== job) return
+      if (!store.has(job.requestId)) return forget(job)
+      const confirmed = rust ? store.recorded(job.requestId) : saved
+      if (confirmed) {
+        // A live capability never comes from disk or an unmatched event.
+        const same =
+          result?.id === confirmed.id &&
+          result?.turn === confirmed.turn &&
+          result?.branch === confirmed.branch &&
+          isDeepStrictEqual(result?.execution, confirmed.execution)
+        return receipt(job, same ? result : confirmed)
+      }
+      if (action === 'receipt' || action === 'unknown' || store.pending(job.requestId))
+        return settle(job, 'unknown', unknown)
+      if (control.signal.aborted || action === 'cancel') return settle(job, 'cancelled', 'Задание отменено.')
+      if (action === 'pause') {
+        const reason =
+          facts.status === 412 ? 'Другая модель уже в памяти. Проверьте настройки загрузки.' : changed
+        return settle(job, 'paused', response?.error || reason)
+      }
       const message =
         error?.error || response?.error || 'Не удалось выполнить задание. Проверьте модель и ветку.'
       append(job, { type: 'error', error: message })
@@ -459,8 +517,16 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
     }
   }
 
+  let ready,
+    restoring = false
   try {
-    recover()
+    const pending = recover()
+    if (pending) {
+      restoring = true
+      ready = pending.catch(halt).finally(() => {
+        restoring = false
+      })
+    }
   } catch {
     halt()
   }
@@ -477,8 +543,9 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
   )
   gc.unref()
   return {
+    ready,
     request(data) {
-      if (stopped || fault) return unavailable
+      if (stopped || fault || restoring) return unavailable
       try {
         return handle(data)
       } catch {
@@ -494,6 +561,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now }) {
       // Running rows are reconciled on the next boot. Never infer failure
       // or success from the absence of a live browser.
       stopped = true
+      lifecycle.abort()
       clearInterval(gc)
       clearTimeout(timer)
       running?.control.abort()

@@ -376,6 +376,30 @@ test('deleting a newly committed chat before scheduler acknowledgement also clea
   assert.equal(f.calls.length, 1)
 })
 
+test('polling and cancelling followers after commit cannot detach a job from its chat', async (t) => {
+  const f = setup(t)
+  const group = randomUUID()
+  const first = f.add(submit('Question', {}, { group }))
+  const next = f.add(submit('Private follow-up', {}, { group }))
+  let observed
+  f.runtime.beforeReceipt = () => {
+    // The turn is durable but the scheduler still sees an unbound draft.
+    f.action('events', first)
+    f.action('cancel', next)
+    observed = f.chats.tasks.list()
+    f.queue.stop()
+  }
+  await until(() => observed)
+  const { id, turn } = f.chats.tasks.recorded(first.requestId)
+  assert.equal(observed[0].turn, turn)
+  assert.deepEqual(
+    observed.map((row) => row.id),
+    [id, id],
+  )
+  f.chats.edit('/delete', { id, branch: 'root', confirm: true })
+  assert.deepEqual(f.chats.tasks.list(), [])
+})
+
 test('removing a job from a second connection prevents resuming its paused snapshot', async (t) => {
   const f = setup(t)
   const first = f.add(submit('Question'))

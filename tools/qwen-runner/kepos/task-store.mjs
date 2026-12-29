@@ -27,7 +27,14 @@ export function taskStore(db) {
     END;
   `)
   const insert = db.prepare('INSERT INTO owner_jobs(request,data) VALUES (?,?)')
-  const change = db.prepare('UPDATE owner_jobs SET data=? WHERE request=?')
+  // A turn transaction can bind the chat and turn before its scheduler
+  // receives the acknowledgement. Neither a cursor checkpoint nor a
+  // follower cancellation may overwrite those bindings with an older copy.
+  const change = db.prepare(`UPDATE owner_jobs SET data=json_patch(?, CASE
+    WHEN turn IS NOT NULL THEN json_object('id',chat,'turn',turn)
+    WHEN chat<>'' THEN json_object('id',chat)
+    ELSE '{}' END) WHERE request=?`)
+  const cursor = db.prepare("UPDATE owner_jobs SET data=json_set(data,'$.seq',?) WHERE request=?")
   const recorded = db.prepare(`SELECT r.chat AS id,r.branch,r.turn,t.data FROM owner_receipts r
     JOIN turns t ON r.chat=t.chat AND r.turn=t.id AND r.branch=t.branch WHERE r.request=?`)
   const exists = db.prepare('SELECT 1 FROM owner_jobs WHERE request=?')
@@ -52,6 +59,7 @@ export function taskStore(db) {
         .map((row) => JSON.parse(row.data)),
     save: (record) => insert.run(record.requestId, JSON.stringify(record)),
     update: (record) => change.run(JSON.stringify(record), record.requestId).changes === 1,
+    checkpoint: (request, seq) => cursor.run(seq, request).changes === 1,
     has: (request) => !!exists.get(request),
     remove: (request) => db.prepare('DELETE FROM owner_jobs WHERE request=?').run(request),
     recorded(request) {

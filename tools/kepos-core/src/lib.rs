@@ -8,6 +8,7 @@ pub mod control;
 pub mod edit;
 pub mod generation;
 pub mod handoff;
+pub mod jobs;
 pub mod lineage;
 pub mod policy;
 pub mod protocol;

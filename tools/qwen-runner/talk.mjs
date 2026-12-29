@@ -48,8 +48,9 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const branchAgent=remote?.restricted===true&&remote.branchAgent===true
   const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
+  const native=primary===true&&!remote&&rust===true
   const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-    desktop:discover===available&&!remote?.restricted,rust:primary===true&&!remote&&rust===true})
+    desktop:discover===available&&!remote?.restricted,rust:native})
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -103,6 +104,8 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       // A pair can own up to 1,000 annotations. Their IDs form the confirmation snapshot.
       const uploading=attachments&&req.url==='/send'
       const data=await readBody(req,uploading?attachmentBodyLimit:req.url==='/tree/import'?maxBytes:req.url==='/temporary'?2*1024*1024:req.url==='/files'?128*1024:req.url==='/delete-turn'?65536:32000)
+      if(jobs?.ready)await jobs.ready
+      if(res.destroyed)return
       if(branchAgent&&req.url==='/turn'&&(data.selection?.mode!=='agent'||data.model!==remote.agentModel))
         return send(403,{})
       if(branchAgent&&req.url==='/send'&&(data.agent!==undefined||data.selection!==undefined))
@@ -217,7 +220,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   })
   // A losing double-launch must not mark the active owner's jobs interrupted.
   server.once('listening',()=>{
-    if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks})
+    if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks,rust:native})
   })
   server.once('close',()=>{stop();chats.close()})
   return {server,stop,share,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
