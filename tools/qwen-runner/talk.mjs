@@ -1,6 +1,7 @@
 // The manual editor and background queue are local-only. A personal Ekza
 // launcher can explicitly grant the narrower foreground branch agent.
 import {attachmentBodyLimit,attachmentSupport} from './kepos/attachments.mjs'
+import {editProfiles} from './kepos/strategy-settings.mjs'
 import {localVoice,voiceLimit} from './kepos/voice.mjs'
 import {workspace,branchWorkspace} from './kepos/workspace.mjs'
 import {createServer} from 'node:http'
@@ -235,7 +236,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
-        if(native&&catalog.core?.tools)Object.assign(catalog.core,{editProfiles:true,draftProfiles:true,editMemory:true})
+        if(native&&catalog.core?.tools)Object.assign(catalog.core,{editProfiles:true,draftProfiles:true,editMemory:true,editVariants:editProfiles})
         if(native&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
         if(native&&core.editReview&&catalog.core?.tools)catalog.core.editReview=core.editReview
         if(attachments)catalog.attachments=attachmentSupport

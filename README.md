@@ -197,11 +197,19 @@ Queued tasks keep the profile selected at submission. The token limit,
 available tools and launch permissions stay the same.
 
 In local Rust mode, **Settings → Agent → Edit prompt** offers the original
-prompt, a worked example (`precise-v1`) and short task memory (`memory-v1`).
+prompt, a worked example (`precise-v1`), short task memory (`memory-v1`)
+and a plan for changes described in prose (`plan-v1`).
 Memory keeps recent substitutions and failed-check information within one
 edit. If your request quotes multiple unique lines, one extra call can
 identify two to four literal replacements. Once confirmed, each target
 must be present in the draft before verification. This checks text only.
+
+With `plan-v1`, when there are no confirmed literal targets, the model quotes
+up to four requested changes and assesses the current diff after each
+proposed finish. Missing changes send the draft back to the editor. Each
+assessment uses the same task budget. The model can overlook requirements
+or misjudge behavior. Keep the usual tests enabled for executable code.
+
 Run `make kepos-edit-bench` to compare the profiles on synthetic Python edits with
 an installed Ollama `gemma4:26b`. This intentionally starts inference, never
 executes generated code, and does not access your conversations.

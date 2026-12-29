@@ -3,6 +3,7 @@
 // The host still owns model budgets, validation, execution and publication.
 import { withCore, editorCatalog, CoreTransportError } from '../core-transport.mjs'
 import { compactEdit } from './compact.mjs'
+import { beginChecklist } from './edit-checklist.mjs'
 import { editMemory, planEdits, remainingEdits, validateTargets } from './edit-memory.mjs'
 import { beginReview } from './edit-review.mjs'
 
@@ -76,19 +77,25 @@ export async function rustEdit(ctx, task, validate) {
     const catalog = await editorCatalog(request)
     const { byId, properties, instructions, requestLast } = editor(catalog, ctx.agent.editProfile)
     const review = await beginReview(request, ctx)
-    const journal = ctx.agent.editProfile === 'memory-v1' ? editMemory(maxRepairs) : undefined
+    const planned = ctx.agent.editProfile === 'plan-v1'
+    const journal = planned || ctx.agent.editProfile === 'memory-v1' ? editMemory(maxRepairs) : undefined
     const targets = journal ? await planEdits(ctx, task, catalog.edit_planner) : []
     if (!targets) throw new EditError('Не удалось сверить список замен с запросом.')
+    const checklist =
+      planned && !targets.length ? await beginChecklist(ctx, task, catalog.checklist_planner) : undefined
+    budget.check()
     let pending = targets
     const at = traceback?.frames.at(-1)?.line ?? task.failureLine
     const symbol =
       at === undefined && [...byId.values()].some((item) => item.limits) && namedSymbol(task.request)
     let state = await request(
-      targets.length
-        ? { type: 'start_planned', targets, source, max_repairs: maxRepairs }
-        : symbol
-          ? { type: 'start_focused', symbol, source, max_repairs: maxRepairs }
-          : { type: 'start', source, at: at ?? 1, max_repairs: maxRepairs },
+      checklist
+        ? checklist.start
+        : targets.length
+          ? { type: 'start_planned', targets, source, max_repairs: maxRepairs }
+          : symbol
+            ? { type: 'start_focused', symbol, source, max_repairs: maxRepairs }
+            : { type: 'start', source, at: at ?? 1, max_repairs: maxRepairs },
     )
     let revision = 0,
       steps = 0,
@@ -114,6 +121,7 @@ export async function rustEdit(ctx, task, validate) {
       const report = (view, compact = false) =>
         stage(
           'Rust · ' +
+            (checklist?.progress() ?? '') +
             (pending.length
               ? 'Замен выполнено · ' + (targets.length - pending.length) + ' из ' + targets.length + ' · '
               : '') +
@@ -146,6 +154,7 @@ export async function rustEdit(ctx, task, validate) {
         diagnostic,
         ...(memory && { memory }),
         ...(pending.length && { pending }),
+        ...checklist?.input(),
       }
       const inputs = requestLast
         ? { ...details, request: task.request }
@@ -177,11 +186,17 @@ export async function rustEdit(ctx, task, validate) {
         state = { ...state, type: 'observe', issue: null }
         continue
       }
-      if (state.type !== skill.success) throw new CoreTransportError()
+      const assess = checklist && skill.success === 'verify'
+      if (state.type !== (assess ? 'assess_goals' : skill.success)) throw new CoreTransportError()
       if (skill.access === 'draft') {
         pending = []
         revision++
         journal?.applied(revision, step)
+        checklist?.applied(step)
+      }
+      if (assess) {
+        state = await checklist.assess(request, state, revision)
+        if (state.type === 'failed') continue
       }
       if (state.type === 'observe') continue
       if (state.type !== 'verify' || state.revision !== revision || state.source === source)
@@ -208,6 +223,7 @@ export async function rustEdit(ctx, task, validate) {
       if (repairs >= maxRepairs) throw new EditError(issueFound ?? errors.get('check_failed'))
       // The next candidate hasn't been tested yet.
       journal?.failed(revision)
+      checklist?.repair()
       ctx.checkStatus = undefined
       repairs++
       kind = 'repair'

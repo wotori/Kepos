@@ -9,7 +9,7 @@ export const turnProtocol = 1
  *   mode:'chat'
  * } | {
  *   mode:'agent', strategy:'once'|'repair', maxRepairs:number, checkSeconds:number,
- *   editProfile?:'classic-v1'|'precise-v1'|'memory-v1', draftProfile?:'classic-v1'|'compact-v1', target?:{name:string, version:string}
+ *   editProfile?:'classic-v1'|'precise-v1'|'memory-v1'|'plan-v1', draftProfile?:'classic-v1'|'compact-v1', target?:{name:string, version:string}
  * }} Selection
  * @typedef {{
  *   mode:'chat'|'agent', outcome:'completed'|'needs_input'|'failed',

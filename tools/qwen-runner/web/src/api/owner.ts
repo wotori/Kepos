@@ -1,7 +1,7 @@
 import { tr } from '../i18n'
 import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
-import type { agentSettings } from '../../../kepos/strategy-settings.mjs'
+import { type agentSettings, editProfiles } from '../../../kepos/strategy-settings.mjs'
 import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
 import type { Marker } from '../../../kepos/markers.mjs'
 import { ekzaTransport } from './access'
@@ -157,6 +157,14 @@ export type CoreCapabilities = {
   editProfiles?: boolean
   draftProfiles?: boolean
   editMemory?: boolean
+  editVariants?: string[]
+}
+// Older owners expose two boolean flags. New owners list their supported IDs.
+// Only known local profiles can be selected or attached to a queued action.
+export function availableEdits(core?: CoreCapabilities): readonly string[] {
+  if (!core?.editProfiles) return []
+  if (core.editVariants) return editProfiles.filter((id) => core.editVariants!.includes(id))
+  return core.editMemory ? ['classic-v1', 'precise-v1', 'memory-v1'] : ['classic-v1', 'precise-v1']
 }
 type Catalog = {
   core?: CoreCapabilities
@@ -180,6 +188,13 @@ function supportsAgentCore(core?: CoreCapabilities) {
     typeof core.gameProbe === 'boolean' &&
     (core.editProfiles === undefined || core.editProfiles === true) &&
     (core.editMemory === undefined || (core.editMemory === true && core.editProfiles === true)) &&
+    (core.editVariants === undefined ||
+      (core.editProfiles === true &&
+        Array.isArray(core.editVariants) &&
+        core.editVariants.length <= 16 &&
+        core.editVariants.includes('classic-v1') &&
+        new Set(core.editVariants).size === core.editVariants.length &&
+        core.editVariants.every((id) => typeof id === 'string' && /^[a-z0-9-]{1,48}$/.test(id)))) &&
     (core.draftProfiles === undefined || core.draftProfiles === true) &&
     (core.editReview === undefined || core.editReview === 'serial' || core.editReview === 'parallel') &&
     (core.readers === undefined ||
@@ -265,9 +280,8 @@ export type Routes = {
 export function ownerApi(token: string, remote = false) {
   let turnProtocol = false
   let supportsThinking = false
-  let supportsEditProfiles = false
+  let editVariants: readonly string[] = []
   let supportsDraftProfiles = false
-  let supportsEditMemory = false
   let acceptsMedia = false
   let agentAvailable = false
   let tasks = false
@@ -296,11 +310,8 @@ export function ownerApi(token: string, remote = false) {
     get supportsThinking() {
       return supportsThinking
     },
-    get supportsEditProfiles() {
-      return supportsEditProfiles
-    },
-    get supportsEditMemory() {
-      return supportsEditMemory
+    get editVariants() {
+      return editVariants
     },
     get supportsDraftProfiles() {
       return supportsDraftProfiles
@@ -323,9 +334,8 @@ export function ownerApi(token: string, remote = false) {
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
-        supportsEditProfiles = result.core?.editProfiles === true
+        editVariants = availableEdits(result.core)
         supportsDraftProfiles = result.core?.draftProfiles === true
-        supportsEditMemory = result.core?.editMemory === true
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
@@ -384,16 +394,9 @@ export function ownerApi(token: string, remote = false) {
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
 export type OwnerApi = Omit<
   ReturnType<typeof ownerApi>,
-  | 'temporary'
-  | 'voice'
-  | 'tasks'
-  | 'supportsThinking'
-  | 'supportsEditProfiles'
-  | 'supportsDraftProfiles'
-  | 'supportsEditMemory'
+  'temporary' | 'voice' | 'tasks' | 'supportsThinking' | 'editVariants' | 'supportsDraftProfiles'
 > & {
   readonly supportsThinking?: boolean
-  readonly supportsEditProfiles?: boolean
+  readonly editVariants?: readonly string[]
   readonly supportsDraftProfiles?: boolean
-  readonly supportsEditMemory?: boolean
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.132.0 — 2026-12-29
+
+- Add an optional plan-based prompt for local Rust edits. The agent can identify up to four changes in the current request, focus on a named definition and present the latest changes for assessment after each proposed finish.
+- Kepos Core 0.42.0 ties each accepted assessment to the current revision. A missing requirement prompts another edit. Invalid evidence, a stalled plan or an exhausted budget prevent a partial save. Existing review, validation and execution settings still apply.
+- Compare memory and planning on two distant functions with `make kepos-edit-bench`. The real Gemma 4 26B trial produced the expected file in six model calls. The model can still miss a requirement or misjudge a change. The benchmark compares source text without running it.
+
 ## 0.131.0 — 2026-12-29
 
 - In local Rust mode, select **С памятью · v1** for multi-step edits. The agent sees up to three recent substitutions, visited ranges in the current revision, the last failed revision and remaining editor limits. Excerpts are dropped under context pressure and discarded at task end.

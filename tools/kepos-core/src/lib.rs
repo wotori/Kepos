@@ -23,6 +23,7 @@
 pub mod admission;
 pub mod art;
 pub mod batch;
+pub mod checklist;
 pub mod context;
 pub mod control;
 pub mod edit;

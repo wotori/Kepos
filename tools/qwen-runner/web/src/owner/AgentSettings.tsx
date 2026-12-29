@@ -1,7 +1,7 @@
 import { tr } from '../i18n'
 import { useEffect, useState } from 'react'
 import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../kepos/strategy-settings.mjs'
-import type { AgentSettings, CoreCapabilities } from '../api/owner'
+import { availableEdits, type AgentSettings, type CoreCapabilities } from '../api/owner'
 import './agent-settings.css'
 
 const storageKey = 'kepos.agent.v2'
@@ -54,10 +54,9 @@ export function AgentPanel({
 }) {
   const [settings, set] = useState(preferences.read)
   const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
+  const variants = availableEdits(core)
   const editProfile =
-    settings.editProfile === 'memory-v1' && !core?.editMemory
-      ? 'classic-v1'
-      : (settings.editProfile ?? 'classic-v1')
+    settings.editProfile && variants.includes(settings.editProfile) ? settings.editProfile : 'classic-v1'
   const changed =
     editProfile !== 'classic-v1' ||
     settings.draftProfile === 'compact-v1' ||
@@ -138,8 +137,9 @@ export function AgentPanel({
             onChange={(e) => change({ editProfile: e.currentTarget.value as AgentSettings['editProfile'] })}
           >
             <option value="classic-v1">{tr('Базовый · v1')}</option>
-            <option value="precise-v1">{tr('С примером · v1')}</option>
-            {core.editMemory && <option value="memory-v1">{tr('С памятью · v1')}</option>}
+            {variants.includes('precise-v1') && <option value="precise-v1">{tr('С примером · v1')}</option>}
+            {variants.includes('memory-v1') && <option value="memory-v1">{tr('С памятью · v1')}</option>}
+            {variants.includes('plan-v1') && <option value="plan-v1">{tr('По плану · v1')}</option>}
           </select>
         </label>
       )}
@@ -153,13 +153,20 @@ export function AgentPanel({
           )
         ) : (
           <>
-            {core?.editProfiles && settings.editProfile === 'precise-v1' && (
+            {editProfile === 'precise-v1' && (
               <p>{tr('При правке файла модель увидит пример замены кода и вашу задачу в конце запроса.')}</p>
             )}
             {editProfile === 'memory-v1' && (
               <p>
                 {tr(
                   'Модель видит до трёх последних замен и версию с ошибкой. Эта память действует в пределах одной задачи.',
+                )}
+              </p>
+            )}
+            {editProfile === 'plan-v1' && (
+              <p>
+                {tr(
+                  'Модель выделяет до четырёх требований и сверяет их с изменениями. План и сверка расходуют дополнительные вызовы.',
                 )}
               </p>
             )}

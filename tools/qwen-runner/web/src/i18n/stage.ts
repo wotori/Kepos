@@ -32,14 +32,14 @@ export function stageLabel(value: string) {
   if (body.startsWith(summary)) return prefix + tr('Сжимаю сводку файла') + ' · ' + body.slice(summary.length)
 
   const location = body.match(
-    /^(?:Замен выполнено · (\d+) из (\d+) · )?(Контекст сжат · )?(?:Исправляю · (\d+) из (\d+) · )?строки (\d+)–(\d+) из (\d+) · правок (\d+)$/,
+    /^(?:(Замен выполнено|По плану) · (\d+) из (\d+) · )?(Контекст сжат · )?(?:Исправляю · (\d+) из (\d+) · )?строки (\d+)–(\d+) из (\d+) · правок (\d+)$/,
   )
   if (location) {
-    const [, completed, total, compressed, attempt, limit, start, end, lines, edits] = location
+    const [, kind, completed, total, compressed, attempt, limit, start, end, lines, edits] = location
     const repair = attempt ? tr('Исправляю') + ' · ' + attempt + '/' + limit + ' · ' : ''
     return (
       prefix +
-      (completed ? tr('Замен выполнено') + ' · ' + completed + '/' + total + ' · ' : '') +
+      (completed ? uiText(kind) + ' · ' + completed + '/' + total + ' · ' : '') +
       (compressed ? tr('Контекст сжат') + ' · ' : '') +
       repair +
       tr('строки') +
@@ -55,7 +55,9 @@ export function stageLabel(value: string) {
       edits
     )
   }
-  const counter = body.match(/^(Готовлю ·|Исправляю ·|Контекст сжат · часть) (\d+) из (\d+)( · .*)?$/)
+  const counter = body.match(
+    /^(Готовлю ·|Исправляю ·|План сверен ·|Контекст сжат · часть) (\d+) из (\d+)( · .*)?$/,
+  )
   if (counter) {
     const [, label, part, total, suffix = ''] = counter
     return prefix + uiText(label) + ' ' + part + '/' + total + suffix

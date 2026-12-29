@@ -72,6 +72,23 @@ function decode(raw, properties) {
       Object.keys(result).every((key) => Object.hasOwn(properties, key)) &&
       Object.entries(properties).every(([key, spec]) => {
         const value = result[key]
+        if (key === 'goals' && spec.type === 'array')
+          return (
+            Array.isArray(value) &&
+            value.length >= 1 &&
+            value.length <= 4 &&
+            value.every(
+              (g) =>
+                g &&
+                Object.keys(g).length === 2 &&
+                typeof g.quote === 'string' &&
+                g.quote.isWellFormed() &&
+                g.quote.length <= 240 &&
+                typeof g.symbol === 'string' &&
+                g.symbol.isWellFormed() &&
+                g.symbol.length <= 64,
+            )
+          )
         if (key === 'targets' && spec.type === 'array')
           return (
             Array.isArray(value) &&

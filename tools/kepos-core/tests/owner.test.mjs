@@ -73,6 +73,7 @@ async function owner(t, { rust = true, externalWrite = false, initial = original
           editProfiles: true,
           draftProfiles: true,
           editMemory: true,
+          editVariants: ['classic-v1', 'precise-v1', 'memory-v1', 'plan-v1'],
         }
       : undefined,
   )

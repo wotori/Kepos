@@ -183,6 +183,7 @@ fn attach_prompts(catalog: &mut Value) {
         .collect::<Vec<_>>()
         .join("\n");
     catalog["edit_profiles"] = json!(crate::prompts::editor(&rows));
+    catalog["checklist_planner"] = crate::checklist::planner();
     catalog["edit_planner"] = json!({
         "instruction": include_str!("../prompts/edit-targets-v1.txt").trim_end(),
         "properties":{"targets":{

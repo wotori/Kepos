@@ -3,7 +3,7 @@
 //! this library. A completed session grants no right to publish anything.
 use crate::context::{Window, focus, range};
 use crate::edit::{EditError, replace_exact};
-use crate::{review, search, skills};
+use crate::{checklist, review, search, skills};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route and all retries.
@@ -46,6 +46,16 @@ pub enum Request {
         targets: Vec<crate::edit_memory::Target>,
         max_repairs: u8,
     },
+    StartChecklist {
+        source: String,
+        request_units: usize,
+        goals: Vec<checklist::Goal>,
+        max_repairs: u8,
+    },
+    GradeGoals {
+        revision: u8,
+        proof: Vec<usize>,
+    },
     StartFocused {
         source: String,
         symbol: String,
@@ -82,6 +92,16 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Pong,
+    AssessGoals {
+        revision: u8,
+        assessment: checklist::Assessment,
+    },
+    ContinueGoals {
+        revision: u8,
+        repairs: u8,
+        window: Window,
+        pending: Vec<usize>,
+    },
     EditSummary {
         revision: u8,
         steps: u8,
@@ -145,6 +165,7 @@ struct Draft {
     reductions: u8,
     history: crate::edit_memory::History,
     targets: Vec<crate::edit_memory::Target>,
+    checklist: Option<checklist::Checklist>,
     summarized: bool,
     revision: u8,
     steps: u8,
@@ -170,6 +191,37 @@ impl Draft {
     }
 
     fn advance(&mut self, step: Request) -> Result<Response, &'static str> {
+        // A proposed finish in checklist mode is not yet a candidate. Only
+        // the proof for this exact revision can advance it to normal checks.
+        if let Some(plan) = self.checklist.as_mut().filter(|p| p.waiting()) {
+            let Request::GradeGoals { revision, proof } = step else {
+                return Err("assessment_required");
+            };
+            if revision != self.revision {
+                return Err("stale_revision");
+            }
+            let pending = plan.grade(proof)?;
+            if pending.is_empty() {
+                self.awaiting_check = true;
+                return Ok(Response::Verify {
+                    revision,
+                    source: self.source.clone(),
+                });
+            }
+            if let Some((anchor, view)) = plan.view(&self.source, pending[0]) {
+                self.anchor = anchor;
+                self.window = view;
+            }
+            return Ok(Response::ContinueGoals {
+                revision,
+                repairs: self.repairs,
+                window: self.window.clone(),
+                pending,
+            });
+        }
+        if matches!(step, Request::GradeGoals { .. }) {
+            return Err("assessment_required");
+        }
         if self.awaiting_check
             && let Some(review) = self.review.as_mut()
         {
@@ -208,6 +260,9 @@ impl Draft {
             self.repairs += 1;
             self.awaiting_check = false;
             self.history.failed_revision = Some(revision);
+            if let Some(plan) = &mut self.checklist {
+                plan.reset();
+            }
             if at > 0 {
                 self.window = focus(&self.source, at).map_err(|err| err.code())?;
                 self.anchor = at.min(self.window.lines);
@@ -384,6 +439,11 @@ impl Draft {
                 }
                 if *more {
                     Ok(self.observe(None))
+                } else if let Some(plan) = &mut self.checklist {
+                    Ok(Response::AssessGoals {
+                        revision: self.revision,
+                        assessment: plan.assess(&self.original, &self.source)?,
+                    })
                 } else {
                     self.awaiting_check = true;
                     Ok(Response::Verify {
@@ -440,7 +500,25 @@ impl Session {
             return draft.advance(request);
         }
         let mut targets = Vec::new();
+        let mut checklist = None;
         let (request, hint) = match request {
+            Request::StartChecklist {
+                source,
+                request_units,
+                goals,
+                max_repairs,
+            } => {
+                let plan = checklist::Checklist::new(&source, request_units, goals)?;
+                checklist = Some(plan);
+                (
+                    Request::Start {
+                        source,
+                        at: 1,
+                        max_repairs,
+                    },
+                    None,
+                )
+            }
             Request::StartPlanned {
                 source,
                 targets: plan,
@@ -483,15 +561,19 @@ impl Session {
                 at,
                 max_repairs,
             } if max_repairs <= 5 => {
-                let window = focus(&source, at).map_err(|err| err.code())?;
+                let (at, window) = match checklist.as_ref().and_then(|plan| plan.view(&source, 0)) {
+                    Some(view) => view,
+                    None => (at, focus(&source, at).map_err(|err| err.code())?),
+                };
                 let mut draft = Draft {
                     review: self.review.take(),
                     readers: std::mem::take(&mut self.readers),
-                    anchor: at.clamp(1, window.lines),
+                    anchor: at.clamp(window.start, window.end),
                     window,
                     reductions: 0,
                     history: crate::edit_memory::History::default(),
                     targets,
+                    checklist,
                     summarized: false,
                     original: source.clone(),
                     source,

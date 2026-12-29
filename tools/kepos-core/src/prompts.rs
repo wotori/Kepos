@@ -14,7 +14,7 @@ pub struct Profile {
 }
 
 /// All variants advertise exactly the same operations and limits.
-pub fn editor(skills: &str) -> [Profile; 3] {
+pub fn editor(skills: &str) -> [Profile; 4] {
     let base = BASE.trim_end().replace("{{skills}}", skills);
     [
         Profile {
@@ -33,6 +33,15 @@ pub fn editor(skills: &str) -> [Profile; 3] {
                 "{base}\n{}\n{}",
                 PRECISE.trim_end(),
                 include_str!("../prompts/edit-memory-v1.txt").trim_end()
+            ),
+            request_last: true,
+        },
+        Profile {
+            id: "plan-v1",
+            instruction: format!(
+                "{base}\n{}\n{}",
+                PRECISE.trim_end(),
+                include_str!("../prompts/edit-plan-v1.txt").trim_end()
             ),
             request_last: true,
         },

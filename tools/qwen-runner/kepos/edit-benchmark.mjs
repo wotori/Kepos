@@ -29,6 +29,17 @@ const distant = {
   question:
     'Исправь demo.py без запуска. Сначала замени START_SPEED = 4 на START_SPEED = 5, затем найди MAX_SPEED в конце файла и замени MAX_SPEED = 8 на MAX_SPEED = 10. Остальное сохрани точно.',
 }
+const behaviorSource =
+  'def bonus(n):\n    return n + 4\n\n' +
+  '# other functions\n'.repeat(100) +
+  'def scale(n):\n    return n * 2\n'
+const behavior = {
+  id: 'requirements',
+  source: behaviorSource,
+  expected: behaviorSource.replace('n + 4', 'n + 5').replace('n * 2', 'n * 3'),
+  question:
+    'Исправь demo.py без запуска. В функции bonus прибавляй к аргументу пять вместо четырёх. В функции scale умножай аргумент на три вместо двух. Сохрани форматирование.',
+}
 let identity
 function pin(id) {
   identity ??= id
@@ -38,7 +49,8 @@ function pin(id) {
 async function trial(core, editProfile, editReview, inject, scenario = single) {
   const { question, source, expected } = scenario
   const data = { question, model: 'ollama:' + name }
-  let remembered = 0
+  let remembered = 0,
+    assessments = 0
   const start = performance.now()
   let output,
     injected = false,
@@ -50,6 +62,7 @@ async function trial(core, editProfile, editReview, inject, scenario = single) {
         meter.bindModel(id)
       })
       const fit = await meter.reserve(messages, 4096, Math.min(limit, 384), undefined, signal)
+      if (schema.properties.goal_1) assessments++
       if (schema.properties.action && JSON.parse(fit.messages.at(-1).content).memory?.recent?.length)
         remembered++
       const response = await localRequest(
@@ -133,6 +146,7 @@ async function trial(core, editProfile, editReview, inject, scenario = single) {
   return {
     scenario: scenario.id,
     remembered,
+    assessments,
     editProfile,
     review: editReview ?? 'off',
     inject,
@@ -151,6 +165,8 @@ console.log(name, '· synthetic Python · 4096 context · one repair · first ru
 const host = createCoreHost()
 try {
   const core = await withEditorPack(host, 'tools/kepos-core/packs/code.json')
+  for (const profile of ['memory-v1', 'plan-v1'])
+    console.log(JSON.stringify(await trial(core, profile, undefined, false, behavior)))
   for (const profile of editProfiles)
     console.log(JSON.stringify(await trial(core, profile, undefined, false, distant)))
   for (const profile of editProfiles)

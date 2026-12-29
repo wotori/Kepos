@@ -42,6 +42,7 @@ test('agent settings show only supported Core features from the current local ca
       editProfiles: true,
       draftProfiles: true,
       editMemory: true,
+      editVariants: ['classic-v1', 'precise-v1', 'memory-v1', 'plan-v1', 'future-v1'],
       readers: ['read_python_definition', 'read_' + 'a'.repeat(35)],
     }
     await page.reload()
@@ -69,6 +70,12 @@ test('agent settings show only supported Core features from the current local ca
     await page.reload()
     await openAgent(page)
     await expect(profile).toHaveValue('memory-v1')
+    await expect(profile.locator('option')).toHaveCount(4)
+    await profile.selectOption('plan-v1')
+    await expect(panel).toContainText('до четырёх требований')
+    await page.reload()
+    await openAgent(page)
+    await expect(profile).toHaveValue('plan-v1')
     await expect(writing).toHaveValue('compact-v1')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
@@ -98,6 +105,7 @@ test('agent settings show only supported Core features from the current local ca
       { editReview: true },
       { editProfiles: 'unknown' },
       { editMemory: 'unknown' },
+      { editProfiles: true, editVariants: ['classic-v1', 'classic-v1'] },
       { draftProfiles: ['other'] },
     ]) {
       advertised = { ...core, ...invalid }
