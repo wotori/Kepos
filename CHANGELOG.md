@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.158.1 — 2026-12-29
+
+- Move personal Cloudflare Access and temporary two-hour Quick Tunnel commands to the standalone Rust host. Require an anonymous sign-in redirect before opening the gate, plus code pairing. Named Access checks signed application assertions for every request.
+- Include interactive setup and read-only preflight commands. Tested with synthetic credentials, an expired test assertion and a local connector fixture. No live DNS or tunnel changes.
+
 ## 0.158.0 — 2026-12-29
 
 - Run personal Tailscale Serve on the standalone Rust host via `make kepos-remote-rust` or `./kepos --remote`. Keep owner identity, rate-limited pairing and model controls, with no remote desktop files, microphone API or task queue.

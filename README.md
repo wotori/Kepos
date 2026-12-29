@@ -130,8 +130,11 @@ browser or run `./kepos-cli --server ADDRESS` and enter the 12-digit code.
 The session grants access to your history and model controls. Local file tools,
 tasks and server microphone transcription stay private. Ctrl+C ends the session.
 
-On macOS use `make kepos-public-rust` with configured Cloudflare Access, or
-`make kepos-quick-rust KEPOS_EMAIL=…` for a temporary tunnel. Use one at a time.
+With [Cloudflare](tools/qwen-runner/CLOUDFLARE.md) use `make kepos-public-rust`
+for a configured Access application or `make kepos-quick-rust KEPOS_EMAIL=…`
+for two hours. Both commands use the same Rust server. The archive accepts
+`./kepos --public` and `KEPOS_EMAIL=… ./kepos --quick`. Install cloudflared
+separately. Cloudflare processes the traffic. Use one mode at a time.
 The existing commands without `-rust` retain their previous engine and pairing
 flows. Run `make kepos-remote-test` to test locally without opening a tunnel.
 

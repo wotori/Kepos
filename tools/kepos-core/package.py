@@ -89,6 +89,8 @@ exec python3 -I -B libexec/terminal "$@"''')
     (folder / "README.txt").write_text(
         "Kepos\n\n./kepos  — локальный сервер, Enter открывает вкладку, Ctrl+C завершает работу.\n"
         "./kepos --remote  — личный вход по коду через Tailscale Serve.\n"
+        "KEPOS_EMAIL=owner@example.com ./kepos --quick  — временный вход на 2 часа через cloudflared.\n"
+        "./kepos --public-setup, --public-check, --public  — вход через Cloudflare Access. Cloudflare обрабатывает трафик.\n"
         "./kepos-cli  — терминал. Нужен Python 3.9+ с curses. Для Tailscale добавьте --server АДРЕС.\n"
         "В Linux ./kepos-lite запускает сервер с экономным профилем GGUF.\n"
         "Для ответов установите Ollama с моделью или llama-server. Веса в архив не входят.\n"

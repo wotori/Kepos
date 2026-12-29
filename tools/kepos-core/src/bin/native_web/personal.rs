@@ -1,6 +1,7 @@
 //! Personal origins require both a verified proxy identity and a per-launch
 //! code. No access tokens or account identities are persisted in the profile.
 use super::{Body, Bytes, Value, answer, io, json, problem};
+use super::{cloud, tailscale};
 use hyper::{HeaderMap, Response};
 use std::{
     io::Read,
@@ -8,6 +9,25 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
+
+pub(super) enum Access {
+    Tail(tailscale::Access),
+    Cloud(Box<cloud::Gate>),
+}
+impl Access {
+    pub async fn accepts(&self, h: &HeaderMap, listener: &str) -> bool {
+        match self {
+            Self::Tail(t) => t.accepts(h, listener),
+            Self::Cloud(c) => c.accepts(h).await,
+        }
+    }
+    pub fn pairing(&self) -> &Pairing {
+        match self {
+            Self::Tail(t) => &t.pairing,
+            Self::Cloud(c) => &c.pairing,
+        }
+    }
+}
 
 pub(super) fn unique<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut values = headers.get_all(name).iter();

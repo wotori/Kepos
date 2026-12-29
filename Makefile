@@ -184,14 +184,13 @@ kepos-remote-rust: kepos-build
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
 	@tools/kepos-core/target/release/kepos-web-host --remote
 
-kepos-quick-rust kepos-public-rust: kepos-core
-	@./Kepos.command --$(patsubst kepos-%-rust,%,$@) --rust
+kepos-quick-rust kepos-public-rust: kepos-build
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
+	@tools/kepos-core/target/release/kepos-web-host --$(patsubst kepos-%-rust,%,$@)
 
-kepos-public-setup:
-	@node tools/qwen-runner/kepos/cloudflare-setup.mjs
-
-kepos-public-check:
-	@node tools/qwen-runner/kepos/cloudflare.mjs --check
+kepos-public-setup kepos-public-check:
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
+	@tools/kepos-core/target/release/kepos-web-host --$(patsubst kepos-%,%,$@)
 
 guest:
 	@./Kepos.command --guest

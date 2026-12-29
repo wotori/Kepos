@@ -90,9 +90,14 @@ impl Assets {
         files.insert("/katex.js".into(), ("text/javascript", math));
         Ok(Self { page, files })
     }
-    pub fn personal(&mut self) {
+    pub fn personal(&mut self, cloud: bool) {
         let html = std::str::from_utf8(&self.page).expect("validated index");
-        self.page = Bytes::from(html.replacen("<html ", "<html data-remote=\"true\" ", 1));
+        let tag = if cloud {
+            "<html data-remote=\"true\" data-cloudflare=\"true\" "
+        } else {
+            "<html data-remote=\"true\" "
+        };
+        self.page = Bytes::from(html.replacen("<html ", tag, 1));
     }
 
     pub fn get(&self, url: &str) -> Option<(&'static str, Bytes)> {

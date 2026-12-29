@@ -4,10 +4,12 @@
 
 ## Быстрая проба на два часа без домена
 
+Автономный сервер из архива принимает те же параметры. В папке распакованного архива запустите `KEPOS_EMAIL=owner@example.com ./kepos --quick`. Для постоянного адреса доступны `./kepos --public-setup`, `./kepos --public-check` и `./kepos --public`. Клиент cloudflared устанавливается отдельно. Остановите другой экземпляр Kepos с этим профилем перед запуском. Проверка `--public-check` не открывает историю или туннель.
+
 Нужны работающий Kepos на Mac и `cloudflared` версии 2026.9.2 или новее из Homebrew. Запустите в корне репозитория команду со своим адресом электронной почты.
 
 ```sh
-make kepos-quick KEPOS_EMAIL=owner@example.com
+make kepos-quick-rust KEPOS_EMAIL=owner@example.com
 ```
 
 Команда открывает [защищённый Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) с `--allowed-mail` для одного адреса. Cloudflare получает email, обрабатывает трафик и обслуживает проверку почты. Kepos ждёт подтверждения режима One-Time PIN от клиента и проверяет перенаправление анонимного запроса на вход. До этого локальный сервер отклоняет все запросы. При ошибке открытый туннель взамен не создаётся.
@@ -31,7 +33,7 @@ make kepos-quick KEPOS_EMAIL=owner@example.com
 ## Каждый запуск
 
 ```sh
-make kepos-public
+make kepos-public-rust
 ```
 
 Дождитесь `Registered tunnel connection`. На телефоне откройте HTTPS-адрес из терминала, пройдите вход Cloudflare и введите 12 цифр с Mac. Для проверки откройте адрес в приватном окне через мобильную сеть. До входа должна появиться страница Cloudflare. После входа Kepos запросит код. Проверьте отправку сообщения и доступ к истории. Если что-то идёт иначе, остановите сервер.

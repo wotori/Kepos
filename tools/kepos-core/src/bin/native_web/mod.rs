@@ -1,6 +1,7 @@
 //! HTTP is a transport for the same fixed-profile host as the local terminal.
 //! The local session exposes only explicit routes on the fixed owner profile.
 mod assets;
+mod cloud;
 mod personal;
 mod response;
 mod tailscale;
@@ -36,7 +37,7 @@ struct Server {
     authority: String,
     origin: String,
     session: String,
-    remote: Option<tailscale::Access>,
+    remote: Option<personal::Access>,
 }
 
 fn session() -> io::Result<String> {
@@ -63,12 +64,34 @@ fn open(url: &str) {
 }
 
 pub(super) fn run() -> Result<(), &'static str> {
-    let (pipe, remote) = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => (false, false),
-        [arg] if arg == "--pipe" => (true, false),
-        [arg] if arg == "--remote" => (false, true),
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mode = match args.as_slice() {
+        [] => "",
+        [arg]
+            if matches!(
+                arg.as_str(),
+                "--pipe"
+                    | "--remote"
+                    | "--public"
+                    | "--quick"
+                    | "--public-check"
+                    | "--public-setup"
+            ) =>
+        {
+            arg.as_str()
+        }
         _ => return Err("Запустите make kepos-native-web."),
     };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(16)
+        .build()
+        .map_err(|_| "Не удалось запустить обработчики.")?;
+    if matches!(mode, "--public-check" | "--public-setup") {
+        return runtime.block_on(cloud::check(mode == "--public-setup"));
+    }
+    let pipe = mode == "--pipe";
+    let remote = matches!(mode, "--remote" | "--quick" | "--public");
     if pipe {
         use std::os::unix::fs::FileTypeExt;
         let kind = std::fs::metadata("/dev/fd/1")
@@ -118,7 +141,7 @@ pub(super) fn run() -> Result<(), &'static str> {
             }
         });
     }
-    let mut app = Server {
+    let app = Server {
         service: service.clone(),
         assets,
         authority,
@@ -129,32 +152,52 @@ pub(super) fn run() -> Result<(), &'static str> {
     listener
         .set_nonblocking(true)
         .map_err(|_| "Не удалось запустить сервер.")?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .max_blocking_threads(16)
-        .build()
-        .map_err(|_| "Не удалось запустить обработчики.")?;
-    let result=runtime.block_on(async {
-        if remote {
-            let (access,mut child)=tailscale::launch(&app.authority).await?;
-            app.origin=access.origin();
-            app.assets.personal();
-            app.remote=Some(access);
-            tokio::select! {
-                result=serve(listener,Arc::new(app))=>result.map_err(|_|"Сервер остановлен."),
-                _=shutdown()=>Ok(()),
-                status=child.wait()=>if status.is_ok_and(|s|s.success()){Ok(())}else{Err("Tailscale Serve завершился. Проверьте подключение.")}
-            }
-        } else {
-            tokio::select! {
-                result=serve(listener,Arc::new(app))=>result.map_err(|_|"Сервер остановлен."),
-                _=shutdown()=>Ok(()),
-            }
+    let result = runtime.block_on(async {
+        tokio::select! {
+            biased;
+            signal=shutdown()=>signal.map_err(|_|"Не удалось подключить обработчики сигналов."),
+            result=start(mode,listener,app)=>result,
         }
     });
     runtime.shutdown_timeout(Duration::from_secs(2));
     service.stop_models();
     result
+}
+
+async fn start(mode: &str, listener: TcpListener, mut app: Server) -> Result<(), &'static str> {
+    let (mut child, expires, _config) = match mode {
+        "--remote" => {
+            let (access, child) = tailscale::launch(&app.authority).await?;
+            app.origin = access.origin();
+            app.assets.personal(false);
+            app.remote = Some(personal::Access::Tail(access));
+            (child, None, None)
+        }
+        "--public" | "--quick" => {
+            let access = cloud::launch(&app.authority, mode == "--quick").await?;
+            app.origin = access.gate.origin();
+            app.assets.personal(true);
+            app.remote = Some(personal::Access::Cloud(Box::new(access.gate)));
+            (access.child, access.expires, Some(access.dir))
+        }
+        _ => {
+            return serve(listener, Arc::new(app))
+                .await
+                .map_err(|_| "Сервер остановлен.");
+        }
+    };
+    let expiry = async {
+        match expires {
+            Some(end) => tokio::time::sleep_until(end).await,
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        biased;
+        _=expiry=>{println!("Срок действия ссылки Kepos истёк.");Ok(())}
+        status=child.wait()=>if status.is_ok_and(|s|s.success()){Ok(())}else{Err("Удалённое соединение завершилось. Проверьте подключение.")},
+        result=serve(listener,Arc::new(app))=>result.map_err(|_|"Сервер остановлен."),
+    }
 }
 
 async fn shutdown() -> io::Result<()> {
@@ -200,7 +243,7 @@ impl Server {
         let (parts, body) = request.into_parts();
         let unique = |key: &str| personal::unique(&parts.headers, key);
         let trusted = match &self.remote {
-            Some(access) => access.accepts(&parts.headers, &self.authority),
+            Some(access) => access.accepts(&parts.headers, &self.authority).await,
             None => unique("host") == Some(&self.authority),
         };
         if !trusted || parts.uri.authority().is_some() {
@@ -232,7 +275,7 @@ impl Server {
             let Ok(data) = serde_json::from_slice(&bytes.to_bytes()) else {
                 return problem(400);
             };
-            return remote.pairing.check(&data, &self.session);
+            return remote.pairing().check(&data, &self.session);
         }
         use subtle::ConstantTimeEq;
         if !unique("x-session")
