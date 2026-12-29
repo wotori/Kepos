@@ -60,6 +60,19 @@ if method:
 runpy.run_path("main.py", run_name="__main__")
 `
 
+function hasSandbox() {
+  return process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec') && existsSync('/bin/ps')
+}
+
+// Inspect the same prerequisites as smoke(). Catalog reads never start Python.
+export function supportsGameProbe() {
+  try {
+    return hasSandbox() && existsSync(ttyLauncher) && !!runtime('.py', '', 2, '')
+  } catch {
+    return false
+  }
+}
+
 function runtime(ext, dir, checkSeconds, method) {
   if (ext === '.py') {
     // Use the framework binary directly. The xcrun shim would require spawning another process.
@@ -244,8 +257,7 @@ export async function smoke({
     throw new TypeError('Некорректный сценарий проверки ввода.')
   if (!['.py', '.js', '.mjs'].includes(ext))
     return { status: 'unavailable', detail: 'Проверка запуска доступна для Python и JavaScript.' }
-  if (process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec') || !existsSync('/bin/ps'))
-    return unavailable
+  if (!hasSandbox()) return unavailable
   if (typeof source !== 'string' || source.length > 64000)
     return { status: 'failed', detail: 'Некорректный размер файла.' }
   let dir, file

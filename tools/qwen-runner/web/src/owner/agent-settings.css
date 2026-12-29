@@ -3,6 +3,26 @@
   gap: 18px;
   font-size: 14px;
 }
+.agent-core {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agent-core strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font: 600 12px/1.5 var(--mono);
+}
+.agent-core strong::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
 .agent-option {
   display: flex;
   align-items: center;

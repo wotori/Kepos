@@ -138,7 +138,16 @@ export const themes = {
   matrix: 'Матрица',
 }
 export type Theme = keyof typeof themes
+export type CoreCapabilities = {
+  version: 1
+  engine: 'rust'
+  context: true
+  tools: boolean
+  recovery: boolean
+  gameProbe: boolean
+}
 type Catalog = {
+  core?: CoreCapabilities
   attachments?: { version: number; pdf: boolean }
   models: Model[]
   canLaunch: boolean
@@ -148,6 +157,16 @@ type Catalog = {
   agentAvailable?: boolean
   agentScope?: 'branch'
   ownerTasks?: number
+}
+function supportsAgentCore(core?: CoreCapabilities) {
+  return (
+    core?.version === 1 &&
+    core.engine === 'rust' &&
+    core.context === true &&
+    core.tools === true &&
+    typeof core.recovery === 'boolean' &&
+    typeof core.gameProbe === 'boolean'
+  )
 }
 type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type SendRequest = Target &
@@ -229,6 +248,7 @@ export function ownerApi(token: string, remote = false) {
   let tasks = false
   let listing = 0
   const ekza = !!ekzaTransport()
+  const local = !remote && !ekza
   const reopen = ekza
     ? 'Проверьте доступность компьютера и откройте Kepos заново.'
     : remote
@@ -264,10 +284,10 @@ export function ownerApi(token: string, remote = false) {
       const version = path === '/catalog' ? ++listing : undefined
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
+      if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
-        const local = !remote && !ekza
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true

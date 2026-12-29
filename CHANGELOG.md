@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.103.6 — 2026-12-29
+
+- Local Agent settings show Kepos Core when the active server advertises the Rust engine. Queue recovery and terminal input checks are listed according to host capabilities. Remote sessions and older servers keep the existing panel.
+- Added a tested example for embedding the Rust library in another application, independent of the web and terminal clients.
+
 ## 0.103.5 — 2026-12-29
 
 - The local Rust owner now reconciles background jobs with SQLite receipts during startup and after inference. A pending file operation without a receipt is marked unknown, including queued followers. Restart does not resubmit work.

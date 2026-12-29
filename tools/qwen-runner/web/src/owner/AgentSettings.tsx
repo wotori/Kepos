@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../kepos/strategy-settings.mjs'
-import type { AgentSettings } from '../api/owner'
+import type { AgentSettings, CoreCapabilities } from '../api/owner'
 import './agent-settings.css'
 
 const storageKey = 'kepos.agent.v2'
@@ -44,7 +44,13 @@ export function agentPreferences() {
   }
 }
 
-export function AgentPanel({ preferences }: { preferences: ReturnType<typeof agentPreferences> }) {
+export function AgentPanel({
+  preferences,
+  core,
+}: {
+  preferences: ReturnType<typeof agentPreferences>
+  core?: CoreCapabilities
+}) {
   const [settings, set] = useState(preferences.read)
   const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
   const changed =
@@ -66,6 +72,13 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
   }
   return (
     <div className="agent-settings">
+      {core && (
+        <div className="agent-core" role="note">
+          <strong>Kepos Core · Rust</strong>
+          Точечные правки и генерация по частям доступны в режиме «До успешной проверки».
+          {core.recovery && ' При перезапуске ядро сверяет состояние очереди задач.'}
+        </div>
+      )}
       <label className="agent-option">
         Стратегия
         <select
@@ -120,8 +133,10 @@ export function AgentPanel({ preferences }: { preferences: ReturnType<typeof age
           </select>
         </label>
         <div className="agent-hint">
-          На Mac агент проверяет запуск Python и JavaScript на изолированной копии файла. Первый вывод
-          подтверждает только запуск программы.
+          На Mac агент проверяет запуск Python и JavaScript на изолированной копии файла.{' '}
+          {core?.gameProbe
+            ? 'В новых консольных играх на Python агент проверяет смену кадра после D и выход по Q.'
+            : 'Первый вывод подтверждает только запуск программы.'}
         </div>
       </div>
       <div>

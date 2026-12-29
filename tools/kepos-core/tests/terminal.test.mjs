@@ -17,6 +17,7 @@ for (const rust of [false, true]) {
     let calls = 0
     const bridge = terminalBridge(dir, {
       rust,
+      discover: async () => [],
       async generate(_id, messages, signal, emit, limit, _meter, schema, reserve) {
         calls++
         assert.equal(schema, undefined)
@@ -35,6 +36,19 @@ for (const rust of [false, true]) {
     })
     const signal = new AbortController().signal
     const request = (route, data = {}) => bridge.request(route, data, signal, (event) => events.push(event))
+    assert.deepEqual(
+      (await request('/catalog')).core,
+      rust
+        ? {
+            version: 1,
+            engine: 'rust',
+            context: true,
+            tools: false,
+            recovery: false,
+            gameProbe: false,
+          }
+        : undefined,
+    )
     for (const route of ['/turn', '/file-set', '/files', '/jobs']) {
       assert.equal((await request(route)).status, 403)
     }

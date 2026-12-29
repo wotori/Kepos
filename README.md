@@ -35,7 +35,8 @@ for the current tab or terminal session.
 
 Run `make kepos-rust` for the local web UI or `make kepos-cli-rust` for the
 local terminal. Both use Rust for branch history and reply token reservation.
-The web agent also uses Rust for file generation and bounded exact edits.
+The web agent also uses Rust for file generation, bounded exact edits and job recovery.
+Check **Настройки → Агент** for the **Kepos Core · Rust** indicator on the local server.
 Stop the previous web owner with Ctrl+C before switching web modes.
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`

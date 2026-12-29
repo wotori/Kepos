@@ -1,0 +1,105 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { CoreCapabilities } from '../../src/api/owner'
+import { start } from './server.mjs'
+
+const core: CoreCapabilities = {
+  version: 1,
+  engine: 'rust',
+  context: true,
+  tools: true,
+  recovery: true,
+  gameProbe: true,
+}
+
+async function openAgent(page: Page) {
+  await page.click('#settings')
+  await page.locator('#preferences .agent-tab').click()
+  await expect(page.getByLabel('Стратегия', { exact: true })).toBeVisible()
+}
+
+test('agent settings show only supported Core features from the current local catalog', async ({ page }) => {
+  const app = await start()
+  try {
+    let advertised: unknown
+    let requests = 0
+    await page.route('**/catalog', async (route) => {
+      requests++
+      const data = await (await route.fetch()).json()
+      await route.fulfill({ json: { ...data, core: advertised } })
+    })
+    await page.goto(app.url)
+    await openAgent(page)
+    const panel = page.locator('.agent-settings')
+    const label = panel.getByText('Kepos Core · Rust', { exact: true })
+    await expect(label).toHaveCount(0)
+    await expect(panel).not.toContainText('выход по Q')
+    expect(requests).toBe(1)
+
+    advertised = core
+    await page.reload()
+    await openAgent(page)
+    await expect(label).toBeVisible()
+    await expect(panel).toContainText('Точечные правки и генерация по частям')
+    await expect(panel).toContainText('состояние очереди')
+    await expect(panel).toContainText('смену кадра после D и выход по Q')
+    expect(requests).toBe(2)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(label).toBeVisible()
+    expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await page.setViewportSize({ width: 1340, height: 860 })
+
+    advertised = { ...core, gameProbe: false, recovery: false }
+    await page.reload()
+    await openAgent(page)
+    await expect(label).toBeVisible()
+    await expect(panel).not.toContainText('состояние очереди')
+    await expect(panel).not.toContainText('выход по Q')
+
+    for (const invalid of [{ version: 2 }, { engine: 'other' }, { tools: false }, { gameProbe: 'yes' }]) {
+      advertised = { ...core, ...invalid }
+      await page.reload()
+      await openAgent(page)
+      await expect(label).toHaveCount(0)
+      await expect(panel).not.toContainText('выход по Q')
+    }
+  } finally {
+    app.stop()
+  }
+})
+
+test('a remote catalog cannot advertise the local core even for a branch-scoped Ekza agent', async ({
+  page,
+}) => {
+  const app = await start()
+  try {
+    const url = new URL(app.url)
+    await page.route(url.origin + '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<html ', '<html data-ekza="true" data-remote="true" ')
+      await route.fulfill({ response, body })
+    })
+    await page.addInitScript((session) => {
+      window.ekzaKepos = {
+        leave() {},
+        request(path, data, signal) {
+          return fetch(path, {
+            method: 'POST',
+            headers: { 'X-Session': session, 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+            signal,
+          })
+        },
+      }
+    }, url.hash.slice(1))
+    await page.route('**/catalog', async (route) => {
+      const data = await (await route.fetch()).json()
+      await route.fulfill({ json: { ...data, core, agentScope: 'branch' } })
+    })
+    await page.goto(url.origin)
+    await openAgent(page)
+    await expect(page.locator('.agent-settings')).not.toContainText('Kepos Core')
+    await expect(page.locator('.agent-settings')).not.toContainText('выход по Q')
+  } finally {
+    app.stop()
+  }
+})

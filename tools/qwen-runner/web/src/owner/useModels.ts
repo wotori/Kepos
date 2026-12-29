@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
-import type { Memory, Model, OwnerApi } from '../api/owner'
+import type { CoreCapabilities, Memory, Model, OwnerApi } from '../api/owner'
 
 // Save only explicit main-chat choices, never private chat selections.
 // A blank value means a switch failed or was interrupted. Reloading must
@@ -26,6 +26,7 @@ export function useModels(
     protocol: boolean
     agent: boolean
     tasks: boolean
+    core?: CoreCapabilities
     attachments?: { pdf: boolean }
   }>()
   const [initial] = useState(() => sessionStorage.getItem(tabChoice))
@@ -76,6 +77,7 @@ export function useModels(
       const catalog = await api.call('/catalog')
       if (version !== listing.current) return
       setCapabilities({
+        core: catalog.core,
         attachments: catalog.attachments?.version === 1 ? catalog.attachments : undefined,
         protocol: catalog.turnProtocol === 1,
         tasks: catalog.ownerTasks === 1,

@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
+import { supportsGameProbe } from '../../qwen-runner/kepos/smoke.mjs'
 
 const original = 'title = "private-title"\n' + 'x = 0\n'.repeat(90) + 'print("private-old")\n'
 const agent = { mode: 'agent', strategy: 'repair', maxRepairs: 1, checkSeconds: 1 }
@@ -53,6 +54,21 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
       headers: { Origin: origin, 'X-Session': hash.slice(1) },
       body: JSON.stringify(data),
     })
+  const catalog = await post('/catalog', {})
+  assert.equal(catalog.status, 200)
+  assert.deepEqual(
+    (await catalog.json()).core,
+    rust
+      ? {
+          version: 1,
+          engine: 'rust',
+          context: true,
+          tools: true,
+          recovery: true,
+          gameProbe: supportsGameProbe(),
+        }
+      : undefined,
+  )
   async function turn(request) {
     const response = await post('/turn', request)
     assert.equal(response.status, 200)
