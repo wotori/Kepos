@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.126.0 — 2026-12-29
+
+- When a compatible local `make kepos-rust` host is running, `make kepos-cli-rust` connects through Kepos Core 0.36.0 before starting any local storage workers. Search, notes, projects, forks, the chat map and job status now share the web host alongside live and queued chat.
+- The Rust client checks local socket ownership and identity. The host limits terminal requests to supported chat and library actions. No file execution, deletion or model management is exposed through this interface.
+- Use **U** outside the editor to rediscover the host. A missing or older host still permits standalone startup. Lost replies never trigger automatic resubmission.
+
 ## 0.125.0 — 2026-12-29
 
 - Start `make kepos-rust` and open `make kepos-cli-rust` under the same account. The terminal now uses the owner's model list and streams ordinary Enter replies through the web host. Esc cancels a live request. Ctrl+T or F6 still queues a question that can outlive the terminal.

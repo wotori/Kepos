@@ -8,7 +8,7 @@ import time
 import uuid
 
 from . import battery, display, i18n, jobs
-from .client import Problem, call, can_live, can_monitor, can_queue
+from .client import Local, Problem, call, can_live, can_monitor, can_queue
 from .guide import Guide
 from .highlights import MARKERS, marker_of, message_rows
 from .i18n import tr
@@ -168,6 +168,8 @@ class App:
                 self.focus = "list"
 
         def load(req):
+            if isinstance(self.client, Local):
+                self.client.rediscover()
             sessions = req("/sessions")
             try:
                 catalog = req("/catalog")

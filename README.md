@@ -138,7 +138,10 @@ jobs wait in the queue. No additional network ports are opened.
 
 Start `make kepos-rust` first, then run `make kepos-cli-rust` under the same
 account. **общий сервер · Rust** in the terminal means the web host supplies
-the list of available models and handles generation. **Enter** streams a live
+the list of available models, handles generation and serves history. The
+[Rust client](tools/kepos-core/src/owner.rs) also sends search, notes, forks,
+projects and job queries to that host. In this mode the terminal starts no
+second Node process or SQLite workers. **Enter** streams a live
 reply. **Esc** or disconnecting cancels unfinished work. A lost acknowledgement
 leaves the draft in the terminal. Refresh history with **U** before retrying.
 Without a compatible owner the terminal can still run on its own.

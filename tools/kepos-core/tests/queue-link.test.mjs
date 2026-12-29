@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdtempSync, rmSync, chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
@@ -112,11 +112,10 @@ test('the Python editor submits through the real stdio client and exits before i
 import time
 from kepos_tui import app, client
 peer = client.Local(rust=True)
-# Keep catalog discovery offline. The only model is the owner fixture.
-peer.command[1:1] = ["--import", "data:text/javascript,globalThis.fetch%3Dasync()%3D%3E%7Bthrow%20Error()%7D"]
+peer.command = ["/not-available/node"]
 try:
     client.call(peer, "/catalog")
-    assert client.can_queue(peer)
+    assert peer.native and client.can_queue(peer)
     ui = app.App(peer)
     ui.model = "llama"
     ui.compose()
@@ -352,7 +351,7 @@ test('the Python editor uses the live owner even with local model access disable
 import time
 from kepos_tui import app, client
 peer=client.Local(rust=True)
-peer.command[1:1]=["--import","data:text/javascript,globalThis.fetch%3Dasync()%3D%3E%7Bthrow%20Error()%7D"]
+peer.command=["/not-available/node"]
 try:
     ui=app.App(peer)
     ui.refresh()
@@ -360,7 +359,7 @@ try:
     while ui.busy and time.monotonic()<end:
         ui.poll()
         time.sleep(.01)
-    assert client.can_live(peer)
+    assert peer.native and client.can_live(peer)
     assert ui.models==[("llama","Test model",True)],ui.models
     for question in ("中文测试 🌱","продолжай"):
         ui.compose()
@@ -471,4 +470,89 @@ test('live handoff never acknowledges a partial stream, mismatched request or ex
     assert.ok(events.every((e) => e.text === '🌱'))
   }
   assert.equal(calls, invalid.length)
+})
+
+test('native terminal edits the same library without starting Node or a second SQLite host', async (t) => {
+  const { home, web, calls } = await fixture(t)
+  const { id } = await web('/tree/import', {
+    format: 'kepos.tree/v1',
+    title: 'Shared',
+    branches: [],
+    turns: [{ id: 'seed', branch: 'root', question: 'Signals', answer: 'RS-485 Modbus' }],
+  })
+  const source = `
+import json, sys
+from kepos_tui import client
+peer=client.Local(rust=True)
+peer.command=["/not-available/node"]
+def call(route,**data):
+    return client.call(peer,route,data)
+try:
+    cid=sys.argv[1]
+    sessions=call("/sessions")
+    assert peer.native and peer.child.args==[str(peer.binary),"terminal"]
+    assert sessions["chats"][0]["id"]==cid
+    assert "private" not in json.dumps(call("/catalog"))
+    assert call("/jobs",action="list")=={"jobs":[]}
+    root=dict(id=cid,branch="root")
+    row=call("/read",**root)["turns"][0]
+    assert call("/search",query="Modbus")["hits"][0]["id"]==cid
+    anchor=dict(root,at=row["id"],side="answer",start=0,quote="RS-485")
+    call("/note",**anchor,text="重点 🎯",marker="note",insight=True)
+    assert call("/graph",id=cid,withThoughts=True)["turns"][0]["insights"]==1
+    fork=call("/branch",**anchor,question="как это работает?")
+    assert fork["branch"]!="root"
+    call("/rename",id=cid,branch=fork["branch"],title="Интерфейс")
+    call("/directions",**root,value={"areas":["Сигналы"],"goals":[]})
+    project=call("/projects",action="create",name="传感器")["project"]
+    call("/projects",action="move",id=project["id"],chat=cid)
+    peer.rediscover()
+    assert call("/sessions")["chats"][0]["project"]==project["id"]
+    assert peer.native
+    print(fork["branch"])
+finally:
+    peer.close()
+`
+  const result = await promisify(execFile)('python3', ['-B', '-c', source, id], {
+    cwd: fileURLToPath(new URL('../../kepos-terminal/', import.meta.url)),
+    env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
+    timeout: 15000,
+  })
+  const branch = result.stdout.trim()
+  const view = await web('/read', { id, branch })
+  assert.equal(view.notes[0].text, '重点 🎯')
+  assert.equal(view.branches.find((b) => b.id === branch).title, 'Интерфейс')
+  const { chats, projects } = await web('/sessions')
+  assert.equal(projects[0].name, '传感器')
+  assert.equal(chats[0].project, projects[0].id)
+  assert.deepEqual(chats[0].directions.areas, ['Сигналы'])
+  assert.equal(calls.length, 0)
+})
+
+test('the owner checks library privileges even without the Rust client', async (t) => {
+  const { base, web, calls } = await fixture(t)
+  async function book(route, data) {
+    const socket = createConnection({ path: join(base, 'launcher', 'owner.sock') })
+    socket.end('book ' + JSON.stringify({ route, data }))
+    socket.setEncoding('utf8')
+    let response = ''
+    for await (const chunk of socket) response += chunk
+    return JSON.parse(response)
+  }
+  for (const [route, data] of [
+    ['/jobs', { action: 'cancel' }],
+    ['/jobs', { action: 'list', requestId: 'private' }],
+    ['/files', {}],
+    ['/turn', input('no')],
+    ['/load', {}],
+    ['/delete', { confirm: true }],
+    ['/read', { id: 'x', fileTurn: 'private' }],
+    ['/projects', { action: 'remove', id: 'secret' }],
+    ['/sessions', { agent: true }],
+    ['/catalog', { roots: ['/'] }],
+    ['/note', { file: 'private' }],
+  ])
+    assert.deepEqual(await book(route, data), { status: 403 })
+  assert.deepEqual(await book('/sessions', {}), await web('/sessions'))
+  assert.equal(calls.length, 0)
 })

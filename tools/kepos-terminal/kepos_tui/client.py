@@ -20,6 +20,7 @@ ERRORS = {
     413: "Слишком большой запрос.",
     422: "Контекст заполнен. Сократите запрос или начните новую беседу.",
     429: "Много попыток. Повторите вход через минуту.",
+    504: "Связь с Kepos прервана. Проверьте подключение и обновите историю.",
 }
 
 
@@ -56,6 +57,8 @@ class Local:
         self.job_monitor = False
         self.queue_chat = False
         self.live_chat = False
+        self.native = False
+        self.binary = self.path.parents[2] / "kepos-core/target/release/kepos-core"
         self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
@@ -66,15 +69,45 @@ class Local:
             return tr("общий сервер · Rust")
         return tr("локально · Rust" if self.rust else "локально")
 
+    def rediscover(self):
+        """Only explicit refresh may detach a client from its current owner."""
+        if self.rust:
+            self.close()
+            self.native = self.live_chat = False
+
+    @staticmethod
+    def _spawn(command):
+        return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+
+    def _start(self):
+        # Discovery comes before opening a database or sending even one
+        # request. An ambiguous greeting is never a reason to run a second host.
+        if self.rust and (self.native or self.binary.is_file()):
+            peer = self._spawn([str(self.binary), "terminal"])
+            keep = False
+            try:
+                greeting = decode(peer.stdout.readline(128))
+                version = greeting.get("owner") if isinstance(greeting, dict) else None
+                if type(version) is int and version == 1:
+                    self.native = keep = True
+                    return peer
+                if self.native or type(version) is not int or version != 0:
+                    raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
+            finally:
+                if not keep:
+                    self._stop(peer)
+        return self._spawn(self.command)
+
     def request(self, route, data, emit, stop):
         with self.lock:
             if stop.is_set():
                 raise Problem(tr("Остановлено."))
-            if not self.child or self.child.poll() is not None:
-                self.child = subprocess.Popen(
-                    self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                )
+            if self.child and self.child.poll() is not None:
+                self._stop(self.child)
+                self.child = None
+            if not self.child:
+                self.child = self._start()
             child = self.child
         child.stdin.write(json.dumps(dict(route=route, data=data)).encode() + b"\n")
         child.stdin.flush()
@@ -92,15 +125,19 @@ class Local:
             self.job_monitor = False
             self.queue_chat = False
         if child:
-            if child.poll() is None:
-                child.terminate()
-            try:
-                child.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-            child.stdin.close()
-            child.stdout.close()
+            self._stop(child)
+
+    @staticmethod
+    def _stop(child):
+        if child.poll() is None:
+            child.terminate()
+        try:
+            child.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        child.stdin.close()
+        child.stdout.close()
 
 
 def peer_ip(host, status):

@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "tools/kepos-terminal"
 sys.path.insert(0, str(SOURCE))
@@ -169,10 +169,11 @@ class TransportTests(unittest.TestCase):
                     self.assertIn("--rust доступен только локально", result.stderr)
                     self.assertEqual(list(Path(home).iterdir()), [])
 
-    def test_local_rust_opt_in_only_changes_the_child_command(self):
+    def test_standalone_command_when_no_owner_is_available(self):
         for rust in (False, True):
             with self.subTest(rust=rust), patch("kepos_tui.client.subprocess.Popen") as popen:
                 local = client.Local(rust=rust)
+                local.binary = Path("/not-installed/kepos-core")
                 child = popen.return_value
                 child.stdout.readline.return_value = b'{"body":{"chats":[]}}\n'
                 try:
@@ -184,6 +185,57 @@ class TransportTests(unittest.TestCase):
                                      {"route": "/sessions", "data": {}})
                 finally:
                     local.close()
+
+    def test_owner_negotiation_precedes_startup_and_only_refresh_may_downgrade(self):
+        peer = client.Local(rust=True)
+        peer.binary = Path(sys.executable)
+
+        def child(*rows):
+            process = Mock()
+            process.poll.return_value = None
+            process.stdout.readline.side_effect = [json.dumps(row).encode() + b"\n" for row in rows]
+            return process
+
+        greeting, answer = {"owner": 0}, {"body": {"chats": []}}
+        probe, standalone = child(greeting), child(answer)
+        connected = child({"owner": 1}, answer)
+        lost = child(greeting)
+        reconnect, detached = child(greeting), child(answer)
+        with patch.object(peer, "_spawn", side_effect=[probe, standalone, connected, lost,
+                                                       reconnect, detached]) as spawn:
+            try:
+                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
+                probe.stdin.write.assert_not_called()
+                self.assertFalse(peer.native)
+                self.assertIs(peer.child, standalone)
+                peer.rediscover()
+                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
+                self.assertTrue(peer.native)
+                self.assertIs(peer.child, connected)
+                peer.close()
+                with self.assertRaises(client.Problem):
+                    client.call(peer, "/rename", {"title": "Never replay"})
+                lost.stdin.write.assert_not_called()
+                self.assertEqual(spawn.call_count, 4)
+                peer.rediscover()
+                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
+                self.assertIs(peer.child, detached)
+                self.assertFalse(peer.native)
+            finally:
+                peer.close()
+
+    def test_malformed_owner_greeting_never_falls_back_to_another_host(self):
+        for value in (False, True, 2, "0", None):
+            with self.subTest(value=value):
+                peer = client.Local(rust=True)
+                peer.binary = Path(sys.executable)
+                with patch.object(peer, "_spawn") as spawn:
+                    child = spawn.return_value
+                    child.stdout.readline.return_value = json.dumps({"owner": value}).encode()
+                    with self.assertRaises(client.Problem):
+                        client.call(peer, "/sessions")
+                    child.stdin.write.assert_not_called()
+                    self.assertEqual(spawn.call_count, 1)
 
     def test_reject_lookalike_origins_and_non_tailnet_peers(self):
         for url in ["http://localhost:8787", "https://x.y.ts.net:8787/?token=foo",

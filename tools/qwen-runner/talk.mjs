@@ -19,7 +19,7 @@ import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
-import {projectGraph} from './kepos/core-graph.mjs'
+import {libraryAPI,libraryRoute,terminalLibrary} from './kepos/library-api.mjs'
 import {checkHistoryBinary,createHistoryReader} from './kepos/core-store.mjs'
 import {checkWriterBinary} from './kepos/core-writer.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
@@ -66,6 +66,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     throw error
   }
   const {share,occupied}=runtime
+  const books=libraryAPI(chats,reader)
   let jobs
   function submitJob(data,expected){
     const key=data.request?.requestId
@@ -83,7 +84,18 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     last=Date.now()
     return submitJob({action:'submit',request},expected)
   }):undefined
-  const terminal=native?{live:bindCore(core,async(request,expected,signal,emit)=>{
+  async function terminalModels(){
+    const [models,state]=await Promise.all([discover(),memory.snapshot()])
+    return modelMenu(models,state.rows.map(row=>row.id))
+  }
+  const readBooks=terminalLibrary(books,chats.tasks,terminalModels)
+  const terminal=native?{models:terminalModels,library:bindCore(core,async(input,signal)=>{
+    if(!jobs)return {status:503}
+    await jobs.ready
+    signal.throwIfAborted()
+    last=Date.now()
+    return readBooks(input,signal)
+  }),live:bindCore(core,async(request,expected,signal,emit)=>{
     if(request?.selection?.mode!=='chat'||request.allowMultiple!==undefined||!Array.isArray(expected))
       return {status:403}
     if(!jobs)return {status:503}
@@ -93,10 +105,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(runtime.reserved(key)||chats.tasks.has(key)||chats.tasks.pending(key))return {status:409}
     last=Date.now()
     return runtime.foreground('/turn',request,signal,()=>emit,undefined,undefined,expected)
-  }),async models(){
-    const [models,state]=await Promise.all([discover(),memory.snapshot()])
-    return modelMenu(models,state.rows.map(row=>row.id))
-  }}:undefined
+  })}:undefined
   function stop(){
     jobs?.stop()
     try{runtime.stop()}finally{reader?.stop();core?.stop()}
@@ -196,15 +205,21 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
       if(req.url==='/tree/export')return send(200,reader?await reader.exportTree(data.id,data.view,controller.signal):chats.exportTree(data.id,data.view))
-      if(req.url==='/read'){
-        const view=reader?await reader.read(data,controller.signal):chats.edit(req.url,data)
-        if(res.destroyed)return
-        if(actions&&data.fileTurn)view.activeFile=runtime.resumeFile(view,data.fileTurn)
-        return send(200,view)
+      if(libraryRoute(req.url)){
+        try{
+          const result=await books(req.url,data,controller.signal)
+          if(res.destroyed)return
+          if(req.url==='/read'&&actions&&data.fileTurn)result.activeFile=runtime.resumeFile(result,data.fileTurn)
+          return send(200,result)
+        }catch(error){
+          if(req.url!=='/projects'||error.code==='storage'||error.code==='outcome_unknown')throw error
+          const message=error instanceof ProjectError?error.message:'Не удалось изменить проект. Проверьте историю.'
+          return send(400,{error:message})
+        }
       }
-      if(['/branch','/note','/rename','/delete','/directions'].includes(req.url)){
+      if(req.url==='/delete'){
         const view=chats.edit(req.url,data)
-        if(req.url==='/delete'&&!data.note){runtime.prune(data.id,view);jobs?.prune(data.id,view)}
+        if(!data.note){runtime.prune(data.id,view);jobs?.prune(data.id,view)}
         return send(200,view)
       }
       if(req.url==='/settings') return send(200,await models.settings(roots))
@@ -217,16 +232,6 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         catch(error){return send(200,{error:error.message})}
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
-      if(req.url==='/search')return send(200,{hits:reader?await reader.search(data.query,controller.signal):chats.search(data.query)})
-      if(req.url==='/sessions')return send(200,reader?await reader.sessions(controller.signal):chats.sessions())
-      if(req.url==='/projects'){
-        try{return send(200,chats.project(data))}
-        catch(error){
-          if(error.code==='storage'||error.code==='outcome_unknown')throw error
-          const message=error instanceof ProjectError?error.message:'Не удалось изменить проект. Проверьте историю.'
-          return send(400,{error:message})
-        }
-      }
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
         if(attachments)catalog.attachments=attachmentSupport
@@ -235,11 +240,6 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         return send(200,req.url==='/list'?{...catalog,chats:reader?await reader.list(controller.signal):chats.list(),theme:theme()}:catalog)
       }
       if(res.destroyed)return
-      if(req.url==='/graph'){
-        const result=reader?await reader.graph(data.id,data.withThoughts===true,controller.signal,projectGraph):chats.graph(data.id,data.withThoughts===true)
-        if(!res.destroyed)send(200,result)
-        return
-      }
       if(req.url==='/ideas'||req.url==='/reflect'){
         // Keep ordinary JSON for older clients, cached results and preflight errors.
         let emit

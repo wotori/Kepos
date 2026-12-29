@@ -3,6 +3,8 @@
 mod daemon;
 mod framing;
 mod slot;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod terminal;
 
 use kepos_core::protocol::{Engine, Request, Response};
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,14 @@ fn main() -> ExitCode {
     let model_slot = mode.as_deref() == Some(std::ffi::OsStr::new("serve"))
         && args.next_if(|arg| arg == "--model-slot").is_some();
     match (mode.as_deref().and_then(|s| s.to_str()), args.next()) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        (Some("terminal"), None) => {
+            if terminal::run().is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         (Some(command @ ("stdio" | "serve")), None) => {
             let input = io::stdin().lock();
             let output = io::stdout().lock();
@@ -109,7 +119,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "Usage: kepos-core stdio | serve [--model-slot] | skills | art SEED INDEX | --version"
+                "Usage: kepos-core stdio | serve [--model-slot] | terminal | skills | art SEED INDEX | --version"
             );
             ExitCode::FAILURE
         }

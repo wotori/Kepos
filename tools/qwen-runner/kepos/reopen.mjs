@@ -7,6 +7,7 @@ import { once } from 'node:events'
 import { localBookmark } from './links.mjs'
 import { acceptChat, queueLimit } from './queue-link.mjs'
 import { serveLive } from './live-link.mjs'
+import { serveLibrary } from './library-api.mjs'
 
 function endpoint(base) {
   return join(base, 'launcher', 'owner.sock')
@@ -43,15 +44,22 @@ export async function listenForReopen(base, open, rust = false, submit, terminal
         void serveLive(socket, request.slice(5, -1), terminal.live)
         return
       }
-      const chat = rust === true && submit && request.startsWith('chat ')
+      const chat =
+        rust === true &&
+        ((submit && request.startsWith('chat ')) || (terminal?.library && request.startsWith('book ')))
       if (chat ? Buffer.byteLength(request) > queueLimit : request.length > 4101) socket.destroy()
     })
     socket.on('end', () => {
       if (streaming) return socket.destroy()
       const verb = request.slice(0, 5)
       const link = request.slice(5)
+      if (!socket.destroyed && verb === 'book ' && rust === true && terminal?.library) {
+        void serveLibrary(socket, link, terminal.library)
+        return
+      }
       if (!socket.destroyed && verb === 'chat ' && rust === true && submit) {
-        if (link === '?' && terminal) return socket.end(JSON.stringify({ version: 1, live: 1 }))
+        if (link === '?' && terminal)
+          return socket.end(JSON.stringify({ version: 1, live: 1, ...(terminal.library && { library: 1 }) }))
         if (link === 'models' && terminal) {
           socket.setTimeout(12000)
           void terminal

@@ -1,4 +1,4 @@
-//! Kepos decision engine. Only the opt-in SQLite adapter reads the filesystem.
+//! Kepos decision engine with separate SQLite and local owner adapters.
 //!
 //! A native client can select the path and reserve the reply directly.
 //! Keep messages, model-specific tokenization and file permissions in the host.
@@ -34,6 +34,8 @@ pub mod jobs;
 #[cfg(feature = "library")]
 pub mod library;
 pub mod lineage;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod owner;
 pub mod policy;
 pub mod protocol;
 pub mod provider;

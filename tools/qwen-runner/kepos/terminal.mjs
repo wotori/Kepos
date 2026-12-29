@@ -16,7 +16,7 @@ import {createOwnerCore} from './core-slot.mjs'
 import {observeJobs} from './job-monitor.mjs'
 import {queueLink} from './queue-link.mjs'
 import {liveLink} from './live-link.mjs'
-import {projectGraph} from './core-graph.mjs'
+import {libraryAPI,libraryRoute} from './library-api.mjs'
 import {checkHistoryBinary,createHistoryReader} from './core-store.mjs'
 import {checkWriterBinary} from './core-writer.mjs'
 
@@ -33,9 +33,10 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
     reader?.stop();core?.stop();chats.close()
     throw error
   }
+  const books=libraryAPI(chats,reader)
   async function request(route,data,signal,emit){
+    if(libraryRoute(route))return books(route,route==='/graph'?{...data,withThoughts:true}:data,signal)
     switch(route){
-      case '/sessions':return reader?reader.sessions(signal):chats.sessions()
       case '/catalog':{
         if(!core)return runtime.catalog()
         const queue=await queueLink(dir,signal)
@@ -52,12 +53,6 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
         if(!core||data?.action!=='list'||Object.keys(data).length!==1)return {status:403}
         return observeJobs(chats.tasks,signal)
       case '/memory':return runtime.snapshot()
-      case '/search':return {hits:reader?await reader.search(data.query,signal):chats.search(data.query)}
-      case '/projects':return chats.project(data)
-      case '/graph':return reader?reader.graph(data.id,true,signal,projectGraph):chats.graph(data.id,true)
-      case '/read':return reader?reader.read(data,signal):chats.edit(route,data)
-      case '/branch':case '/note':case '/rename':case '/directions':
-        return chats.edit(route,data)
       case '/send':{
         const result=await runtime.foreground(route,data,signal,()=>emit)
         if(result.streamed)return {}
