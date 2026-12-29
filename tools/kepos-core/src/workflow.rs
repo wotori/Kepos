@@ -29,7 +29,7 @@ pub enum Request {
 }
 
 /// Conditional editing requires an explicit failure of the original program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Condition {
     Always,
@@ -74,7 +74,9 @@ pub enum CheckResult {
 
 // Accept explicit string labels only. Serde also accepts singleton objects
 // for unit variants, which must not count as evidence that a check passed.
-fn label<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+pub(crate) fn label<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(input)?.into_deserializer())
 }
 

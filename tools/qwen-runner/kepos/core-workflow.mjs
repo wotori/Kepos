@@ -7,9 +7,9 @@ const ensure = (ok) => {
   if (!ok) throw new CoreTransportError()
 }
 
-export async function beginWork(request, task, condition) {
-  const opening = await request({ type: 'begin_work', task, condition })
-  if (task.decision === 'chat') {
+export async function beginWork(request, operation, decision) {
+  const opening = await request({ type: 'confirm_intent', decision })
+  if (decision === 'chat') {
     ensure(opening.type === 'declined')
     return
   }
@@ -23,7 +23,7 @@ export async function beginWork(request, task, condition) {
       receipt.publish === publish &&
       receipt.outcome === outcome,
   )
-  flow.requireStep(task.operation === 'list' ? 'list' : 'bind')
+  flow.requireStep(operation === 'list' ? 'list' : 'bind')
   return { plan: opening.plan, flow }
 }
 

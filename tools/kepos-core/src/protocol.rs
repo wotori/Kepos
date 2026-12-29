@@ -1,8 +1,8 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
-    admission, batch, control, generation, inference, jobs, lineage, policy, provider, recall,
-    reflection, reservation, schedule, screen, session, shape, workflow,
+    admission, batch, control, generation, inference, intent, jobs, lineage, policy, provider,
+    recall, reflection, reservation, schedule, screen, session, shape, workflow,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,11 +31,28 @@ pub enum Description {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextRequest {
-    Reserve { probe: reservation::Probe },
-    Recall { probe: recall::Probe },
-    Lineage { tree: lineage::Tree },
-    Admit { probe: admission::Probe },
-    Plan { task: policy::Task },
+    ResolveIntent {
+        probe: intent::Probe,
+    },
+    ConfirmIntent {
+        #[serde(deserialize_with = "workflow::label")]
+        decision: policy::Decision,
+    },
+    Reserve {
+        probe: reservation::Probe,
+    },
+    Recall {
+        probe: recall::Probe,
+    },
+    Lineage {
+        tree: lineage::Tree,
+    },
+    Admit {
+        probe: admission::Probe,
+    },
+    Plan {
+        task: policy::Task,
+    },
 }
 
 #[derive(Deserialize)]
@@ -73,6 +90,7 @@ pub enum Response {
     Admission(admission::Decision),
     Batch(batch::Response),
     Policy(policy::Plan),
+    Intent(intent::Resolution),
     Work(workflow::Response),
     Edit(session::Response),
     Generate(generation::Response),
@@ -110,6 +128,7 @@ impl Engine {
                             "plan",
                             "workflow",
                             "review_workflow",
+                            "intent",
                             "skills",
                             "batch",
                             "compare_screen",

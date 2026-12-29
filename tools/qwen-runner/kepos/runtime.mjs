@@ -3,7 +3,7 @@
 import {applyAttachment} from './attachments.mjs'
 import {isAbsolute} from 'node:path'
 import {lstatSync} from 'node:fs'
-import {candidate,harness} from './harness.mjs'
+import {harness} from './harness.mjs'
 import {reserveNative} from './core-context.mjs'
 import {nativeProvider} from './core-provider.mjs'
 import {nativeReflection} from './core-reflection.mjs'
@@ -200,8 +200,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   async function agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline}){
     const {target,...agent}=selection
     const action={...data,activeFile:target}
-    const intent=candidate(action,previous,fileTurns.get(previous?.id)?.retry)
-    const task=await harness({data:action,files,intent,messages,generate,signal,emit,power,agent,preview,deadline,rust})
+    const last=fileTurns.get(previous?.id)
+    const retry=last&&last.id===data.id&&last.branch===data.branch?last.retry:undefined
+    const task=await harness({data:action,files,previous,retry,messages,generate,signal,emit,power,agent,preview,deadline,rust})
     signal.throwIfAborted()
     const journal=task.publication&&chats.tasks
     journal?.prepare(data.requestId,destination,[task.publication])
@@ -223,7 +224,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     }
     const {branch}=data
     if(result.activeFile)files.bind({id:saved.id,branch,name:result.activeFile.name},saved.turn)
-    if(fileTurns.get(previous?.id)?.retry)fileTurns.delete(previous.id)
+    if(retry)fileTurns.delete(previous.id)
     if(result.retry||result.activeFile){
       if(fileTurns.size>=64)fileTurns.delete(fileTurns.keys().next().value)
       fileTurns.set(saved.turn,{id:saved.id,branch,retry:result.retry,activeFile:result.activeFile})

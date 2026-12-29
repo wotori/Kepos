@@ -29,6 +29,7 @@ pub mod edit;
 pub mod generation;
 pub mod handoff;
 pub mod inference;
+pub mod intent;
 pub mod jobs;
 #[cfg(feature = "library")]
 pub mod library;

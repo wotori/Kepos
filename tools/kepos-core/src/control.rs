@@ -4,12 +4,13 @@
 //! No request carries file names, model output or permission tokens.
 
 use crate::protocol::{ContextRequest, Response};
-use crate::{admission, batch, lineage, policy, recall, reservation, workflow};
+use crate::{admission, batch, intent, lineage, policy, recall, reservation, workflow};
 
 #[derive(Default)]
 pub struct Controller {
     last: Option<admission::Probe>,
     planned: bool,
+    pending: Option<intent::Intent>,
     workflow: Option<workflow::Workflow>,
     batch: Option<batch::Batch>,
     closed: bool,
@@ -19,7 +20,7 @@ impl Controller {
     /// One workflow shares the router's budget. A legacy plan or batch
     /// cannot grant more steps after the task has started.
     pub fn workflow(&mut self, event: workflow::Request) -> Option<Response> {
-        if self.closed || self.batch.is_some() || self.planned {
+        if self.closed || self.batch.is_some() || self.planned || self.pending.is_some() {
             self.closed = true;
             return None;
         }
@@ -32,7 +33,7 @@ impl Controller {
     /// The legacy batch protocol is exclusive with numbered workflows.
     /// Admission and token reservation still share this phase's limits.
     pub fn batch(&mut self, event: batch::Request) -> Option<Response> {
-        if self.closed || self.planned || self.workflow.is_some() {
+        if self.closed || self.planned || self.workflow.is_some() || self.pending.is_some() {
             self.closed = true;
             return None;
         }
@@ -46,6 +47,28 @@ impl Controller {
 
     pub fn handle(&mut self, event: ContextRequest) -> Option<Response> {
         if self.closed {
+            return None;
+        }
+        // Between resolution and confirmation the only remaining inputs
+        // are the router budget and its vote. A bad vote consumes the turn.
+        if let ContextRequest::ConfirmIntent { decision } = event {
+            let Some(start) = self
+                .pending
+                .take()
+                .and_then(|intent| intent.confirm(decision))
+            else {
+                self.closed = true;
+                return None;
+            };
+            return self.workflow(start);
+        }
+        if self.pending.is_some()
+            && !matches!(
+                event,
+                ContextRequest::Reserve { .. } | ContextRequest::Admit { .. }
+            )
+        {
+            self.closed = true;
             return None;
         }
         let can_infer = self
@@ -64,6 +87,19 @@ impl Controller {
             return None;
         }
         let response = match event {
+            ContextRequest::ResolveIntent { probe } if !self.planned && self.last.is_none() => {
+                self.closed = true;
+                let result = intent::resolve(probe)?;
+                if let intent::Resolution::IntentReady { intent } = result {
+                    self.pending = Some(intent);
+                    self.closed = false;
+                }
+                Response::Intent(result)
+            }
+            ContextRequest::ResolveIntent { .. } | ContextRequest::ConfirmIntent { .. } => {
+                self.closed = true;
+                return None;
+            }
             ContextRequest::Reserve { probe } => Response::Context(reservation::reserve(probe)),
             ContextRequest::Recall { probe } => Response::Recall(recall::select(probe)),
             ContextRequest::Lineage { tree } => Response::Lineage(lineage::select(tree)),

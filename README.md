@@ -289,7 +289,7 @@ For example, ask “Write a Python terminal Snake game in ~/snake-hi.py” and t
 
 To report a crash in Agent mode, paste a single Python traceback and add a separate line such as “Fix this and add a pause key”. The agent receives the exception, relevant frames and request together. A log alone grants no edit. For a home script after a restart, select **Подключить файл** on the latest unresolved reply and choose the exact file on the host. Review the restored draft and send it. This grants read, edit and isolated check access to the selected file for this branch and server session. Linux needs Zenity for this dialog.
 
-If a new file fails validation, immediately ask “Try again” or describe the change in the same branch. A retry still requires a free filename. After a server restart, click **Вернуть запрос в поле ввода** under the failure to review and resend the original request. The button never submits automatically.
+If a new file fails validation, immediately ask “Try again” or describe the change in the same branch. “Try again without running” revokes the launch check for the retry. A previous no-run instruction stays in effect even if you just say “Try again”. A retry still requires a free filename. In `make kepos-rust`, a request to run a program without a filename or current attachment prompts for the target before using the model. After a server restart, click **Вернуть запрос в поле ввода** under the failure to review and resend the original request. The button never submits automatically.
 
 Python checks on macOS get a private 100×32 terminal for `curses` and `termios`. A recognized terminal game must produce visible output and remain open until the timer expires. This check does not play the game or read the owner's keyboard.
 

@@ -65,7 +65,8 @@ async function dispatch(question, options = {}) {
   const prepared = await harness({
     rust: true,
     data,
-    intent,
+    previous: options.retry ? { id: 'previous' } : undefined,
+    retry: options.retry,
     files,
     budget,
     emit,
@@ -204,4 +205,31 @@ test('a traceback edit passes the diagnostic to the draft only, without the term
   assert.doesNotMatch(prompt, /python3 demo|Traceback \(most|private-question|private-answer/)
   assert.deepEqual(run.checks, [])
   assert.deepEqual(run.commits, [draft])
+})
+
+test('a follow-up can revoke launch permission without changing the failed destination', async () => {
+  const retry = { name: activeFile.name, operation: 'create', explicit: true, run: true }
+  for (const question of [
+    'Повтори без запуска',
+    'Попробуй ещё раз, но не запускай',
+    'Try again without running',
+    'Доработай программу без запуска и дай команду запуска',
+  ]) {
+    const result = await dispatch(question, { retry })
+    assert.deepEqual(result.accesses, ['create'])
+    assert.deepEqual(result.commits, [source])
+    assert.equal(result.receipt.execution.check, 'skipped')
+    assert.deepEqual(result.checks, [])
+    assert.equal(JSON.parse(result.calls.at(-1).messages.at(-1).content).file, activeFile.name)
+  }
+  for (const question of [
+    '«Повтори без запуска»',
+    'Повтори и запусти other.py',
+    'Повтори без запуска; запусти',
+    'Как повторить ещё раз?',
+  ]) {
+    const result = await dispatch(question, { retry })
+    assert.equal(result.receipt.execution.outcome, 'needs_input')
+    assert.deepEqual([result.accesses, result.calls, result.checks, result.commits], [[], [], [], []])
+  }
 })

@@ -20,7 +20,6 @@ const unavailable = { status: 'unavailable', detail: 'Проверка недо�
 
 async function exercise(verdicts, options = {}) {
   const data = { question: options.question ?? question, model: 'fake', activeFile: options.activeFile }
-  const intent = candidate(data, undefined, options.retry)
   const trace = [],
     routes = [],
     drafts = [],
@@ -39,7 +38,8 @@ async function exercise(verdicts, options = {}) {
   }
   const prepared = await harness({
     data,
-    intent,
+    previous: options.retry ? { id: 'previous' } : undefined,
+    retry: options.retry,
     rust: options.rust ?? true,
     messages: [{ role: 'user', content: data.question }],
     agent: { mode: 'agent', strategy: options.strategy ?? 'repair', maxRepairs: 1, checkSeconds: 2 },

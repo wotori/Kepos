@@ -1,6 +1,6 @@
 // Owner sessions only. A prompt may select a permitted tool or decline it.
 // The model never supplies a command, path, capability or count of retries.
-import { actionIntent } from './action-intent.mjs'
+import { candidate, resolveIntent } from './action-scope.mjs'
 import { FileError, maxFileChars } from './workspace.mjs'
 import { defaultAgent } from './strategy-settings.mjs'
 import { strategies } from './strategies/index.mjs'
@@ -13,8 +13,7 @@ import { smoke } from './smoke.mjs'
 import { BudgetError, taskBudget } from './task-budget.mjs'
 import { localTools } from './tools.mjs'
 
-const list =
-  /^(?:покажи|перечисли|какие|список) (?:мне )?файл(?:ы|ов)(?: есть)? (?:в (?:этой |текущей )?(?:ветке|папке чата)|этой ветки|чата)[?.!]?$/iu
+export { candidate }
 
 function record(properties) {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
@@ -523,30 +522,42 @@ async function listFiles({ data, files, dispatch }) {
   }
 }
 
-const repeat =
-  /^(?:попробуй(?:те)? (?:ещ[её] раз|снова)|повтори(?:те)?(?: ещ[её] раз)?|давай ещ[её] раз|try again|retry)[!.?]*$/iu
-
-export function candidate(data, previous, retry) {
+// Keep owner authority independent of the model and the workflow transport.
+function authorizeAction({ intent, reason }, data, files, rust) {
+  const conflict =
+    'Выбранный файл не подходит для этого действия. Уточните имя файла или снимите прикрепление.'
+  if (reason === 'attachment') throw new NeedsInput(conflict)
+  if (reason === 'program')
+    throw new NeedsInput('Укажите имя программы из этой ветки или подключите её для проверки.')
+  if (reason === 'retry') throw new NeedsInput('Повторите исходный запрос на создание файла в этой ветке.')
+  if (reason === 'missing' || intent?.operation === 'missing')
+    throw new NeedsInput(
+      'Нет активного файла. Для правки укажите имя файла из этой ветки. Если файл ещё не создан, повторите исходный запрос с уточнениями.',
+    )
+  if (!intent)
+    throw new NeedsInput(
+      files.authorize
+        ? 'Укажите действие и имя файла без пути. Например, «Создай demo.py», «Исправь demo.py» или «Покажи файлы в этой ветке».'
+        : 'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
+    )
   if (
-    list.test(data.question.trim()) ||
-    /^(?:list|show)(?: the)? files in this (?:branch|chat)[?.!]?$/i.test(data.question.trim())
+    intent.condition &&
+    (!rust || intent.condition !== 'on_failure' || intent.operation !== 'edit' || !intent.run)
   )
-    return { operation: 'list' }
-  const intent = actionIntent(data.question)
-  // A diagnostic reports an existing program. A retry of an earlier failed
-  // creation would be an unrelated operation even if the filename matches.
-  if (intent?.traceback || intent?.condition) return intent
-  if (!data.activeFile && (repeat.test(data.question.trim()) || intent?.operation === 'edit')) {
-    if (retry && (!intent?.name || intent.name === retry.name))
-      return {
-        ...retry,
-        retry: true,
-        run: retry.run && intent?.run !== false,
-        ...(intent?.reply && { reply: intent.reply, instruction: intent.instruction }),
-      }
-    if (!intent?.name && previous) return { operation: 'missing' }
+    throw new NeedsInput(
+      'Условная правка доступна в локальном режиме Kepos Core. Запустите make kepos-rust на компьютере с моделью.',
+    )
+  if (intent.condition && !intent.name && !data.activeFile)
+    throw new NeedsInput('Укажите имя программы из этой ветки или подключите её для проверки.')
+  files.authorize?.(data, intent)
+  if (intent.traceback && data.activeFile && files.sameHomeFile?.(intent.name, data.activeFile.name)) {
+    intent = { ...intent, name: data.activeFile.name }
   }
-  if (!intent || (!intent.name && !data.activeFile && intent.operation === 'edit')) return
+  if (
+    data.activeFile &&
+    (!['edit', 'run'].includes(intent.operation) || (intent.name && data.activeFile.name !== intent.name))
+  )
+    throw new NeedsInput(conflict)
   return intent
 }
 
@@ -561,7 +572,9 @@ export function candidate(data, previous, retry) {
 export async function harness({
   data,
   files,
-  intent,
+  intent: supplied,
+  previous,
+  retry,
   messages,
   generate,
   signal: ownerSignal,
@@ -580,42 +593,17 @@ export async function harness({
     emit({ stage })
   }
   const question = data.question
-  const ctx = { data, files, intent, stage, signal, check, agent, rust }
+  const ctx = { data, files, stage, signal, check, agent, rust }
   let publish, publication
   try {
-    if (!intent)
-      throw new NeedsInput(
-        files.authorize
-          ? 'Укажите действие и имя файла без пути. Например, «Создай demo.py», «Исправь demo.py» или «Покажи файлы в этой ветке».'
-          : 'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
-      )
-    if (intent.operation === 'missing')
-      throw new NeedsInput(
-        'Нет активного файла. Для правки укажите имя файла из этой ветки. Если файл ещё не создан, повторите исходный запрос с уточнениями.',
-      )
-    if (
-      intent.condition &&
-      (!rust || intent.condition !== 'on_failure' || intent.operation !== 'edit' || !intent.run)
-    )
-      throw new NeedsInput(
-        'Условная правка доступна в локальном режиме Kepos Core. Запустите make kepos-rust на компьютере с моделью.',
-      )
-    if (intent.condition && !intent.name && !data.activeFile)
-      throw new NeedsInput('Укажите имя программы из этой ветки или подключите её для проверки.')
-    files.authorize?.(data, intent)
-    if (intent.traceback && data.activeFile && files.sameHomeFile?.(intent.name, data.activeFile.name)) {
-      intent = { ...intent, name: data.activeFile.name }
+    const prepared = await withTaskPolicy(rust, budget, async (work, decide, request) => {
+      const scope = rust
+        ? await resolveIntent(request, data, previous, retry, agent, files)
+        : { intent: supplied ?? candidate(data, previous, retry) }
+      work.check()
+      const intent = authorizeAction(scope, data, files, rust)
       ctx.intent = intent
-    }
-    if (
-      data.activeFile &&
-      (!['edit', 'run'].includes(intent.operation) || (intent.name && data.activeFile.name !== intent.name))
-    )
-      throw new NeedsInput(
-        'Выбранный файл не подходит для этого действия. Уточните имя файла или снимите прикрепление.',
-      )
-    stage(intent.traceback ? 'Разбираю ошибку Python · ' + intent.name : 'Определяю действие…')
-    const prepared = await withTaskPolicy(rust, budget, async (work, decide) => {
+      stage(intent.traceback ? 'Разбираю ошибку Python · ' + intent.name : 'Определяю действие…')
       ctx.budget = work
       ctx.ask = generator(work, emit, power, rust)
       const selected = await plan({
@@ -625,7 +613,7 @@ export async function harness({
         emit,
         preview: preview && ['create', 'edit'].includes(intent.operation),
       })
-      if (decide) ctx.dispatch = await decide(intent, agent, selected, !!data.activeFile)
+      if (decide) ctx.dispatch = await decide(intent, agent, selected)
       work.check()
       if (selected === 'chat') {
         throw new NeedsInput(

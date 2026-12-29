@@ -18,18 +18,8 @@ async function admit(request, probe) {
   return result.limit
 }
 
-async function dispatch(request, intent, agent, decision, attached) {
-  const task = {
-    operation: intent.operation,
-    decision,
-    strategy: agent.strategy,
-    max_repairs: agent.maxRepairs,
-    run: intent.run === true,
-    traceback: !!intent.traceback,
-    retry: intent.retry === true,
-    target: attached ? 'matched' : 'none',
-  }
-  const work = await beginWork(request, task, intent.condition ?? 'always')
+async function dispatch(request, intent, agent, decision) {
+  const work = await beginWork(request, intent.operation, decision)
   if (!work) return
   const { plan, flow } = work
   const allowed = {
@@ -44,13 +34,13 @@ async function dispatch(request, intent, agent, decision, attached) {
     plan?.type !== 'dispatch' ||
     decision !== intent.operation ||
     plan.executor !== allowed[decision] ||
-    plan.check !== task.run ||
+    plan.check !== (intent.run === true) ||
     !Number.isInteger(plan.max_repairs) ||
     plan.max_repairs < 0 ||
     plan.max_repairs > (agent.strategy === 'once' ? 0 : agent.maxRepairs) ||
     !Number.isInteger(plan.history_pairs) ||
     plan.history_pairs < 0 ||
-    plan.history_pairs > (task.traceback ? 0 : 3)
+    plan.history_pairs > (intent.traceback ? 0 : 3)
   )
     throw new CoreTransportError()
   return { ...plan, flow }
@@ -70,6 +60,6 @@ export function withController(budget, use) {
 export function withTaskPolicy(rust, budget, use) {
   if (!rust) return use(budget)
   return withController(budget, (scoped, request) =>
-    use(scoped, (intent, agent, decision, attached) => dispatch(request, intent, agent, decision, attached)),
+    use(scoped, (intent, agent, decision) => dispatch(request, intent, agent, decision), request),
   )
 }

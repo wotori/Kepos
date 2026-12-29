@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.123.0 — 2026-12-29
+
+- After a failed file creation, ask “Try again without running” or “Повтори без запуска” in the same branch. An earlier no-run request continues to apply on a plain retry. The live retry stays with its original conversation and branch.
+- With `make kepos-rust`, a launch request without a filename or active program now asks for the target before inference. Kepos Core 0.33.0 resolves structured file intent and pins the operation, check, strategy and repair limit before the router votes. Only a matching choice or a refusal can follow.
+- The host keeps language parsing, paths, verification and file permissions. Rebuild the opt-in binary to negotiate `intent`. Existing direct `begin_work` callers remain supported.
+
 ## 0.122.0 — 2026-12-29
 
 - In `make kepos-rust`, multi-file repairs stop when the model reproduces an entire previously rejected set. The task panel now keeps preparation and publication errors visible after cleanup and explains repeated drafts in Russian or Simplified Chinese. Reverting just one file with different neighbors remains valid.
