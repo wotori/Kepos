@@ -122,7 +122,7 @@ export function projectReviews(home, chats) {
           if (raw.length <= 512) raw += chunk
         },
         Math.min(64, power.limit ?? 64),
-        { power },
+        { power, report: (meter) => { if (!signal.aborted) emit({ meter }) } },
         schema,
       )
       routeEnergy = response?.energy

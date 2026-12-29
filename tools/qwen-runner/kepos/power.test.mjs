@@ -24,3 +24,11 @@ test('meter streams separately, uses actual token counts and closes on failure',
   await assert.rejects(measured(budget('fast'),()=>{},async()=>{throw Error('offline')},start))
   assert.equal(stops,2)
 })
+
+test('a live sample without a subscriber still produces final energy',async()=>{
+  const {energy}=await measured(budget(),undefined,async()=>12,async report=>{
+    await new Promise(resolve=>setImmediate(()=>{report({seconds:1});resolve()}))
+    return ()=>({seconds:2,samples:1})
+  })
+  assert.deepEqual(energy,{mode:'standard',seconds:2,samples:1,tokens:12})
+})

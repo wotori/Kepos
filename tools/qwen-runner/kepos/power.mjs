@@ -57,7 +57,7 @@ export async function beginMeter(report){
 }
 
 export async function measured(power,report,run,start=beginMeter){
-  const stop=await start(live=>report({...live,mode:power.mode}))
+  const stop=await start(live=>report?.({...live,mode:power.mode}))
   let tokens,stats
   try{tokens=await run()}
   finally{stats=await stop()}

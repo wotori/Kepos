@@ -19,6 +19,7 @@ test('local inspection grants only the current branch, streams a sampled review 
   const votes = []
   const generate = async (_model, messages, _signal, emit, _limit, _meter, schema) => {
     if (schema?.properties?.focus) {
+      _meter.report({ seconds: 1, samples: 1 })
       votes.push(JSON.parse(messages.at(-1).content))
       emit(JSON.stringify({ tool: choice, focus: choice === 'inspect' ? 'network' : '' }))
       return { finishReason: 'stop', energy: { tokens: 8, mode: 'standard', seconds: 0.5, samples: 0 } }

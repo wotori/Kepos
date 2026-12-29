@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.148.1 — 2026-12-29
+
+- Fixed a local server crash when the energy meter reported a live sample during agent tool selection. Live readings now reach the active tab. Calls without a subscriber still collect the final energy estimate.
+
 ## 0.148.0 — 2026-12-29
 
 - The local web Agent answers discussion questions directly. It stays in Agent mode across the conversation. Ordinary replies have no tool icon or action prompt.
