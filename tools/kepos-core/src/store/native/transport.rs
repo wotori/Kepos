@@ -1,6 +1,6 @@
 //! Same framed private protocol for a standalone terminal and the native
 //! web host's local terminal clients. No session key crosses this socket.
-use super::{Error, Failure, Host, Reader};
+use super::{Error, Failure, Host, Reader, background::Queue, generation};
 use crate::owner::{local_profile, socket_stamp_at};
 use serde_json::{Value, json};
 use std::{
@@ -112,9 +112,29 @@ pub fn terminal() -> io::Result<()> {
     relay(&mut peer, io::stdout().lock())
 }
 
+#[derive(Clone)]
+pub struct Service {
+    profile: Reader,
+    queue: Option<Queue>,
+}
+
+impl Service {
+    pub fn web(&self) -> Result<Host, Error> {
+        let mut host = self.terminal()?;
+        host.terminal = false;
+        Ok(host)
+    }
+
+    fn terminal(&self) -> Result<Host, Error> {
+        let mut host = Host::open(self.profile.clone())?;
+        host.queue = self.queue.clone();
+        Ok(host)
+    }
+}
+
 /// Call once after acquiring the fixed HTTP port. The owner directory is
 /// private and shared with the older launcher, which uses a separate socket.
-pub fn listen(reader: Reader) -> io::Result<()> {
+pub fn listen(reader: Reader) -> io::Result<Service> {
     let profile = reader
         .directory
         .parent()
@@ -139,10 +159,20 @@ pub fn listen(reader: Reader) -> io::Result<()> {
     }
     let listener = UnixListener::bind(path)?;
     socket_stamp_at(profile, SOCKET)?;
+    // A damaged or incompatible job journal must not hide valid conversations.
+    let queue = Queue::start(reader.clone(), generation::infer).ok();
+    if queue.is_none() {
+        eprintln!("Фоновая очередь недоступна. Проверьте журнал заданий. Чат продолжает работать.");
+    }
+    let service = Service {
+        profile: reader,
+        queue,
+    };
+    let clients = service.clone();
     thread::Builder::new()
         .name("kepos-local".into())
         .spawn(move || {
-            let source = Arc::new(reader);
+            let source = Arc::new(clients);
             for connection in listener.incoming() {
                 let Ok(mut peer) = connection else {
                     thread::sleep(Duration::from_millis(100));
@@ -154,12 +184,11 @@ pub fn listen(reader: Reader) -> io::Result<()> {
                 let source = source.clone();
                 let _ = thread::Builder::new().spawn(move || -> io::Result<()> {
                     peer.set_write_timeout(Some(Duration::from_secs(15)))?;
-                    let host =
-                        Host::open((*source).clone()).map_err(|_| io::ErrorKind::NotConnected)?;
+                    let host = source.terminal().map_err(|_| io::ErrorKind::NotConnected)?;
                     peer.write_all(HELLO)?;
                     serve(Ok(host), io::BufReader::new(peer.try_clone()?), peer)
                 });
             }
         })?;
-    Ok(())
+    Ok(service)
 }

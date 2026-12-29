@@ -812,6 +812,23 @@ export class Threads {
     const question = draft.trim()
     if (this.state.attachment) throw Error(tr('Вложения можно отправить только в чате.'))
     if (!model || !question) throw Error(tr('Выберите модель и напишите задачу.'))
+    if (nativeHost) {
+      if (mode !== 'chat' || file || files || this.deletingTurn || allowMultiple)
+        throw Error(tr('Локальные задачи недоступны.'))
+      return {
+        protocol: turnProtocol,
+        requestId: crypto.randomUUID(),
+        selection: { mode: 'chat' },
+        thinking: this.state.chatThinking,
+        ...this.target(),
+        model,
+        question,
+        allowMultiple,
+        power,
+        replyLength,
+        ...(!chat.id && chat.project ? { project: chat.project } : {}),
+      }
+    }
     if (!this.agent || (file && !file.managed) || this.deletingTurn || (mode === 'agent' && uncertain))
       throw Error(tr('Перед продолжением проверьте состояние файла в беседе.'))
     if (files && mode !== 'agent') throw Error(tr('Выберите режим «Агент».'))

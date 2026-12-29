@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, uiText } from '../i18n'
 import { reviewError, stageLabel } from '../i18n/stage'
 import { useEffect, useRef, useState } from 'react'
@@ -139,7 +140,8 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
     try {
       if (step === 'submit') {
         const job = threads.taskRequest(model, allowMultiple)
-        await api.submit(job, chat.id ? undefined : group)
+        const path = nativeHost ? chat.turns.map((turn) => turn.id) : undefined
+        await api.submit(job, chat.id ? undefined : group, path)
         setAccepted(true)
       } else if (step === 'plan') {
         const job = threads.taskRequest(model, allowMultiple, true)
@@ -191,22 +193,24 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
         if (!saving) close()
       }}
     >
-      <div className="task-tabs" role="group" aria-label={tr('Вид задачи')}>
-        {[false, true].map((tab) => (
-          <button
-            key={String(tab)}
-            aria-pressed={files === tab}
-            disabled={locked}
-            onClick={() => {
-              choose(tab)
-              warn('')
-              done(undefined)
-            }}
-          >
-            {tab ? tr('Несколько файлов') : tr('Фоновая очередь')}
-          </button>
-        ))}
-      </div>
+      {!nativeHost && (
+        <div className="task-tabs" role="group" aria-label={tr('Вид задачи')}>
+          {[false, true].map((tab) => (
+            <button
+              key={String(tab)}
+              aria-pressed={files === tab}
+              disabled={locked}
+              onClick={() => {
+                choose(tab)
+                warn('')
+                done(undefined)
+              }}
+            >
+              {tab ? tr('Несколько файлов') : tr('Фоновая очередь')}
+            </button>
+          ))}
+        </div>
+      )}
       {saved ? (
         <section className="job-card" data-state="completed">
           <strong>{tr('Файлы сохранены в папке ветки')}</strong>
@@ -313,10 +317,15 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
                 <button className="primary" disabled={!ready || !!busy} onClick={() => void run('submit')}>
                   {tr('Выполнить в фоне')}
                 </button>
-                <button disabled={!!busy} onClick={() => threads.setMode(mode === 'chat' ? 'agent' : 'chat')}>
-                  {tr('Выбрать') + ' '}
-                  {mode === 'chat' ? tr('«Агент»') : tr('«Чат»')}
-                </button>
+                {!nativeHost && (
+                  <button
+                    disabled={!!busy}
+                    onClick={() => threads.setMode(mode === 'chat' ? 'agent' : 'chat')}
+                  >
+                    {tr('Выбрать') + ' '}
+                    {mode === 'chat' ? tr('«Агент»') : tr('«Чат»')}
+                  </button>
+                )}
               </div>
               <p className="task-hint">
                 {accepted

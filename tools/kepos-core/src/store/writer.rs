@@ -170,6 +170,13 @@ impl Writer {
 }
 
 impl Pending<'_> {
+    /// Internal journal operations share this transaction with the guarded
+    /// append. No callers outside the store can acquire the connection.
+    #[cfg(all(feature = "local-http", any(target_os = "linux", target_os = "macos")))]
+    pub(super) fn journal(&self) -> &Connection {
+        &self.tx
+    }
+
     /// Reserve an exact branch under the same write lock as commit. A
     /// successful reservation only allows that append or a rollback.
     pub fn prepare_turn(&mut self, target: TurnTarget) -> Result<(), Error> {
@@ -186,7 +193,7 @@ impl Pending<'_> {
         Ok(())
     }
 
-    fn finish(self) -> Result<(), Error> {
+    pub(super) fn finish(self) -> Result<(), Error> {
         self.profile.check()?;
         self.tx.commit()?;
         Ok(())

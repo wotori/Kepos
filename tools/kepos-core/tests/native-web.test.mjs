@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -13,7 +14,10 @@ import { history } from '../../qwen-runner/history.mjs'
 const cwd = fileURLToPath(new URL('../../../', import.meta.url))
 const bin = join(cwd, 'tools/kepos-core/target/release')
 function launch(t, name, args, home) {
-  const child = spawn(join(bin, name), args, { cwd, env: { HOME: home, PATH: '' } })
+  const child = spawn(join(bin, name), args, {
+    cwd,
+    env: { HOME: home, PATH: '' },
+  })
   const stream = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   const closed = once(child, 'close')
   t.after(async () => {
@@ -38,6 +42,30 @@ test(
     t.after(() => rmSync(home, { force: true, recursive: true }))
     const library = history(dir)
     const { id, turn } = library.begin({ question: 'Тест', model: 'fixture' }).finish('答案')
+    const requestId = randomUUID()
+    const requestData = {
+      requestId,
+      id,
+      branch: 'root',
+      question: 'До перезапуска',
+      model: 'llama',
+      protocol: 1,
+      selection: { mode: 'chat' },
+      thinking: false,
+    }
+    library.tasks.save({
+      requestId,
+      id,
+      branch: 'root',
+      request: requestData,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      order: 1,
+      path: [turn],
+      state: 'queued',
+      seq: 0,
+      log: [],
+    })
     library.close()
     const host = launch(t, 'kepos-web-host', ['--pipe'], home)
     const { origin, hash, hostname } = new URL((await host.next()).url)
@@ -71,7 +99,7 @@ test(
     const [rejected] = await result
     assert.equal(rejected.statusCode, 403)
     rejected.resume()
-    for (const path of ['/delete', '/jobs', '/turn', '/file', '/unload', '/sessions?override'])
+    for (const path of ['/delete', '/queue-chat', '/turn', '/file', '/unload', '/sessions?override'])
       assert.equal((await post(path)).status, 403)
     assert.equal((await post('/sessions', { path: '/tmp' })).status, 400)
     assert.equal(
@@ -87,7 +115,14 @@ test(
     )
     const target = { id, branch: 'root' }
     assert.equal(
-      (await post('/send', { ...target, question: 'test', model: 'ollama:fixture', path: [] })).status,
+      (
+        await post('/send', {
+          ...target,
+          question: 'test',
+          model: 'ollama:fixture',
+          path: [],
+        })
+      ).status,
       409,
     )
     const cli = launch(t, 'kepos-native', ['stdio'], home)
@@ -96,6 +131,59 @@ test(
       return (await cli.next()).body
     }
     assert.equal((await terminal('/sessions')).chats[0].id, id)
+    const before = await terminal('/jobs', { action: 'list' })
+    assert.equal(before.jobs[0].state, 'paused')
+    assert.ok(!('requestId' in before.jobs[0]))
+    assert.equal((await terminal('/jobs', { action: 'cancel', requestId })).status, 400)
+    const task = {
+      ...requestData,
+      requestId: randomUUID(),
+      question: 'Из браузера',
+    }
+    const submit = { action: 'submit', request: task, path: [turn] }
+    assert.equal((await post('/jobs', { ...submit, path: [] })).status, 409)
+    assert.equal(
+      (
+        await post('/jobs', {
+          ...submit,
+          request: { ...task, selection: { mode: 'agent' } },
+        })
+      ).status,
+      400,
+    )
+    assert.equal((await (await post('/jobs', submit)).json()).job.state, 'paused')
+    const queued = {
+      id,
+      branch: 'root',
+      model: 'llama',
+      question: 'Из терминала',
+      requestId: randomUUID(),
+      path: [turn],
+      thinking: false,
+    }
+    assert.deepEqual(await terminal('/queue-chat', queued), {
+      state: 'paused',
+      requestId: queued.requestId,
+    })
+    assert.equal((await (await post('/jobs', { action: 'list' })).json()).jobs.length, 3)
+    assert.equal(
+      (
+        await post('/jobs', {
+          action: 'resume',
+          requestId: queued.requestId,
+          confirm: true,
+        })
+      ).status,
+      409,
+    )
+    for (const key of [requestId, task.requestId, queued.requestId]) {
+      assert.equal(
+        (await (await post('/jobs', { action: 'cancel', requestId: key })).json()).job.state,
+        'cancelled',
+      )
+      assert.equal((await post('/jobs', { action: 'remove', requestId: key })).status, 200)
+    }
+    assert.deepEqual(await terminal('/jobs', { action: 'list' }), { jobs: [] })
     const fork = await (
       await post('/branch', {
         ...target,
@@ -121,7 +209,12 @@ test(
     assert.equal(note.notes.length, 1)
     assert.equal((await (await post('/read', branch)).json()).notes[0].text, 'понятно')
     assert.equal(
-      (await post('/directions', { id, value: { areas: ['Электроника'], goals: [] } })).status,
+      (
+        await post('/directions', {
+          id,
+          value: { areas: ['Электроника'], goals: [] },
+        })
+      ).status,
       200,
     )
     assert.equal((await post('/graph', { id, withThoughts: true })).status, 200)

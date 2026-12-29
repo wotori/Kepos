@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, uiText, locale } from '../i18n'
 import { stageLabel } from '../i18n/stage'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -37,7 +38,10 @@ export function useHostQueue(api: TaskClient, threads: Threads, enabled: boolean
       if (!enabled) return
       const seq = ++listing.current
       try {
-        const [list, report] = await Promise.all([api.list(), inspect ? api.inspect() : undefined])
+        const [list, report] = await Promise.all([
+          api.list(),
+          inspect && !nativeHost ? api.inspect() : undefined,
+        ])
         if (seq !== listing.current) return
         if (list.jobs.some((j) => j.turn && last.current.has(j.requestId))) void threads.refresh()
         last.current = new Set(list.jobs.filter(active).map((j) => j.requestId))

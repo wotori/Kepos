@@ -1,6 +1,7 @@
 //! Synchronous private owner for local text clients. No arbitrary paths,
-//! command execution or job recovery. A send holds the cooperating
+//! command execution or implicit job replay. A send holds the cooperating
 //! hosts' model slot, never a SQLite transaction, while awaiting inference.
+mod background;
 mod edits;
 mod generation;
 pub mod transport;
@@ -19,6 +20,8 @@ use std::{
 pub struct Host {
     reader: Reader,
     writer: Writer,
+    queue: Option<background::Queue>,
+    terminal: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +29,7 @@ pub enum Failure {
     Store(Error),
     Model(local_http::Error),
     Busy,
+    Full,
     AnotherModel,
     Disconnected,
 }
@@ -38,6 +42,7 @@ impl Failure {
             Self::Store(Error::Incompatible) => 415,
             Self::Store(_) | Self::Busy => 409,
             Self::AnotherModel => 412,
+            Self::Full => 429,
             Self::Model(local_http::Error::Context) => 422,
             Self::Model(local_http::Error::NotInstalled | local_http::Error::ModelChanged) => 424,
             Self::Model(_) => 502,
@@ -48,6 +53,11 @@ impl Failure {
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
         Self::Store(e)
+    }
+}
+impl From<rusqlite::Error> for Failure {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Store(e.into())
     }
 }
 impl From<local_http::Error> for Failure {
@@ -132,7 +142,12 @@ impl Host {
     /// can switch it after opening or replace its pinned database.
     pub fn open(reader: Reader) -> Result<Self, Error> {
         let writer = Writer::open(&reader.directory, reader.expected.clone())?;
-        Ok(Self { reader, writer })
+        Ok(Self {
+            reader,
+            writer,
+            queue: None,
+            terminal: true,
+        })
     }
 
     /// Events carry text deltas, then a single receipt after commit. Returning
@@ -150,13 +165,28 @@ impl Host {
             return Err(Error::Invalid.into());
         }
         match route.as_str() {
+            "/queue-chat" | "/jobs" => {
+                self.queue
+                    .as_ref()
+                    .ok_or(Error::Invalid)?
+                    .handle(self, &route, data, self.terminal)
+            }
             "/sessions" | "/read" | "/search" | "/graph" => {
                 let request: browse::Request =
                     serde_json::from_slice(frame).map_err(|_| Error::Invalid)?;
                 Ok(self.reader.browse(request)?)
             }
             "/catalog" if data == json!({}) => {
-                Ok(json!({"models":catalog::discover()?,"replyThinking":true}))
+                let mut catalog = json!({"models":catalog::discover()?,"replyThinking":true});
+                if self.queue.is_some() {
+                    if self.terminal {
+                        catalog["jobMonitor"] = json!(1);
+                        catalog["queueChat"] = json!(1);
+                    } else {
+                        catalog["ownerTasks"] = json!(1);
+                    }
+                }
+                Ok(catalog)
             }
             "/memory" if data == json!({}) => {
                 let snapshot = memory::Manager::local()?.snapshot(None);

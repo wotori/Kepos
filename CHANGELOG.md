@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.146.0 — 2026-12-29
+
+- `make kepos-native-web` can now finish text questions after a client disconnects. Choose **Задачи → Выполнить в фоне** in the browser or press Ctrl+T / F6 in a connected `make kepos-native` terminal. Enter still streams an ordinary foreground reply.
+- Kepos Core 0.54.0 shares the existing SQLite job journal. The answer, receipt and follow-up paths commit together. The native worker pauses interrupted chat jobs after restart and never starts saved work without confirmation.
+- The task panel supports live text, cancellation, review, resume, opening saved answers and removing job records. File tasks and agent recovery remain with the full owner. Standalone terminals without the shared host still support foreground chat.
+
 ## 0.145.0 — 2026-12-29
 
 - Add `make kepos-native-web` on macOS and Linux. A loopback-only Rust host serves the built React client at port 8788 and shares its pinned local history and generation service with `make kepos-native` through a private Unix socket. Node.js is needed to build the UI.

@@ -329,6 +329,7 @@ export function ownerApi(token: string, remote = false) {
         ? tr('Модель занята или ветка изменилась. Откройте беседу заново.')
         : 'Модель занята в другой вкладке или в гостевом чате.',
       424: tr('Предыдущая модель недоступна. Выберите другую.'),
+      429: tr('Удалите завершённые задания из журнала.'),
       502: tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'),
       412: nativeHost
         ? tr('В памяти уже есть другая модель. Сначала выгрузите её.')
@@ -368,7 +369,7 @@ export function ownerApi(token: string, remote = false) {
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
-        tasks = local && agentAvailable && result.ownerTasks === 1
+        tasks = local && (nativeHost || agentAvailable) && result.ownerTasks === 1
         if (!local) {
           const remoteCore = result.remoteCore
           const native = remoteCore?.version === 1 && remoteCore.engine === 'rust'

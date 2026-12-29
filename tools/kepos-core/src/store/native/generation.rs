@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs::File, time::Instant};
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum LengthChoice {
     Preset(Length),
@@ -182,25 +182,23 @@ pub(super) fn infer(
     Ok(result?)
 }
 
-impl Host {
-    pub(super) fn send(
-        &self,
-        request: Send,
-        emit: &mut dyn FnMut(Value) -> bool,
-        run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
-    ) -> Result<Value, Failure> {
-        let Send {
+impl Send {
+    pub(super) fn plan(&self) -> Result<chat::Plan, Failure> {
+        let Self {
             id,
             branch,
             path,
             model,
             question,
-            reply_length,
-            reply_thinking,
             project,
-            power,
-            allow_multiple,
-        } = request;
+            ..
+        } = self;
+        let (power, allow_multiple, reply_length, reply_thinking) = (
+            self.power,
+            self.allow_multiple,
+            self.reply_length,
+            self.reply_thinking,
+        );
         if question.trim().is_empty()
             || question.encode_utf16().count() > 8000
             || path.len() > 200
@@ -219,7 +217,7 @@ impl Host {
             None => (Length::Auto, None),
         };
         let plan = chat::plan(Preferences {
-            formats: Formats::detect(&question),
+            formats: Formats::detect(question),
             length,
             tokens,
             power,
@@ -234,6 +232,15 @@ impl Host {
         if reply_thinking && plan.thinking == Thinking::Off {
             return Err(Error::Invalid.into());
         }
+        Ok(plan)
+    }
+}
+
+pub(super) type Runner =
+    fn(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>;
+
+impl Host {
+    pub(super) fn acquire_slot(&self) -> Result<File, Failure> {
         // Same directory lock as the web and terminal owners. Dropping this
         // descriptor releases it on failure, cancellation or process death.
         self.reader.check()?;
@@ -245,6 +252,39 @@ impl Host {
                 Failure::Store(Error::Unavailable)
             }
         })?;
+        Ok(slot)
+    }
+    pub(super) fn send(
+        &self,
+        request: Send,
+        emit: &mut dyn FnMut(Value) -> bool,
+        run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
+    ) -> Result<Value, Failure> {
+        let plan = request.plan()?;
+        let _slot = self.acquire_slot()?;
+        self.generate(request, plan, None, emit, run)
+    }
+
+    /// The caller holds the shared model slot throughout generation and commit.
+    pub(super) fn generate(
+        &self,
+        request: Send,
+        plan: chat::Plan,
+        job: Option<&super::background::Ticket>,
+        emit: &mut dyn FnMut(Value) -> bool,
+        run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
+    ) -> Result<Value, Failure> {
+        let Send {
+            id,
+            branch,
+            path,
+            model,
+            question,
+            reply_thinking,
+            project,
+            power,
+            ..
+        } = request;
         let (id, create, context, start) = if id.is_empty() {
             if branch != "root" || !path.is_empty() {
                 return Err(Error::Stale.into());
@@ -305,12 +345,18 @@ impl Host {
             energy["tokens"] = json!(tokens)
         }
         let turn = uuid()?;
-        let data = json!({
+        let mut data = json!({
             "id":turn, "branch":branch, "model":model, "question":question,
             "answer":output.text, "energy":energy, "replyThinking":reply_thinking
-        })
-        .to_string();
+        });
         let mut pending = self.writer.begin()?;
+        let receipt = if let Some(ticket) = job {
+            data["execution"] = json!({"mode":"chat","outcome":"completed"});
+            Some(ticket.confirm(pending.journal(), &id, &turn)?)
+        } else {
+            None
+        };
+        let data = data.to_string();
         pending
             .prepare_turn(TurnTarget {
                 id: id.clone(),
@@ -330,7 +376,7 @@ impl Host {
                 data,
                 updated: now()?,
             }),
-            None,
+            receipt,
         )?;
         Ok(json!({"id":id,"turn":turn,"energy":energy}))
     }

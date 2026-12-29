@@ -33,8 +33,8 @@ export function taskClient(call: Call) {
     list: () => request<{ jobs: Job[] }>('/jobs', { action: 'list' }),
     events: (requestId: string, after: number) =>
       request<{ job: Job; events: Event[]; reset: boolean }>('/jobs', { action: 'events', requestId, after }),
-    submit: (job: TaskRequest, group?: string) =>
-      request<{ job: Job }>('/jobs', { action: 'submit', request: job, group }),
+    submit: (job: TaskRequest, group?: string, path?: string[]) =>
+      request<{ job: Job }>('/jobs', { action: 'submit', request: job, group, ...(path ? { path } : {}) }),
     control: (action: 'cancel' | 'resume' | 'remove' | 'checked', requestId: string) =>
       request('/jobs', {
         action,

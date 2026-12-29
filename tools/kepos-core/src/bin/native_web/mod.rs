@@ -12,10 +12,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
-use kepos_core::store::{
-    Reader,
-    native::{Failure, Host, transport},
-};
+use kepos_core::store::native::{Failure, Host, transport};
 use response::{Body, Reply, answer, problem};
 use serde_json::{Value, json};
 use std::{
@@ -33,7 +30,7 @@ use tokio::{sync::Semaphore, time::timeout};
 const LIMIT: usize = 256 * 1024;
 const PORT: u16 = 8788;
 struct Server {
-    profile: Reader,
+    service: transport::Service,
     assets: Assets,
     authority: String,
     origin: String,
@@ -91,8 +88,8 @@ pub(super) fn run() -> Result<(), &'static str> {
     let profile = Host::local()
         .map_err(|_| "Не удалось открыть хранилище Kepos.")?
         .profile();
-    transport::listen(profile.clone())
-        .map_err(|_| "Не удалось открыть локальный канал терминала.")?;
+    let service =
+        transport::listen(profile).map_err(|_| "Не удалось открыть локальный канал терминала.")?;
     let session = session().map_err(|_| "Не удалось создать сеанс.")?;
     let url = format!("{origin}/#{session}");
     if pipe {
@@ -115,7 +112,7 @@ pub(super) fn run() -> Result<(), &'static str> {
         });
     }
     let app = Arc::new(Server {
-        profile,
+        service,
         assets,
         authority,
         origin,
@@ -194,6 +191,7 @@ impl Server {
         if !matches!(
             url,
             "/catalog"
+                | "/jobs"
                 | "/sessions"
                 | "/memory"
                 | "/read"
@@ -218,7 +216,7 @@ impl Server {
             return problem(400);
         };
         let frame = json!({"route":url,"data":data}).to_string();
-        let profile = self.profile.clone();
+        let service = self.service.clone();
         // Blocking inference and SQLite stay off the reactor. The first event
         // selects NDJSON, so preflight errors retain their HTTP status.
         let (tx, rx) = tokio::sync::mpsc::channel(8);
@@ -227,15 +225,13 @@ impl Server {
                 return;
             }
             let mut streaming = false;
-            let result = Host::open(profile)
-                .map_err(Failure::Store)
-                .and_then(|host| {
-                    host.request(frame.as_bytes(), |event| {
-                        streaming = true;
-                        tx.blocking_send(Reply::Line(Bytes::from(event.to_string() + "\n")))
-                            .is_ok()
-                    })
-                });
+            let result = service.web().map_err(Failure::Store).and_then(|host| {
+                host.request(frame.as_bytes(), |event| {
+                    streaming = true;
+                    tx.blocking_send(Reply::Line(Bytes::from(event.to_string() + "\n")))
+                        .is_ok()
+                })
+            });
             let message = match (streaming, result) {
                 (true, Ok(_)) => return,
                 (true, Err(_)) => Reply::Line(Bytes::from(

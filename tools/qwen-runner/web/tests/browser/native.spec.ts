@@ -54,3 +54,60 @@ test('native chat queues only confirmed turns and preserves the draft on a concu
     app.stop()
   }
 })
+
+test('native task center hands the visible path to a text-only queue', async ({ page }) => {
+  const app = await start()
+  const id = app.seed(2, 'Задачи ветки')
+  const actions: string[] = []
+  try {
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback()
+      const response = await route.fetch()
+      return route.fulfill({
+        response,
+        body: (await response.text()).replace('<html ', '<html data-native="true" '),
+      })
+    })
+    await page.route('**/catalog', (route) =>
+      route.fulfill({
+        json: { models: [{ id: 'llama', name: 'llama' }], ownerTasks: 1, replyThinking: true },
+      }),
+    )
+    let submission: unknown
+    await page.route('**/jobs', (route) => {
+      const body = route.request().postDataJSON()
+      actions.push(body.action)
+      if (body.action === 'submit') {
+        submission = body
+        return route.fulfill({ json: { job: { state: 'queued' } } })
+      }
+      return route.fulfill({ json: { jobs: [] } })
+    })
+    await page.goto(app.url)
+    await page.getByText('Задачи ветки', { exact: true }).first().click()
+    await expect(page.locator('.answer .content')).toHaveCount(2)
+    await page.fill('#input', 'Что дальше?')
+    await page.click('#openTasks')
+    const panel = page.locator('#taskCenter')
+    await expect(panel).not.toContainText('Несколько файлов')
+    await expect(panel).not.toContainText('«Агент»')
+    await panel.getByText('Выполнить в фоне').click()
+    await expect(panel).toContainText('Задание принято.')
+    expect(submission).toMatchObject({
+      action: 'submit',
+      path: ['t0', 't1'],
+      request: {
+        id,
+        branch: 'root',
+        protocol: 1,
+        model: 'llama',
+        selection: { mode: 'chat' },
+        question: 'Что дальше?',
+      },
+    })
+    expect(actions).not.toContain('inspect')
+    await expect(panel.getByLabel('Текст задачи')).toHaveValue('')
+  } finally {
+    app.stop()
+  }
+})

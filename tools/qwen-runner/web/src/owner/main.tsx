@@ -194,7 +194,7 @@ function Kepos({ credential }: { credential: string }) {
       ? (file: File) => void threads.pickAttachment(file, support.pdf)
       : undefined
   const canAct = !!agent && !!hub.capabilities?.agent
-  const hasTasks = localFiles && canAct && !!hub.capabilities?.tasks
+  const hasTasks = (nativeHost || (localFiles && canAct)) && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
     [hasTasks, revision, chat.id],
@@ -340,7 +340,7 @@ function Kepos({ credential }: { credential: string }) {
             <button
               id="openTasks"
               aria-label={tr('Задачи')}
-              title={tr('Фоновая очередь и несколько файлов')}
+              title={nativeHost ? tr('Фоновая очередь') : tr('Фоновая очередь и несколько файлов')}
               aria-haspopup="dialog"
               onClick={() => setPanel('tasks')}
             >

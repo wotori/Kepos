@@ -1,0 +1,198 @@
+//! Step the real scheduler on isolated SQLite profiles without timing sleeps.
+use super::*;
+use crate::store::native::tests::{fixture, reply};
+
+fn setup(host: &Host, test: impl FnOnce(&Queue, &Worker)) {
+    recover(host).unwrap();
+    let (wake, _rx) = mpsc::sync_channel(1);
+    let queue = Queue {
+        wake,
+        live: Default::default(),
+        epoch: uuid().unwrap(),
+    };
+    let worker = Worker {
+        host: Host::open(host.profile()).unwrap(),
+        epoch: queue.epoch.clone(),
+        live: queue.live.clone(),
+        run: |_, output, emit| output.receive(reply(), emit),
+    };
+    test(&queue, &worker)
+}
+fn request(group: &str, question: &str) -> Value {
+    json!({"action":"submit","path":[],"group":group,"request":{
+        "requestId":uuid().unwrap(),"question":question,"model":"ollama:fixture",
+        "selection":{"mode":"chat"},"thinking":false,"id":"","branch":"root",
+        "protocol":1,"power":"eco","replyLength":{"mode":"short","tokens":240}
+    }})
+}
+fn handle(host: &Host, q: &Queue, data: Value) -> Result<Value, Failure> {
+    q.handle(host, "/jobs", data, false)
+}
+fn rows(host: &Host) -> Vec<Record> {
+    let guard = host.writer.begin().unwrap();
+    read(guard.journal()).unwrap()
+}
+fn count(host: &Host) -> usize {
+    let guard = host.writer.begin().unwrap();
+    guard
+        .journal()
+        .query_row("SELECT count(*) FROM turns", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn series_survives_client_exit_and_duplicate_admission_without_rebasing() {
+    fixture(|host| {
+        setup(host, |q, w| {
+            let group = uuid().unwrap();
+            let a = request(&group, "A");
+            let b = request(&group, "B");
+            let first = handle(host, q, a.clone()).unwrap();
+            assert_eq!(handle(host, q, a.clone()).unwrap(), first);
+            let mut changed = a.clone();
+            changed["request"]["question"] = json!("changed");
+            assert_eq!(handle(host, q, changed), Err(Error::Stale.into()));
+            handle(host, q, b.clone()).unwrap();
+            assert!(w.step().unwrap());
+            let state = rows(host);
+            assert_eq!(state[0].state, State::Completed);
+            assert_eq!(state[1].id, state[0].id);
+            assert_eq!(state[1].path, [state[0].turn.clone().unwrap()]);
+            assert!(w.step().unwrap());
+            assert_eq!(handle(host, q, b).unwrap()["job"]["state"], "completed");
+            handle(host, q, request(&group, "C")).unwrap();
+            w.step().unwrap();
+            assert_eq!(count(host), 3);
+            assert!(!w.step().unwrap());
+            assert!(rows(host).iter().all(|r| r.state == State::Completed));
+            let list = q
+                .handle(host, "/jobs", json!({"action":"list"}), true)
+                .unwrap();
+            assert!(list["jobs"][0]["turn"].is_string());
+            assert!(!list.to_string().contains("requestId"));
+            let id = &a["request"]["requestId"];
+            handle(host, q, json!({"action":"remove","requestId":id})).unwrap();
+            assert!(handle(host, q, a).is_err());
+            assert_eq!(count(host), 3);
+        })
+    })
+}
+
+#[test]
+fn cancellation_after_last_delta_revokes_commit_and_pauses_followers() {
+    fixture(|host| {
+        setup(host, |q, w| {
+            let group = uuid().unwrap();
+            let a = request(&group, "one");
+            let id = &a["request"]["requestId"];
+            handle(host, q, a.clone()).unwrap();
+            handle(host, q, request(&group, "two")).unwrap();
+            let ticket = Ticket(w.take().unwrap().unwrap());
+            let input = ticket.0.input().unwrap();
+            let plan = input.plan().unwrap();
+            let receipt = host.generate(
+                input,
+                plan,
+                Some(&ticket),
+                &mut |text| q.live.lock().unwrap().emit(text),
+                |_, out, emit| {
+                    out.receive(reply(), emit)?;
+                    let events =
+                        handle(host, q, json!({"action":"events","requestId":id,"after":0}))
+                            .unwrap();
+                    assert_eq!(events["events"][2]["text"], "答案");
+                    assert_eq!(events["reset"], false);
+                    assert!(
+                        !serde_json::to_string(&rows(host)[0])
+                            .unwrap()
+                            .contains("答案")
+                    );
+                    let cancel = json!({"action":"cancel","requestId":id});
+                    assert!(q.handle(host, "/jobs", cancel.clone(), true).is_err());
+                    handle(host, q, cancel).unwrap();
+                    Ok(())
+                },
+            );
+            assert!(receipt.is_err());
+            assert_eq!(count(host), 0);
+            let state = rows(host);
+            assert_eq!(state[0].state, State::Cancelled);
+            assert_eq!(state[1].state, State::Paused);
+            assert!(!w.step().unwrap());
+        })
+    })
+}
+
+#[test]
+fn restart_requires_explicit_resume_in_order_and_rechecks_ancestry() {
+    fixture(|host| {
+        let group = uuid().unwrap();
+        setup(host, |q, w| {
+            for text in ["A", "B"] {
+                handle(host, q, request(&group, text)).unwrap();
+            }
+            w.take().unwrap().unwrap();
+        });
+        setup(host, |q, w| {
+            assert!(!w.step().unwrap());
+            let state = rows(host);
+            assert!(state.iter().all(|r| r.state == State::Paused));
+            let resume = |i: usize, confirm: bool| {
+                handle(
+                    host,
+                    q,
+                    json!({"action":"resume","requestId":state[i].request_id,"confirm":confirm}),
+                )
+            };
+            assert!(resume(1, true).is_err());
+            assert!(resume(0, false).is_err());
+            resume(0, true).unwrap();
+            w.step().unwrap();
+            resume(1, true).unwrap();
+            w.step().unwrap();
+            assert_eq!(count(host), 2);
+            let fresh = rows(host);
+            let mut stale = request(&group, "stale");
+            stale.as_object_mut().unwrap().remove("group");
+            stale["request"]["id"] = json!(fresh[1].id);
+            assert_eq!(handle(host, q, stale), Err(Error::Stale.into()));
+        });
+    })
+}
+
+#[test]
+fn private_transport_admits_only_explicit_text_and_preserves_receipts() {
+    fixture(|host| {
+        setup(host, |q, w| {
+            let group = uuid().unwrap();
+            for field in [
+                "selection",
+                "file",
+                "target",
+                "path",
+                "allowMultiple",
+                "project",
+            ] {
+                let mut req = request(&group, "bad");
+                req["request"][field] = json!(true);
+                assert!(handle(host, q, req).is_err(), "{field}");
+            }
+            let terminal = json!({"requestId":uuid().unwrap(),"question":"test","model":"llama","id":"","branch":"root",
+            "thinking":false,"path":[],"replyLength":"short"});
+            assert!(
+                q.handle(host, "/queue-chat", terminal.clone(), false)
+                    .is_err()
+            );
+            let ack = q
+                .handle(host, "/queue-chat", terminal.clone(), true)
+                .unwrap();
+            assert_eq!(ack["state"], "queued");
+            w.step().unwrap();
+            assert_eq!(
+                q.handle(host, "/queue-chat", terminal, true).unwrap()["state"],
+                "completed"
+            );
+            assert_eq!(count(host), 1);
+        })
+    })
+}

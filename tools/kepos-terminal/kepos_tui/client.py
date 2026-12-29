@@ -254,7 +254,11 @@ class Remote:
 
 
 def can_monitor(client):
-    return isinstance(client, Local) and client.rust is True and client.job_monitor is True
+    return supports_jobs(client) and client.job_monitor is True
+
+
+def supports_jobs(client):
+    return isinstance(client, Local) and (client.rust is True or getattr(client, "standalone", False) is True)
 
 
 def can_queue(client):
@@ -273,7 +277,7 @@ def call(client, route, data=None, emit=None, stop=None):
         raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
     if route == "/live-chat" and not can_live(client):
         raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
-    discover_jobs = route == "/catalog" and isinstance(client, Local) and client.rust is True
+    discover_jobs = route == "/catalog" and supports_jobs(client)
     if discover_jobs:
         client.job_monitor = False
         client.queue_chat = False

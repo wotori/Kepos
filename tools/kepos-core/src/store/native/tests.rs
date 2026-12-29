@@ -5,7 +5,7 @@ use crate::{
     store::writer::{Change, TurnTarget},
 };
 
-fn fixture(test: impl FnOnce(&Host)) {
+pub(super) fn fixture(test: impl FnOnce(&Host)) {
     let path = std::env::temp_dir().join(format!("kepos-native-{}", uuid().unwrap()));
     fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
     File::create_new(path.join("kepos.sqlite")).unwrap();
@@ -29,7 +29,7 @@ fn input(id: &str, path: &[&str]) -> generation::Send {
     serde_json::from_value(json!({"question":"Тест","model":"ollama:fixture","id":id,"path":path}))
         .unwrap()
 }
-fn reply() -> Response {
+pub(super) fn reply() -> Response {
     Response::ProviderEvents {
         events: vec![
             Event::Hidden { bytes: 42 },

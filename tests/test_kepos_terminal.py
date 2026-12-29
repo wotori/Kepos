@@ -155,6 +155,29 @@ class TerminalFormulaTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_native_terminal_only_offers_queue_after_host_discovery(self):
+        with patch.object(Path, "is_file", return_value=True):
+            peer = client.Local(standalone=True)
+        task = {"requestId": "test", "question": "Очередь"}
+        with patch.object(peer, "request", side_effect=[
+            {"jobMonitor": 1, "queueChat": 1},
+            {"requestId": "test", "state": "queued"},
+            {"jobs": []},
+            {"models": []},
+        ]) as request:
+            with self.assertRaises(client.Problem):
+                client.call(peer, "/queue-chat", task)
+            client.call(peer, "/catalog")
+            self.assertTrue(client.can_queue(peer))
+            self.assertFalse(client.can_live(peer))
+            self.assertEqual(client.call(peer, "/queue-chat", task)["state"], "queued")
+            self.assertEqual(client.call(peer, "/jobs", {"action": "list"}), {"jobs": []})
+            with self.assertRaises(client.Problem):
+                client.call(peer, "/jobs", {"action": "cancel", "requestId": "test"})
+            client.call(peer, "/catalog")
+            self.assertFalse(client.can_monitor(peer) or client.can_queue(peer))
+            self.assertEqual(request.call_count, 4)
+
     def test_native_terminal_pins_the_visible_path_and_never_spawns_node(self):
         with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
             peer = client.Local(standalone=True)

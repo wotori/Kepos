@@ -74,6 +74,25 @@ fn topology(
     Ok((json!({"id":id,"turns":turns,"branches":branches}), quotes))
 }
 
+/// Resume only after explicit confirmation. Read identities without loading answers.
+#[cfg(all(feature = "local-http", any(target_os = "linux", target_os = "macos")))]
+pub(super) fn current_path(db: &Connection, id: &str, branch: &str) -> Result<Vec<String>, Error> {
+    if id.is_empty() && branch == "root" {
+        return Ok(vec![]);
+    }
+    let (chat, _) = topology(db, id, &mut Budget(MAX_BYTES), false)?;
+    tree::path(&chat, branch)
+        .map_err(|_| Error::Stale)?
+        .into_iter()
+        .map(|i| {
+            chat["turns"][i]["id"]
+                .as_str()
+                .map(String::from)
+                .ok_or(Error::Incompatible)
+        })
+        .collect()
+}
+
 /// Verify all inherited turn identities under the journal's write lock.
 /// A sibling can grow without invalidating the path a client is looking at.
 pub(super) fn matches_path(
