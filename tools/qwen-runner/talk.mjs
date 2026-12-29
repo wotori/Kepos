@@ -16,6 +16,7 @@ import {library} from './library.mjs'
 import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 import {checkInferenceBinary,localInference} from './kepos/local-inference.mjs'
+import {checkCatalogBinary,discoverLocal,scanLocal} from './kepos/local-catalog.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
@@ -45,9 +46,11 @@ import {themePreference} from './kepos/preferences.mjs'
 export function conversationServer(dir,generate,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
-  const models=library(dir,launcher)
   const token=randomBytes(32).toString('hex')
   const native=primary===true&&!remote&&rust===true
+  const models=library(dir,launcher,native?{scan:scanLocal}:undefined)
+  const desktop=discover===available&&!remote?.restricted
+  if(native&&discover===available)discover=discoverLocal
   if(generate===undefined)generate=native?localInference:streamChat
   const diagram=diagramAssets()
   const theme=themePreference(dir),assets=webAssets('owner',theme)
@@ -64,7 +67,7 @@ export function conversationServer(dir,generate,launcher='',memory=memoryService
     core=native?(ownerCore??createOwnerCore(dir)):null
     reader=native?createHistoryReader(dir,chats):null
     runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-      desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot,reader})
+      desktop,rust:native,slot:core?.slot,reader})
   }catch(error){
     reader?.stop();core?.stop();chats.close()
     throw error
@@ -324,7 +327,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   if(!remote&&!view)await tryReopen()
   let core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
-    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();await core.checkCore()}
+    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')

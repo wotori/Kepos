@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    Select { id: String, vision: bool },
     Open { target: Target },
     Count { parts: Vec<String> },
     Prepare { options: Options },
@@ -60,10 +61,11 @@ fn write(value: impl Serialize) -> Result<(), Error> {
 fn serve() -> Result<(), Error> {
     let rx = commands();
     let next = || rx.recv().map_err(|_| Error::Invalid);
-    let Command::Open { target } = next()? else {
-        return Err(Error::Invalid);
+    let session = match next()? {
+        Command::Select { id, vision } => Session::open_selected(&id, vision)?,
+        Command::Open { target } => Session::open(target)?,
+        _ => return Err(Error::Invalid),
     };
-    let session = Session::open(target)?;
     write(json!({"type":"connected","identity":session.identity()}))?;
     let mut remaining = 64;
     let prepared = loop {
@@ -92,6 +94,7 @@ fn main() -> ExitCode {
     let ready = json!({"type":"inference_worker","v":1});
     let result = match mode.as_deref().and_then(|s| s.to_str()) {
         Some("probe") => write(ready),
+        Some("probe-select") => write(ready),
         Some("stdio") => write(ready).and_then(|_| serve()),
         _ => return ExitCode::FAILURE,
     };

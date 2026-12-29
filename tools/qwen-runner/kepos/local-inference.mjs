@@ -30,7 +30,7 @@ function greeting(value) {
 }
 
 export function checkInferenceBinary() {
-  const result = spawnSync(binary, ['probe'], {
+  const result = spawnSync(binary, ['probe-select'], {
     ...options,
     timeout: 5000,
     maxBuffer: 1024,
@@ -126,11 +126,8 @@ export function createLocalInference(launch) {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(300000)])
     const ollama = id.startsWith('ollama:')
     if (!ollama && id !== 'llama' && !id.startsWith('llama:')) throw Error('not_installed')
-    const target = ollama
-      ? { provider: 'ollama', name: id.slice(7), vision: !!messages.at(-1)?.images }
-      : { provider: 'llama' }
     return withWorker(launch, signal, async (send, next) => {
-      const hello = await send({ type: 'open', target })
+      const hello = await send({ type: 'select', id, vision: !!messages.at(-1)?.images })
       const info = hello.identity
       valid(
         hello.type === 'connected' &&
@@ -142,7 +139,7 @@ export function createLocalInference(launch) {
           info.capacity > 0,
       )
       if (ollama) {
-        valid(info.model === target.name && typeof info.digest === 'string' && info.capacity === 8192)
+        valid(info.model === id.slice(7) && typeof info.digest === 'string' && info.capacity === 8192)
         meter?.bindModel?.(id + ':' + info.digest)
       } else {
         valid(info.digest === null && info.supported)
@@ -173,7 +170,7 @@ export function createLocalInference(launch) {
         threads: meter?.power?.threads ?? null,
       }
       const plan = await send({ type: 'prepare', options: request })
-      validatePlan(plan, { ...request, provider: target.provider, supported })
+      validatePlan(plan, { ...request, provider: ollama ? 'ollama' : 'llama', supported })
       async function run() {
         let reply = await send({ type: 'generate', payload: { messages: window.messages, schema } })
         for (;;) {

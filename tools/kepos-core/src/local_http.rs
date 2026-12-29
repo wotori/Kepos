@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::io::Read;
 use std::time::Duration;
 
+pub mod catalog;
+
 #[cfg(test)]
 mod tests;
 
@@ -125,8 +127,12 @@ fn post(builder: RequestBuilder, value: &Value) -> Result<RequestBuilder, Error>
 }
 
 fn metadata(builder: RequestBuilder) -> Result<Value, Error> {
+    metadata_with_timeout(builder, Duration::from_secs(15))
+}
+
+fn metadata_with_timeout(builder: RequestBuilder, timeout: Duration) -> Result<Value, Error> {
     let mut bytes = Vec::new();
-    request(builder.timeout(Duration::from_secs(15)))?
+    request(builder.timeout(timeout))?
         .take(MAX_METADATA + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Error::Interrupted)?;
@@ -139,9 +145,7 @@ fn metadata(builder: RequestBuilder) -> Result<Value, Error> {
 fn raw_llama(client: &Client, base: &str) -> Result<String, Error> {
     let models =
         metadata(client.get(format!("{base}/v1/models"))).map_err(|_| Error::ModelChanged)?;
-    models["data"][0]["id"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.len() <= 4096)
+    catalog::llama_name(&models)
         .map(str::to_owned)
         .ok_or(Error::ModelChanged)
 }
@@ -159,14 +163,8 @@ fn supports(info: &Value, name: &str) -> bool {
         .is_some_and(|list| list.iter().any(|c| c == name))
 }
 
-fn ollama(client: &Client, base: &str, name: String, vision: bool) -> Result<Identity, Error> {
-    if name.is_empty()
-        || name.len() > 160
-        || name.to_ascii_lowercase().contains("cloud")
-        || !name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_./:-".contains(&c))
-    {
+fn ollama_digest(client: &Client, base: &str, name: &str) -> Result<String, Error> {
+    if !catalog::valid_name(name) {
         return Err(Error::NotInstalled);
     }
     let tags = metadata(client.get(format!("{base}/api/tags"))).map_err(|_| Error::NotInstalled)?;
@@ -174,12 +172,17 @@ fn ollama(client: &Client, base: &str, name: String, vision: bool) -> Result<Ide
         .as_array()
         .and_then(|list| list.iter().find(|row| row["name"] == name))
         .ok_or(Error::NotInstalled)?;
-    if remote(row)
-        || row["size"].as_u64().unwrap_or_default() == 0
-        || (!row["capabilities"].is_null() && !supports(row, "completion"))
-    {
+    if catalog::installed(row).is_none() {
         return Err(Error::NotInstalled);
     }
+    row["digest"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(Error::NotInstalled)
+}
+
+fn ollama(client: &Client, base: &str, name: String, vision: bool) -> Result<Identity, Error> {
+    let digest = ollama_digest(client, base, &name)?;
     let details = metadata(post(
         client.post(format!("{base}/api/show")),
         &json!({"model":name}),
@@ -190,16 +193,24 @@ fn ollama(client: &Client, base: &str, name: String, vision: bool) -> Result<Ide
     if vision && !supports(&details, "vision") {
         return Err(Error::Vision);
     }
-    let digest = row["digest"].as_str().unwrap_or_default();
-    if digest.len() > 512 {
-        return Err(Error::Invalid);
-    }
     Ok(Identity {
         model: name,
-        digest: Some(digest.to_owned()),
+        digest: Some(digest),
         supported: supports(&details, "thinking"),
         capacity: 8192,
     })
+}
+
+fn http_client() -> Result<Client, Error> {
+    Client::builder()
+        .http1_only()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_millis(2500))
+        .timeout(Duration::from_secs(300))
+        .build()
+        .map_err(|_| Error::Interrupted)
 }
 
 impl Session {
@@ -212,15 +223,7 @@ impl Session {
     }
 
     fn connect(target: Target, port: u16) -> Result<Self, Error> {
-        let client = Client::builder()
-            .http1_only()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_millis(2500))
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|_| Error::Interrupted)?;
+        let client = http_client()?;
         let base = format!("http://127.0.0.1:{port}");
         let (kind, vision, identity) = match target {
             Target::Ollama { name, vision } => (
@@ -363,7 +366,14 @@ impl Prepared {
         let body = self.body(payload)?;
         let session = self.session;
         let suffix = match session.kind {
-            Provider::Ollama => "/api/chat",
+            Provider::Ollama => {
+                let digest =
+                    ollama_digest(&session.client, &session.base, &session.identity.model)?;
+                if session.identity.digest.as_ref() != Some(&digest) {
+                    return Err(Error::ModelChanged);
+                }
+                "/api/chat"
+            }
             Provider::Llama => {
                 // Token counting and history reduction may span a model switch.
                 if raw_llama(&session.client, &session.base)? != session.identity.model {

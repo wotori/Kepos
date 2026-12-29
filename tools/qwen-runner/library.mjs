@@ -123,7 +123,7 @@ export function ggufRuntime(lite,home=homedir()){
   }
 }
 
-export function library(base,launcher='',{launch=spawn,probe=localRequest,portBusy=occupied,timeout=180000}={}) {
+export function library(base,launcher='',{launch=spawn,probe=localRequest,portBusy=occupied,timeout=180000,scan=catalog}={}) {
   const config=join(base,'folders.json')
   let owned=null,loading=false
   function roots() {
@@ -139,7 +139,7 @@ export function library(base,launcher='',{launch=spawn,probe=localRequest,portBu
   return {
     stop,
     async options(ready) {
-      const {models}=await catalog(roots())
+      const {models}=await scan(roots())
       return desktopOptions(ready,models,profile(launcher,models))
     },
     async settings(value) {
@@ -148,7 +148,7 @@ export function library(base,launcher='',{launch=spawn,probe=localRequest,portBu
         writeFileSync(temp,JSON.stringify(folders(value)),{mode:0o600,flag:'wx'})
         renameSync(temp,config)
       }
-      return {...await catalog(roots()),defaults:defaults(),owned:owned?.modelId||'',
+      return {...await scan(roots()),defaults:defaults(),owned:owned?.modelId||'',
         ollama:process.env.OLLAMA_MODELS||join(homedir(),'.ollama/models')}
     },
     async start(id,disconnected=new AbortController().signal){
@@ -156,7 +156,7 @@ export function library(base,launcher='',{launch=spawn,probe=localRequest,portBu
       loading=true
       let child
       try{
-        const {models}=await catalog(roots())
+        const {models}=await scan(roots())
         const preset=profile(launcher,models)
         const selected=id===undefined?preset?.file:models.find(m=>m.id===id)
         const custom=preset && (id===undefined||preset.file?.id===id)

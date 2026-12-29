@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.135.0 — 2026-12-29
+
+- Move local model discovery into Kepos Core 0.45.0. The Rust web and terminal launchers share ready model IDs. The desktop owner can also scan configured GGUF directories and match the first shard to the existing launcher profile.
+- Check the selected llama.cpp identity before tokenization and again before generation. Require a local Ollama entry with a digest and recheck it before sending the prompt. Stop on a changed revision instead of switching to different weights.
+- Keep server discovery separate from private file paths. Test malformed or unavailable providers, nested symlinks, split weights, stale selections and previously saved identifiers. Verify real local generation and SQLite readback with both providers.
+
 ## 0.134.0 — 2026-12-29
 
 - Send local Ollama and llama.cpp requests through Kepos Core 0.44.0 in `make kepos-rust` and `make kepos-cli-rust`. The standard and remote launchers keep their existing transport.

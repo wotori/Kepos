@@ -28,9 +28,9 @@ export function installed(rows) {
 // The port is not a model identity. Bind new requests to the advertised server
 // model. Old saved turns can still have the legacy "llama" identifier.
 export function llamaDescriptor(raw) {
-  const alias = /^kepos-([a-f0-9]{24})-(.+)$/.exec(raw)
+  const alias = /^kepos-([a-f0-9]{24})-([^/\r\n\u2028\u2029]+)$/.exec(raw)
   const name = (alias?.[2] || basename(raw).replace(/(?:-\d+-of-\d+)?\.gguf$/i,''))
-    .replace(/[\x00-\x1f\x7f]/g,'').slice(0,125)
+    .replace(/[\x00-\x1f\x7f]/g,'').slice(0,125).replace(/[\ud800-\udbff]$/,'')
   const key = createHash('sha256').update(raw).digest('hex').slice(0,24)
   return {id:'llama:'+key+':'+name,name:'llama.cpp · '+name,...(alias?{file:alias[1]}:{})}
 }

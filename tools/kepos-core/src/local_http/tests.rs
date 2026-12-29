@@ -100,6 +100,7 @@ fn ollama_verifies_capabilities_and_posts_only_the_authorized_payload() {
     let (port, join) = fixture(vec![
         ("GET /api/tags", TAGS),
         ("POST /api/show", SHOW),
+        ("GET /api/tags", TAGS),
         (
             "POST /api/chat",
             "{\"message\":{\"content\":\"🌿\"}}\n{\"done\":true,\"eval_count\":3}\n",
@@ -244,5 +245,106 @@ fn single_byte_reads_preserve_utf8_and_reject_incomplete_encoding() {
             decode(Bytes(bytes), Provider::Ollama, false, |_| unreachable!()),
             Err(Error::Generation)
         );
+    }
+}
+
+#[test]
+fn discovery_and_inference_share_installed_checks_and_ignore_remote_or_incomplete_rows() {
+    let (a, lla) = fixture(vec![("GET /v1/models", ID)]);
+    let (b, oll) = fixture(vec![(
+        "GET /api/tags",
+        r#"{"models":[
+        {"name":"fixture","size":55,"digest":"local-1","capabilities":["completion"]},
+        {"name":"fixture-cloud","size":55,"digest":"x"},
+        {"name":"local","size":55,"digest":"x","details":{"remote_model":"other"}},
+        {"name":"else","size":55,"digest":"x","remote_host":"remote"},
+        {"name":"emb","size":55,"digest":"x","capabilities":["embedding"]},
+        {"name":"bad name","size":55,"digest":"x"},
+        {"name":"empty","size":0,"digest":"x"},
+        {"name":"missing","size":55}, null, 1
+    ]}"#,
+    )]);
+    let ready = catalog::ready(a, b).unwrap();
+    assert_eq!(
+        serde_json::to_value(ready).unwrap(),
+        json!([
+            {"id":"llama:fda859c4e39e8760d9c4a08e:local","name":"llama.cpp · local"},
+            {"id":"ollama:fixture","name":"Ollama · fixture"}
+        ])
+    );
+    assert!(lla.join().unwrap().is_empty());
+    assert!(oll.join().unwrap().is_empty());
+    for (llama, ollama, expected) in [
+        ("redirect", TAGS, "ollama:fixture"),
+        (ID, "not JSON", "llama:fda859c4e39e8760d9c4a08e:local"),
+    ] {
+        let (a, lla) = fixture(vec![("GET /v1/models", llama)]);
+        let (b, oll) = fixture(vec![("GET /api/tags", ollama)]);
+        let rows = catalog::ready(a, b).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, expected);
+        lla.join().unwrap();
+        oll.join().unwrap();
+    }
+}
+
+#[test]
+fn stable_model_ids_follow_legacy_utf16_names_and_launcher_aliases() {
+    let path = catalog::llama_descriptor("/m/模型/Тест 🌱-00001-of-00002.gguf");
+    assert_eq!(path.id, "llama:b5d8613be9e04e8ff2bf1d3e:Тест 🌱");
+    assert_eq!(path.name, "llama.cpp · Тест 🌱");
+    assert!(path.file.is_none());
+    let alias = catalog::llama_descriptor("kepos-1234567890abcdefabcdef01-Qwen 4");
+    assert_eq!(alias.id, "llama:43f5770da5d30cc481bad206:Qwen 4");
+    assert_eq!(alias.file.as_deref(), Some("1234567890abcdefabcdef01"));
+    let label = "a".repeat(124);
+    assert_eq!(
+        catalog::llama_descriptor(&format!("{label}🌳.gguf")).name,
+        format!("llama.cpp · {label}")
+    );
+    let (port, server) = fixture(vec![("GET /v1/models", ID), ("GET /props", PROPS)]);
+    let session = Session::connect(Target::Llama {}, port).unwrap();
+    assert_eq!(
+        session.verify_selection(&alias.id),
+        Err(Error::ModelChanged)
+    );
+    assert_eq!(session.verify_selection("llama"), Ok(()));
+    assert_eq!(
+        session.verify_selection("llama:fda859c4e39e8760d9c4a08e:local"),
+        Ok(())
+    );
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
+fn changed_or_missing_ollama_revision_stops_before_prompt_publication() {
+    for (tags, expected) in [
+        (
+            r#"{"models":[{"name":"fixture","size":55,"digest":"local-2"}]}"#,
+            Error::ModelChanged,
+        ),
+        (
+            r#"{"models":[{"name":"fixture","size":55}]}"#,
+            Error::NotInstalled,
+        ),
+        (r#"{"models":[]}"#, Error::NotInstalled),
+    ] {
+        let (port, server) = fixture(vec![
+            ("GET /api/tags", TAGS),
+            ("POST /api/show", SHOW),
+            ("GET /api/tags", tags),
+        ]);
+        let session = Session::connect(target(false), port).unwrap();
+        assert_eq!(session.verify_selection("ollama:fixture"), Ok(()));
+        assert_eq!(
+            session.verify_selection("ollama:other"),
+            Err(Error::ModelChanged)
+        );
+        let result = session
+            .prepare(options(false))
+            .unwrap()
+            .generate(payload(false), |_| unreachable!());
+        assert_eq!(result, Err(expected));
+        assert_eq!(server.join().unwrap(), vec![json!({"model":"fixture"})]);
     }
 }
