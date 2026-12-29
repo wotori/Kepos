@@ -15,14 +15,29 @@ use std::{
 pub(in crate::store::native) struct EditorConfig {
     pub pack: Arc<ReaderPack>,
     pub ids: Vec<String>,
+    pub review: Option<&'static str>,
 }
 impl EditorConfig {
     pub(in crate::store::native) fn local() -> io::Result<Self> {
-        match std::env::var_os("KEPOS_EDITOR_PACK").filter(|v| !v.is_empty()) {
+        let mut config = match std::env::var_os("KEPOS_EDITOR_PACK").filter(|v| !v.is_empty()) {
             None => Ok(Self::default()),
             Some(path) => Self::load(Path::new(&path))
                 .map_err(|_| io::Error::other("Проверьте формат и права KEPOS_EDITOR_PACK.")),
-        }
+        }?;
+        config.review = match std::env::var_os("KEPOS_EDIT_REVIEW")
+            .as_deref()
+            .map(|s| s.to_str())
+        {
+            None | Some(Some("")) => None,
+            Some(Some("serial")) => Some("serial"),
+            Some(Some("parallel")) => Some("parallel"),
+            _ => {
+                return Err(io::Error::other(
+                    "KEPOS_EDIT_REVIEW допускает serial или parallel.",
+                ));
+            }
+        };
+        Ok(config)
     }
     pub(in crate::store::native) fn load(path: &Path) -> io::Result<Self> {
         let file = File::from(open(
@@ -52,6 +67,7 @@ impl EditorConfig {
             .filter_map(|v| v["id"].as_str().map(String::from))
             .collect();
         Ok(Self {
+            review: None,
             pack: Arc::new(pack),
             ids,
         })

@@ -302,6 +302,9 @@ impl Host {
                         "readers":self.editor.ids,
                         "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editMemory":true,"editVariants":["classic-v1","precise-v1","memory-v1","plan-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
+                    if let Some(mode) = self.editor.review {
+                        catalog["core"]["editReview"] = json!(mode)
+                    }
                 }
                 if self.terminal {
                     catalog["jobMonitor"] = json!(1);

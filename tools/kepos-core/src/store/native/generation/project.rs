@@ -30,6 +30,7 @@ pub(super) fn choose(
     plan.limit = Some(plan.limit.unwrap_or(cap).min(cap));
     plan.thinking = Thinking::Off;
     let route = super::Input {
+        pin: input.pin.clone(),
         multiple: input.multiple,
         budget: input.budget,
         checkpoint: None,

@@ -83,7 +83,7 @@ fn validate(names: &[String]) -> Result<(), Error> {
 }
 
 enum Phase {
-    Plan(Value, Usage, Duration),
+    Plan(Value, Usage, Duration, super::super::Pin),
     Preparing(Value),
     Ready(Value, Vec<Member>, Usage, Duration),
 }
@@ -165,6 +165,7 @@ fn context(host: &Host, data: Value) -> Result<(Send, project::Selection, Input)
         }
     }
     let input = Input {
+        pin: Default::default(),
         multiple: false,
         model: request.model.clone(),
         plan,
@@ -243,9 +244,11 @@ impl Host {
                 }
                 let usage = driver.usage.snapshot();
                 let elapsed = driver.usage.started.elapsed();
-                let token =
-                    self.sets
-                        .keep(request.id, Phase::Plan(data, driver.usage, elapsed), 300)?;
+                let token = self.sets.keep(
+                    request.id,
+                    Phase::Plan(data, driver.usage, elapsed, input.pin),
+                    300,
+                )?;
                 Ok(json!({"names":names,"token":token,"usage":usage}))
             }
             Action::Prepare {
@@ -255,23 +258,24 @@ impl Host {
             } => {
                 validate(&names)?;
                 let _slot = self.acquire_slot()?;
-                let (data, usage) = {
+                let (data, usage, pin) = {
                     let mut map = self.sets.lock()?;
                     let entry = map.get_mut(&token).ok_or(Error::Stale)?;
                     if !matches!(entry.phase, Phase::Plan(..)) {
                         return Err(Error::Stale.into());
                     }
                     entry.expires = Instant::now() + Duration::from_secs(310);
-                    let Phase::Plan(data, mut usage, elapsed) =
+                    let Phase::Plan(data, mut usage, elapsed, pin) =
                         std::mem::replace(&mut entry.phase, Phase::Preparing(json!({})))
                     else {
                         unreachable!()
                     };
                     usage.started = Instant::now() - elapsed;
-                    (data, usage)
+                    (data, usage, pin)
                 };
                 let result = (|| {
-                    let (req, selection, input) = context(self, data.clone())?;
+                    let (req, selection, mut input) = context(self, data.clone())?;
+                    input.pin = pin;
                     let task = Task {
                         host: self,
                         question: &req.question,

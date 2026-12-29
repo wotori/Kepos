@@ -1,7 +1,7 @@
 //! Bound model calls shared by generation, exact edits and repair. Only
 //! metadata crosses the event stream until the host commits a receipt.
 use super::super::{Output, Prepared, Reason};
-use super::{Failure, Input, Snapshot, Stream, Task, send};
+use super::{Error, Failure, Input, Snapshot, Stream, Task, send};
 use crate::{
     admission,
     chat::{Message, Role, Thinking},
@@ -18,7 +18,7 @@ pub(super) struct Draft<'a> {
     file: &'a FileTask,
     pub driver: Driver<'a>,
     last: Option<String>,
-    editor: super::editor::Editor,
+    pub editor: super::editor::Editor,
 }
 
 impl<'a> Draft<'a> {
@@ -181,6 +181,46 @@ impl Driver<'_> {
         requested: u64,
         emit: &mut Stream<'_>,
     ) -> Result<Option<Output>, Failure> {
+        let (input, limit) = match self.reserve(system, prompt, schema, requested) {
+            Ok(held) => held,
+            Err(Failure::Store(Error::Limit)) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        if self.usage.batch {
+            send(emit, json!({"usage":self.usage.snapshot()}))?;
+        }
+        let mut out = Output::default();
+        let mut characters = 0;
+        let res = (self.task.run)(input, &mut out, &mut |event| {
+            characters += event["text"].as_str().map_or(0, |t| t.chars().count());
+            emit(json!({"characters":characters}))
+        });
+        self.record(&out, limit);
+        if out.reason != Some(Reason::Length) {
+            res?;
+            if !out.complete {
+                return Err(Failure::Disconnected);
+            }
+        }
+        Ok(Some(out))
+    }
+
+    pub fn review_budget(&self) -> crate::review::Budget {
+        crate::review::Budget {
+            calls: self.usage.calls,
+            output: self.usage.reserved,
+            max_calls: 12,
+            max_output: 32768,
+            power_limit: self.input.plan.limit.unwrap_or(4096).into(),
+        }
+    }
+    pub fn reserve(
+        &mut self,
+        system: &str,
+        prompt: Value,
+        schema: Value,
+        requested: u64,
+    ) -> Result<(Input, u64), Failure> {
         let mut plan = self.input.plan.clone();
         let admission::Decision::Allow { limit } = admission::admit(admission::Probe {
             calls: self.usage.calls,
@@ -190,11 +230,11 @@ impl Driver<'_> {
             requested,
             power_limit: plan.limit.unwrap_or(4096).into(),
         }) else {
-            return Ok(None);
+            return Err(Error::Limit.into());
         };
         let remaining = 300u64.saturating_sub(self.usage.started.elapsed().as_secs());
         if remaining == 0 {
-            return Ok(None);
+            return Err(Error::Limit.into());
         }
         plan.system = system.into();
         plan.limit = Some(limit as u32);
@@ -202,6 +242,7 @@ impl Driver<'_> {
         let mut budget = self.input.budget;
         budget.max_seconds = Some(remaining);
         let input = Input {
+            pin: self.input.pin.clone(),
             multiple: self.input.multiple,
             budget,
             checkpoint: None,
@@ -223,15 +264,10 @@ impl Driver<'_> {
         self.usage.calls += 1;
         self.usage.input +=
             (system.chars().count() + prompt.to_string().chars().count()).div_ceil(3);
-        if self.usage.batch {
-            send(emit, json!({"usage":self.usage.snapshot()}))?;
-        }
-        let mut out = Output::default();
-        let mut characters = 0;
-        let res = (self.task.run)(input, &mut out, &mut |event| {
-            characters += event["text"].as_str().map_or(0, |t| t.chars().count());
-            emit(json!({"characters":characters}))
-        });
+
+        Ok((input, limit))
+    }
+    pub fn record(&mut self, out: &Output, limit: u64) {
         // Reserve the entire allowance if the provider omits token counts,
         // but display an estimate of actual text, never the reservation.
         self.usage.displayed = self.usage.displayed.saturating_add(
@@ -247,15 +283,7 @@ impl Driver<'_> {
             .tokens
             .zip(out.tokens)
             .map(|(a, b)| a.saturating_add(b));
-        if out.reason != Some(Reason::Length) {
-            res?;
-            if !out.complete {
-                return Err(Failure::Disconnected);
-            }
-        }
-        Ok(Some(out))
     }
-
     pub fn generate(
         &mut self,
         mut data: Value,

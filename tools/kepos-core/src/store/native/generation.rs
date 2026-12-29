@@ -93,7 +93,12 @@ fn root() -> String {
     "root".into()
 }
 
+// Shared across the router, specialist calls, repairs and draft chunks.
+// Never retain a provider client in a pending owner approval.
+type Pin = std::sync::Arc<std::sync::OnceLock<(String, Option<String>)>>;
+
 pub(super) struct Input {
+    pin: Pin,
     multiple: bool,
     budget: Budget,
     checkpoint: Option<super::requests::parts::Checkpoint>,
@@ -211,6 +216,11 @@ pub(super) fn infer_for(
         return Err(local_http::Error::NotInstalled.into());
     }
     let session = Session::open_selected(model, false)?;
+    let identity = session.identity();
+    let stamp = (identity.model.clone(), identity.digest.clone());
+    if input.pin.get_or_init(|| stamp.clone()) != &stamp {
+        return Err(local_http::Error::ModelChanged.into());
+    }
     infer_session(input, output, emit, session)
 }
 
@@ -472,6 +482,7 @@ impl Host {
         };
         let result = run(
             Input {
+                pin: Default::default(),
                 multiple: request.allow_multiple,
                 budget,
                 checkpoint: identity

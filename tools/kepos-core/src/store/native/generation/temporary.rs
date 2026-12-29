@@ -115,6 +115,7 @@ impl Host {
         let mut output = Output::default();
         run(
             Input {
+                pin: Default::default(),
                 multiple: request.allow_multiple,
                 budget: request.budget,
                 checkpoint: None,

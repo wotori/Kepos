@@ -84,6 +84,90 @@ fn turn(host: &Host, req: Value, script: &[Value]) -> Vec<Value> {
     events
 }
 #[test]
+fn specialists_veto_before_publication_and_share_the_edit_budget() {
+    fn reviewer(input: Input, out: &mut Output, emit: &mut Stream<'_>) -> Result<(), Failure> {
+        let schema = input.schema.as_ref().unwrap();
+        if schema["properties"].get("verdict").is_none() {
+            return provider(input, out, emit);
+        }
+        assert_eq!(input.context.messages.len(), 1);
+        assert_eq!(
+            input.plan.limit,
+            Some(if input.plan.power == crate::chat::Power::Eco {
+                64
+            } else {
+                96
+            })
+        );
+        let payload: Value = serde_json::from_str(&input.context.messages[0].content).unwrap();
+        assert!(payload.get("source").is_none());
+        assert!(payload.get("changes").is_some());
+        let regression = schema["properties"]["verdict"]["enum"][1] == "syntax";
+        let verdict = if regression && payload["changes"][0]["after"] == "answer = 41" {
+            "regression"
+        } else {
+            "ok"
+        };
+        out.push(json!({"verdict":verdict}).to_string(), emit)?;
+        out.tokens = Some(5);
+        out.reason = Some(Reason::Stop);
+        out.complete = true;
+        Ok(())
+    }
+    for (power, parallel) in [("standard", true), ("eco", false)] {
+        fixture(|profile| {
+            let mut host = Host::open(profile.profile()).unwrap();
+            host.projects = Some(Projects::default());
+            host.terminal = false;
+            host.editor.review = Some("parallel");
+            let started = turn(
+                &host,
+                request("Создай файл example.py без запуска"),
+                &[json!({"tool":"create"}), json!({"source":"answer = 40\n"})],
+            );
+            let saved = started.last().unwrap();
+            let mut req = request("Исправь example.py замени число на 42 без запуска");
+            req["id"] = saved["id"].clone();
+            req["path"] = json!([saved["turn"]]);
+            req["power"] = json!(power);
+            SCRIPT.with(|s| {
+                *s.borrow_mut() = VecDeque::from([
+                    (json!({"tool":"edit"}), Reason::Stop),
+                    (
+                        json!({"action":"replace_exact","start":0,"end":0,"old":"40","new":"41"}),
+                        Reason::Stop,
+                    ),
+                    (
+                        json!({"action":"replace_exact","start":0,"end":0,"old":"41","new":"42"}),
+                        Reason::Stop,
+                    ),
+                ])
+            });
+            let mut events = vec![];
+            host.project_turn(
+                req,
+                &mut |e| {
+                    events.push(e);
+                    true
+                },
+                reviewer,
+            )
+            .unwrap();
+            let response = events.last().unwrap();
+            assert_eq!(response["execution"]["outcome"], "completed", "{events:?}");
+            assert_eq!(response["energy"]["tokens"], 56);
+            assert_eq!(json!(events).to_string().contains("параллельно"), parallel);
+            let file = host
+                .reader
+                .directory
+                .join("files")
+                .join(saved["id"].as_str().unwrap())
+                .join("root/example.py");
+            assert_eq!(fs::read_to_string(file).unwrap(), "answer = 42\n");
+        })
+    }
+}
+#[test]
 fn owner_pack_is_frozen_and_a_repair_keeps_the_previous_failed_revision() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     fixture(|owner| {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.6 — 2026-12-29
+
+- Add optional serial and parallel Rust edit reviews with a shared task budget. Keep both reviewers read-only and use serial calls on lower-power presets. Pin provider name and available model digest across routing, generation and review.
+
 ## 0.155.5 — 2026-12-29
 
 - Keep Rust edit sessions across repairs and context pressure. Enable memory-v1 and plan-v1 with source-bound substitutions, quoted goals and revision-specific checks. Load optional local reader packs once for foreground and queued tasks.

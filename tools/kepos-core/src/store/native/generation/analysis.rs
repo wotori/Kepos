@@ -124,6 +124,7 @@ impl Task {
             thinking: Thinking::Off,
         };
         Input {
+            pin: Default::default(),
             multiple: false,
             budget: Budget {
                 max_seconds: Some(time),

@@ -30,7 +30,7 @@ impl Default for Report {
         }
     }
 }
-fn failure(reason: &str) -> Report {
+pub(super) fn failure(reason: &str) -> Report {
     Report {
         result: CheckResult::Failed,
         detail: Some(reason.into()),

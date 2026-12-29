@@ -162,6 +162,7 @@ impl Host {
         let begin = Instant::now();
         run(
             Input {
+                pin: Default::default(),
                 multiple: false,
                 budget,
                 checkpoint: None,

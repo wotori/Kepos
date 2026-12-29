@@ -4,6 +4,7 @@
 //! a candidate to the normal validation and publication workflow.
 mod config;
 mod plan;
+mod review;
 use super::super::Reason;
 use super::{Error, Failure, Stream, draft::Driver, send};
 use crate::{
@@ -47,6 +48,7 @@ pub(super) struct Editor {
     steps: u8,
     verifying: Option<u8>,
     started: bool,
+    pub issue: Option<&'static str>,
 }
 impl Editor {
     pub fn propose(
@@ -98,6 +100,19 @@ impl Editor {
             }
             self.started = true;
             self.session = Session::with_readers((*config.pack).clone());
+            if let Some(mode) = config.review {
+                let parallel = mode == "parallel"
+                    && !matches!(
+                        driver.input.plan.power,
+                        crate::chat::Power::Balanced | crate::chat::Power::Eco
+                    );
+                if !matches!(
+                    self.session.handle(Request::EnableReview { parallel }),
+                    Response::ReviewEnabled {}
+                ) {
+                    return Err(Error::Invalid.into());
+                }
+            }
             self.plan
                 .start(driver, &catalog, request, source, at, emit)?
         };
@@ -140,6 +155,10 @@ impl Editor {
                     continue;
                 }
                 Response::Verify { source, revision } => {
+                    if config.review.is_some() {
+                        self.issue =
+                            review::check(driver, &mut self.session, request, revision, emit)?;
+                    }
                     self.verifying = Some(revision);
                     return Ok(Some(source));
                 }

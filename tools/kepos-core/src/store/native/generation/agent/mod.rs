@@ -282,7 +282,11 @@ impl Task<'_> {
                         },
                         Step::Draft => {
                             let source = draft.propose(emit, check.detail.as_deref())?;
-                            check = check::validate(&prior.name, source.as_deref());
+                            check = if let Some(problem) = draft.editor.issue.take() {
+                                check::failure(problem)
+                            } else {
+                                check::validate(&prior.name, source.as_deref())
+                            };
                             candidate = source;
                             Observation::Validated {
                                 valid: check.detail.is_none(),
