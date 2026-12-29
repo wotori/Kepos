@@ -204,7 +204,17 @@ test(
     )
     assert.match(events[0].text, /Cargo.toml/)
     assert.equal(events[1].execution.operation, 'inspect')
-    assert.equal((await post('/turn', inspection)).status, 409)
+    const receipt = { requestId: inspection.requestId }
+    assert.equal((await post('/receipt', receipt, { 'X-Session': '' })).status, 403)
+    const saved = await (await post('/receipt', receipt)).json()
+    assert.equal(saved.state, 'saved')
+    assert.equal(saved.result.turn, events[1].turn)
+    assert.equal((await post('/turn', { ...inspection, question: 'changed' })).status, 409)
+    assert.equal((await post('/turn', { ...inspection, path: ['other'] })).status, 409)
+    renameSync(root, root + '-removed')
+    const again = await post('/turn', inspection)
+    assert.equal(again.status, 200)
+    assert.deepEqual((await again.text()).trim().split('\n').map(JSON.parse), events)
     assert.equal((await post('/sessions', { path: '/tmp' })).status, 400)
     assert.equal(
       (

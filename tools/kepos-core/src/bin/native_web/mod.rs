@@ -205,6 +205,7 @@ impl Server {
                 | "/note"
                 | "/rename"
                 | "/turn"
+                | "/receipt"
                 | "/send"
         ) {
             return problem(403);

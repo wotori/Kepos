@@ -4,6 +4,7 @@
 mod background;
 mod edits;
 mod generation;
+mod requests;
 pub mod transport;
 
 use super::{Error, Reader, bootstrap::Bootstrap, browse, writer::Writer};
@@ -184,6 +185,14 @@ impl Host {
     /// The embedding application authorizes the profile. No client command
     /// can switch it after opening or replace its pinned database.
     pub fn open(reader: Reader) -> Result<Self, Error> {
+        let host = Self::attach(reader)?;
+        requests::initialize(&host)?;
+        Ok(host)
+    }
+
+    /// Connection to an already initialized owner. HTTP and background work
+    /// never run migrations or acquire an extra write lock at request time.
+    fn attach(reader: Reader) -> Result<Self, Error> {
         let writer = Writer::open(&reader.directory, reader.expected.clone())?;
         Ok(Self {
             reader,
@@ -209,6 +218,7 @@ impl Host {
             return Err(Error::Invalid.into());
         }
         match route.as_str() {
+            "/receipt" => Ok(requests::status(self, &data)?),
             "/jobs" if self.terminal && data == json!({"action":"list"}) => {
                 Ok(background::monitor::list(self)?)
             }
@@ -250,7 +260,17 @@ impl Host {
             }
             "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
             "/send" => {
-                let input = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+                let mut data = data;
+                let identity = if data.get("requestId").is_some() {
+                    let identity = requests::Identity::new(&route, &data)?;
+                    data.as_object_mut().unwrap().remove("requestId");
+                    Some(identity)
+                } else {
+                    None
+                };
+                let mut input: generation::Send =
+                    serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+                input.identity = identity;
                 let saved = self.send(input, &mut emit, generation::infer)?;
                 if !emit(saved) {
                     return Err(Failure::Disconnected);

@@ -178,6 +178,28 @@ class TransportTests(unittest.TestCase):
             self.assertFalse(client.can_monitor(peer) or client.can_queue(peer))
             self.assertEqual(request.call_count, 4)
 
+    def test_native_terminal_resolves_a_lost_receipt_without_resending(self):
+        with patch.object(Path, "is_file", return_value=True):
+            peer = client.Local(standalone=True)
+        data = {"requestId": "id", "question": "test", "branch": "fork", "id": "c"}
+        saved = {"turn": "t", "branch": "fork", "id": "c"}
+        routes, chunks = [], []
+
+        def disconnected(route, body, emit, stop):
+            routes.append(route)
+            if route == "/send":
+                emit({"text": "a"})
+                raise OSError()
+            if route == "/receipt":
+                self.assertEqual(body, {"requestId": "id"})
+                return {"state": "saved", "result": saved}
+            return {"turns": [{"id": "t", "branch": "fork", "question": "test", "answer": "abc"}]}
+
+        with patch.object(peer, "request", side_effect=disconnected):
+            self.assertEqual(client.call(peer, "/send", data, chunks.append), saved)
+            self.assertEqual(chunks, ["a", "bc"])
+            self.assertEqual(routes, ["/send", "/receipt", "/read"])
+
     def test_native_terminal_pins_the_visible_path_and_never_spawns_node(self):
         with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
             peer = client.Local(standalone=True)

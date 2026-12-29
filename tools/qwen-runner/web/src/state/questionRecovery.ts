@@ -3,6 +3,7 @@ import type { Target } from '../api/owner'
 // Only the local owner opts in. Keep submitted text in this tab, never
 // attachments, model settings, tool permissions or a replayable request.
 const prefix = 'kepos.unconfirmed.'
+const receipt = 'kepos.receipt.'
 type Destination = Target & { project?: string }
 function slot({ id, branch, project }: Destination) {
   return prefix + (id ? id + '/' + branch : '/' + (project ?? ''))
@@ -17,9 +18,18 @@ export const questionRecovery = {
       // Storage is optional. The live row also holds the submitted question.
     }
   },
-  save(target: Destination, question: string) {
+  requestId(target: Destination) {
     try {
+      return sessionStorage.getItem(receipt + slot(target)) ?? undefined
+    } catch {
+      return undefined
+    }
+  },
+  save(target: Destination, question: string, requestId?: string) {
+    try {
+      sessionStorage.removeItem(receipt + slot(target))
       sessionStorage.setItem(slot(target), question)
+      if (requestId) sessionStorage.setItem(receipt + slot(target), requestId)
       return true
     } catch {
       return false
@@ -28,6 +38,7 @@ export const questionRecovery = {
   forget(target: Destination) {
     try {
       sessionStorage.removeItem(slot(target))
+      sessionStorage.removeItem(receipt + slot(target))
     } catch {
       // The server receipt is still valid when browser storage is disabled.
     }
@@ -36,8 +47,9 @@ export const questionRecovery = {
     try {
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const name = sessionStorage.key(i)
-        if (!name?.startsWith(prefix)) continue
-        const destination = name.slice(prefix.length)
+        const key = name?.startsWith(receipt) ? name.slice(receipt.length) : name
+        if (!name || !key?.startsWith(prefix)) continue
+        const destination = key.slice(prefix.length)
         if (!branches || (!destination.startsWith('/') && !branches.has(destination)))
           sessionStorage.removeItem(name)
       }

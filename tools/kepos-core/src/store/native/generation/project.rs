@@ -9,7 +9,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{Arc, Mutex},
 };
 
@@ -51,7 +51,6 @@ fn choose(
 
 #[derive(Default)]
 struct State {
-    requests: VecDeque<String>,
     roots: HashMap<(String, String), (String, Binding)>,
 }
 #[derive(Clone, Default)]
@@ -74,6 +73,7 @@ impl Host {
         run: Runner,
     ) -> Result<Value, Failure> {
         let projects = self.projects.as_ref().ok_or(Error::Invalid)?;
+        let identity = super::super::requests::Identity::new("/turn", &data)?;
         let map = data.as_object_mut().ok_or(Error::Invalid)?;
         let selection: Selection =
             serde_json::from_value(map.remove("selection").ok_or(Error::Invalid)?)
@@ -91,18 +91,10 @@ impl Host {
             || map.contains_key("replyThinking")
             || !map.contains_key("branch")
             || !map.contains_key("id")
-            || request.len() != 36
-            || !request.bytes().enumerate().all(|(i, c)| {
-                if matches!(i, 8 | 13 | 18 | 23) {
-                    c == b'-'
-                } else {
-                    c.is_ascii_hexdigit() && !c.is_ascii_uppercase()
-                }
-            })
         {
             return Err(Error::Invalid.into());
         }
-        let input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        let mut input: Send = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
         let key = (input.id.clone(), input.branch.clone());
         let question = input.question.clone();
         let path = input.path.clone();
@@ -126,18 +118,19 @@ impl Host {
         let mut started = false;
         let mut reset = false;
         let plan = input.plan()?;
+        if let Some(saved) = identity.replay(self, &mut write)? {
+            return if write(saved) {
+                Ok(json!({}))
+            } else {
+                Err(Failure::Disconnected)
+            };
+        }
+        input.identity = Some(identity);
         let _slot = self.acquire_slot()?;
         let result = self.generate(input, plan, None, &mut write, |mut input, output, write| {
             // The caller has already checked the complete path against SQLite.
             let prior = {
-                let mut state = projects.0.lock().map_err(|_| Error::Unavailable)?;
-                if state.requests.contains(&request) {
-                    return Err(Error::Stale.into());
-                }
-                if state.requests.len() >= 128 {
-                    state.requests.pop_front();
-                }
-                state.requests.push_back(request.clone());
+                let state = projects.0.lock().map_err(|_| Error::Unavailable)?;
                 state
                     .roots
                     .get(&key)

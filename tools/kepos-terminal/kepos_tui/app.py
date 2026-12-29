@@ -412,6 +412,7 @@ class App:
         data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
         if isinstance(self.client, Local) and self.client.standalone:
             data["path"] = [turn["id"] for turn in self.view["turns"]]
+            data["requestId"] = str(uuid.uuid4())
         if self.can_think:
             data["replyThinking"] = self.thinking
         self.pending = dict(data, branch=self.view["branch"], answer="")

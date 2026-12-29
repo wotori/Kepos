@@ -33,6 +33,8 @@ enum LengthChoice {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Send {
+    #[serde(skip)]
+    pub(super) identity: Option<super::requests::Identity>,
     #[serde(default)]
     id: String,
     #[serde(default = "root")]
@@ -266,6 +268,11 @@ impl Host {
         run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
     ) -> Result<Value, Failure> {
         let plan = request.plan()?;
+        if let Some(identity) = &request.identity
+            && let Some(saved) = identity.replay(self, emit)?
+        {
+            return Ok(saved);
+        }
         let _slot = self.acquire_slot()?;
         self.generate(request, plan, None, emit, run)
     }
@@ -280,6 +287,7 @@ impl Host {
         run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
     ) -> Result<Value, Failure> {
         let Send {
+            identity,
             id,
             branch,
             path,
@@ -330,6 +338,9 @@ impl Host {
             }
             (id, None, *prepared, start)
         };
+        if let Some(identity) = &identity {
+            identity.claim(self, &id, &branch)?;
+        }
         let begin = Instant::now();
         let mut output = Output::default();
         run(
@@ -363,6 +374,8 @@ impl Host {
         let receipt = if let Some(ticket) = job {
             data["execution"] = json!({"mode":"chat","outcome":"completed"});
             Some(ticket.confirm(pending.journal(), &id, &turn)?)
+        } else if let Some(identity) = identity {
+            Some(identity.confirm(pending.journal(), &id, &branch, &turn)?)
         } else {
             None
         };

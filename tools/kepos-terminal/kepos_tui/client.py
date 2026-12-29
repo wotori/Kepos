@@ -281,6 +281,45 @@ def can_live(client):
 
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
+    if not (route == "/send" and isinstance(client, Local) and client.standalone
+            and data and data.get("requestId")):
+        return _call(client, route, data, emit, stop)
+    chunks = []
+
+    def remember(text):
+        chunks.append(text)
+        if emit:
+            emit(text)
+
+    try:
+        return _call(client, route, data, remember, stop)
+    except Problem:
+        # A dropped final frame can follow a successful commit. Read only,
+        # never append an answer twice or retry the model after disconnect.
+        if stop and stop.is_set():
+            raise
+        try:
+            status = _call(client, "/receipt", {"requestId": data["requestId"]}, stop=stop)
+            saved = status.get("result")
+            branch = data.get("branch", "root")
+            if (status.get("state") == "saved" and isinstance(saved, dict)
+                    and saved.get("branch") == branch and saved.get("id") and saved.get("turn")
+                    and (not data.get("id") or data["id"] == saved["id"])):
+                view = _call(client, "/read", {"id": saved["id"], "branch": branch}, stop=stop)
+                prefix = "".join(chunks)
+                for turn in view.get("turns", []):
+                    if (turn.get("id") == saved["turn"] and turn.get("branch") == branch
+                            and turn.get("question") == data["question"]
+                            and isinstance(turn.get("answer"), str) and turn["answer"].startswith(prefix)):
+                        if emit and turn["answer"] != prefix:
+                            emit(turn["answer"][len(prefix):])
+                        return saved
+        except Problem:
+            pass
+        raise
+
+
+def _call(client, route, data=None, emit=None, stop=None):
     if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
         raise Problem(tr("Просмотр заданий недоступен."))
     if route == "/queue-chat" and not can_queue(client):

@@ -19,6 +19,7 @@ use crate::{
         prompt,
     },
 };
+pub(super) use record::uuid_key;
 use record::{Record, read};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -107,6 +108,12 @@ fn enqueue(
     terminal: bool,
 ) -> Result<Value, Failure> {
     job.input()?;
+    if db
+        .prepare_cached("SELECT 1 FROM owner_runs WHERE request=?")?
+        .exists([&job.request_id])?
+    {
+        return Err(Error::Stale.into());
+    }
     if let Some(old) = rows.iter().find(|r| r.request_id == job.request_id) {
         if old.request != job.request || old.group != job.group {
             return Err(Error::Stale.into());

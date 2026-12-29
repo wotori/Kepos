@@ -246,11 +246,48 @@ export class Threads {
   }
   private recover(chat: Conversation) {
     const draft = this.recovery?.read(chat)
+    const requestId = nativeHost && this.recovery?.requestId(chat)
+    if (draft && requestId) {
+      void this.confirmed(chat, requestId, draft).then((result) => {
+        if (
+          !result ||
+          this.state.chat !== chat ||
+          this.state.busy ||
+          this.state.draft !== draft ||
+          this.recovery?.requestId(chat) !== requestId
+        )
+          return
+        this.recovery.forget(chat)
+        this.update({
+          chat: result.chat,
+          pending: undefined,
+          draft: '',
+          notice: tr('Ответ найден в истории.'),
+        })
+        void this.refresh()
+      })
+    }
     if (draft)
       return {
         draft,
         notice: tr('Восстановлен текст запроса. Перед повторной отправкой проверьте историю и вложения.'),
       }
+  }
+  // Only reconcile a trusted receipt with the original branch and question.
+  // A read failure leaves the draft intact and never sends another command.
+  private async confirmed(target: Target, requestId: string, question: string) {
+    try {
+      const state = await this.api.call('/receipt', { requestId })
+      if (state.state !== 'saved') return
+      const { id, branch, turn } = state.result
+      if (!id || !turn || branch !== target.branch || (target.id && target.id !== id)) return
+      const chat = await this.api.call('/read', { id, branch })
+      const row = chat.turns.find((t) => t.id === turn)
+      if (chat.id === id && chat.branch === branch && row?.branch === branch && row.question === question)
+        return { chat, saved: { id, turn }, row }
+    } catch {
+      // The confirmation channel may be offline too.
+    }
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -970,7 +1007,8 @@ export class Threads {
     // Publish the row and clear the input in one snapshot, before waiting for
     // headers. A queued job must never clear the next draft in its branch.
     const destination = { ...target, project: job.project }
-    const backedUp = this.recovery?.save(destination, job.question)
+    const requestId = nativeHost ? (job.request.requestId ?? crypto.randomUUID()) : undefined
+    const backedUp = this.recovery?.save(destination, job.question, requestId)
     this.patch(target, {
       ...(!queued && { draft: '', attachment: undefined }),
       notice: backedUp === false ? tr('Не удалось сохранить копию вопроса. Не перезагружайте вкладку.') : '',
@@ -985,6 +1023,7 @@ export class Threads {
           replyLength: job.replyLength,
           project: target.id ? undefined : job.project,
           ...job.request,
+          ...(requestId ? { requestId } : {}),
           ...(job.path ? { path: job.path } : {}),
         },
         signal,
@@ -1063,6 +1102,22 @@ export class Threads {
       } else this.patch(target, { pending: undefined })
       void this.refresh()
     } catch (error) {
+      const found =
+        requestId &&
+        !(error instanceof RequestError && error.status > 0) &&
+        (await this.confirmed(destination, requestId, question))
+      if (found) {
+        saved = found.saved
+        completed = !signal.aborted && (!found.row.execution || found.row.execution.outcome === 'completed')
+        this.recovery?.forget(destination)
+        this.writes++
+        this.listing++
+        this.patch(target, { pending: undefined, notice: tr('Ответ найден в истории.') })
+        if (key(this.state.chat) === key(target)) this.update({ chat: found.chat })
+        target.id = saved.id
+        void this.refresh()
+        return
+      }
       const local = this.local(target)
       const pending = local?.pending
       const unknown =

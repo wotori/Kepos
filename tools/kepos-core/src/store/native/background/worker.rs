@@ -279,7 +279,7 @@ impl Queue {
         profile: Reader,
         run: generation::Runner,
     ) -> Result<Self, Error> {
-        let host = Host::open(profile)?;
+        let host = Host::attach(profile)?;
         recover(&host)?;
         let (wake, rx) = mpsc::sync_channel(1);
         let queue = Self {

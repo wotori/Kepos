@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.149.1 — 2026-12-29
+
+- The standalone Rust host now binds a foreground request ID to its contents and branch path before running the model or inspecting a project. A matching retry can read the stored answer without another model call or file access. Conflicting or unresolved requests cannot repeat the operation.
+- The browser and terminal can look up a lost acknowledgement. The browser also checks the ID when restoring an unsent copy in the same authenticated tab. If confirmation is unavailable, the draft stays visible.
+- Tested a rolled-back append, a dropped stream and receipt lookup, reload, and switching between hosts on a temporary profile. This change covers final receipts. Resuming partial text and automatic continuation are still in development.
+
 ## 0.149.0 — 2026-12-29
 
 - Local web servers with a built Rust core now share an exclusive profile lock before opening SQLite. A standalone Rust terminal holds it only during a command. After a server starts, press `u` to reconnect without resubmitting the last request.

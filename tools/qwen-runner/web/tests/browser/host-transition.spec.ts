@@ -100,7 +100,7 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
           /^(?!pending|unsaved).+/,
         )
         // Lose the second response after the real server commits. The browser
-        // must keep the draft, warn about ambiguity and never retry on reload.
+        // must recover the saved turn by ID and never retry on reload.
         await page.route(
           '**/turn',
           async (route) => {
@@ -113,21 +113,43 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
         )
         await page.fill('#input', followUp)
         await page.press('#input', 'Enter')
-        await expect(page.locator('#notice')).toContainText('Результат действия неизвестен')
-        await expect(page.locator('#input')).toHaveValue(followUp)
+        await expect(page.locator('#notice')).toContainText('Ответ найден в истории.')
+        await expect(page.locator('#input')).toHaveValue('')
         await page.reload()
         await expect(page.locator('.answer .content')).toHaveCount(3)
         await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
+        await expect(page.locator('#input')).toHaveValue('')
+        // Lose the receipt lookup too. The next reload must resolve this exact
+        // request even though the question repeats the preceding one.
+        await page.route('**/receipt', (route) => route.abort(), { times: 1 })
+        await page.route(
+          '**/turn',
+          async (route) => {
+            const response = await route.fetch({ maxRetries: 0 })
+            expect(await response.text()).toContain('"type":"result"')
+            await route.abort()
+          },
+          { times: 1 },
+        )
+        if (await select.isVisible()) await select.selectOption('agent')
+        else await picker.getByRole('button', { name: 'Агент', exact: true }).click()
+        await page.fill('#input', followUp)
+        await page.press('#input', 'Enter')
         await expect(page.locator('#input')).toHaveValue(followUp)
+        await expect(page.locator('#notice')).toContainText('Результат действия неизвестен')
+        await page.reload()
+        await expect(page.locator('.answer .content')).toHaveCount(4)
+        await expect(page.locator('#notice')).toContainText('Ответ найден в истории.')
+        await expect(page.locator('#input')).toHaveValue('')
       },
       true,
     )
     await standalone(home, async (url) => {
       await openBranch(page, url, id, branch)
-      await expect(page.locator('.answer .content')).toHaveCount(3)
+      await expect(page.locator('.answer .content')).toHaveCount(4)
       await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
     })
-    expect(sends).toBe(2)
+    expect(sends).toBe(3)
 
     hybrid = await boot(profile, 'hybrid', calls)
     const jobs = await hybrid.jobs()
@@ -139,6 +161,7 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
     expect(fork.turns).toMatchObject([
       { id: turn },
       { question: query, execution: { operation: 'inspect' } },
+      { question: followUp, execution: { operation: 'inspect' } },
       { question: followUp, execution: { operation: 'inspect' } },
     ])
     expect(fork.notes).toMatchObject([{ insight: true, text: '发现' }])

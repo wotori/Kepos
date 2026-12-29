@@ -169,7 +169,7 @@ impl Service {
     }
 
     fn terminal(&self) -> Result<Host, Error> {
-        let mut host = Host::open(self.profile.clone())?;
+        let mut host = Host::attach(self.profile.clone())?;
         host.queue = self.queue.clone();
         Ok(host)
     }

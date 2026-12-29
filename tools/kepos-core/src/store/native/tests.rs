@@ -65,6 +65,118 @@ fn first(host: &Host) -> Value {
 }
 
 #[test]
+fn committed_and_unconfirmed_requests_survive_reopening_without_inference() {
+    fixture(|host| {
+        let key = uuid().unwrap();
+        let data =
+            json!({"requestId":key,"question":"Тест","model":"ollama:fixture","id":"","path":[]});
+        let query = json!({"requestId":key});
+        let tracked = || {
+            let mut request = input("", &[]);
+            request.identity = Some(requests::Identity::new("/send", &data).unwrap());
+            request
+        };
+        assert_eq!(
+            call(host, "/receipt", query.clone()).unwrap()["state"],
+            "missing"
+        );
+        let saved = host
+            .send(tracked(), &mut |_| true, |_, out, emit| {
+                assert_eq!(
+                    call(host, "/receipt", query.clone()).unwrap()["state"],
+                    "unconfirmed"
+                );
+                assert!(
+                    host.send(tracked(), &mut |_| true, |_, _, _| panic!())
+                        .is_err()
+                );
+                out.receive(reply(), emit)
+            })
+            .unwrap();
+        let other = Host::open(host.profile()).unwrap();
+        let status = call(&other, "/receipt", query.clone()).unwrap();
+        assert_eq!(status["state"], "saved");
+        assert_eq!(status["result"]["id"], saved["id"]);
+        let mut events = vec![];
+        other
+            .request(
+                json!({"route":"/send","data":data}).to_string().as_bytes(),
+                |event| {
+                    events.push(event);
+                    true
+                },
+            )
+            .unwrap();
+        assert_eq!(events[0], json!({"text":"答案"}));
+        assert_eq!(events[1]["turn"], saved["turn"]);
+        let mut changed = data.clone();
+        changed["model"] = json!("llama");
+        assert_eq!(call(&other, "/send", changed), Err(Error::Stale.into()));
+        assert_eq!(
+            call(&other, "/sessions", json!({})).unwrap()["chats"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let drop_chat = other.writer.begin().unwrap();
+        drop_chat
+            .journal()
+            .execute(
+                "DELETE FROM chats WHERE id=?",
+                [saved["id"].as_str().unwrap()],
+            )
+            .unwrap();
+        drop_chat.finish().unwrap();
+        assert_eq!(call(host, "/receipt", query).unwrap()["state"], "missing");
+    })
+}
+
+#[test]
+fn a_failed_append_never_publishes_a_receipt_or_repeats_a_request() {
+    fixture(|host| {
+        let key = uuid().unwrap();
+        let data =
+            json!({"requestId":key,"question":"Тест","model":"ollama:fixture","id":"","path":[]});
+        let mut request = input("", &[]);
+        request.identity = Some(requests::Identity::new("/send", &data).unwrap());
+        let pending = host.writer.begin().unwrap();
+        pending
+            .journal()
+            .execute_batch(
+                "CREATE TRIGGER simulate_failure AFTER UPDATE OF turn ON owner_receipts
+            BEGIN SELECT RAISE(ABORT,'rollback'); END;",
+            )
+            .unwrap();
+        pending.finish().unwrap();
+        assert!(
+            host.send(request, &mut |_| true, |_, out, emit| out
+                .receive(reply(), emit))
+                .is_err()
+        );
+        let other = Host::open(host.profile()).unwrap();
+        assert_eq!(
+            call(&other, "/receipt", json!({"requestId":key})).unwrap()["state"],
+            "unconfirmed"
+        );
+        assert_eq!(call(&other, "/send", data), Err(Error::Stale.into()));
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+        let pending = host.writer.begin().unwrap();
+        assert_eq!(
+            pending
+                .journal()
+                .query_row("SELECT COUNT(*) FROM owner_receipts", [], |r| r
+                    .get::<_, usize>(0))
+                .unwrap(),
+            0
+        );
+    })
+}
+
+#[test]
 fn cancel_or_interruption_does_not_save_partial_output() {
     fixture(|host| {
         assert_eq!(

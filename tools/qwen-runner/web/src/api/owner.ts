@@ -241,12 +241,16 @@ export type SendRequest = Target &
         attachment?: Attachment
         file?: Pick<DiskFile, 'name' | 'version'>
         selection?: never
-        requestId?: never
+        requestId?: string
         thinking?: never
         replyThinking?: boolean
       }
   )
 export type Routes = {
+  '/receipt': [
+    { requestId: string },
+    { state: 'missing' | 'unconfirmed' } | { state: 'saved'; result: Receipt & { branch: string } },
+  ]
   '/files': [
     Target &
       (
