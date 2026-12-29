@@ -781,7 +781,7 @@ export class Threads {
     this.update({ analyzing: true })
     try {
       const { model, allowMultiple } = job.options
-      await this.api.ideas({ ...saved, model, allowMultiple, auto: true }, task.signal)
+      await this.api.ideas({ id: saved.id, turn: saved.turn, model, allowMultiple, auto: true }, task.signal)
       this.update({ ideaRevision: this.state.ideaRevision + 1 })
     } catch {
       // Non-resident models, a new prompt or an invalid quote leave this
@@ -1280,7 +1280,7 @@ export class Threads {
         this.patch(target, { pending: this.placeholder(waitingHere), notice: tr('Вопрос в очереди.') })
       job.resolve(saved)
       this.advance()
-      if (!nativeHost && !this.jobs.length && completed && saved) void this.afterReply(saved, job)
+      if (!this.jobs.length && completed && saved) void this.afterReply(saved, job)
     }
   }
   private pause(target: Target) {

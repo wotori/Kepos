@@ -1,4 +1,3 @@
-import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import { markerOf } from '../../../kepos/markers.mjs'
 import { PruneButton } from './PruneButton'
@@ -261,7 +260,7 @@ export default function ConversationMap({
     >
       {graph && view && step && pinned ? (
         <>
-          {!nativeHost && graph.turns.length >= 2 && (
+          {graph.turns.length >= 2 && (
             <Reflection
               {...{ api, id, model, allowMultiple }}
               busy={extracting || analyzing || activity.length > 0}
@@ -301,16 +300,14 @@ export default function ConversationMap({
               <MapCanvas key={String(!!thematic) + jump} {...view} />
             )}
             <section className="map-detail" aria-label={tr('Выбранный вопрос')}>
-              {!nativeHost && (
-                <ExtractIdeas
-                  {...{ id, api, graph, model, allowMultiple, save }}
-                  selected={pinned}
-                  setExtracting={setExtracting}
-                  occupied={reflecting || analyzing || activity.length > 0}
-                  auto={autoAvailable ? autoIdeas : undefined}
-                  setAuto={threads.setAutoIdeas}
-                />
-              )}
+              <ExtractIdeas
+                {...{ id, api, graph, model, allowMultiple, save }}
+                selected={pinned}
+                setExtracting={setExtracting}
+                occupied={reflecting || analyzing || activity.length > 0}
+                auto={autoAvailable ? autoIdeas : undefined}
+                setAuto={threads.setAutoIdeas}
+              />
               <div
                 key={step.id}
                 ref={readerRef}

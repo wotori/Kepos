@@ -25,6 +25,7 @@ pub struct Host {
     queue: Option<background::Queue>,
     terminal: bool,
     projects: Option<generation::Projects>,
+    analysis: generation::Analysis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,15 +206,23 @@ impl Host {
             queue: None,
             terminal: true,
             projects: None,
+            analysis: generation::Analysis::default(),
         })
     }
 
     /// Events carry text deltas, then a single receipt after commit. Returning
     /// false from the callback aborts generation. Never retry a lost receipt.
-    pub fn request(
+    pub fn request(&self, frame: &[u8], emit: impl FnMut(Value) -> bool) -> Result<Value, Failure> {
+        self.request_connected(frame, emit, || true)
+    }
+
+    /// Analysis keeps raw model text private, so it needs an independent
+    /// disconnect probe even when it emits no intermediate events.
+    pub fn request_connected(
         &self,
         frame: &[u8],
         mut emit: impl FnMut(Value) -> bool,
+        connected: impl Fn() -> bool,
     ) -> Result<Value, Failure> {
         if frame.len()
             > if self.terminal {
@@ -233,6 +242,23 @@ impl Host {
         }
         match route.as_str() {
             "/tree/export" if !self.terminal => self.export_tree(data),
+            "/title" | "/ideas" | "/reflect" if !self.terminal => {
+                self.analyze(frame, &mut emit, |input, out, delta, purpose| {
+                    if !connected() {
+                        return Err(Failure::Disconnected);
+                    }
+                    generation::infer_for(
+                        input,
+                        out,
+                        &mut |event| connected() && delta(event),
+                        purpose,
+                    )?;
+                    if !connected() {
+                        return Err(Failure::Disconnected);
+                    }
+                    Ok(())
+                })
+            }
             "/delete" | "/delete-turn" if !self.terminal => self.remove(&route, data),
             "/receipt" => Ok(requests::status(self, &data)?),
             "/jobs" if self.terminal && data == json!({"action":"list"}) => {

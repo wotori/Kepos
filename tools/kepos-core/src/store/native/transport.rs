@@ -158,6 +158,7 @@ pub struct Service {
     profile: Reader,
     queue: Option<Queue>,
     projects: generation::Projects,
+    analysis: generation::Analysis,
 }
 
 impl Service {
@@ -171,6 +172,7 @@ impl Service {
     fn terminal(&self) -> Result<Host, Error> {
         let mut host = Host::attach(self.profile.clone())?;
         host.queue = self.queue.clone();
+        host.analysis = self.analysis.clone();
         Ok(host)
     }
 }
@@ -222,6 +224,7 @@ pub fn listen() -> io::Result<Service> {
         profile: reader,
         queue,
         projects: generation::Projects::default(),
+        analysis: generation::Analysis::default(),
     };
     let clients = service.clone();
     thread::Builder::new()

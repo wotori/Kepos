@@ -213,6 +213,9 @@ impl Server {
                 | "/continue"
                 | "/send"
                 | "/temporary"
+                | "/title"
+                | "/ideas"
+                | "/reflect"
         ) {
             return problem(403);
         }
@@ -261,11 +264,15 @@ impl Server {
             }
             let mut streaming = false;
             let result = service.web().map_err(Failure::Store).and_then(|host| {
-                host.request(frame.as_bytes(), |event| {
-                    streaming = true;
-                    tx.blocking_send(Reply::Line(Bytes::from(event.to_string() + "\n")))
-                        .is_ok()
-                })
+                host.request_connected(
+                    frame.as_bytes(),
+                    |event| {
+                        streaming = true;
+                        tx.blocking_send(Reply::Line(Bytes::from(event.to_string() + "\n")))
+                            .is_ok()
+                    },
+                    || !tx.is_closed(),
+                )
             });
             let message = match (streaming, result) {
                 (true, Ok(_)) => return,

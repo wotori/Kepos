@@ -1,3 +1,4 @@
+mod analysis;
 mod continuation;
 pub(super) mod memory;
 mod project;
@@ -21,6 +22,7 @@ use crate::{
         writer::{Change, NewChat, TurnTarget},
     },
 };
+pub(super) use analysis::Analysis;
 pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};
 use serde::Deserialize;
@@ -171,9 +173,18 @@ pub(super) fn infer(
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
 ) -> Result<(), Failure> {
+    infer_for(input, output, emit, Purpose::Use)
+}
+
+pub(super) fn infer_for(
+    input: Input,
+    output: &mut Output,
+    emit: &mut dyn FnMut(Value) -> bool,
+    purpose: Purpose,
+) -> Result<(), Failure> {
     let model = &input.model;
     let snapshot = Manager::local()?.snapshot(None);
-    if snapshot.admit(model, Purpose::Use, false) != Decision::Allow {
+    if snapshot.admit(model, purpose, false) != Decision::Allow {
         return Err(Failure::AnotherModel);
     }
     let ollama = model.starts_with("ollama:");
@@ -305,6 +316,11 @@ pub(super) type Runner =
 
 impl Host {
     pub(super) fn acquire_slot(&self) -> Result<File, Failure> {
+        self.analysis.interrupt();
+        self.try_slot()
+    }
+
+    fn try_slot(&self) -> Result<File, Failure> {
         // Same directory lock as the web and terminal owners. Dropping this
         // descriptor releases it on failure, cancellation or process death.
         self.reader.check()?;

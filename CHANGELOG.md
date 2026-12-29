@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.153.0 — 2026-12-29
+
+- The standalone web host now names conversations and branches, extracts cited ideas and reflects on unassigned questions. Saved results are reusable across sessions. Progress sends counts without model JSON.
+- Automatic analysis requires a resident model and yields at the next provider event when a foreground request arrives. A slow provider can still hold the model slot until it responds. Concurrent manual renames win.
+
 ## 0.152.1 — 2026-12-29
 
 - Temporary chat is available on the standalone web server. The browser sends up to twelve recent pairs. Continuing an answer writes no conversation, recall data or request journal entries.

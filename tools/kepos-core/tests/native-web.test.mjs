@@ -178,7 +178,7 @@ test(
     rejected.resume()
     for (const path of ['/queue-chat', '/file', '/unload', '/sessions?override'])
       assert.equal((await post(path)).status, 403)
-    for (const path of ['/delete', '/delete-turn', '/tree/import', '/tree/export']) {
+    for (const path of ['/delete', '/delete-turn', '/tree/import', '/tree/export', '/title', '/ideas', '/reflect', '/temporary']) {
       assert.equal((await post(path, {}, { 'X-Session': '' })).status, 403)
       assert.equal((await post(path, {})).status, 400)
     }

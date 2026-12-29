@@ -1,4 +1,3 @@
-import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
@@ -147,7 +146,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
             : tr('Название появится автоматически. Shift+Enter переносит строку.')}
         </p>
       )}
-      {!nativeHost && edit.reflection && (
+      {edit.reflection && (
         <ChatReflection
           {...edit.reflection}
           saving={saving}

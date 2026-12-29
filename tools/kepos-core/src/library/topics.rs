@@ -187,6 +187,32 @@ enum Proposal {
     },
 }
 
+#[cfg(feature = "sqlite")]
+pub(crate) fn kinds() -> &'static [String] {
+    &RULES.kinds
+}
+
+/// Progress is advisory. Count only complete groups with distinct in-range
+/// ordinals. The final partition must still pass merge before publication.
+#[cfg(feature = "sqlite")]
+pub(crate) fn partial_count(raw: &str, total: usize) -> usize {
+    let text = unfence(raw);
+    let Some(end) = text.rfind('}') else { return 0 };
+    let Ok(items) = serde_json::from_str::<Vec<Proposal>>(&format!("{}]", &text[..=end])) else {
+        return 0;
+    };
+    let mut seen = HashSet::new();
+    for Proposal::Object { questions, .. } in items {
+        for n in questions {
+            if n.fract() != 0.0 || !(1..=total).contains(&(n as usize)) || !seen.insert(n as usize)
+            {
+                return 0;
+            }
+        }
+    }
+    seen.len()
+}
+
 /// Validate a complete assignment of pending questions. A later addition to
 /// a topic must never replace its original classification or source IDs.
 pub fn merge(chat: &Value, raw: &str) -> Result<Vec<Value>, InvalidDocument> {
