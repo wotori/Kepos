@@ -8,6 +8,7 @@ mod library;
 mod models;
 mod requests;
 pub mod transport;
+mod workspace;
 
 use super::{Error, Reader, bootstrap::Bootstrap, browse, writer::Writer};
 use crate::local_http::{self, catalog};
@@ -28,6 +29,7 @@ pub struct Host {
     projects: Option<generation::Projects>,
     analysis: generation::Analysis,
     models: models::Models,
+    files: workspace::Files,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +212,7 @@ impl Host {
             projects: None,
             analysis: generation::Analysis::default(),
             models: models::Models::default(),
+            files: workspace::Files::default(),
         })
     }
 
@@ -304,6 +307,7 @@ impl Host {
                 Ok(catalog)
             }
             "/settings" if !self.terminal => self.settings(data),
+            "/files" if !self.terminal => self.file_request(data),
             "/memory" if data == json!({}) => self.model_memory(),
             "/release" | "/load" | "/start" if !self.terminal => {
                 self.control_model(frame, connected)
@@ -329,8 +333,19 @@ impl Host {
                 } else {
                     None
                 };
+                let file = if self.terminal {
+                    None
+                } else {
+                    data.as_object_mut()
+                        .unwrap()
+                        .remove("file")
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|_| Error::Invalid)?
+                };
                 let mut input: generation::Send =
                     serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+                input.file = file;
                 input.identity = identity;
                 if self.terminal && input.allow_multiple {
                     return Err(Error::Invalid.into());

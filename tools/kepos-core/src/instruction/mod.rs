@@ -20,6 +20,8 @@ mod conditional;
 mod diagnostic;
 mod direct;
 mod files;
+#[cfg(all(feature = "sqlite", feature = "local-http"))]
+pub(crate) use files::supported_leaf;
 
 pub use diagnostic::{Diagnostic, Frame};
 

@@ -1,6 +1,15 @@
 //! Syntactic targets only. A suspicious token must never fall back to a
 //! generated filename. The owning workspace must verify paths independently.
 
+pub(crate) fn supported_leaf(leaf: &str) -> bool {
+    rx!(
+        r#"(?i)^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,89}\.(?:html?|css|js|mjs|jsx|tsx?|"#,
+        r#"py|json|md|txt|csv|sql|rs|go|java|cpp|c|h|swift|kt|rb|sh|yaml|yml|xml|"#,
+        r#"toml)$"#,
+    )
+    .is_match(leaf)
+}
+
 pub(super) fn target(text: &str) -> Option<&str> {
     if rx!(r#"(?i)(?:^|\s)["'«\x60][^"'«»\x60\s]+\s[^"'«»\x60]*\.[a-z]+["'»\x60]"#).is_match(text)
     {
@@ -21,13 +30,7 @@ pub(super) fn target(text: &str) -> Option<&str> {
             return None;
         }
         let mut pieces = local.split('/');
-        if !rx!(
-            r#"(?i)^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,89}\.(?:html?|css|js|mjs|jsx|tsx?|"#,
-            r#"py|json|md|txt|csv|sql|rs|go|java|cpp|c|h|swift|kt|rb|sh|yaml|yml|xml|"#,
-            r#"toml)$"#,
-        )
-        .is_match(pieces.next_back()?)
-        {
+        if !supported_leaf(pieces.next_back()?) {
             return None;
         }
         for (i, folder) in pieces.enumerate() {

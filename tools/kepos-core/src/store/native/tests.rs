@@ -767,6 +767,80 @@ fn checks_path_before_inference_and_again_after_a_concurrent_write() {
 }
 
 #[test]
+fn manual_files_are_scoped_checked_and_never_implicitly_saved() {
+    fixture(|terminal| {
+        let mut host = Host::open(terminal.profile()).unwrap();
+        host.terminal = false;
+        let first = first(&host);
+        let id = first["id"].as_str().unwrap();
+        let branch=call(&host,"/branch",json!({"id":id,"branch":"root","at":first["turn"],"side":"answer","start":0,"quote":"答案","question":"Что это?"})).unwrap()["branch"].clone();
+        let list = json!({"id":id,"branch":"root","action":"list"});
+        assert!(call(terminal, "/files", list.clone()).is_err());
+        let list = call(&host, "/files", list).unwrap();
+        assert_eq!(list["names"], json!([]));
+        let folder = std::path::Path::new(list["path"].as_str().unwrap());
+        assert!(!folder.exists());
+        let mut save = json!({"id":id,"branch":"root","name":"demo.py","action":"save","version":null,"source":"# test snapshot","confirm":true});
+        for name in [
+            "../demo.py",
+            "~/.hidden/demo.py",
+            "~/Library/demo.py",
+            "a/b.py",
+            "file.exe",
+            "~/demo.py",
+        ] {
+            let mut bad = save.clone();
+            bad["name"] = json!(name);
+            assert!(call(&host, "/files", bad).is_err());
+        }
+        let original = call(&host, "/files", save.clone()).unwrap()["file"].clone();
+        assert_eq!(original["version"].as_str().unwrap().len(), 64);
+        assert!(call(&host, "/files", save.clone()).is_err());
+        let name = folder.join("demo.py");
+        let mut req = input(id, &[first["turn"].as_str().unwrap()]);
+        req.file = Some(workspace::Selection {
+            name: "demo.py".into(),
+            version: original["version"].as_str().map(String::from),
+        });
+        let result = host
+            .send(req, &mut |_| true, |i, o, e| {
+                generation::test_manual_context(&i);
+                o.receive(reply(), e)
+            })
+            .unwrap();
+        assert_eq!(result["file"], original);
+        let read = call(&host, "/read", json!({"id":id,"branch":"root"})).unwrap();
+        assert_eq!(read["turns"][1]["question"], "Тест");
+        assert!(!read.to_string().contains("test snapshot"));
+        let mut get = json!({"id":id,"branch":branch,"name":"demo.py","action":"read"});
+        assert!(call(&host, "/files", get.clone()).is_err());
+        get["branch"] = json!("root");
+        assert_eq!(
+            call(&host, "/files", get.clone()).unwrap()["file"],
+            original
+        );
+        save["version"] = original["version"].clone();
+        save["source"] = json!("updated");
+        let next = call(&host, "/files", save.clone()).unwrap();
+        assert_ne!(next["file"]["version"], save["version"]);
+        fs::write(&name, "external").unwrap();
+        save["version"] = next["file"]["version"].clone();
+        assert!(call(&host, "/files", save.clone()).is_err());
+        assert_eq!(fs::read_to_string(&name).unwrap(), "external");
+        for (alias, hard) in [("hard.py", true), ("link.py", false)] {
+            if hard {
+                fs::hard_link(&name, folder.join(alias)).unwrap()
+            } else {
+                std::os::unix::fs::symlink(&name, folder.join(alias)).unwrap()
+            }
+            get["name"] = json!(alias);
+            assert!(call(&host, "/files", get.clone()).is_err());
+            fs::remove_file(folder.join(alias)).unwrap();
+        }
+    })
+}
+
+#[test]
 fn temporary_reply_is_ephemeral_even_when_continued_until_explicit_save() {
     fixture(|terminal| {
         let mut host = Host::open(terminal.profile()).unwrap();

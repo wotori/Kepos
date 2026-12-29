@@ -264,6 +264,20 @@ test(
     const clone = await (await post('/tree/import', portable)).json()
     assert.ok(clone.id && clone.id !== id)
     const copy = await (await post('/read', clone)).json()
+    const name = '~/manual.py'
+    const manual = { ...clone, name, action: 'save', source: '# confirmed', version: null, confirm: true }
+    const readFile = { ...clone, action: 'read', name }
+    assert.equal((await post('/files', manual)).status, 400)
+    assert.equal((await post('/files', { ...manual, confirmHome: name }, { 'X-Session': '' })).status, 403)
+    assert.equal(existsSync(join(home, 'manual.py')), false)
+    const file = (await (await post('/files', { ...manual, confirmHome: name })).json()).file
+    assert.equal(file.source, manual.source)
+    assert.equal((await post('/files', { ...readFile, ...target })).status, 400)
+    assert.deepEqual((await (await post('/files', readFile)).json()).file, file)
+    renameSync(join(home, 'manual.py'), join(home, 'moved.py'))
+    writeFileSync(join(home, 'manual.py'), file.source)
+    assert.equal((await post('/files', readFile)).status, 409)
+    assert.equal((await post('/files', { ...manual, version: file.version, confirmHome: name })).status, 409)
     assert.notEqual(copy.turns[0].id, turn)
     assert.equal(copy.turns[0].model, '')
     for (const fields of [{ note: null }, { cut: null }, { turn }, { confirm: false }, { branch: 'other' }])

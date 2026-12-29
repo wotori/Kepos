@@ -56,7 +56,7 @@ impl Identity {
         Ok(Self {
             key,
             hash,
-            plain_text: route == "/send",
+            plain_text: route == "/send" && data.get("file").is_none(),
         })
     }
 

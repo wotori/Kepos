@@ -461,7 +461,7 @@ function Kepos({ credential }: { credential: string }) {
           </button>
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
-          <WriteCode.Provider value={localFiles && !busy && chat.id && !pending ? writeCode : undefined}>
+          <WriteCode.Provider value={localOwner && !busy && chat.id && !pending ? writeCode : undefined}>
             <Feed
               key={revision}
               ref={navigation}
@@ -528,7 +528,7 @@ function Kepos({ credential }: { credential: string }) {
           fileTool={
             <>
               {pick && <Attach pick={pick} pdf={!!support?.pdf} busy={busy} />}
-              {localFiles && !file && !attachment && (
+              {localOwner && !file && !attachment && (
                 <FileTool
                   editIcon={!!pick}
                   open={() => openFile({})}
@@ -609,7 +609,7 @@ function Kepos({ credential }: { credential: string }) {
           enqueue={!busy && working}
           focus={focus}
         >
-          {localFiles && file && (
+          {localOwner && file && (
             <FileTool
               file={file}
               chatOnly={mode === 'chat'}
@@ -726,7 +726,7 @@ function Kepos({ credential }: { credential: string }) {
         </SettingsDialog>
       )}
       {typeof panel === 'object' && <Graph initial={panel} close={close} ask={threads.prefill} />}
-      {localFiles && dialog && (
+      {localOwner && dialog && (
         <FileDialog
           target={chat}
           threads={threads}

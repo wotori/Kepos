@@ -216,6 +216,7 @@ impl Server {
                 | "/send"
                 | "/temporary"
                 | "/settings"
+                | "/files"
                 | "/release"
                 | "/load"
                 | "/start"

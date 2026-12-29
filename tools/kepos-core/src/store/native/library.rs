@@ -185,6 +185,7 @@ impl Host {
         let (target, operation) = match action {
             Action::Chat {} if branch == "root" => {
                 guard.commit(Some(Change::Delete { id: id.clone() }), None)?;
+                self.files.forget(&id);
                 if let Some(projects) = &self.projects {
                     projects.forget(&id)
                 }
@@ -219,6 +220,9 @@ impl Host {
             }),
             None,
         )?;
+        if structural {
+            self.files.forget(&id);
+        }
         if structural && let Some(projects) = &self.projects {
             projects.forget(&id)
         }

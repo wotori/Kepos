@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.154.1 — 2026-12-29
+
+- The standalone owner supports the manual file editor, including code blocks, branch files and explicit creation under Home. The editor sends the current file only to the selected model and requires confirmation before writing.
+- The file layer verifies branch membership, refuses links, compares content versions and scopes newly created Home files to the current branch and server lifetime. Automatic agent publication is a separate step.
+
 ## 0.154.0 — 2026-12-29
 
 - The standalone owner reads the existing GGUF folder list, supports a configured Qwen launcher with LoRA, checks model identity and offers resident memory controls. The terminal does not receive folder paths or launch rights.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -71,6 +71,37 @@ test('standalone temporary chat reaches history only after explicit save', async
       await expect(page.locator('#temporaryChat')).toHaveCount(0)
       await page.reload()
       await expect(page.locator('article.answer .content')).toHaveText('Приватный ответ')
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('standalone editor publishes a code block only after explicit confirmation', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      const saved = await page.request.post(url.origin + '/tree/import', {
+        headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
+        data: {
+          action: 'saveTemporary',
+          turns: [
+            {
+              model: 'fixture',
+              question: 'Создай файл ~/demo.py',
+              answer: 'Ответ начало\n```python\nprint(123)\n```',
+            },
+          ],
+        },
+      })
+      await openBranch(page, url, (await saved.json()).id, 'root')
+      await page.click('.write-code')
+      await expect(page.getByLabel('Имя нового файла')).toHaveValue('~/demo.py')
+      expect(existsSync(join(home, 'demo.py'))).toBe(false)
+      await page.click('#workFile .primary')
+      await expect(page.locator('#workFile h2')).toHaveText('Файл сохранён')
+      expect(readFileSync(join(home, 'demo.py'), 'utf8').trim()).toBe('print(123)')
     })
   } finally {
     rmSync(home, { recursive: true, force: true })
