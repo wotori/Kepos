@@ -53,7 +53,7 @@ test('only the paired owner can access remote chats. No guest invites or public 
   const access=personalAccess(remoteConfig(status,{}))
   const rows=[]
   const app=conversationServer(dir,async(_model,_messages,_signal,emit)=>emit('remote reply'),
-    '',{snapshot:async()=>({rows})},()=>assert.fail('guest listener'),async()=>[],access)
+    '',{snapshot:async()=>({rows})},()=>assert.fail('guest listener'),async()=>[],access,dir,true,process.env.KEPOS_TEST_RUST==='1')
   app.server.listen(0,'127.0.0.1')
   await once(app.server,'listening')
   t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
@@ -127,7 +127,7 @@ test('only the paired owner can access remote chats. No guest invites or public 
 test('foreground Serve receives only a loopback target and its exit closes Kepos',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'kepos-serve-'))
   const access=personalAccess(remoteConfig(status,{}))
-  const app=conversationServer(dir,async()=>{},'',{},undefined,async()=>[],access)
+  const app=conversationServer(dir,async()=>{},'',{},undefined,async()=>[],access,dir,true,process.env.KEPOS_TEST_RUST==='1')
   t.after(()=>{app.server.close();app.stop();rmSync(dir,{recursive:true,force:true})})
   let args
   function launch(_,argv){

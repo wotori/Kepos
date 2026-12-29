@@ -117,7 +117,12 @@ lists local models and scans configured GGUF folders for the desktop owner.
 The host still launches models and handles OS signals. Before sending the prompt,
 the core rechecks the llama.cpp model name or the Ollama tag's digest.
 An Ollama tag without a digest is unavailable in this mode.
-The legacy and remote launchers keep their existing transport.
+
+For private remote access from a Mac, use `make kepos-remote-rust` with
+Tailscale, `make kepos-public-rust` with configured Cloudflare Access, or
+`make kepos-quick-rust KEPOS_EMAIL=…` for a temporary tunnel. Use one at a time.
+The existing commands without `-rust` retain their previous engine and pairing
+flows. Run `make kepos-remote-test` to test locally without opening a tunnel.
 
 Run `make memory-rust` to see resident models and reported memory use.
 In the Rust web UI, **Память** checks the selected revision and process

@@ -174,14 +174,28 @@ test('a remote catalog cannot advertise the local core even for a branch-scoped 
         },
       }
     }, url.hash.slice(1))
+    let remoteCore: unknown
     await page.route('**/catalog', async (route) => {
       const data = await (await route.fetch()).json()
-      await route.fulfill({ json: { ...data, core, agentScope: 'branch' } })
+      await route.fulfill({ json: { ...data, core, remoteCore, agentScope: 'branch' } })
     })
     await page.goto(url.origin)
     await openAgent(page)
     await expect(page.locator('.agent-settings')).not.toContainText('Kepos Core')
     await expect(page.locator('.agent-settings')).not.toContainText('выход по Q')
+    remoteCore = {
+      version: 1,
+      engine: 'rust',
+      branch: { editVariants: ['classic-v1', 'plan-v1'], draftProfiles: true },
+    }
+    await page.reload()
+    await openAgent(page)
+    await expect(page.locator('.agent-settings')).toContainText('Kepos Core · Rust')
+    await expect(page.locator('.agent-settings')).not.toContainText('выход по Q')
+    await expect(page.getByLabel('Промпт генерации', { exact: true })).toBeVisible()
+    const profile = page.getByLabel('Промпт правки', { exact: true })
+    await profile.selectOption('plan-v1')
+    await expect(profile).toHaveValue('plan-v1')
   } finally {
     app.stop()
   }

@@ -178,6 +178,24 @@ type Catalog = {
   agentScope?: 'branch'
   ownerTasks?: number
 }
+
+// Remote hosts advertise only tree coordinates and the branch agent's
+// prompt choices. Never project desktop capabilities from a relay response.
+function branchProfiles(config: { editVariants?: string[]; draftProfiles?: boolean } | undefined) {
+  if (!config || !Array.isArray(config.editVariants) || config.draftProfiles !== true) return
+  const core: CoreCapabilities = {
+    version: 1,
+    engine: 'rust',
+    context: true,
+    tools: true,
+    recovery: false,
+    gameProbe: false,
+    editProfiles: true,
+    editVariants: config.editVariants,
+    draftProfiles: true,
+  }
+  return supportsAgentCore(core) ? core : undefined
+}
 function supportsAgentCore(core?: CoreCapabilities) {
   return (
     core?.version === 1 &&
@@ -285,6 +303,7 @@ export function ownerApi(token: string, remote = false) {
   let acceptsMedia = false
   let agentAvailable = false
   let tasks = false
+  let remoteShape = false
   let listing = 0
   const ekza = !!ekzaTransport()
   const local = !remote && !ekza
@@ -330,21 +349,26 @@ export function ownerApi(token: string, remote = false) {
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
       if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
-      if (path === '/graph' && !local) delete result.treeShape
+      if (path === '/graph' && !local && !remoteShape) delete result.treeShape
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true
-        editVariants = availableEdits(result.core)
-        supportsDraftProfiles = result.core?.draftProfiles === true
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
         tasks = local && agentAvailable && result.ownerTasks === 1
         if (!local) {
+          const remoteCore = result.remoteCore
+          const native = remoteCore?.version === 1 && remoteCore.engine === 'rust'
+          remoteShape = native && remoteCore.treeShape === 1
+          if (native && branch && turnProtocol) result.core = branchProfiles(remoteCore.branch)
           result.agentAvailable = agentAvailable
           delete result.ownerTasks
           if (!turnProtocol) delete result.turnProtocol
         }
+        delete result.remoteCore
+        editVariants = availableEdits(result.core)
+        supportsDraftProfiles = result.core?.draftProfiles === true
       }
       return result
     },

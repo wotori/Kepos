@@ -198,7 +198,7 @@ export async function start(personal = false) {
     access,
     dir, // isolate ~/ destinations inside the test fixture
     true,
-    !personal && process.env.KEPOS_TEST_RUST === '1',
+    process.env.KEPOS_TEST_RUST === '1',
   )
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
   const db = sqliteRepository(dir)

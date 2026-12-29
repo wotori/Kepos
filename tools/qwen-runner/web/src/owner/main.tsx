@@ -665,12 +665,7 @@ function Kepos({ credential }: { credential: string }) {
           appearance={appearance}
           close={close}
           working={working}
-          agent={
-            agent &&
-            canAct && (
-              <AgentPanel preferences={agent} core={localFiles ? hub.capabilities?.core : undefined} />
-            )
-          }
+          agent={agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />}
         >
           {privateGpu ? (
             <p>

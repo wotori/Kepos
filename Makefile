@@ -22,6 +22,9 @@ help:
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
+	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
+	  '  make kepos-remote-test  Проверить удалённые режимы без туннеля' \
+	  '  make kepos-quick-rust / kepos-public-rust  Те же режимы Cloudflare с ядром Rust' \
 	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \
 	  '  make kepos-public-setup  Настроить поддомен Cloudflare Access' \
 	  '  make kepos-public  Личный Kepos через Cloudflare Access до Ctrl+C' \
@@ -145,6 +148,17 @@ kepos-quick:
 
 kepos-public:
 	@./Kepos.command --public
+
+.PHONY: kepos-remote-test
+kepos-remote-test: kepos-core kepos-build
+	@KEPOS_TEST_RUST=1 node --test tools/kepos-core/tests/remote.test.mjs \
+	  tools/qwen-runner/kepos/remote.test.mjs tools/qwen-runner/kepos/cloudflare.test.mjs \
+	  tools/qwen-runner/kepos/quick.test.mjs tools/qwen-runner/kepos/reopen.test.mjs \
+	  tools/qwen-runner/kepos/ekza*.test.mjs tools/qwen-runner/kepos/attachments.test.mjs
+
+.PHONY: kepos-remote-rust kepos-quick-rust kepos-public-rust
+kepos-remote-rust kepos-quick-rust kepos-public-rust: kepos-core
+	@./Kepos.command --$(patsubst kepos-%-rust,%,$@) --rust
 
 kepos-public-setup:
 	@node tools/qwen-runner/kepos/cloudflare-setup.mjs

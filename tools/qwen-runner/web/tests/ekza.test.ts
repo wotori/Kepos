@@ -85,6 +85,17 @@ test('Ekza requires a branch-scoped agent and never falls back to chat or a loca
               turnProtocol: 1,
               agentAvailable: true,
               ownerTasks: 1,
+              remoteCore: {
+                version: 1,
+                engine: 'rust',
+                branch: {
+                  editVariants: ['classic-v1', 'plan-v1'],
+                  draftProfiles: true,
+                  readers: ['read_private'],
+                  gameProbe: true,
+                  recovery: true,
+                },
+              },
               ...(enabled ? { agentScope: 'branch' } : {}),
             }
           : {},
@@ -113,15 +124,23 @@ test('Ekza requires a branch-scoped agent and never falls back to chat or a loca
     selection: { mode: 'agent', strategy: 'once', maxRepairs: 1, checkSeconds: 1 },
   } as const
   assert.equal((await api.call('/catalog')).agentAvailable, false)
+  assert.equal(api.supportsDraftProfiles, false)
   await assert.rejects(api.send(request, signal), /недоступен/)
   enabled = true
   const catalog = await api.call('/catalog')
   assert.equal(catalog.agentAvailable, true)
   assert.equal(catalog.ownerTasks, undefined)
+  assert.equal(catalog.core?.recovery, false)
+  assert.equal(catalog.core?.gameProbe, false)
+  assert.equal(catalog.core?.readers, undefined)
+  assert.equal(api.supportsDraftProfiles, true)
+  assert.deepEqual(api.editVariants, ['classic-v1', 'plan-v1'])
   await api.send(request, signal)
   await assert.rejects(api.send({ ...request, selection: { mode: 'chat' as const } }, signal), /недоступен/)
   enabled = false
-  await api.call('/catalog')
+  assert.equal((await api.call('/catalog')).core, undefined)
+  assert.equal(api.supportsDraftProfiles, false)
+  assert.deepEqual(api.editVariants, [])
   await assert.rejects(api.send(request, signal), /недоступен/)
   assert.deepEqual(calls, ['/catalog', '/catalog', '/turn', '/catalog'])
 })

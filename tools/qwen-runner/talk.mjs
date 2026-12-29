@@ -48,7 +48,10 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const token=randomBytes(32).toString('hex')
-  const native=primary===true&&!remote&&rust===true
+  // Engine selection is independent of transport privileges. The owner
+  // socket, file editor, job scheduler and guest sharing stay local.
+  const native=primary===true&&rust===true
+  const localCore=native&&!remote
   if(memory===undefined)memory=native?localMemory():memoryService()
   const models=library(dir,launcher,native?{scan:scanLocal}:undefined)
   const desktop=discover===available&&!remote?.restricted
@@ -85,7 +88,7 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
       return {status:409,body:{error:'Сначала проверьте результат записи.'}}
     return jobs.request(data,expected)
   }
-  const queueChat=native?bindCore(core,async(request,expected)=>{
+  const queueChat=localCore?bindCore(core,async(request,expected)=>{
     if(request?.selection?.mode!=='chat'||request.allowMultiple!==undefined||!Array.isArray(expected))
       return {status:403}
     if(!jobs)return {status:503}
@@ -98,7 +101,7 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
     return modelMenu(models,state.rows.map(row=>row.id))
   }
   const readBooks=terminalLibrary(books,chats.tasks,terminalModels)
-  const terminal=native?{models:terminalModels,library:bindCore(core,async(input,signal)=>{
+  const terminal=localCore?{models:terminalModels,library:bindCore(core,async(input,signal)=>{
     if(!jobs)return {status:503}
     await jobs.ready
     signal.throwIfAborted()
@@ -243,9 +246,16 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
       if(req.url==='/memory')return send(200,await runtime.snapshot())
       if(req.url==='/catalog'||req.url==='/list'){
         const catalog=await runtime.catalog()
-        if(native&&catalog.core?.tools)Object.assign(catalog.core,{editProfiles:true,draftProfiles:true,editMemory:true,editVariants:editProfiles})
-        if(native&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
-        if(native&&core.editReview&&catalog.core?.tools)catalog.core.editReview=core.editReview
+        if(localCore&&catalog.core?.tools)Object.assign(catalog.core,{editProfiles:true,draftProfiles:true,editMemory:true,editVariants:editProfiles})
+        if(localCore&&core.readerIds&&catalog.core?.tools)catalog.core.readers=core.readerIds
+        if(localCore&&core.editReview&&catalog.core?.tools)catalog.core.editReview=core.editReview
+        if(native&&remote){
+          // A remote catalog never carries desktop capabilities or private
+          // skill names. Branch prompts require a separate explicit opt-in.
+          delete catalog.core
+          catalog.remoteCore={version:1,engine:'rust',treeShape:1,
+            ...(branchAgent&&{branch:{editVariants:editProfiles,draftProfiles:true}})}
+        }
         if(attachments)catalog.attachments=attachmentSupport
         if(!jobs)delete catalog.ownerTasks
         if(branchAgent)catalog.agentScope='branch'
@@ -282,7 +292,7 @@ export function conversationServer(dir,generate,launcher='',memory,invite=invite
     if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks,rust:native})
   }))
   server.once('close',()=>{stop();chats.close()})
-  return {server,stop,share,queueChat,terminal,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
+  return {server,stop,share:remote?undefined:share,queueChat,terminal,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
@@ -295,25 +305,16 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const guest=process.argv.includes('--guest')
   const view=guest?'guest':process.argv.includes('--math')?'math':''
   const rust=process.argv.includes('--rust')
-  const pack=rust&&process.env.KEPOS_EDITOR_PACK
-  const editReview=rust&&process.env.KEPOS_EDIT_REVIEW
+  const network=[personal,cloud,quick].filter(Boolean).length
+  const pack=rust&&!network&&process.env.KEPOS_EDITOR_PACK
+  const editReview=rust&&!network&&process.env.KEPOS_EDIT_REVIEW
   if(editReview&&!['serial','parallel'].includes(editReview)){
     console.error('KEPOS_EDIT_REVIEW допускает serial или parallel.')
     process.exit(1)
   }
-  if(rust&&(personal||cloud||quick||view)){
-    console.error('--rust доступен только в основном локальном окне Kepos.')
+  if(rust&&(network>1||view)){
+    console.error('--rust требует основной режим Kepos или ровно один личный удалённый режим.')
     process.exit(1)
-  }
-  if(quick){
-    try{remote=quickAccess(process.env.KEPOS_EMAIL)}
-    catch(error){console.error(error.message);process.exit(1)}
-  }else if(cloud){
-    try{remote=cloudflareAccess(await prepareCloudflare())}
-    catch(error){console.error(error.message);process.exit(1)}
-  }else if(personal){
-    try{remote=personalAccess(readRemoteConfig())}
-    catch(error){console.error(error.message);process.exit(1)}
   }
   const link=process.env.KEPOS_LINK
   const port=ownerPort(view)
@@ -326,7 +327,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
       process.exit(0)
     }catch(error){console.error(error.message);process.exit(1)}
   }
-  if(!remote&&!view)await tryReopen()
+  if(!network&&!view)await tryReopen()
   let core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
     try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();checkMemoryBinary();await core.checkCore()}
@@ -341,6 +342,13 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     }
     if(editReview)core=Object.freeze({...core,editReview})
   }
+  // Validate local workers before contacting a tunnel provider. Do not
+  // reopen a local desktop session when a remote mode was requested.
+  try{
+    if(quick)remote=quickAccess(process.env.KEPOS_EMAIL)
+    else if(cloud)remote=cloudflareAccess(await prepareCloudflare())
+    else if(personal)remote=personalAccess(readRemoteConfig())
+  }catch(error){core?.stop();console.error(error.message);process.exit(1)}
   let app
   try{
     app=conversationServer(join(base,'conversations'),undefined,

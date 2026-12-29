@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.139.0 — 2026-12-29
+
+- Add explicit Rust host variants for personal Tailscale, Cloudflare Access and temporary Cloudflare sessions. Existing remote commands retain their defaults.
+- Allow an Ekza host to opt into Rust independently of its branch agent. Clients negotiate tree layout and branch prompt profiles separately from desktop tools. The injected GPU remains the only provider for Ekza.
+- Add `make kepos-remote-test` for local checks of pairing, shared model access, history, attachments and branch edits. Tests use loopback and simulated providers. No hosted service or device is upgraded by this change.
+
 ## 0.138.0 — 2026-12-29
 
 - Parse current Russian and English single-file agent instructions in Kepos Core 0.47.0. Embedded hosts can call `instruction::parse` with the `library` feature. The local web host uses a one-shot `parse_instruction` channel before model routing.

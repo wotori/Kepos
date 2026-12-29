@@ -95,13 +95,20 @@ function launch(home, view, options = []) {
   })
 }
 
-test('the Rust launcher rejects all other views before opening storage or preparing a tunnel', (t) => {
+test('the Rust launcher rejects guest, math and ambiguous remote views before startup', (t) => {
   const home = mkdtempSync('/tmp/kepos-local-')
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  for (const view of ['--remote', '--quick', '--public', '--guest', '--math']) {
-    const result = launch(home, [view])
+  for (const view of [
+    ['--remote', '--quick'],
+    ['--public', '--quick'],
+    ['--remote', '--public'],
+    ['--guest'],
+    ['--math'],
+    ['--guest', '--remote'],
+  ]) {
+    const result = launch(home, view)
     assert.equal(result.status, 1, result.stderr)
-    assert.match(result.stderr, /--rust .*локальном окне/)
+    assert.match(result.stderr, /--rust .*один личный удалённый режим/)
     assert.deepEqual(readdirSync(home), [])
   }
 })
@@ -113,8 +120,10 @@ test('a failed Rust preflight stops before opening storage and suggests rebuildi
   const permission = process.allowedNodeEnvironmentFlags.has('--permission')
     ? '--permission'
     : '--experimental-permission'
-  const result = launch(home, [], [permission, '--allow-fs-read=*'])
-  assert.equal(result.status, 1, result.stderr)
-  assert.match(result.stderr, /make kepos-core/)
-  assert.deepEqual(readdirSync(home), [])
+  for (const view of [[], ['--remote'], ['--public'], ['--quick']]) {
+    const result = launch(home, view, [permission, '--allow-fs-read=*'])
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /make kepos-core/)
+    assert.deepEqual(readdirSync(home), [])
+  }
 })

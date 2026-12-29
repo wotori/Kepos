@@ -25,6 +25,15 @@ blocked storage and the Chinese mobile welcome screen.
 
 ## Owner file actions
 
+An Ekza host can select the Rust history, context and agent engine with
+`ekzaServer(dir, gpu, access, { rust: true })` after `make kepos-core`. Supply a
+positive integer `gpu.contextSize`. The host continues to use only the injected
+GPU. File actions require the separate `branchAgent: true` option.
+Remote catalogs advertise `remoteCore: {version: 1, engine: "rust", treeShape: 1}`.
+An authorized branch agent may also receive `remoteCore.branch` with
+`editVariants` and `draftProfiles`. Remote clients ignore desktop tools and
+jobs even if the relay includes them. Older hosts use client-side tree layout.
+
 A permanent local owner conversation has a full [workspace](../kepos/workspace.mjs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.
 
 A personal Ekza launcher can opt in to a narrower workspace with `ekzaServer(dir, gpu, access, { branchAgent: true })` and an owner-only relay that forwards `/turn`. The adapter must support host-defined structured output and a bounded context. The Ekza client requires all three catalog fields `agentScope: "branch"`, `agentAvailable: true` and `turnProtocol: 1`. Only Agent uses `/turn` with the host's fixed model. Chat uses `/send`, including on older hosts. An agent error never triggers a retry as chat. This scope grants list, create, edit and isolated checks in the current branch. It excludes home paths, the manual editor, file sets, background jobs and shell access. File receipts are process-local.

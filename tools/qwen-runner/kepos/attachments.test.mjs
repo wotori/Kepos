@@ -101,7 +101,7 @@ test('only an authenticated owner sends media. Later prompts, saved chat and exp
     pair: () => ({ status: 403 }),
     authenticated: (req) => req.headers['x-session'] === 'test',
   }
-  const app = ekzaServer(dir, gpu, access)
+  const app = ekzaServer(dir, gpu, access, { rust: process.env.KEPOS_TEST_RUST === '1' })
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   t.after(() => {

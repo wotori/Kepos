@@ -65,6 +65,23 @@ test('the local host shape preserves map order, fork targets, and current though
   assert.equal(layout(graph).nodes.get('b')?.fork, graph.branches[1])
 })
 
+test('remote hosts must negotiate tree coordinates and can revoke them on refresh', async (t) => {
+  let version = 1
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      ...interleaved(),
+      treeShape,
+      remoteCore: { version, engine: 'rust', treeShape: 1 },
+    }),
+  )
+  const api = ownerApi('test', true)
+  await api.call('/catalog')
+  assert.deepEqual((await api.call('/graph', { id: 'one' })).treeShape, treeShape)
+  version = 2
+  await api.call('/catalog')
+  assert.equal((await api.call('/graph', { id: 'one' })).treeShape, undefined)
+})
+
 test('bad shape metadata never redirects a turn, an ancestor or an empty branch', () => {
   const graph = interleaved()
   const expected = layout(graph)

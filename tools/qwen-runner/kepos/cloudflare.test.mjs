@@ -101,7 +101,7 @@ test('signed app token requires exact owner, expiry, issuer, audience and loopba
 test('all pages, pairing and conversations require a current assertion even after successful pairing',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'kepos-public-'))
   const gate=access()
-  const app=conversationServer(dir,async()=>{},'',{},undefined,async()=>[],gate)
+  const app=conversationServer(dir,async()=>{},'',{},undefined,async()=>[],gate,dir,true,process.env.KEPOS_TEST_RUST==='1')
   app.server.listen(0,'127.0.0.1')
   await once(app.server,'listening')
   t.after(()=>{app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})

@@ -44,6 +44,12 @@ async function personal(t, branchAgent = true) {
         const tool = schema.properties.tool.enum[1]
         calls.push(tool)
         onText(JSON.stringify({ tool }))
+      } else if (schema.properties.action?.enum?.includes('replace_exact')) {
+        const { window } = JSON.parse(messages.at(-1).content)
+        calls.push(window.text)
+        onText(
+          JSON.stringify({ action: 'replace_exact', old: 'print(42)', new: 'print(43)', start: 0, end: 0 }),
+        )
       } else {
         const { source } = JSON.parse(messages.at(-1).content)
         calls.push(source || 'draft')
@@ -66,7 +72,7 @@ async function personal(t, branchAgent = true) {
       }),
     /structured/,
   )
-  const app = ekzaServer(dir, gpu, access, { branchAgent })
+  const app = ekzaServer(dir, gpu, access, { branchAgent, rust: process.env.KEPOS_TEST_RUST === '1' })
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   t.after(() => {
@@ -109,6 +115,11 @@ test('personal branch capability never grants general files, background work, ot
   const { post, send, calls } = await personal(t)
   const catalog = await (await post('/catalog')).json()
   assert.equal(catalog.agentScope, 'branch')
+  assert.equal(catalog.core, undefined)
+  if (process.env.KEPOS_TEST_RUST === '1') {
+    assert.equal(catalog.remoteCore.engine, 'rust')
+    assert.ok(catalog.remoteCore.branch.editVariants.includes('plan-v1'))
+  }
   assert.equal(catalog.agentAvailable, true)
   assert.equal(catalog.ownerTasks, undefined)
   for (const route of ['/files', '/file-set', '/jobs', '/load', '/start', '/settings', '/release', '/guest'])
@@ -157,7 +168,14 @@ test('personal branch capability never grants general files, background work, ot
 
 test('phone creates and edits in one branch, replays a receipt once and rejects a replaced file', async (t) => {
   const { dir, post, send, calls } = await personal(t)
-  const request = turn(create)
+  const profiled = { ...agent, draftProfile: 'compact-v1', editProfile: 'precise-v1' }
+  const native = process.env.KEPOS_TEST_RUST === '1'
+  if (!native) {
+    assert.equal((await post('/turn', turn(create, { selection: profiled }))).status, 400)
+    assert.deepEqual(calls, [])
+  }
+  const selection = native ? profiled : agent
+  const request = turn(create, { selection })
   const { events, result, raw } = await send(request)
   assert.equal(result.execution.outcome, 'completed')
   assert.equal(result.execution.operation, 'create')
@@ -175,7 +193,7 @@ test('phone creates and edits in one branch, replays a receipt once and rejects 
   const edit = (file) =>
     turn('Исправь программу без запуска', {
       id,
-      selection: { ...agent, target: target(file) },
+      selection: { ...selection, target: target(file) },
     })
   const updated = (await send(edit(result.activeFile))).result
   assert.equal(updated.execution.operation, 'edit')
