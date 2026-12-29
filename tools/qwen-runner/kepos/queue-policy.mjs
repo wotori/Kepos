@@ -1,6 +1,6 @@
 // The scheduler provides one ordered branch, including hosted jobs whose
-// first answer has not been saved yet. Only positions and comparisons leave
-// this adapter. In Rust mode the call is synchronous so no HTTP callback
+// first answer has not been saved yet. In Rust mode the local writer looks
+// up prior instructions in its journal. The call is synchronous so no HTTP callback
 // can change the snapshot before the chosen position is bound to an ID.
 import { actionIntent } from './action-intent.mjs'
 
@@ -14,16 +14,44 @@ function plan({ request }) {
   return plans.get(request)
 }
 
-export function submission(control, prior, job) {
-  const { operation, name } = plan(job)
+export function submission(control, prior, job, rust = false) {
   const attached = !!job.request.selection.target
   const explicit = job.explicit ? prior.findIndex((row) => row.requestId === job.explicit) : null
   if (explicit === -1) return { action: 'reject' }
+  if (rust && job.request.selection.mode === 'agent' && !attached) {
+    const { id, branch, group, request } = job
+    if (!request.question.isWellFormed()) return { action: 'reject' }
+    const { action, previous } = control({
+      type: 'bind',
+      id,
+      branch,
+      group,
+      explicit,
+      question: request.question,
+      rows: prior.map((row) => ({ request: row.requestId, state: row.state, output: row.output?.name })),
+    })
+    if (action === 'reject' || action === 'stale') return { action }
+    if (explicit !== null && previous !== explicit) throw Error('dependency')
+    if (previous !== null) {
+      const source = prior[previous]
+      if (source?.request.selection.mode !== 'agent' || (explicit === null && !active(source.state)))
+        throw Error('dependency')
+    }
+    return { action, dependsOn: previous === null ? undefined : prior[previous].requestId }
+  }
+  const { operation, name } = rust ? { operation: 'other' } : plan(job)
   const usesFile = !attached && ['edit', 'run'].includes(operation)
+  const names = new Map()
   const rows = prior.map((row) => {
     if (!usesFile) return { state: row.state, operation: 'other', matches: false }
     const before = plan(row)
-    const matches = !name || name === (row.output?.name || before.name || row.request.selection.target?.name)
+    const target =
+      row.output?.name ||
+      before.name ||
+      row.request.selection.target?.name ||
+      (before.operation === 'edit' && names.get(row.dependsOn))
+    if (target && ['create', 'edit'].includes(before.operation)) names.set(row.requestId, target)
+    const matches = !name || name === target
     return { state: row.state, operation: before.operation, matches }
   })
   const { action, previous } = control({ type: 'submit', rows, operation, attached, explicit })
@@ -36,6 +64,11 @@ export function submission(control, prior, job) {
       throw Error('dependency')
   }
   return { action, dependsOn: previous === null ? undefined : prior[previous].requestId }
+}
+
+export function requiresFile(control, question, rust) {
+  if (rust) return !question.isWellFormed() || control({ type: 'reselect', question })
+  return ['edit', 'run'].includes(actionIntent(question)?.operation)
 }
 
 export function review(control, branch, job, type, options) {

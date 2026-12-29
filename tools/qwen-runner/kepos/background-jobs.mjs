@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { actionIntent } from './action-intent.mjs'
-import { localControl, review, submission } from './queue-policy.mjs'
+import { localControl, requiresFile, review, submission } from './queue-policy.mjs'
 import { recoverJobs, resolveJob, scheduleJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
 import { replyChoice } from './prompt.mjs'
@@ -329,7 +328,8 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     } catch {
       return problem(409, changed)
     }
-    const plan = submission(controlJob, branchRows(job), job)
+    const plan = submission(controlJob, branchRows(job), job, rust)
+    if (plan.action === 'stale') return problem(409, changed)
     if (plan.action === 'reject') return invalid
     if (plan.dependsOn) job.dependsOn = plan.dependsOn
     const blocked = plan.action === 'hold'
@@ -347,7 +347,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
     return (
       restored.has(job) &&
       selection.mode === 'agent' &&
-      (!!selection.target || ['edit', 'run'].includes(actionIntent(question)?.operation))
+      (!!selection.target || requiresFile(controlJob, question, rust))
     )
   }
 

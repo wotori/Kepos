@@ -8,7 +8,7 @@ mod framing;
 use kepos_core::queue;
 use kepos_core::store::Error;
 use kepos_core::store::bootstrap::{Bootstrap, Step};
-use kepos_core::store::writer::{Change, Job, TurnTarget, Writer};
+use kepos_core::store::writer::{Binding, Change, Job, TurnTarget, Writer};
 use kepos_core::store::{Identity, MAX_BYTES, SCHEMA};
 use serde::Deserialize;
 use serde_json::json;
@@ -31,6 +31,12 @@ enum Command {
     QueueControl {
         input: queue::Command,
     },
+    QueueBind {
+        input: Binding,
+    },
+    QueueReselect {
+        question: String,
+    },
     CheckPath {
         id: String,
         branch: String,
@@ -52,6 +58,13 @@ enum Command {
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
+}
+
+fn queue_reply(seq: u32, decision: queue::Decision) -> io::Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&json!({
+        "v":1, "seq":seq, "status":decision.action,
+        "value":decision.previous.map_or(0, |index| index + 1)
+    }))?)
 }
 
 fn run() -> io::Result<()> {
@@ -86,15 +99,23 @@ fn run() -> io::Result<()> {
             let outcome = match (seq, command, pending.take()) {
                 (1, Command::Describe {}, None) => Ok(("ready", SCHEMA as usize)),
                 (1, _, _) => return Err(invalid()),
-                (_, Command::QueueControl { input }, None) => {
-                    // This synchronous transport lets the owner apply the
-                    // answer to the same snapshot. No transaction or write.
-                    let decision = queue::decide(input).ok_or_else(invalid)?;
-                    return Ok(serde_json::to_vec(&json!({
-                        "v":1, "seq":seq, "status":decision.action,
-                        "value":decision.previous.map_or(0, |index| index + 1)
-                    }))?);
+                (_, Command::QueueReselect { question }, None) => {
+                    if question.encode_utf16().count() > 8000 {
+                        return Err(invalid());
+                    }
+                    Ok((
+                        "reselect",
+                        usize::from(kepos_core::queue_files::Plan::agent(&question).needs_file()),
+                    ))
                 }
+                (_, Command::QueueControl { input }, None) => {
+                    return queue_reply(seq, queue::decide(input).ok_or_else(invalid)?);
+                }
+                (_, Command::QueueBind { input }, None) => match writer.bind_queue(input) {
+                    Ok(choice) => return queue_reply(seq, choice),
+                    Err(Error::Stale) => Ok(("stale", 0)),
+                    Err(error) => Err(error),
+                },
                 (
                     _,
                     Command::CheckPath {

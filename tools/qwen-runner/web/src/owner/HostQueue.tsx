@@ -150,6 +150,7 @@ export function HostQueue({
   working: boolean
 }) {
   const { jobs, recovery, api, refresh, error } = queue
+  const byId = new Map(jobs.map((job) => [job.requestId, job]))
   const [waiting, set] = useState('')
   const [warning, warn] = useState('')
   const [confirm, review] = useState('')
@@ -201,8 +202,15 @@ export function HostQueue({
         .reverse()
         .map((job) => {
           const stopped = job.state === 'paused'
+          const source = job.dependsOn && byId.get(job.dependsOn)
           return (
-            <article className="job-card" data-state={job.state} key={job.requestId}>
+            <article
+              className="job-card"
+              id={'job-' + job.requestId}
+              tabIndex={-1}
+              data-state={job.state}
+              key={job.requestId}
+            >
               <div className="job-label">
                 <b>{uiText(states[job.state])}</b>
                 <span>
@@ -218,7 +226,21 @@ export function HostQueue({
                 </time>
               </div>
               <p>{job.question}</p>
-              {job.dependsOn && <small>{tr('Файл из предыдущей задачи')}</small>}
+              {source ? (
+                <button
+                  className="job-source"
+                  onClick={() => {
+                    const card = document.getElementById('job-' + source.requestId)
+                    card?.focus({ preventScroll: true })
+                    card?.scrollIntoView({ block: 'center' })
+                  }}
+                >
+                  <span>{tr('Файл из задачи')}</span>
+                  <bdi>{source.question}</bdi>
+                </button>
+              ) : (
+                job.dependsOn && <small>{tr('Исходная задача удалена')}</small>
+              )}
               {job.state === 'running' && <LiveJob id={job.requestId} api={api} />}
               {job.message && <small>{job.message}</small>}
               {confirm === job.requestId && (

@@ -91,7 +91,7 @@ pub struct Decision {
     pub previous: Option<usize>,
 }
 
-fn active(state: State) -> bool {
+pub(crate) fn active(state: State) -> bool {
     matches!(state, State::Queued | State::Running | State::Paused)
 }
 

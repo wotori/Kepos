@@ -4523,6 +4523,44 @@ test('owner can leave the tab during a background queue, reconnect and jump to a
   await other.close()
 })
 
+test('background queue links a named task to the exact edit without starting more work', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.fill('#input', 'Поток')
+  await page.click('#openTasks')
+  const panel = page.locator('#taskCenter')
+  const submit = panel.getByText('Выполнить в фоне')
+  await submit.click()
+  await expect(panel.locator('.job-card[data-state=running]')).toHaveCount(1)
+  await panel.getByRole('button', { name: 'Выбрать «Агент»' }).click()
+  const create = 'Создай demo.py без запуска'
+  const edit = 'Исправь его без запуска'
+  const run = 'Запусти demo.py'
+  for (const prompt of [create, edit, 'Создай other.py без запуска', run]) {
+    await panel.getByLabel('Текст задачи').fill(prompt)
+    await submit.click()
+    await expect(panel.locator('.job-card > p').filter({ hasText: prompt })).toBeVisible()
+  }
+  const card = (text: string) =>
+    panel.locator('article').filter({ has: page.locator('p').filter({ hasText: text }) })
+  const source = card(run).getByRole('button', { name: 'Файл из задачи ' + edit })
+  await page.setViewportSize({ width: 360, height: 720 })
+  await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+  await source.click()
+  await expect(card(edit)).toBeFocused()
+  await card(edit).locator('.job-source').focus()
+  await page.keyboard.press('Enter')
+  await expect(card(create)).toBeFocused()
+  await card(run).getByText('Отменить').click()
+  await card(edit).getByText('Отменить').click()
+  await card(edit).getByText('Убрать из журнала').click()
+  await expect(card(run)).toContainText('Исходная задача удалена')
+  await expect(source).toHaveCount(0)
+  expect(app.calls).toHaveLength(1)
+})
+
 test('file set requires explicit agent scope, review and separate publication', async ({ page, app }) => {
   await enter(page, app.url)
   await page.fill('#input', 'Собери пример из пары модулей на Python')

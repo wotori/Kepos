@@ -105,6 +105,66 @@ test('native FIFO interleaves groups and passes only the selected live file to a
   assert.equal(f.calls[3].id, f.chats.tasks.recorded(source.requestId).id)
 })
 
+test('writer binds to the last edit through an unnamed chain and rejects stale branch snapshots', async (t) => {
+  const f = await fixture(t)
+  f.runtime.busy = true
+  const group = randomUUID()
+  const a = f.add(create, group, agent)
+  const b = f.add('Исправь его без запуска', group, agent)
+  const c = f.add('Исправь ещё раз', group, agent)
+  const d = f.add('Создай other.py', group, agent)
+  const e = f.add(create, group) // a chat never produces a file
+  const named = f.add('Запусти demo.py', group, agent)
+  assert.equal(named.dependsOn, c.requestId)
+  const row = (job) => ({ request: job.requestId, state: job.state })
+  const rows = [a, b, c, d, e].map(row)
+  const select = (patch) =>
+    f.chats.tasks.control({
+      type: 'bind',
+      question: 'Запусти demo.py',
+      id: '',
+      branch: 'root',
+      group,
+      rows,
+      explicit: null,
+      ...patch,
+    })
+  assert.deepEqual(select({}), { action: 'enqueue', previous: 2 })
+  assert.deepEqual(select({ explicit: 1 }), { action: 'enqueue', previous: 1 })
+  for (const explicit of [3, 4]) assert.equal(select({ explicit }).action, 'reject')
+  for (const patch of [
+    { group: randomUUID() },
+    { id: randomUUID() },
+    { branch: 'other' },
+    { rows: [row(a), row(a)] },
+    { rows: [row(b), row(a)] },
+    { rows: [{ ...row(a), state: 'running' }] },
+  ])
+    assert.deepEqual(select(patch), { action: 'stale', previous: null })
+  assert.deepEqual(select({}), { action: 'enqueue', previous: 2 })
+  assert.deepEqual(f.calls, [])
+})
+
+test('restoring an edit or launch without a live file needs a new selection', async (t) => {
+  const f = await fixture(t)
+  f.runtime.busy = true
+  const editJob = f.add('Исправь его', randomUUID(), agent)
+  const runJob = f.add('Запусти demo.py', randomUUID(), agent)
+  const chat = f.add('Запусти demo.py', randomUUID())
+  const fresh = f.add(create, randomUUID(), agent)
+  f.queue.stop()
+  const queue = backgroundJobs({ runtime: f.runtime, chats: f.chats, store: f.chats.tasks, rust: true })
+  try {
+    await queue.ready
+    const resume = (job) => queue.request({ action: 'resume', requestId: job.requestId, confirm: true })
+    for (const job of [editJob, runJob]) assert.equal(resume(job).status, 409)
+    for (const job of [chat, fresh]) assert.equal(resume(job).status, 200)
+    assert.deepEqual(f.calls, [])
+  } finally {
+    queue.stop()
+  }
+})
+
 test('a completed predecessor without a live file pauses only the dependent branch', async (t) => {
   const f = await fixture(t)
   const group = randomUUID()

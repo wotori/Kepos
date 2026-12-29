@@ -38,7 +38,8 @@ async function setup(t) {
     if (schema?.properties.tool) emit(JSON.stringify({ tool: schema.properties.tool.enum[1] }))
     else if (schema?.properties.source) {
       const task = JSON.parse(prompt)
-      emit(JSON.stringify({ source: task.source ? 'print(2)\n' : 'print(1)\n' }))
+      const step = task.source === 'print(2)\n' ? 3 : task.source ? 2 : 1
+      emit(JSON.stringify({ source: 'print(' + step + ')\n' }))
     } else {
       metrics.thinking?.('private')
       emit('start')
@@ -72,6 +73,8 @@ async function setup(t) {
       async () => [],
       null,
       dir,
+      true,
+      process.env.KEPOS_TEST_RUST === '1',
     )
     await new Promise((resolve) => server.server.listen(0, '127.0.0.1', resolve))
     const url = new URL(server.url())
@@ -219,6 +222,33 @@ test('background agent edits use the exact receipt and persist only a redacted s
   assert.equal((await post(edit)).job.state, 'completed')
   assert.equal((await post({ action: 'inspect' })).items.length, 0)
   assert.doesNotMatch(JSON.stringify(await post({ action: 'list' })), /print\(|activeFile|command/)
+})
+
+test('named follow-up uses the last unnamed edit even across an unrelated file and a chat', async (t) => {
+  const { dir, post, block, wait, start, calls } = await setup(t)
+  const group = randomUUID()
+  const hold = submit('Hold', group)
+  const release = block('Hold')
+  await post(hold)
+  await wait(hold, 'running')
+  const task = (question) => submit(question, group, { selection: agent })
+  const create = task('Создай скрипт ~/demo.py без запуска')
+  const edit = task('Исправь его без запуска')
+  const other = task('Создай скрипт ~/other.py без запуска')
+  const final = task('Исправь ~/demo.py без запуска')
+  await post(create)
+  assert.equal((await post(edit)).job.dependsOn, create.request.requestId)
+  await post(other)
+  await post(submit('Создай скрипт ~/demo.py без запуска', group))
+  assert.equal((await post(final)).job.dependsOn, edit.request.requestId)
+  release()
+  await wait(final, 'completed')
+  assert.equal(JSON.parse(calls.at(-1).prompt).source, 'print(2)\n')
+  assert.equal(readFileSync(join(dir, 'demo.py'), 'utf8'), 'print(3)\n')
+  assert.equal(readFileSync(join(dir, 'other.py'), 'utf8'), 'print(1)\n')
+  await start()
+  assert.equal((await post(final)).job.dependsOn, edit.request.requestId)
+  assert.equal((await post(final)).job.state, 'completed')
 })
 
 test('cutting a branch cancels its task and removes waiting descendants without stopping its parent', async (t) => {

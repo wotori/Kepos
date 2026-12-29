@@ -4,6 +4,7 @@
 //! file for the lifetime of the reader. No path, SQL or pragma comes from a client.
 
 mod append;
+mod bindings;
 pub mod bootstrap;
 mod compact;
 mod document;

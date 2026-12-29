@@ -195,6 +195,15 @@ export function createHistoryWriter(dir, identity, checkIdentity) {
   }
   function control(input) {
     if (active) throw Error('nested queue control')
+    if (input.type === 'bind') {
+      const { type, ...binding } = input
+      return start().call({ type: 'queue_bind', input: binding }, ['enqueue', 'hold', 'reject', 'stale'])
+    }
+    if (input.type === 'reselect') {
+      const value = start().call({ type: 'queue_reselect', question: input.question }, 'reselect')
+      if (value !== 0 && value !== 1) throw new CoreTransportError()
+      return value === 1
+    }
     const actions = {
       submit: ['enqueue', 'hold', 'reject'],
       cancel: ['abort', 'cancel', 'keep'],

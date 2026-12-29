@@ -7,6 +7,7 @@
 //! sparse command remains available for incompatible legacy values.
 
 pub use super::append::{NewChat, TurnTarget};
+pub use super::bindings::{Binding, Source};
 pub use super::edit::Edit;
 pub use super::journal::Job;
 use super::{Error, Identity, Reader, journal};
@@ -141,6 +142,18 @@ impl Writer {
         self.profile.check()?;
         tx.commit()?;
         Ok(matches)
+    }
+
+    /// Only resolve a predecessor. The separate admission transaction
+    /// rechecks the path and the host still owns all file permissions.
+    pub fn bind_queue(&self, input: Binding) -> Result<crate::queue::Decision, Error> {
+        self.profile.check()?;
+        let tx = self.db.unchecked_transaction()?;
+        self.profile.verify(&tx)?;
+        let decision = super::bindings::bind(&tx, input)?;
+        self.profile.check()?;
+        tx.commit()?;
+        Ok(decision)
     }
 
     /// Journal operations outside a turn are independent transactions.

@@ -48,6 +48,8 @@ pub mod prompts;
 pub mod protocol;
 pub mod provider;
 pub mod queue;
+#[cfg(feature = "library")]
+pub mod queue_files;
 pub mod recall;
 pub mod reflection;
 pub mod reservation;

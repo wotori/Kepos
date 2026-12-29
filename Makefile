@@ -118,6 +118,7 @@ kepos-rust: kepos-core
 kepos-core-test: kepos-core kepos-build
 	@cd tools/kepos-core && cargo test --locked --features sqlite,local-http
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
+	@KEPOS_TEST_RUST=1 node --test tools/qwen-runner/kepos/jobs-http.test.mjs
 
 .PHONY: kepos-lite kepos-lite-setup
 kepos-lite:

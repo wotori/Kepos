@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.140.0 — 2026-12-29
+
+- Kepos Core 0.48.0 resolves file dependencies for background agent tasks and checks restored tasks for missing permissions. The private writer reads candidate instructions from the branch journal. Its reply contains only a decision and a position.
+- Follow an unnamed edit through later named tasks, even when another file or a chat message intervenes. Both engines use the selected task's live result. Restarting never restores a file grant from a saved name.
+- In the web task list, follow the source task by mouse or keyboard. Missing sources have an explicit label. Add Russian and Simplified Chinese text and a temporary-directory HTTP test with three file revisions.
+
 ## 0.139.0 — 2026-12-29
 
 - Add explicit Rust host variants for personal Tailscale, Cloudflare Access and temporary Cloudflare sessions. Existing remote commands retain their defaults.
