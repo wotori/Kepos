@@ -13,6 +13,7 @@ import './task-center.css'
 
 type Props = {
   agentQueue?: boolean
+  fileSets?: boolean
   threads: Threads
   queue: QueueView
   model: string
@@ -69,7 +70,7 @@ function FilePreview({ preview }: { preview: Review }) {
   )
 }
 
-export function TaskCenter({ threads, queue, model, allowMultiple, group, close, visit, agentQueue }: Props) {
+export function TaskCenter({ threads, queue, model, allowMultiple, group, close, visit, agentQueue, fileSets }: Props) {
   const { api } = queue
   const { chat, draft, mode, file, activity, uncertain, revision } = threads.snapshot()
   const [files, choose] = useState(false)
@@ -194,7 +195,7 @@ export function TaskCenter({ threads, queue, model, allowMultiple, group, close,
         if (!saving) close()
       }}
     >
-      {!nativeHost && (
+      {(!nativeHost || fileSets) && (
         <div className="task-tabs" role="group" aria-label={tr('Вид задачи')}>
           {[false, true].map((tab) => (
             <button

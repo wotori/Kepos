@@ -348,7 +348,7 @@ function Kepos({ credential }: { credential: string }) {
             <button
               id="openTasks"
               aria-label={tr('Задачи')}
-              title={nativeHost ? tr('Фоновая очередь') : tr('Фоновая очередь и несколько файлов')}
+              title={nativeHost && !hub.capabilities?.core?.fileSets ? tr('Фоновая очередь') : tr('Фоновая очередь и несколько файлов')}
               aria-haspopup="dialog"
               onClick={() => setPanel('tasks')}
             >
@@ -685,6 +685,7 @@ function Kepos({ credential }: { credential: string }) {
       {panel === 'tasks' && hasTasks && (
         <TaskCenter
           agentQueue={canAct && hub.capabilities?.core?.tools}
+          fileSets={canAct && hub.capabilities?.core?.fileSets}
           key={revision}
           group={taskGroup}
           {...{ threads, model, queue, allowMultiple, close }}

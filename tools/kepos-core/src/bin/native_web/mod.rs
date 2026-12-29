@@ -217,6 +217,7 @@ impl Server {
                 | "/temporary"
                 | "/settings"
                 | "/files"
+                | "/file-set"
                 | "/release"
                 | "/load"
                 | "/start"

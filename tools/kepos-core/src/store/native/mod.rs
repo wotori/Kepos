@@ -30,6 +30,7 @@ pub struct Host {
     analysis: generation::Analysis,
     models: models::Models,
     files: workspace::Files,
+    sets: generation::Sets,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +214,7 @@ impl Host {
             analysis: generation::Analysis::default(),
             models: models::Models::default(),
             files: workspace::Files::default(),
+            sets: generation::Sets::default(),
         })
     }
 
@@ -295,7 +297,7 @@ impl Host {
                     catalog["projectReview"] = json!(1);
                     catalog["agentAvailable"] = json!(true);
                     catalog["core"] = json!({"version":1,"engine":"rust","context":true,"tools":true,"recovery":true,
-                        "gameProbe":false,"draftProfiles":true,"editProfiles":true,"editVariants":["classic-v1","precise-v1"],
+                        "fileSets":true,"gameProbe":false,"draftProfiles":true,"editProfiles":true,"editVariants":["classic-v1","precise-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                 }
                 if self.terminal {
@@ -312,6 +314,9 @@ impl Host {
             }
             "/settings" if !self.terminal => self.settings(data),
             "/files" if !self.terminal => self.file_request(data),
+            "/file-set" if !self.terminal && self.projects.is_some() => {
+                self.file_set(data, connected, generation::infer)
+            }
             "/memory" if data == json!({}) => self.model_memory(),
             "/release" | "/load" | "/start" if !self.terminal => {
                 self.control_model(frame, connected)

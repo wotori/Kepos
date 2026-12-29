@@ -23,6 +23,7 @@ use crate::{
         writer::{Change, NewChat, TurnTarget},
     },
 };
+pub(super) use agent::set::Sets;
 pub(super) use analysis::Analysis;
 pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};
@@ -116,6 +117,7 @@ pub(super) fn test_manual_context(input: &Input) {
 pub(super) struct Output {
     chat_id: String,
     artifact: Option<agent::Artifact>,
+    elapsed: Option<std::time::Duration>,
     execution: Option<Value>,
     text: String,
     units: usize,
@@ -128,7 +130,7 @@ pub(super) struct Output {
 
 impl Output {
     fn energy(&mut self, power: Power, begin: Instant) -> Value {
-        let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
+        let mut energy = json!({"mode":power,"seconds":self.elapsed.unwrap_or_else(||begin.elapsed()).as_secs_f64(),"samples":0});
         if let Some(tokens) = self.tokens {
             energy["tokens"] = json!(tokens)
         }
@@ -539,7 +541,7 @@ impl Host {
             receipt,
             || {
                 if let Some(artifact) = output.artifact {
-                    file = Some(artifact.publish(self)?);
+                    file = artifact.publish(self)?;
                 }
                 Ok(())
             },

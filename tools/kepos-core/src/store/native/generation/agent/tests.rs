@@ -208,3 +208,148 @@ fn sandbox_isolates_writes_compares_exact_output_and_repairs_once() {
         assert_eq!(events.last().unwrap()["energy"]["tokens"], 36);
     })
 }
+
+fn set_action(host: &Host, action: Value, script: &[Value]) -> Result<Value, Failure> {
+    SCRIPT.with(|s| *s.borrow_mut() = script.iter().map(|v| (v.clone(), Reason::Stop)).collect());
+    let result = host.file_set(action, || true, provider);
+    assert!(SCRIPT.with(|s| s.borrow().is_empty()), "{result:?}");
+    result
+}
+#[test]
+fn review_set_checks_repairs_and_commits_only_after_second_confirmation() {
+    web(|host| {
+        let names = json!(["main.py", "maths.py"]);
+        let plan = set_action(
+            host,
+            json!({"action":"plan","request":request("Сделай проект на Python")}),
+            &[json!({"names":names})],
+        )
+        .unwrap();
+        assert_eq!(plan["names"], names);
+        let token = &plan["token"];
+        let bad = json!({"action":"prepare","token":token,"names":names,"confirm":false});
+        assert!(set_action(host, bad, &[]).is_err());
+        let approved = json!({"action":"prepare","token":token,"names":names,"confirm":true});
+        let script = [
+            json!({"source":"import missing_local_dependency\n"}),
+            json!({"source":"answer = 42\n"}),
+            json!({"source":"from maths import answer\nraise Exception('never execute')\n"}),
+        ];
+        let review = set_action(host, approved.clone(), &script).unwrap();
+        assert_ne!(plan["token"], review["token"]);
+        assert_eq!(review["usage"]["repairs"], 1);
+        assert_eq!(review["usage"]["calls"], 4);
+        assert_eq!(review["preview"]["files"][0]["after"], script[2]["source"]);
+        assert_eq!(review["preview"]["files"][1]["after"], script[1]["source"]);
+        assert!(set_action(host, approved, &[]).is_err());
+        let publish = json!({"action":"publish","token":review["token"],"confirm":true});
+        assert!(
+            set_action(
+                host,
+                json!({"action":"publish","token":review["token"],"confirm":false}),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(!host.reader.directory.join("files").exists());
+        let saved = set_action(host, publish.clone(), &[]).unwrap();
+        assert_eq!(saved["execution"]["operation"], "files");
+        assert!(saved.get("activeFile").is_none());
+        assert!(set_action(host, publish, &[]).is_err());
+        let dir = host
+            .reader
+            .directory
+            .join("files")
+            .join(saved["id"].as_str().unwrap())
+            .join("root");
+        assert_eq!(
+            fs::read_to_string(dir.join("main.py")).unwrap(),
+            script[2]["source"]
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("maths.py")).unwrap(),
+            script[1]["source"]
+        );
+        let mut req = request("Обнови оба файла");
+        req["id"] = saved["id"].clone();
+        req["path"] = json!([saved["turn"]]);
+        let next = set_action(
+            host,
+            json!({"action":"plan","request":req,"names":names}),
+            &[],
+        )
+        .unwrap();
+        let change = set_action(
+            host,
+            json!({"action":"prepare","token":next["token"],"names":names,"confirm":true}),
+            &[
+                json!({"source":"import maths"}),
+                json!({"source":"answer=45"}),
+            ],
+        )
+        .unwrap();
+        assert_eq!(change["preview"]["files"][1]["before"], script[1]["source"]);
+        fs::write(dir.join("maths.py"), "answer=100").unwrap();
+        let stale = json!({"action":"publish","token":change["token"],"confirm":true});
+        assert!(matches!(
+            set_action(host, stale, &[]),
+            Err(Failure::Store(Error::Stale))
+        ));
+        assert_eq!(
+            fs::read_to_string(dir.join("main.py")).unwrap(),
+            script[2]["source"]
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("maths.py")).unwrap(),
+            "answer=100"
+        );
+    })
+}
+#[test]
+fn review_set_discard_repeated_config_and_unsafe_names_never_publish() {
+    web(|host| {
+        let names = json!(["index.html", "a.css"]);
+        for invalid in [
+            json!(["A.py", "a.py"]),
+            json!(["../hack.py", "a.py"]),
+            json!(["~/test.py", "a.py"]),
+            json!(["only.txt"]),
+        ] {
+            assert!(
+                set_action(
+                    host,
+                    json!({"action":"plan","request":request("Сайт"),"names":invalid}),
+                    &[]
+                )
+                .is_err()
+            );
+        }
+        let plan = || {
+            set_action(
+                host,
+                json!({"action":"plan","request":request("Сайт"),"names":names}),
+                &[],
+            )
+            .unwrap()
+        };
+        let prepare =
+            |p: Value| json!({"action":"prepare","token":p["token"],"names":names,"confirm":true});
+        let p = plan();
+        set_action(host, json!({"action":"discard","token":p["token"]}), &[]).unwrap();
+        assert!(set_action(host, prepare(p), &[]).is_err());
+        let bad = json!({"source":"<link href='b.css'>"});
+        assert!(
+            set_action(
+                host,
+                prepare(plan()),
+                &[bad.clone(), json!({"source":"body {}"}), bad]
+            )
+            .is_err()
+        );
+        let p = plan();
+        let result = host.file_set(prepare(p.clone()), || false, provider);
+        assert!(matches!(result, Err(Failure::Disconnected)));
+        assert!(set_action(host, prepare(p), &[]).is_err());
+        assert!(!host.reader.directory.join("files").exists());
+    })
+}

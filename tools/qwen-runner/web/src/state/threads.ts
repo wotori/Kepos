@@ -880,7 +880,7 @@ export class Threads {
     const question = draft.trim()
     if (this.state.attachment) throw Error(tr('Вложения можно отправить только в чате.'))
     if (!model || !question) throw Error(tr('Выберите модель и напишите задачу.'))
-    if (nativeHost && (this.deletingTurn || allowMultiple || files))
+    if (nativeHost && (this.deletingTurn || allowMultiple || (files && mode !== 'agent')))
       throw Error(tr('Локальные задачи недоступны.'))
     if (nativeHost && mode === 'chat') {
       if (file && !file.managed)
@@ -909,6 +909,7 @@ export class Threads {
     if (files && request.selection.mode === 'agent') delete request.selection.target
     return {
       ...request,
+      ...(files && nativeHost ? { path: chat.turns.map((turn) => turn.id) } : {}),
       ...this.target(),
       model,
       question,

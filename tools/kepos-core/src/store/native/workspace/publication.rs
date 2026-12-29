@@ -55,7 +55,7 @@ impl Host {
         self.reader.verify(&db)?;
         let mut query = db.prepare(
             "SELECT request,chat,branch,stamp,paths FROM owner_receipts
-             WHERE turn IS NULL AND paths IS NOT NULL ORDER BY stamp DESC LIMIT 64"
+             WHERE turn IS NULL AND paths IS NOT NULL ORDER BY stamp DESC LIMIT 64",
         )?;
         let mut cursor = query.query([])?;
         let mut items = vec![];

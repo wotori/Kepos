@@ -85,7 +85,7 @@ pub(super) struct Selection {
     pub preview: bool,
 }
 
-fn decode(mut data: Value) -> Result<(Send, Selection, String), Failure> {
+pub(super) fn decode(mut data: Value) -> Result<(Send, Selection, String), Failure> {
     let map = data.as_object_mut().ok_or(Error::Invalid)?;
     let mut selection: Selection =
         serde_json::from_value(map.remove("selection").ok_or(Error::Invalid)?)

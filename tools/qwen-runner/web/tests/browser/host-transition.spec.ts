@@ -42,6 +42,40 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('standalone multi-file review accepts explicit names without opening any model or writing files', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      await page.route('**/catalog', async (route) => {
+        const json = await (await route.fetch()).json()
+        json.models = [{ id: 'llama', name: 'fixture' }]
+        await route.fulfill({ json })
+      })
+      await page.goto(url.href)
+      await page.click('#openTasks')
+      const panel = page.locator('#taskCenter')
+      await panel.getByRole('button', { name: 'Несколько файлов' }).click()
+      await panel.getByRole('button', { name: 'Включить режим «Агент»' }).click()
+      await panel.getByLabel('Текст задачи').fill('Собери страницу')
+      await panel.locator('#fileNames').fill('page.html\nstyle.css')
+      const planning = page.waitForResponse('**/file-set')
+      await panel.getByRole('button', { name: 'Проверить список' }).click()
+      const response = await planning
+      expect(response.status()).toBe(200)
+      expect(response.request().postDataJSON().request).toMatchObject({ path: [], branch: 'root' })
+      expect(await response.json()).toMatchObject({ names: ['page.html', 'style.css'], usage: { calls: 0 } })
+      await expect(panel.getByRole('button', { name: 'Подготовить изменения' })).toBeVisible()
+      const cancelled = page.waitForResponse('**/file-set')
+      await panel.getByRole('button', { name: 'Отменить' }).click()
+      expect((await cancelled).request().postDataJSON().action).toBe('discard')
+      await expect(panel.getByLabel('Текст задачи')).toHaveValue('Собери страницу')
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('standalone agent accepts a background project inspection from the task center', async ({ page }) => {
   test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')

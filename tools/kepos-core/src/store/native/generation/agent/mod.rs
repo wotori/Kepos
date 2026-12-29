@@ -3,6 +3,7 @@
 //! skills. Only a workflow receipt and a fresh SQLite reservation permit a save.
 mod check;
 mod draft;
+pub(in crate::store::native) mod set;
 #[cfg(test)]
 mod tests;
 
@@ -17,37 +18,68 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(super) struct Artifact {
-    scope: Scope,
-    prior: Snapshot,
-    source: Option<String>,
+pub(super) enum Artifact {
+    Batch(Scope, Vec<set::Member>),
+    Single {
+        scope: Scope,
+        prior: Snapshot,
+        source: Option<String>,
+    },
 }
 impl Artifact {
     pub fn prepare(&self, host: &Host, request: &str) -> Result<(), Error> {
-        if let Some(source) = &self.source {
-            host.prepare_files(
-                request,
-                &self.scope,
-                vec![workspace::publication::change(&self.prior, source)],
-            )?;
-        }
-        Ok(())
+        let (scope, changes) = match self {
+            Self::Batch(scope, rows) => {
+                set::preflight(host, scope, rows)?;
+                (
+                    scope,
+                    rows.iter()
+                        .map(|row| workspace::publication::change(&row.prior, &row.after))
+                        .collect(),
+                )
+            }
+            Self::Single {
+                scope,
+                prior,
+                source: Some(source),
+            } => (scope, vec![workspace::publication::change(prior, source)]),
+            _ => return Ok(()),
+        };
+        host.prepare_files(request, scope, changes)
     }
-    pub fn publish(self, host: &Host) -> Result<(Scope, Snapshot), Error> {
-        let file = if let Some(source) = self.source {
-            host.publish_file(&self.scope, &self.prior, &source)
+    pub fn publish(self, host: &Host) -> Result<Option<(Scope, Snapshot)>, Error> {
+        let save = |scope: &Scope, prior: &Snapshot, source: &str| {
+            host.publish_file(scope, prior, source)
                 .map_err(|e| match e {
                     Failure::Store(e) => e,
                     _ => Error::Unavailable,
-                })?
-        } else {
-            let file = host.read_file(&self.scope, &self.prior.name)?;
-            if file.version != self.prior.version || file.identity != self.prior.identity {
-                return Err(Error::Stale);
-            }
-            file
+                })
         };
-        Ok((self.scope, file))
+        match self {
+            Self::Batch(scope, rows) => {
+                set::preflight(host, &scope, &rows)?;
+                for row in rows {
+                    save(&scope, &row.prior, &row.after)?;
+                }
+                Ok(None)
+            }
+            Self::Single {
+                scope,
+                prior,
+                source,
+            } => {
+                let file = if let Some(source) = source {
+                    save(&scope, &prior, &source)?
+                } else {
+                    let file = host.read_file(&scope, &prior.name)?;
+                    if file.version != prior.version || file.identity != prior.identity {
+                        return Err(Error::Stale);
+                    }
+                    file
+                };
+                Ok(Some((scope, file)))
+            }
+        }
     }
 }
 pub(super) struct Task<'a> {
@@ -290,7 +322,7 @@ impl Task<'_> {
             };
             next = workflow.handle(workflow::Request::ObservedStep { seq, observation });
         };
-        output.tokens = draft.tokens;
+        output.tokens = draft.driver.usage.tokens;
         let mut execution = json!({"mode":"agent","operation":operation,"outcome":outcome});
         if let Some(check) = &verdict {
             execution["check"] = json!(check)
@@ -326,7 +358,7 @@ impl Task<'_> {
             } else {
                 None
             };
-            output.artifact = Some(Artifact {
+            output.artifact = Some(Artifact::Single {
                 scope,
                 prior,
                 source,

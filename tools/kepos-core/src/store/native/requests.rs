@@ -103,12 +103,16 @@ impl Identity {
              AND NOT EXISTS(SELECT 1 FROM owner_jobs WHERE request=?1)",
             params![self.key, self.hash, id, branch, stamp],
         )?;
-        if inserted != 1 && !db.prepare_cached(
-            "SELECT 1 FROM owner_receipts r JOIN owner_runs a USING(request,chat,branch)
+        if inserted != 1
+            && !db
+                .prepare_cached(
+                    "SELECT 1 FROM owner_receipts r JOIN owner_runs a USING(request,chat,branch)
              WHERE r.request=?1 AND a.digest=?2 AND r.chat=?3 AND r.branch=?4
              AND r.turn IS NULL AND r.paths IS NOT NULL
-             AND NOT EXISTS(SELECT 1 FROM owner_jobs WHERE request=?1)"
-        )?.exists(params![self.key,self.hash,id,branch])? {
+             AND NOT EXISTS(SELECT 1 FROM owner_jobs WHERE request=?1)",
+                )?
+                .exists(params![self.key, self.hash, id, branch])?
+        {
             return Err(Error::Stale);
         }
         Ok(Job::Receipt {

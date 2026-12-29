@@ -161,6 +161,7 @@ pub struct Service {
     analysis: generation::Analysis,
     models: super::models::Models,
     files: super::workspace::Files,
+    sets: generation::Sets,
 }
 
 impl Service {
@@ -183,6 +184,7 @@ impl Service {
         host.analysis = self.analysis.clone();
         host.models = self.models.clone();
         host.files = self.files.clone();
+        host.sets = self.sets.clone();
         Ok(host)
     }
 }
@@ -245,6 +247,7 @@ pub fn listen() -> io::Result<Service> {
         analysis: generation::Analysis::default(),
         models: super::models::Models::default(),
         files,
+        sets: generation::Sets::default(),
     };
     let clients = service.clone();
     thread::Builder::new()

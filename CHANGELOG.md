@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.3 — 2026-12-29
+
+- Bring multi-file review to the local Rust owner. Approve 2–6 names, check private drafts and their imports, repair individual failures, then confirm publication against the original branch and file versions. An interrupted group of writes may be partial and can be inspected in Tasks. JavaScript syntax checks require a local Node executable.
+
 ## 0.155.2 — 2026-12-29
 
 - The native owner records file names and before/after hashes ahead of publication. After a crash the task center compares those hashes with the current files, including evidence left by the hybrid host. Confirmation dismisses the report without reissuing a write or granting file access.

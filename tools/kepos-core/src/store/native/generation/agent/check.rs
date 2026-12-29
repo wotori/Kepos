@@ -44,7 +44,7 @@ fn inconclusive(reason: &str) -> Report {
     }
 }
 
-fn node() -> Option<PathBuf> {
+pub(super) fn node() -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|p| p.is_absolute())
         .map(|p| p.join("node"))
@@ -52,7 +52,7 @@ fn node() -> Option<PathBuf> {
         .canonicalize()
         .ok()
 }
-fn ext(name: &str) -> String {
+pub(super) fn ext(name: &str) -> String {
     name.rsplit('.').next().unwrap_or("").to_ascii_lowercase()
 }
 
@@ -247,12 +247,12 @@ fn visible(bytes: &[u8]) -> bool {
         .any(|c| !c.is_whitespace() && !c.is_control())
 }
 
-struct Evidence {
-    ok: bool,
+pub(super) struct Evidence {
+    pub(super) ok: bool,
     timeout: bool,
     exit_error: bool,
     exceeded: bool,
-    out: Vec<u8>,
+    pub(super) out: Vec<u8>,
     error: Vec<u8>,
 }
 fn drain(pipe: impl Read) -> Vec<u8> {
@@ -260,7 +260,11 @@ fn drain(pipe: impl Read) -> Vec<u8> {
     let _ = pipe.take((LIMIT + 1) as u64).read_to_end(&mut buf);
     buf
 }
-fn monitor(mut command: Command, seconds: u8, source: Option<&str>) -> std::io::Result<Evidence> {
+pub(super) fn monitor(
+    mut command: Command,
+    seconds: u8,
+    source: Option<&str>,
+) -> std::io::Result<Evidence> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
