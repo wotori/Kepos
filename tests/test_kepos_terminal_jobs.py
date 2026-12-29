@@ -76,6 +76,62 @@ class JobMonitorTests(unittest.TestCase):
                     client.call(peer, "/queue-chat", {})
                 self.assertEqual(self.calls, [])
 
+    def test_shared_owner_requires_explicit_local_capabilities(self):
+        for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
+                           (client.Local(), 1), (client.Local(rust=True), True),
+                           (client.Local(rust=True), "1"), (client.Local(rust=True), 2)]:
+            with self.subTest(peer=peer.name, flag=flag):
+                ui = self.connect(peer)
+                self.data["/catalog"].update(queueChat=1, liveChat=flag)
+                ui.refresh()
+                self.drain()
+                self.assertFalse(client.can_live(peer))
+                with self.assertRaises(client.Problem):
+                    client.call(peer, "/live-chat", {})
+                self.assertNotIn("/live-chat", [r for r, _ in self.calls])
+
+    def test_shared_owner_loss_never_replays_locally_or_clears_the_draft(self):
+        peer = client.Local(rust=True)
+        ui = self.connect(peer)
+        self.data["/catalog"].update(queueChat=1, liveChat=1, replyThinking=True,
+                                     models=[{"id": "llama", "name": "Example"}], loaded=["llama"])
+        self.calls.clear()
+        ui.refresh()
+        self.drain()
+        self.assertTrue(client.can_live(peer))
+        self.assertEqual([r for r, _ in self.calls], ["/sessions", "/catalog"])
+        self.assertEqual(ui.models, [("llama", "Example", True)])
+        self.assertIn("общий сервер", peer.name)
+        ui.thinking, ui.length = True, "medium"
+        ui.set_view(dict(app.EMPTY, id="chat", branch="fork", turns=[{"id": "a"}, {"id": "b"}]))
+        self.calls.clear()
+        self.data["/live-chat"] = {"status": 504}
+        ui.compose()
+        ui.insert("来自终端")
+        ui.handle(curses.KEY_F1)
+        self.assertIn("Общий сервер", str(ui.guide.lines(60, 200)))
+        ui.handle(app.ESC)
+        ui.handle("\r")
+        until = time.monotonic() + 2
+        while ui.busy and time.monotonic() < until:
+            ui.poll()
+            time.sleep(0.001)
+        self.assertTrue(ui.error)
+        self.assertEqual(ui.draft(), "来自终端")
+        self.assertIsNone(ui.pending)
+        self.assertEqual(len(self.calls), 1)
+        route, data = self.calls[0]
+        self.assertEqual(route, "/live-chat")
+        self.assertEqual(data["path"], ["a", "b"])
+        self.assertEqual(data["branch"], "fork")
+        self.assertTrue(data["thinking"])
+        self.assertEqual(data["replyLength"], "medium")
+        peer.close()
+        self.assertTrue(client.can_live(peer))
+        self.data["/catalog"].pop("liveChat")
+        client.call(peer, "/catalog")
+        self.assertFalse(client.can_live(peer))
+
     def test_queue_keeps_an_unconfirmed_draft_and_reuses_its_id_only_on_explicit_retry(self):
         ui = self.connect(client.Local(rust=True))
         self.data["/catalog"].update(queueChat=1, replyThinking=True)

@@ -55,12 +55,15 @@ class Local:
         self.rust = rust
         self.job_monitor = False
         self.queue_chat = False
+        self.live_chat = False
         self.command = ["node", str(self.path)] + (["--rust"] if rust else [])
         self.child = None
         self.lock = threading.Lock()
 
     @property
     def name(self):
+        if can_live(self):
+            return tr("общий сервер · Rust")
         return tr("локально · Rust" if self.rust else "локально")
 
     def request(self, route, data, emit, stop):
@@ -78,7 +81,7 @@ class Local:
         while True:
             result = decode(child.stdout.readline(MAX_BODY + 1))
             if "body" in result:
-                if route == "/queue-chat" and isinstance(result["body"], dict):
+                if route in ("/queue-chat", "/live-chat") and isinstance(result["body"], dict):
                     return result["body"]
                 return checked(result["body"])
             emit(checked(result["event"]))
@@ -188,12 +191,18 @@ def can_queue(client):
     return can_monitor(client) and client.queue_chat is True
 
 
+def can_live(client):
+    return isinstance(client, Local) and client.rust is True and client.live_chat is True
+
+
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
     if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
         raise Problem(tr("Просмотр заданий недоступен."))
     if route == "/queue-chat" and not can_queue(client):
         raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
+    if route == "/live-chat" and not can_live(client):
+        raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
     discover_jobs = route == "/catalog" and isinstance(client, Local) and client.rust is True
     if discover_jobs:
         client.job_monitor = False
@@ -221,6 +230,16 @@ def call(client, route, data=None, emit=None, stop=None):
         client.job_monitor = type(version) is int and version == 1
         version = body.get("queueChat")
         client.queue_chat = type(version) is int and version == 1
+        # Keep the chosen transport across Esc and failed requests. Only
+        # successful explicit discovery may switch back to standalone mode.
+        version = body.get("liveChat")
+        client.live_chat = can_queue(client) and type(version) is int and version == 1
+    if route == "/live-chat":
+        if body.get("status") == 503:
+            raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
+        if body.get("status") == 504:
+            raise Problem(tr("Нет подтверждения записи. Проверьте историю перед повтором."))
+        checked(body)
     if route == "/queue-chat":
         if body.get("status") == 503:
             client.queue_chat = False
@@ -233,7 +252,7 @@ def call(client, route, data=None, emit=None, stop=None):
                 or body.get("state") not in ("queued", "running", "completed", "paused", "unknown",
                                              "cancelled", "failed")):
             raise Problem(tr("Проверьте журнал (o) перед повторной отправкой. Черновик сохранён."))
-    if route != "/send":
+    if route not in ("/send", "/live-chat"):
         return body
     if not receipt:
         raise Problem(tr("Нет подтверждения записи. Проверьте историю перед повтором."))

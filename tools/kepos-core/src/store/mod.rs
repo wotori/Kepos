@@ -102,6 +102,14 @@ pub enum Query {
         branch: String,
         recall: bool,
     },
+    /// Only read messages if the client's complete visible branch still
+    /// matches the topology in this very read transaction.
+    GuardedPrompt {
+        id: String,
+        branch: String,
+        recall: bool,
+        expected: Vec<String>,
+    },
     Load {
         id: String,
         branch: Option<String>,
@@ -260,7 +268,13 @@ impl Reader {
             Query::Graph { id, detailed } => records::graph(&tx, id, detailed)?,
             Query::Export { id, view } => records::export(&tx, id, view)?,
             Query::Reflection { id } => topics::read(&tx, id)?,
-            Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall)?,
+            Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall, None)?,
+            Query::GuardedPrompt {
+                id,
+                branch,
+                recall,
+                expected,
+            } => prompt::read(&tx, id, branch, recall, Some(&expected))?,
             Query::Index {} => {
                 let (entries, projects) = records::index(&tx)?;
                 Snapshot::Index { entries, projects }

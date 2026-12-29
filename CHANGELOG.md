@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.125.0 — 2026-12-29
+
+- Start `make kepos-rust` and open `make kepos-cli-rust` under the same account. The terminal now uses the owner's model list and streams ordinary Enter replies through the web host. Esc cancels a live request. Ctrl+T or F6 still queues a question that can outlive the terminal.
+- Kepos Core 0.35.0 checks the full visible branch inside the SQLite transaction that selects the prompt. A stale live or queued request cannot silently pick up a newer branch. The final save still checks for intervening edits.
+- The private launcher link supports text chat only. A lost live acknowledgement keeps the draft without resending it. The standalone terminal, legacy clients and remote transports remain available. History navigation still uses a separate local process.
+
 ## 0.124.0 — 2026-12-29
 
 - In `make kepos-rust`, the file agent can narrow a code view around a search hit or error line when the model has little room left. Interrupted generation can send a shorter checkpoint while the host keeps the full draft. Progress is visible in Russian and Simplified Chinese.

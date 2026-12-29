@@ -16,6 +16,7 @@ import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
+import {modelMenu} from './kepos/queue-link.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
 import {projectGraph} from './kepos/core-graph.mjs'
@@ -82,6 +83,20 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     last=Date.now()
     return submitJob({action:'submit',request},expected)
   }):undefined
+  const terminal=native?{live:bindCore(core,async(request,expected,signal,emit)=>{
+    if(request?.selection?.mode!=='chat'||request.allowMultiple!==undefined||!Array.isArray(expected))
+      return {status:403}
+    if(!jobs)return {status:503}
+    await jobs.ready
+    signal.throwIfAborted()
+    const key=request.requestId
+    if(runtime.reserved(key)||chats.tasks.has(key)||chats.tasks.pending(key))return {status:409}
+    last=Date.now()
+    return runtime.foreground('/turn',request,signal,()=>emit,undefined,undefined,expected)
+  }),async models(){
+    const [models,state]=await Promise.all([discover(),memory.snapshot()])
+    return modelMenu(models,state.rows.map(row=>row.id))
+  }}:undefined
   function stop(){
     jobs?.stop()
     try{runtime.stop()}finally{reader?.stop();core?.stop()}
@@ -255,7 +270,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     if(files&&primary)jobs=backgroundJobs({runtime,chats,store:chats.tasks,rust:native})
   }))
   server.once('close',()=>{stop();chats.close()})
-  return {server,stop,share,queueChat,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
+  return {server,stop,share,queueChat,terminal,url:()=>remote?address()+'/':address()+'/#'+token,idle:()=>!remote&&!jobs?.busy()&&!occupied()&&Date.now()-last>3600000}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
@@ -341,7 +356,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     app.server.listen(port,'127.0.0.1',async()=>{
       if(!view){
         try{
-          const launcher=await listenForReopen(base,open,rust,app.queueChat)
+          const launcher=await listenForReopen(base,open,rust,app.queueChat,app.terminal)
           app.server.once('close',()=>launcher.close())
         }catch{
           console.error('Не удалось включить повторный запуск. Чтобы открыть вкладку, нажмите Enter в этом терминале.')

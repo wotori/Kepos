@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { once } from 'node:events'
 import { localBookmark } from './links.mjs'
 import { acceptChat, queueLimit } from './queue-link.mjs'
+import { serveLive } from './live-link.mjs'
 
 function endpoint(base) {
   return join(base, 'launcher', 'owner.sock')
@@ -17,7 +18,7 @@ const command = (rust) => (rust === true ? 'rust ' : 'open ')
 
 // Called only after acquiring the fixed TCP port. A previous unclean exit
 // can leave the socket file behind. Never remove a regular file or symlink.
-export async function listenForReopen(base, open, rust = false, submit) {
+export async function listenForReopen(base, open, rust = false, submit, terminal) {
   const dir = join(base, 'launcher')
   mkdirSync(dir, { mode: 0o700, recursive: true })
   const info = lstatSync(dir)
@@ -28,17 +29,37 @@ export async function listenForReopen(base, open, rust = false, submit) {
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     socket.on('error', () => socket.destroy())
     socket.setTimeout(2000, () => socket.destroy())
-    let request = ''
+    let request = '',
+      streaming = false
     socket.setEncoding('utf8')
     socket.on('data', (chunk) => {
+      if (streaming) return socket.destroy()
       request += chunk
+      if (rust === true && terminal && request.startsWith('live ')) {
+        if (Buffer.byteLength(request) > queueLimit) return socket.destroy()
+        if (!request.includes('\n')) return
+        if (request.indexOf('\n') !== request.length - 1) return socket.destroy()
+        streaming = true
+        void serveLive(socket, request.slice(5, -1), terminal.live)
+        return
+      }
       const chat = rust === true && submit && request.startsWith('chat ')
       if (chat ? Buffer.byteLength(request) > queueLimit : request.length > 4101) socket.destroy()
     })
     socket.on('end', () => {
+      if (streaming) return socket.destroy()
       const verb = request.slice(0, 5)
       const link = request.slice(5)
       if (!socket.destroyed && verb === 'chat ' && rust === true && submit) {
+        if (link === '?' && terminal) return socket.end(JSON.stringify({ version: 1, live: 1 }))
+        if (link === 'models' && terminal) {
+          socket.setTimeout(12000)
+          void terminal
+            .models()
+            .then((models) => socket.end(JSON.stringify({ version: 1, models })))
+            .catch(() => socket.destroy())
+          return
+        }
         void acceptChat(link, submit).then((value) => socket.end(JSON.stringify(value)))
         return
       }

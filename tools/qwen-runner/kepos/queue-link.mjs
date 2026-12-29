@@ -9,7 +9,7 @@ const keys = ['requestId', 'id', 'branch', 'question', 'model', 'replyLength', '
 const version = 1
 export const queueLimit = 64 * 1024
 
-function submission(data) {
+export function submission(data) {
   if (
     !data ||
     typeof data !== 'object' ||
@@ -45,7 +45,7 @@ export async function acceptChat(raw, submit) {
   }
 }
 
-function privateSocket(dir) {
+export function privateSocket(dir) {
   if (basename(dir) !== 'conversations') return
   const base = dirname(dir)
   const folder = join(base, 'launcher')
@@ -63,12 +63,32 @@ function privateSocket(dir) {
   if (socket.isSocket() && socket.uid === uid && Buffer.byteLength(path) <= 103) return path
 }
 
-export async function queueLink(dir, signal, data) {
+// A terminal only needs ready model labels and residency. In particular,
+// never return file locations, process identities or memory release keys.
+export function modelMenu(models, loaded) {
+  const ready = new Set(loaded)
+  return models
+    .filter(
+      (m) =>
+        !m.load &&
+        typeof m.id === 'string' &&
+        m.id.length <= 170 &&
+        typeof m.name === 'string' &&
+        m.name.length <= 256,
+    )
+    .map(({ id, name }) => ({
+      id,
+      name,
+      resident: ready.has(id.startsWith('llama:') ? 'llama' : id),
+    }))
+}
+
+export async function queueLink(dir, signal, data, menu = false) {
   const probe = data === undefined
   const unavailable = { status: 503 }
   const uncertain = { status: 504 }
   if (!probe && !submission(data)) return { status: 403 }
-  const payload = 'chat ' + (probe ? '?' : JSON.stringify(data))
+  const payload = 'chat ' + (probe ? (menu ? 'models' : '?') : JSON.stringify(data))
   if (Buffer.byteLength(payload) > queueLimit) return { status: 413 }
   let path
   try {
@@ -82,7 +102,7 @@ export async function queueLink(dir, signal, data) {
     let reply = '',
       sent = false
     socket.setEncoding('utf8')
-    socket.setTimeout(probe ? 500 : 5000, () => socket.destroy())
+    socket.setTimeout(menu ? 12000 : probe ? 500 : 5000, () => socket.destroy())
     socket.once('connect', () => {
       sent = true
       socket.end(payload)
@@ -90,14 +110,21 @@ export async function queueLink(dir, signal, data) {
     socket.on('error', () => socket.destroy())
     socket.on('data', (chunk) => {
       reply += chunk
-      if (reply.length > 512) socket.destroy()
+      if (reply.length > (menu ? queueLimit * 4 : 512)) socket.destroy()
     })
     socket.once('end', () => {
       try {
         const value = JSON.parse(reply)
         if ([400, 403, 409, 413, 429].includes(value?.status)) return resolve({ status: value.status })
         if (value.version !== version) return resolve(uncertain)
-        if (probe) return resolve({ version })
+        if (menu) {
+          if (!Array.isArray(value.models)) return resolve(unavailable)
+          const loaded = value.models
+            .filter((m) => m.resident === true)
+            .map((m) => (m.id.startsWith('llama:') ? 'llama' : m.id))
+          return resolve({ models: modelMenu(value.models, loaded), loaded })
+        }
+        if (probe) return resolve({ version, ...(value.live === 1 && { live: 1 }) })
         if (value.requestId !== data.requestId || typeof value.state !== 'string') return resolve(uncertain)
         resolve({ requestId: data.requestId, state: value.state })
       } catch {

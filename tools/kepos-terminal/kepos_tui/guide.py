@@ -53,10 +53,11 @@ PAGES = (
 
 
 class Guide:
-    def __init__(self, topic=0, jobs=False, queue=False):
+    def __init__(self, topic=0, jobs=False, queue=False, live=False):
         self.topic = topic
         self.jobs = jobs
         self.queue = queue
+        self.live = live
         self.top = self.limit = 0
         self.height = 1
 
@@ -89,6 +90,10 @@ class Guide:
             sections = (("Вопрос в фоне", "Ctrl+T или F6 в редакторе передаёт вопрос в очередь локального веб-хоста. "
                          "Терминал можно закрыть. Оставьте make kepos-rust запущенным. "
                          "o открывает задания, u обновляет список, Enter открывает ответ."),) + sections
+        if self.live and self.topic in (0, 3):
+            sections = (("Общий сервер", "Enter отправляет вопрос через открытый веб-сервер. "
+                         "Esc останавливает ответ. Чтобы закрыть терминал и дождаться ответа позже, "
+                         "отправьте вопрос через Ctrl+T или F6."),) + sections
         for title, body in sections:
             if rows:
                 rows.append((False, ""))

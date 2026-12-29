@@ -235,15 +235,23 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     return {streamed:true}
   }
 
-  async function answer(data,disconnected,openStream,temporary,selection){
+  async function answer(data,disconnected,openStream,temporary,selection,expected){
     const {model}=data
     const signal=AbortSignal.any([shutdown.signal,disconnected,AbortSignal.timeout(300000)])
     signal.throwIfAborted()
     const deadline=Date.now()+300000
     const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
     const input={...data,replyThinking}
-    const {messages,maxTokens,finish,previous,destination,reserve}=temporary?temporaryJob(data):
-      rust?await beginNative(chats,input,signal,reader):chats.begin(input)
+    let prepared
+    try{
+      prepared=temporary?temporaryJob(data):
+        rust?await beginNative(chats,input,signal,reader,expected):chats.begin(input)
+    }catch(error){
+      if(expected!==undefined&&['ENOENT','branch','stale'].includes(error.code||error.message))
+        return {status:409,error:'Ветка изменилась. Проверьте историю.'}
+      throw error
+    }
+    const {messages,maxTokens,finish,previous,destination,reserve}=prepared
     if(data.attachment!==undefined){
       try{await applyAttachment(data.attachment,messages,signal)}
       catch(error){return {status:400,error:error.message}}
@@ -303,7 +311,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     }
   }
 
-  async function foreground(route,data,disconnected,openStream,guard,admit){
+  async function foreground(route,data,disconnected,openStream,guard,admit,expected){
     if(data.attachment!==undefined){
       if(!attachments||route!=='/send'||data.file!==undefined||data.agent!==undefined||data.activeFile!==undefined)
         return {status:403}
@@ -349,7 +357,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(disconnected.aborted||stopped)return {status:400}
       if(guard&&!guard())return {status:409,error:'Ветка изменилась. Проверьте историю.'}
       if(route==='/file-set')return await review.handle(data,disconnected)
-      if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection))
+      if(route==='/turn')return await localTurn(data,openStream,start=>answer(data,disconnected,start,false,data.selection,expected))
       if(route==='/send'||route==='/temporary')return await answer(data,disconnected,openStream,route==='/temporary')
       if(route==='/start'&&!canLaunch())return {status:400}
       if(route==='/load'&&typeof data.id!=='string')return {status:400}
@@ -372,10 +380,10 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   }
   return {
     share,stop,occupied,title,analyze,foreground,resumeFile,prune,reserved,
-    ...(slot?{queueTurn:(data,signal,open,guard,admit)=>foreground('/turn',data,signal,open,guard,admit)}:{}),
+    ...(slot?{queueTurn:(data,signal,open,guard,admit,expected)=>foreground('/turn',data,signal,open,guard,admit,expected)}:{}),
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
-    catalog:async()=>{
-      const ready=await discover()
+    catalog:async(readyModels)=>{
+      const ready=readyModels??await discover()
       const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe(),conditionalRepair:!!files&&hasSandbox()}
       return {replyThinking:true,...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },

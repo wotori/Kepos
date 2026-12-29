@@ -95,11 +95,15 @@ pub(super) fn matches_path(
     let Ok(path) = tree::path(&chat, branch) else {
         return Ok(false);
     };
-    Ok(path.len() == expected.len()
+    Ok(same_path(&chat, &path, expected))
+}
+
+fn same_path(chat: &Value, path: &[usize], expected: &[String]) -> bool {
+    path.len() == expected.len()
         && path
             .iter()
             .zip(expected)
-            .all(|(&i, key)| chat["turns"][i]["id"] == key.as_str()))
+            .all(|(&i, key)| chat["turns"][i]["id"] == key.as_str())
 }
 
 pub(super) fn read(
@@ -107,6 +111,7 @@ pub(super) fn read(
     id: String,
     branch: String,
     recall: bool,
+    expected: Option<&[String]>,
 ) -> Result<Snapshot, Error> {
     if id.is_empty() || branch.is_empty() {
         return Err(Error::Invalid);
@@ -136,6 +141,11 @@ pub(super) fn read(
     else {
         return Err(Error::Invalid);
     };
+    // Cover even ancestors outside the recall window. Never admit a
+    // different history between a scheduler's earlier probe and inference.
+    if expected.is_some_and(|ids| !same_path(&chat, path, ids)) {
+        return Err(Error::Branch);
+    }
     let mut messages = db.prepare(
         "SELECT question,CASE WHEN ?3 THEN answer END,
          json_extract(data,'$.execution.mode') IS 'agent'

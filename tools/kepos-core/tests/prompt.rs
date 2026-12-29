@@ -78,6 +78,31 @@ fn prompt_selects_recent_pairs_and_only_the_needed_quotes() {
     assert_eq!(chat["branches"][0]["quote"], "原文");
     assert_eq!(chat["branches"][2].get("quote"), None);
     assert!(!chat.to_string().contains("hidden-"));
+    let guarded = |expected| {
+        reader.snapshot(Query::GuardedPrompt {
+            id: id.clone(),
+            branch: "compare".into(),
+            recall: true,
+            expected,
+        })
+    };
+    let mut visible: Vec<_> = path
+        .iter()
+        .map(|&i| chat["turns"][i]["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(matches!(
+        guarded(visible.clone()),
+        Ok(Snapshot::Prompt { .. })
+    ));
+    assert!(matches!(
+        guarded(visible[start..].to_vec()),
+        Err(Error::Branch)
+    ));
+    visible.swap(0, 1);
+    assert!(matches!(guarded(visible.clone()), Err(Error::Branch)));
+    visible.swap(0, 1);
+    visible[0] = "other".into();
+    assert!(matches!(guarded(visible), Err(Error::Branch)));
     let Snapshot::Prompt { chat, .. } = ask("child", false).unwrap() else {
         panic!()
     };

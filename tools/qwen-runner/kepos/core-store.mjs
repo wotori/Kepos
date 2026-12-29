@@ -228,10 +228,12 @@ export function createHistoryReader(dir, chats, launch = spawn) {
         () => undefined,
       )
     },
-    async prompt(id, branch, recall, signal) {
+    async prompt(id, branch, recall, signal, expected) {
       checkTarget(id, branch)
       return snapshot(
-        { type: 'prompt', id, branch, recall },
+        expected === undefined
+          ? { type: 'prompt', id, branch, recall }
+          : { type: 'guarded_prompt', id, branch, recall, expected },
         signal,
         (value) => {
           const { type, chat, selection } = value

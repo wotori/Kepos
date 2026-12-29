@@ -470,7 +470,7 @@ export function backgroundJobs({ runtime, chats, store, now = Date.now, rust = f
       if (!runtime.queueTurn && !status(job, 'running')) return
       try {
         response = runtime.queueTurn
-          ? await runtime.queueTurn(request, control.signal, () => emit, canStart, admit)
+          ? await runtime.queueTurn(request, control.signal, () => emit, canStart, admit, job.path)
           : await runtime.foreground('/turn', request, control.signal, () => emit, canStart)
       } catch {
         error = { error: 'Задание прервано. Проверьте историю перед повтором.' }

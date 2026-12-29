@@ -21,15 +21,24 @@ export function topology(chat, branch, deriveParents = false) {
   }
 }
 
-export async function beginNative(chats, data, signal, reader) {
+export async function beginNative(chats, data, signal, reader, expected) {
   signal?.throwIfAborted()
   const canRecall =
     data.selection?.mode !== 'agent' && data.file === undefined && data.attachment === undefined
   const prompt =
-    data.id && reader ? await reader.prompt(data.id, data.branch ?? 'root', canRecall, signal) : undefined
+    data.id && reader
+      ? await reader.prompt(data.id, data.branch ?? 'root', canRecall, signal, expected)
+      : undefined
   signal?.throwIfAborted()
   const { snapshot, ...job } = chats.prepareTurn(data, prompt?.chat)
   const { chat, branch, question, system, turns } = snapshot
+  // The reader can delegate to the host on a concurrent change or a legacy
+  // document. Pin the exact snapshot used by finish() on both paths.
+  if (
+    expected !== undefined &&
+    (expected.length !== turns.length || !turns.every((t, i) => t.id === expected[i]))
+  )
+    throw Error('stale')
   const { type, path, start, quotes } =
     prompt?.selection ??
     (await withCore(signal, (request) => request({ type: 'lineage', tree: topology(chat, branch) })))

@@ -1,19 +1,21 @@
 // Real owner socket, Rust SQLite writer, Rust scheduler and terminal bridge.
-// Only the model is simulated; completion must outlive the submitting client.
+// Only queued generation may outlive the submitting client.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, rmSync, chmodSync } from 'node:fs'
+import { mkdtempSync, rmSync, chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
 import { listenForReopen } from '../../qwen-runner/kepos/reopen.mjs'
 import { acceptChat, queueLink } from '../../qwen-runner/kepos/queue-link.mjs'
+import { liveLink } from '../../qwen-runner/kepos/live-link.mjs'
 
 const input = (question, extra = {}) => ({
   id: '',
@@ -33,10 +35,10 @@ async function fixture(t) {
     dir = join(base, 'conversations')
   const calls = []
   const gate = Promise.withResolvers()
-  const memory = { snapshot: async () => ({ rows: [] }) }
-  const discover = async () => []
+  const memory = { snapshot: async () => ({ rows: [{ id: 'llama', key: 'private-release-key' }] }) }
+  const discover = async () => [{ id: 'llama', name: 'Test model', file: 'private.gguf' }]
   const generate = async (model, messages, signal, emit, limit) => {
-    calls.push({ model, question: messages.at(-1).content, limit })
+    calls.push({ model, question: messages.at(-1).content, limit, signal })
     emit('start')
     await gate.promise
     signal.throwIfAborted()
@@ -62,6 +64,7 @@ async function fixture(t) {
     () => assert.fail('queue must not open browser'),
     true,
     owner.queueChat,
+    owner.terminal,
   )
   const url = new URL(owner.url())
   async function web(route, data = {}) {
@@ -82,6 +85,7 @@ async function fixture(t) {
     })
     bridges.add(bridge)
     return {
+      live: (data, emit, signal = t.signal) => bridge.request('/live-chat', data, signal, emit),
       request: (route, data = {}) =>
         bridge.request(route, data, t.signal, () => assert.fail('foreground event')),
       close() {
@@ -256,4 +260,215 @@ test('private chat handoff has no agent, upload, lifecycle or path override, and
   chmodSync(join(base, 'launcher'), 0o755)
   assert.equal((await queueLink(dir, t.signal, input('question'))).status, 503)
   assert.deepEqual((await web('/jobs', { action: 'list' })).jobs, [])
+})
+
+test('live text goes through the owner and streams before one shared commit', async (t) => {
+  const { connect, web, gate, calls } = await fixture(t)
+  const peer = connect()
+  const menu = await peer.request('/catalog')
+  assert.equal(menu.liveChat, 1)
+  assert.deepEqual(menu.models, [{ id: 'llama', name: 'Test model', resident: true }])
+  assert.deepEqual(menu.loaded, ['llama'])
+  assert.doesNotMatch(JSON.stringify(menu), /private/)
+  const events = []
+  const started = Promise.withResolvers()
+  const data = input('Создай demo.py\n🌱')
+  const pending = peer.live(data, (event) => {
+    events.push(event)
+    started.resolve()
+  })
+  await Promise.race([pending, started.promise])
+  assert.deepEqual(events, [{ text: 'start' }])
+  assert.equal((await web('/sessions')).chats.length, 0)
+  assert.equal((await peer.live(input('another'), () => assert.fail())).status, 409)
+  gate.resolve()
+  assert.deepEqual(await pending, {})
+  assert.equal(events.length, 3)
+  assert.deepEqual(events[1], { text: ' finish' })
+  const { id, turn } = events[2]
+  const saved = await web('/read', { id, branch: 'root' })
+  assert.equal(saved.turns.length, 1)
+  assert.equal(saved.turns[0].id, turn)
+  assert.deepEqual(saved.turns[0].execution, { mode: 'chat', outcome: 'completed' })
+  assert.equal(saved.turns[0].answer, 'start finish')
+  assert.equal((await peer.live(data, () => assert.fail())).status, 409)
+  assert.equal(calls.length, 1)
+  assert.deepEqual((await web('/jobs', { action: 'list' })).jobs, [])
+})
+
+test('the owner checks the terminal path before generation and allows sibling growth', async (t) => {
+  const { connect, gate, calls } = await fixture(t)
+  gate.resolve()
+  const peer = connect()
+  const submit = async (data) => {
+    const events = []
+    const result = await peer.live(data, (e) => events.push(e))
+    if (result.status) return result
+    return events.at(-1)
+  }
+  const { id, turn } = await submit(input('one'))
+  assert.ok(id)
+  const { branch } = await peer.request('/branch', {
+    id,
+    branch: 'root',
+    at: turn,
+    side: 'answer',
+    start: 0,
+    quote: 'start',
+  })
+  const next = await submit(input('two', { id, path: [turn] }))
+  assert.ok(next.turn)
+  const stale = await submit(input('stale', { id, path: [turn] }))
+  assert.equal(stale.status, 409)
+  const sibling = await submit(input('side', { id, branch, path: [turn] }))
+  assert.ok(sibling.turn)
+  assert.equal(calls.length, 3)
+  const read = await peer.request('/read', { id, branch })
+  assert.deepEqual(
+    read.turns.map((t) => t.id),
+    [turn, sibling.turn],
+  )
+})
+
+test('losing a live terminal cancels the owner without queuing a retry', async (t) => {
+  const { connect, gate, calls, web } = await fixture(t)
+  const peer = connect()
+  const controller = new AbortController()
+  const result = await peer.live(input('stop me'), () => controller.abort(), controller.signal)
+  assert.equal(result.status, 504)
+  for (let i = 0; i < 100 && !calls[0].signal.aborted; i++) await delay(10)
+  assert.equal(calls[0].signal.aborted, true)
+  gate.resolve()
+  await delay(20)
+  assert.equal(calls.length, 1)
+  assert.deepEqual((await web('/jobs', { action: 'list' })).jobs, [])
+  assert.deepEqual((await web('/sessions')).chats, [])
+})
+
+test('the Python editor uses the live owner even with local model access disabled', async (t) => {
+  const { home, web, calls, gate } = await fixture(t)
+  gate.resolve()
+  const source = `
+import time
+from kepos_tui import app, client
+peer=client.Local(rust=True)
+peer.command[1:1]=["--import","data:text/javascript,globalThis.fetch%3Dasync()%3D%3E%7Bthrow%20Error()%7D"]
+try:
+    ui=app.App(peer)
+    ui.refresh()
+    end=time.monotonic()+6
+    while ui.busy and time.monotonic()<end:
+        ui.poll()
+        time.sleep(.01)
+    assert client.can_live(peer)
+    assert ui.models==[("llama","Test model",True)],ui.models
+    for question in ("中文测试 🌱","продолжай"):
+        ui.compose()
+        ui.insert(question)
+        ui.handle(chr(13))
+        end=time.monotonic()+6
+        while ui.busy and time.monotonic()<end:
+            ui.poll()
+            time.sleep(.01)
+        assert not ui.busy and not ui.error and not ui.draft(),ui.message
+        assert ui.view["turns"][-1]["answer"]=="start finish"
+finally:
+    peer.close()
+`
+  await promisify(execFile)('python3', ['-B', '-c', source], {
+    cwd: fileURLToPath(new URL('../../kepos-terminal/', import.meta.url)),
+    env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
+    timeout: 15000,
+  })
+  assert.equal(calls.length, 2)
+  const { chats } = await web('/sessions')
+  assert.equal(chats.length, 1)
+  const read = await web('/read', { id: chats[0].id, branch: 'root' })
+  assert.deepEqual(
+    read.turns.map((t) => t.question),
+    ['中文测试 🌱', 'продолжай'],
+  )
+})
+
+test('live handoff refuses extra permissions, unavailable socket and nonexistent ancestry', async (t) => {
+  const { connect, gate, calls, base } = await fixture(t)
+  const peer = connect()
+  gate.resolve()
+  for (const extra of [
+    { allowMultiple: true },
+    { file: 'hello.py' },
+    { selection: { mode: 'agent' } },
+    { attachment: {} },
+    { path: [{}] },
+  ]) {
+    assert.equal((await peer.live(input('no', extra), () => assert.fail())).status, 403)
+  }
+  assert.equal((await peer.live(input('no', { path: ['forged'] }), () => assert.fail())).status, 409)
+  chmodSync(join(base, 'launcher'), 0o755)
+  assert.equal((await peer.live(input('no'), () => assert.fail())).status, 503)
+  assert.equal(calls.length, 0)
+})
+
+test('a concurrent deletion after the first token cannot produce a live receipt', async (t) => {
+  const { connect, gate, web } = await fixture(t)
+  const peer = connect()
+  const { id } = await web('/tree/import', {
+    format: 'kepos.tree/v1',
+    title: 'delete',
+    branches: [],
+    turns: [{ id: 'q', branch: 'root', question: 'seed', answer: 'initial' }],
+  })
+  const { turns } = await peer.request('/read', { id })
+  const events = []
+  const sent = Promise.withResolvers()
+  const pending = peer.live(input('late', { id, path: turns.map((t) => t.id) }), (event) => {
+    events.push(event)
+    sent.resolve()
+  })
+  await Promise.race([pending, sent.promise])
+  assert.deepEqual(events, [{ text: 'start' }])
+  await web('/delete', { id, branch: 'root', confirm: true })
+  gate.resolve()
+  assert.equal((await pending).status, 409)
+  assert.equal(
+    events.some((e) => e.turn),
+    false,
+  )
+  assert.deepEqual((await web('/sessions')).chats, [])
+})
+
+test('live handoff never acknowledges a partial stream, mismatched request or extra frame', async (t) => {
+  const base = mkdtempSync('/tmp/kepos-receipt-')
+  const dir = join(base, 'conversations')
+  for (const d of [dir, join(base, 'launcher')]) mkdirSync(d, { mode: 0o700 })
+  const data = input('receipt')
+  const receipt = { id: randomUUID(), turn: randomUUID() }
+  const frame = (seq, item) => JSON.stringify({ requestId: data.requestId, seq, ...item }) + '\n'
+  const delta = frame(1, { text: '🌱' })
+  const done = frame(2, { receipt })
+  const invalid = [
+    delta,
+    done,
+    delta + done.trimEnd(),
+    delta + done + done,
+    delta + frame(3, { receipt }),
+    delta + frame(2, { receipt, requestId: randomUUID() }),
+  ]
+  let calls = 0
+  const server = createServer((socket) => {
+    socket.once('data', () => socket.end(invalid[calls++]))
+  })
+  server.listen(join(base, 'launcher', 'owner.sock'))
+  await once(server, 'listening')
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(base, { recursive: true, force: true })
+  })
+  for (const _ of invalid) {
+    const events = []
+    const status = await liveLink(dir, t.signal, data, (e) => events.push(e))
+    assert.equal(status.status, 504)
+    assert.ok(events.every((e) => e.text === '🌱'))
+  }
+  assert.equal(calls, invalid.length)
 })

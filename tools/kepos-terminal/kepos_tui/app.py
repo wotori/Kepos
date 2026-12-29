@@ -8,7 +8,7 @@ import time
 import uuid
 
 from . import battery, display, i18n, jobs
-from .client import Problem, call, can_monitor, can_queue
+from .client import Problem, call, can_live, can_monitor, can_queue
 from .guide import Guide
 from .highlights import MARKERS, marker_of, message_rows
 from .i18n import tr
@@ -170,7 +170,10 @@ class App:
         def load(req):
             sessions = req("/sessions")
             try:
-                return sessions, req("/catalog"), req("/memory")
+                catalog = req("/catalog")
+                if can_live(self.client) and isinstance(catalog.get("loaded"), list):
+                    return sessions, catalog, {"rows": [{"id": key} for key in catalog["loaded"]]}
+                return sessions, catalog, req("/memory")
             except Problem:
                 # Model discovery is optional for navigating an existing library.
                 return sessions, {"models": []}, {"rows": []}
@@ -360,15 +363,18 @@ class App:
     def compose(self):
         self.prompt(self.model_label() + "  ·  " + tr(LENGTHS[self.length]), self.send, self.draft())
 
+    def owner_message(self, question):
+        return dict(id=self.view.get("id") or "", branch=self.view["branch"], question=question,
+                    model=self.model, replyLength=self.length, thinking=self.can_think and self.thinking,
+                    path=[turn["id"] for turn in self.view["turns"]])
+
     def enqueue(self, question):
         key = self.draft_key()
         self.drafts[key] = question
         if not self.model:
             self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
-        data = dict(id=key[0] or "", branch=key[1], question=question, model=self.model,
-                    replyLength=self.length, thinking=self.can_think and self.thinking,
-                    path=[turn["id"] for turn in self.view["turns"]])
+        data = self.owner_message(question)
         # A lost acknowledgement must not cause another inference on a
         # manual retry of the identical draft in this session.
         prior = self.unconfirmed.get(key)
@@ -407,7 +413,11 @@ class App:
             self.set_view(dict(self.view, id=receipt["id"], turns=self.view["turns"] + [turn]))
             self.request("/sessions", {}, self.update_list)
 
-        self.request("/send", data, saved, tr("Модель отвечает"))
+        if can_live(self.client):
+            request = dict(self.owner_message(question), requestId=str(uuid.uuid4()))
+            self.request("/live-chat", request, saved, tr("Отвечает общий сервер"))
+        else:
+            self.request("/send", data, saved, tr("Модель отвечает"))
 
     def search(self, query):
         def results(data):
@@ -696,7 +706,8 @@ class App:
                 topic = 2
             else:
                 topic = 1 if self.map else 0
-            self.guide = Guide(topic, jobs=can_monitor(self.client), queue=can_queue(self.client))
+            self.guide = Guide(topic, jobs=can_monitor(self.client), queue=can_queue(self.client),
+                               live=can_live(self.client))
             return
         if self.busy:
             if key == ESC:

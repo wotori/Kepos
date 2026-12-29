@@ -135,6 +135,14 @@ for bundled SQLite. The default library and art players do not require SQLite.
 On macOS and Linux, both Rust hosts coordinate model access when they use the
 same history directory. You can keep reading while the model is busy. Web
 jobs wait in the queue. No additional network ports are opened.
+
+Start `make kepos-rust` first, then run `make kepos-cli-rust` under the same
+account. **общий сервер · Rust** in the terminal means the web host supplies
+the list of available models and handles generation. **Enter** streams a live
+reply. **Esc** or disconnecting cancels unfinished work. A lost acknowledgement
+leaves the draft in the terminal. Refresh history with **U** before retrying.
+Without a compatible owner the terminal can still run on its own.
+
 Both local Rust clients use the same [tree layout](tools/kepos-core/src/shape.rs).
 Forks stay anchored to their original questions, including empty branches.
 Custom renderers can use the layout without passing message text or identifiers.
