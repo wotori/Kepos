@@ -59,8 +59,8 @@ class JobMonitorTests(unittest.TestCase):
 
     def test_queue_requires_a_distinct_local_capability_and_chat_editor(self):
         for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
-                           (client.Local(), 1), (client.Local(rust=True), True),
-                           (client.Local(rust=True), "1"), (client.Local(rust=True), 2)]:
+                           (client.Local(), None), (client.Local(), True),
+                           (client.Local(), "1"), (client.Local(), 2)]:
             with self.subTest(peer=peer.name, flag=flag):
                 ui = self.connect(peer)
                 self.data["/catalog"]["queueChat"] = flag
@@ -76,36 +76,26 @@ class JobMonitorTests(unittest.TestCase):
                     client.call(peer, "/queue-chat", {})
                 self.assertEqual(self.calls, [])
 
-    def test_shared_owner_requires_explicit_local_capabilities(self):
-        for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
-                           (client.Local(), 1), (client.Local(rust=True), True),
-                           (client.Local(rust=True), "1"), (client.Local(rust=True), 2)]:
-            with self.subTest(peer=peer.name, flag=flag):
-                ui = self.connect(peer)
-                self.data["/catalog"].update(queueChat=1, liveChat=flag)
-                ui.refresh()
-                self.drain()
-                self.assertFalse(client.can_live(peer))
-                with self.assertRaises(client.Problem):
-                    client.call(peer, "/live-chat", {})
-                self.assertNotIn("/live-chat", [r for r, _ in self.calls])
-
     def test_shared_owner_loss_never_replays_locally_or_clears_the_draft(self):
-        peer = client.Local(rust=True)
+        peer = client.Local()
         ui = self.connect(peer)
         self.data["/catalog"].update(queueChat=1, liveChat=1, replyThinking=True,
                                      models=[{"id": "llama", "name": "Example"}], loaded=["llama"])
+        self.data["/memory"] = {"rows": [{"id": "llama"}]}
         self.calls.clear()
         ui.refresh()
         self.drain()
-        self.assertTrue(client.can_live(peer))
-        self.assertEqual([r for r, _ in self.calls], ["/sessions", "/catalog"])
+        # A catalog value cannot imply that the transport is shared.
+        self.assertFalse(client.can_live(peer))
+        peer.native = True
+        self.assertEqual([r for r, _ in self.calls], ["/sessions", "/catalog", "/memory"])
         self.assertEqual(ui.models, [("llama", "Example", True)])
         self.assertIn("общий сервер", peer.name)
         ui.thinking, ui.length = True, "medium"
         ui.set_view(dict(app.EMPTY, id="chat", branch="fork", turns=[{"id": "a"}, {"id": "b"}]))
         self.calls.clear()
-        self.data["/live-chat"] = {"status": 504}
+        self.data["/send"] = {"status": 504}
+        self.data["/receipt"] = {"state": "missing"}
         ui.compose()
         ui.insert("来自终端")
         ui.handle(curses.KEY_F1)
@@ -119,21 +109,21 @@ class JobMonitorTests(unittest.TestCase):
         self.assertTrue(ui.error)
         self.assertEqual(ui.draft(), "来自终端")
         self.assertIsNone(ui.pending)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual([r for r, _ in self.calls], ["/send", "/receipt"])
         route, data = self.calls[0]
-        self.assertEqual(route, "/live-chat")
+        self.assertEqual(self.calls[1][1]["requestId"], data["requestId"])
         self.assertEqual(data["path"], ["a", "b"])
         self.assertEqual(data["branch"], "fork")
-        self.assertTrue(data["thinking"])
+        self.assertTrue(data["replyThinking"])
         self.assertEqual(data["replyLength"], "medium")
         peer.close()
         self.assertTrue(client.can_live(peer))
-        self.data["/catalog"].pop("liveChat")
+        peer.rediscover()
         client.call(peer, "/catalog")
         self.assertFalse(client.can_live(peer))
 
     def test_queue_keeps_an_unconfirmed_draft_and_reuses_its_id_only_on_explicit_retry(self):
-        ui = self.connect(client.Local(rust=True))
+        ui = self.connect(client.Local())
         self.data["/catalog"].update(queueChat=1, replyThinking=True)
         ui.refresh()
         self.drain()
@@ -177,8 +167,8 @@ class JobMonitorTests(unittest.TestCase):
 
     def test_only_local_rust_with_exact_catalog_version_can_request_a_snapshot(self):
         for peer, flag in [(client.Remote("https://home.example.ts.net:8787/"), 1),
-                           (client.Local(), 1), (client.Local(rust=True), True),
-                           (client.Local(rust=True), "1"), (client.Local(rust=True), 2)]:
+                           (client.Local(), None), (client.Local(), True),
+                           (client.Local(), "1"), (client.Local(), 2)]:
             with self.subTest(peer=peer.name, flag=flag):
                 ui = self.connect(peer, flag)
                 ui.handle("o")
@@ -193,7 +183,7 @@ class JobMonitorTests(unittest.TestCase):
                 self.assertEqual(self.calls, [])
 
     def test_empty_snapshot_refresh_read_only_and_catalog_downgrade(self):
-        ui = self.connect(client.Local(rust=True))
+        ui = self.connect(client.Local())
         ui.handle(":")
         self.assertIn("o", dict(ui.menu[1]).values())
         ui.handle(app.ESC)
@@ -219,7 +209,7 @@ class JobMonitorTests(unittest.TestCase):
         self.assertFalse(ui.busy)
 
     def test_active_first_manual_refresh_and_jump_to_saved_turn_by_identity(self):
-        ui = self.connect(client.Local(rust=True))
+        ui = self.connect(client.Local())
         pending = job("running", "Почему 界?\n\x1b[2J", id="chat", branch="b")
         older = job("completed", "Раньше", turn="other")
         self.data["/jobs"]["jobs"] = [pending, older]
@@ -253,7 +243,7 @@ class JobMonitorTests(unittest.TestCase):
         self.assertEqual(ui.view["branch"], "b")
 
     def test_missing_turn_after_snapshot_does_not_open_another_answer(self):
-        ui = self.connect(client.Local(rust=True))
+        ui = self.connect(client.Local())
         self.data["/jobs"]["jobs"] = [job("completed", "Вопрос", id="c", branch="root", turn="t")]
         self.data["/read"] = dict(app.EMPTY, id="c")
         ui.handle("o")

@@ -72,11 +72,7 @@ def assemble(folder):
     copy(TERMINAL / "__main__.py", lib / "terminal/__main__.py")
     for path in sorted((TERMINAL / "kepos_tui").glob("*.py")):
         copy(path, lib / "terminal/kepos_tui" / path.name)
-    launcher(folder / "kepos-cli", '''case " $* " in
-    *" --server "*|*" --server="*) ;;
-    *) if [ -z "${KEPOS_SERVER:-}" ]; then set -- --native "$@"; fi ;;
-esac
-exec python3 -I -B libexec/terminal "$@"''')
+    launcher(folder / "kepos-cli", 'exec python3 -I -B libexec/terminal "$@"')
     if platform.system() == "Linux":
         launcher(folder / "kepos-lite", 'export KEPOS_LITE=1\nexec ./kepos "$@"')
     for name in ("public/kepos.svg", "dist/owner/index.html", "dist/guest/guest.html", "dist/frame/diagram.js"):

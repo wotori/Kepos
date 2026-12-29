@@ -1,7 +1,7 @@
 // No inference or personal history. Both clients use a single temporary owner.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -40,7 +40,7 @@ test('one profile lease across both servers, terminal-first startup and crashes'
   const dir = join(profile, 'conversations')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   t.after(() => rmSync(home, { force: true, recursive: true }))
-  const terminal = () => launch(t, 'kepos-core', ['terminal'], home)
+  const terminal = () => launch(t, 'kepos-native', ['bridge'], home)
   async function sessions(peer) {
     peer.child.stdin.write('{"route":"/sessions","data":{}}\n')
     return (await peer.next()).body
@@ -86,7 +86,7 @@ test('a standalone terminal observes mixed jobs without replaying or exposing to
     })
   }
   library.close()
-  const cli = launch(t, 'kepos-core', ['terminal'], home)
+  const cli = launch(t, 'kepos-native', ['bridge'], home)
   assert.equal((await cli.next()).owner, 0)
   cli.child.stdin.write('{"route":"/jobs","data":{"action":"list"}}\n')
   assert.deepEqual((await cli.next()).body.jobs, [
@@ -381,7 +381,29 @@ test(
       path: [turn],
       thinking: false,
     }
-    assert.deepEqual(await terminal('/queue-chat', queued), {
+    const pythonResult = execFileSync('python3', ['-B', '-c', `
+import json,sys
+from kepos_tui import client
+task=json.loads(sys.argv[1])
+peer=client.Local()
+try:
+    root=dict(id=task["id"],branch="root")
+    assert client.call(peer,"/read",root)["turns"][0]["answer"]=="答案"
+    assert peer.native and peer.child.args[1]=="bridge"
+    assert client.call(peer,"/search",{"query":"Тест"})["hits"][0]["id"]==task["id"]
+    # The fixture has a paused predecessor, so no inference can start.
+    client.call(peer,"/catalog")
+    assert client.can_queue(peer)
+    assert client.can_live(peer)
+    print(json.dumps(client.call(peer,"/queue-chat",task)))
+finally:
+    peer.close()
+`, JSON.stringify(queued)], {
+      cwd: join(cwd, 'tools/kepos-terminal'),
+      env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
+      timeout: 15000,
+    })
+    assert.deepEqual(JSON.parse(pythonResult), {
       state: 'paused',
       requestId: queued.requestId,
     })

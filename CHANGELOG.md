@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.159.1 — 2026-12-30
+
+- Use the Rust terminal bridge for all local Python sessions. A shared client verifies the owner greeting before sending any command and requires explicit refresh after owner loss. Remove the legacy terminal launcher. Exercise the Python client against the native web host and a temporary SQLite queue.
+
 ## 0.159.0 — 2026-12-30
 
 - Start the Rust host directly for local web, terminal, Lite, Tailscale, guest and Cloudflare sessions. Fresh source builds fetch locked crates. Subsequent builds stay offline and fail visibly if incomplete. Prebuilt clients launch without Node.js or Cargo.

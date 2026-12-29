@@ -8,7 +8,7 @@ help:
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
 	  '  make kepos-rust    То же ядро Rust, что у make kepos' \
-	  '  make kepos-legacy  Открыть локальный Kepos без Rust (терминал — make kepos-cli-legacy)' \
+	  '  make kepos-legacy  Проверка совместимости прежнего веб-сервера' \
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
@@ -134,17 +134,14 @@ kepos-pack: kepos-build
 	@python3 -B tools/kepos-core/package.py
 
 .PHONY: kepos-native-web
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader kepos-native
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack kepos-reader kepos-native
 kepos-reader:
 	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
 	@python3 -B tools/kepos-terminal --reader
 
-kepos-cli kepos-cli-rust kepos-cli-legacy kepos-native: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
+kepos-cli kepos-cli-rust kepos-native: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
 kepos-cli kepos-native kepos-cli-rust:
 	@bash tools/qwen-runner/start-local.sh terminal
-
-kepos-cli-legacy:
-	@python3 -B tools/kepos-terminal --legacy
 
 kepos-cli-pack:
 	@python3 tools/kepos-terminal/pack.py

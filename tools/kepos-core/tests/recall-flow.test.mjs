@@ -10,7 +10,7 @@ import { history } from '../../qwen-runner/history.mjs'
 import { estimatePrompt, reserveContext } from '../../qwen-runner/kepos/context-meter.mjs'
 import { reserveNative } from '../../qwen-runner/kepos/core-context.mjs'
 import { modelRuntime } from '../../qwen-runner/kepos/runtime.mjs'
-import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
+import { terminalBridge } from './fixtures/previous-terminal.mjs'
 import { workspace } from '../../qwen-runner/kepos/workspace.mjs'
 import { createHistoryReader } from '../../qwen-runner/kepos/core-store.mjs'
 

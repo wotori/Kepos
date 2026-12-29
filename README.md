@@ -104,7 +104,7 @@ dependencies. Later Cargo checks run offline. After a dependency update, run
 can start without Cargo or Node.js. Build errors stop the launcher.
 
 **Switch back.** Finish or cancel running jobs and stop the local server with
-Ctrl+C. Run `make kepos-legacy` or `make kepos-cli-legacy` for the previous engine.
+Ctrl+C. Run `make kepos-legacy` for the previous engine.
 Both use the same local SQLite history. Switching does not revert file edits.
 Run `make kepos-switch-test` to verify both directions on disposable data.
 

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { CoreTransportError } from '../../qwen-runner/kepos/core-transport.mjs'
 import { createOwnerCore } from '../../qwen-runner/kepos/core-slot.mjs'
-import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
+import { terminalBridge } from './fixtures/previous-terminal.mjs'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
 import { streamChat } from '../../qwen-runner/local.mjs'
 

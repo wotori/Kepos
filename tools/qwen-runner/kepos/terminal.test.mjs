@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {terminalBridge} from './terminal.mjs'
+import {terminalBridge} from '../../kepos-core/tests/fixtures/previous-terminal.mjs'
 import {history} from '../history.mjs'
 
 const model='ollama:sample'

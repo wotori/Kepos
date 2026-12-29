@@ -3,16 +3,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { fileURLToPath } from 'node:url'
 import { mkdtempSync, rmSync, chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { createConnection, createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
-import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
+import { terminalBridge } from './fixtures/previous-terminal.mjs'
 import { listenForReopen } from '../../qwen-runner/kepos/reopen.mjs'
 import { acceptChat, queueLink } from '../../qwen-runner/kepos/queue-link.mjs'
 import { liveLink } from '../../qwen-runner/kepos/live-link.mjs'
@@ -106,41 +103,6 @@ async function fixture(t) {
   return { base, home, dir, web, connect, wait, calls, gate }
 }
 
-test('the Python editor submits through the real stdio client and exits before inference completes', async (t) => {
-  const { home, web, wait, gate, calls } = await fixture(t)
-  const source = `
-import time
-from kepos_tui import app, client
-peer = client.Local(rust=True)
-peer.command = ["/not-available/node"]
-try:
-    client.call(peer, "/catalog")
-    assert peer.native and client.can_queue(peer)
-    ui = app.App(peer)
-    ui.model = "llama"
-    ui.compose()
-    ui.insert("来自终端 🌱")
-    ui.handle(chr(20))
-    end = time.monotonic() + 6
-    while ui.busy and time.monotonic() < end:
-        ui.poll()
-        time.sleep(0.01)
-    assert not ui.busy and not ui.error and not ui.draft(), ui.message
-finally:
-    peer.close()
-`
-  await promisify(execFile)('python3', ['-B', '-c', source], {
-    cwd: fileURLToPath(new URL('../../kepos-terminal/', import.meta.url)),
-    env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
-    timeout: 15000,
-  })
-  const [job] = (await web('/jobs', { action: 'list' })).jobs
-  assert.equal(job.question, '来自终端 🌱')
-  await wait(job.requestId, 'running')
-  gate.resolve()
-  await wait(job.requestId, 'completed')
-  assert.equal(calls.length, 1)
-})
 
 test('one owner accepts one chat, survives terminal disconnect and exposes the same receipt to both clients', async (t) => {
   const { web, connect, wait, calls, gate } = await fixture(t)
@@ -344,50 +306,6 @@ test('losing a live terminal cancels the owner without queuing a retry', async (
   assert.deepEqual((await web('/sessions')).chats, [])
 })
 
-test('the Python editor uses the live owner even with local model access disabled', async (t) => {
-  const { home, web, calls, gate } = await fixture(t)
-  gate.resolve()
-  const source = `
-import time
-from kepos_tui import app, client
-peer=client.Local(rust=True)
-peer.command=["/not-available/node"]
-try:
-    ui=app.App(peer)
-    ui.refresh()
-    end=time.monotonic()+6
-    while ui.busy and time.monotonic()<end:
-        ui.poll()
-        time.sleep(.01)
-    assert peer.native and client.can_live(peer)
-    assert ui.models==[("llama","Test model",True)],ui.models
-    for question in ("中文测试 🌱","продолжай"):
-        ui.compose()
-        ui.insert(question)
-        ui.handle(chr(13))
-        end=time.monotonic()+6
-        while ui.busy and time.monotonic()<end:
-            ui.poll()
-            time.sleep(.01)
-        assert not ui.busy and not ui.error and not ui.draft(),ui.message
-        assert ui.view["turns"][-1]["answer"]=="start finish"
-finally:
-    peer.close()
-`
-  await promisify(execFile)('python3', ['-B', '-c', source], {
-    cwd: fileURLToPath(new URL('../../kepos-terminal/', import.meta.url)),
-    env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
-    timeout: 15000,
-  })
-  assert.equal(calls.length, 2)
-  const { chats } = await web('/sessions')
-  assert.equal(chats.length, 1)
-  const read = await web('/read', { id: chats[0].id, branch: 'root' })
-  assert.deepEqual(
-    read.turns.map((t) => t.question),
-    ['中文测试 🌱', 'продолжай'],
-  )
-})
 
 test('live handoff refuses extra permissions, unavailable socket and nonexistent ancestry', async (t) => {
   const { connect, gate, calls, base } = await fixture(t)
@@ -472,62 +390,6 @@ test('live handoff never acknowledges a partial stream, mismatched request or ex
   assert.equal(calls, invalid.length)
 })
 
-test('native terminal edits the same library without starting Node or a second SQLite host', async (t) => {
-  const { home, web, calls } = await fixture(t)
-  const { id } = await web('/tree/import', {
-    format: 'kepos.tree/v1',
-    title: 'Shared',
-    branches: [],
-    turns: [{ id: 'seed', branch: 'root', question: 'Signals', answer: 'RS-485 Modbus' }],
-  })
-  const source = `
-import json, sys
-from kepos_tui import client
-peer=client.Local(rust=True)
-peer.command=["/not-available/node"]
-def call(route,**data):
-    return client.call(peer,route,data)
-try:
-    cid=sys.argv[1]
-    sessions=call("/sessions")
-    assert peer.native and peer.child.args==[str(peer.binary),"terminal"]
-    assert sessions["chats"][0]["id"]==cid
-    assert "private" not in json.dumps(call("/catalog"))
-    assert call("/jobs",action="list")=={"jobs":[]}
-    root=dict(id=cid,branch="root")
-    row=call("/read",**root)["turns"][0]
-    assert call("/search",query="Modbus")["hits"][0]["id"]==cid
-    anchor=dict(root,at=row["id"],side="answer",start=0,quote="RS-485")
-    call("/note",**anchor,text="重点 🎯",marker="note",insight=True)
-    assert call("/graph",id=cid,withThoughts=True)["turns"][0]["insights"]==1
-    fork=call("/branch",**anchor,question="как это работает?")
-    assert fork["branch"]!="root"
-    call("/rename",id=cid,branch=fork["branch"],title="Интерфейс")
-    call("/directions",**root,value={"areas":["Сигналы"],"goals":[]})
-    project=call("/projects",action="create",name="传感器")["project"]
-    call("/projects",action="move",id=project["id"],chat=cid)
-    peer.rediscover()
-    assert call("/sessions")["chats"][0]["project"]==project["id"]
-    assert peer.native
-    print(fork["branch"])
-finally:
-    peer.close()
-`
-  const result = await promisify(execFile)('python3', ['-B', '-c', source, id], {
-    cwd: fileURLToPath(new URL('../../kepos-terminal/', import.meta.url)),
-    env: { HOME: home, PATH: process.env.PATH, PYTHONUTF8: '1' },
-    timeout: 15000,
-  })
-  const branch = result.stdout.trim()
-  const view = await web('/read', { id, branch })
-  assert.equal(view.notes[0].text, '重点 🎯')
-  assert.equal(view.branches.find((b) => b.id === branch).title, 'Интерфейс')
-  const { chats, projects } = await web('/sessions')
-  assert.equal(projects[0].name, '传感器')
-  assert.equal(chats[0].project, projects[0].id)
-  assert.deepEqual(chats[0].directions.areas, ['Сигналы'])
-  assert.equal(calls.length, 0)
-})
 
 test('the owner checks library privileges even without the Rust client', async (t) => {
   const { base, web, calls } = await fixture(t)

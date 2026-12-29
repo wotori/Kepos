@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { streamChat } from '../../qwen-runner/local.mjs'
 import { reserveNative } from '../../qwen-runner/kepos/core-context.mjs'
 import { nativeProvider } from '../../qwen-runner/kepos/core-provider.mjs'
-import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
+import { terminalBridge } from './fixtures/previous-terminal.mjs'
 
 const prompt = [
   { role: 'system', content: 'Отвечай кратко.' },

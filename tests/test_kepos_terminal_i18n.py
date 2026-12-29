@@ -60,7 +60,7 @@ class TerminalLanguages(unittest.TestCase):
                     self.assertIn("KEPOS_LANG", page)
 
     def test_switch_preserves_content_filters_drafts_and_protocol(self):
-        ui = app.App(client.Local(rust=True))
+        ui = app.App(client.Local())
         ui.model, ui.models = "model-key", [("model-key", "Сразу", True)]
         turn = dict(branch="root", id="first", question="Беседы", answer="Ответ", model="Модель")
         ui.set_view(dict(app.EMPTY, id="c", title="Новая беседа", turns=[turn]))
@@ -74,7 +74,7 @@ class TerminalLanguages(unittest.TestCase):
         self.assertEqual(ui.menu[0], "Язык интерфейса")
         ui.handle(curses.KEY_DOWN)
         ui.handle("\r")
-        self.assertEqual(ui.client.name, "本地 · Rust")
+        self.assertEqual(ui.client.name, "独立运行 · Rust")
         self.assertEqual(ui.title(), "Новая беседа")
         self.assertEqual(ui.model_label(), "Сразу")
         self.assertEqual(ui.draft(), "yн中文草稿")
@@ -90,7 +90,7 @@ class TerminalLanguages(unittest.TestCase):
             ui.send("Сразу")
             self.assertEqual(send.call_args.args[1], {
                 "id": "c", "branch": "root", "question": "Сразу", "model": "model-key",
-                "replyLength": "short",
+                "replyLength": "short", "path": ["first"], "requestId": send.call_args.args[1]["requestId"],
             })
         chat = {"project": "p", "directions": {"areas": ["Проект"]}}
         rows = library.filter_list([chat], [{"id": "p", "name": "Ответ"}])
@@ -103,7 +103,7 @@ class TerminalLanguages(unittest.TestCase):
         ui.handle("\r")
         ui.layout(52)
         self.assertIn("ВЫ", ui.lines[0][1])
-        self.assertEqual(ui.client.name, "локально · Rust")
+        self.assertEqual(ui.client.name, "автономно · Rust")
 
     def test_chinese_help_map_and_battery_fit_narrow_and_wide_screens(self):
         i18n.select("zh-CN")

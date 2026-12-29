@@ -1,14 +1,10 @@
-// Same private terminal bridge as the Python client. Synthetic inference,
-// temporary history and the real Rust process for branch and context selection.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { reserveNative } from '../../qwen-runner/kepos/core-context.mjs'
-import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
+import { terminalBridge } from './fixtures/previous-terminal.mjs'
 
 for (const rust of [false, true]) {
   test((rust ? 'Rust' : 'JS') + ' terminal provider cannot acquire agent or file capabilities', async (t) => {
@@ -70,22 +66,3 @@ for (const rust of [false, true]) {
     assert.equal((await request('/sessions')).chats.length, 1)
   })
 }
-
-test('a failed terminal preflight reports the build command without opening history', (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'kepos-terminal-preflight-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const script = fileURLToPath(new URL('../../qwen-runner/kepos/terminal.mjs', import.meta.url))
-  const permission = process.allowedNodeEnvironmentFlags.has('--permission')
-    ? '--permission'
-    : '--experimental-permission'
-  const flags = process.execArgv.filter((arg) => arg === '--experimental-sqlite')
-  const result = spawnSync(process.execPath, [...flags, permission, '--allow-fs-read=*', script, '--rust'], {
-    env: { HOME: home },
-    input: '{"route":"/sessions","data":{}}\n',
-    encoding: 'utf8',
-    timeout: 5000,
-  })
-  assert.equal(result.status, 1, result.stderr)
-  assert.match(JSON.parse(result.stdout).body.error, /make kepos-core/)
-  assert.deepEqual(readdirSync(home), [])
-})

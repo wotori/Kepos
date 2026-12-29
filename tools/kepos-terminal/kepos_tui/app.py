@@ -430,11 +430,8 @@ class App:
             self.set_view(dict(self.view, id=receipt["id"], turns=self.view["turns"] + [turn]))
             self.request("/sessions", {}, self.update_list)
 
-        if can_live(self.client):
-            request = dict(self.owner_message(question), requestId=str(uuid.uuid4()))
-            self.request("/live-chat", request, saved, tr("Отвечает общий сервер"))
-        else:
-            self.request("/send", data, saved, tr("Модель отвечает"))
+        status = tr("Отвечает общий сервер") if can_live(self.client) else tr("Модель отвечает")
+        self.request("/send", data, saved, status)
 
     def search(self, query):
         def results(data):

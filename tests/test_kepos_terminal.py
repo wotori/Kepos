@@ -157,7 +157,7 @@ class TerminalFormulaTests(unittest.TestCase):
 class TransportTests(unittest.TestCase):
     def test_native_terminal_only_offers_queue_after_host_discovery(self):
         with patch.object(Path, "is_file", return_value=True):
-            peer = client.Local(standalone=True)
+            peer = client.Local()
         task = {"requestId": "test", "question": "Очередь"}
         with patch.object(peer, "request", side_effect=[
             {"jobMonitor": 1, "queueChat": 1},
@@ -180,7 +180,7 @@ class TransportTests(unittest.TestCase):
 
     def test_native_terminal_resolves_a_lost_receipt_without_resending(self):
         with patch.object(Path, "is_file", return_value=True):
-            peer = client.Local(standalone=True)
+            peer = client.Local()
         data = {"requestId": "id", "question": "test", "branch": "fork", "id": "c"}
         saved = {"turn": "t", "branch": "fork", "id": "c"}
         routes, chunks = [], []
@@ -202,7 +202,7 @@ class TransportTests(unittest.TestCase):
 
     def test_native_terminal_pins_the_visible_path_and_never_spawns_node(self):
         with patch.object(Path, "is_file", return_value=True), patch("kepos_tui.client.subprocess.Popen") as popen:
-            peer = client.Local(standalone=True)
+            peer = client.Local()
             self.addCleanup(peer.close)
             self.assertFalse(client.can_live(peer) or client.can_monitor(peer))
             ui = app.App(peer)
@@ -213,13 +213,14 @@ class TransportTests(unittest.TestCase):
             route, data = ui.request.call_args.args[:2]
             self.assertEqual((route, data["path"]), ("/send", ["parent", "leaf"]))
             popen.return_value.stdout.readline.side_effect = [
+                b'{"owner":0,"transport":"native"}\n',
                 b'{"event":{"text":"ok"}}\n', b'{"event":{"id":"c","turn":"next"}}\n', b'{"body":{}}\n'
             ]
             chunks = []
             self.assertEqual(client.call(peer, route, data, chunks.append)["turn"], "next")
             self.assertEqual(chunks, ["ok"])
             command = popen.call_args.args[0]
-            self.assertEqual([Path(command[0]).name, *command[1:]], ["kepos-native", "stdio"])
+            self.assertEqual([Path(command[0]).name, *command[1:]], ["kepos-native", "bridge"])
             popen.assert_called_once()
 
     def test_native_rejects_mixed_transports_before_creating_a_profile(self):
@@ -272,64 +273,9 @@ class TransportTests(unittest.TestCase):
                     self.assertIn("--rust доступен только локально", result.stderr)
                     self.assertEqual(list(Path(home).iterdir()), [])
 
-    def test_standalone_command_when_no_owner_is_available(self):
-        for rust in (False, True):
-            with self.subTest(rust=rust), patch("kepos_tui.client.subprocess.Popen") as popen:
-                local = client.Local(rust=rust)
-                local.binary = Path("/not-installed/kepos-core")
-                child = popen.return_value
-                child.stdout.readline.return_value = b'{"body":{"chats":[]}}\n'
-                try:
-                    self.assertEqual(client.call(local, "/sessions"), {"chats": []})
-                    command = popen.call_args.args[0]
-                    self.assertEqual(command[2:], ["--rust"] if rust else [])
-                    self.assertEqual("Rust" in local.name, rust)
-                    self.assertEqual(json.loads(child.stdin.write.call_args.args[0]),
-                                     {"route": "/sessions", "data": {}})
-                finally:
-                    local.close()
-
-    def test_owner_negotiation_precedes_startup_and_only_refresh_may_downgrade(self):
-        peer = client.Local(rust=True)
-        peer.binary = Path(sys.executable)
-
-        def child(*rows):
-            process = Mock()
-            process.poll.return_value = None
-            process.stdout.readline.side_effect = [json.dumps(row).encode() + b"\n" for row in rows]
-            return process
-
-        greeting, answer = {"owner": 0}, {"body": {"chats": []}}
-        probe, standalone = child(greeting), child(answer)
-        connected = child({"owner": 1}, answer)
-        lost = child(greeting)
-        reconnect, detached = child(greeting), child(answer)
-        with patch.object(peer, "_spawn", side_effect=[probe, standalone, connected, lost,
-                                                       reconnect, detached]) as spawn:
-            try:
-                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
-                probe.stdin.write.assert_not_called()
-                self.assertFalse(peer.native)
-                self.assertIs(peer.child, standalone)
-                peer.rediscover()
-                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
-                self.assertTrue(peer.native)
-                self.assertIs(peer.child, connected)
-                peer.close()
-                with self.assertRaises(client.Problem):
-                    client.call(peer, "/rename", {"title": "Never replay"})
-                lost.stdin.write.assert_not_called()
-                self.assertEqual(spawn.call_count, 4)
-                peer.rediscover()
-                self.assertEqual(client.call(peer, "/sessions"), {"chats": []})
-                self.assertIs(peer.child, detached)
-                self.assertFalse(peer.native)
-            finally:
-                peer.close()
-
     def test_rust_terminal_changes_owner_only_after_explicit_refresh(self):
-        peer = client.Local(rust=True)
-        peer.binary = Path(sys.executable)
+        peer = client.Local()
+        peer.path = Path(sys.executable)
         idle, linked, lost, unknown = (Mock() for _ in range(4))
         for child, version in ((idle, 0), (linked, 1), (lost, 0), (unknown, 1)):
             child.poll.return_value = None
@@ -359,10 +305,10 @@ class TransportTests(unittest.TestCase):
                 peer.close()
 
     def test_malformed_owner_greeting_never_falls_back_to_another_host(self):
-        for value in (False, True, 2, "0", None):
+        for value in (False, True, 2, "0", None, 1, 0):
             with self.subTest(value=value):
-                peer = client.Local(rust=True)
-                peer.binary = Path(sys.executable)
+                peer = client.Local()
+                peer.path = Path(sys.executable)
                 with patch.object(peer, "_spawn") as spawn:
                     child = spawn.return_value
                     child.stdout.readline.return_value = json.dumps({"owner": value}).encode()

@@ -48,33 +48,16 @@ def decode(raw):
 
 
 class Local:
-    def __init__(self, *, rust=False, reader=False, standalone=False):
+    def __init__(self, *, reader=False):
         tools = Path(__file__).resolve().parents[2]
-        self.standalone = standalone
-        if standalone and (rust or reader):
-            raise Problem(tr("Для --native уберите --rust, --reader, --server и сбросьте KEPOS_SERVER."))
         self.read_only = reader
-        self.path = tools / ("kepos-core/target/release/kepos-store" if reader else "qwen-runner/kepos/terminal.mjs")
-        if standalone:
-            self.path = (tools / "kepos-native" if tools.name == "libexec"
-                         else tools / "kepos-core/target/release/kepos-native")
-        if isinstance(__loader__, zipimport.zipimporter) or not self.path.is_file():
-            if standalone:
-                raise Problem(tr("Для автономного чата запустите make kepos-native из репозитория."))
-            if reader:
-                raise Problem(tr("Для чтения истории запустите make kepos-reader из репозитория."))
-            if rust:
-                raise Problem(tr("Для локального режима Rust запустите make kepos-cli-rust из репозитория."))
-            raise Problem(tr("Укажите --server с адресом из make kepos-remote."))
-        self.rust = rust
+        self.standalone = not reader
+        self.native = False
         self.job_monitor = False
         self.queue_chat = False
-        self.live_chat = False
-        self.native = False
-        self.binary = tools / "kepos-core/target/release/kepos-core"
-        self.command = ([str(self.path), "browse"] if reader else
-                        [str(self.path), "stdio"] if standalone else
-                        ["node", str(self.path)] + (["--rust"] if rust else []))
+        root = tools if tools.name == "libexec" else tools / "kepos-core/target/release"
+        self.path = root / ("kepos-store" if reader else "kepos-native")
+        self.command = [str(self.path), "browse" if reader else "bridge"]
         self.child = None
         self.lock = threading.Lock()
 
@@ -82,19 +65,13 @@ class Local:
     def name(self):
         if self.native:
             return tr("общий сервер · Rust")
-        if self.standalone:
-            return tr("автономно · Rust")
-        if self.read_only:
-            return tr("только чтение · Rust")
-        if can_live(self):
-            return tr("общий сервер · Rust")
-        return tr("локально · Rust" if self.rust else "локально")
+        return tr("только чтение · Rust" if self.read_only else "автономно · Rust")
 
     def rediscover(self):
         """Only explicit refresh may detach a client from its current owner."""
-        if self.rust or self.standalone:
+        if not self.read_only:
             self.close()
-            self.native = self.live_chat = False
+            self.native = False
 
     @staticmethod
     def _spawn(command):
@@ -102,32 +79,28 @@ class Local:
                                 stderr=subprocess.DEVNULL)
 
     def _start(self):
+        if isinstance(__loader__, zipimport.zipimporter):
+            raise Problem(tr("Укажите --server с адресом из make kepos-remote."))
+        if not self.path.is_file():
+            if self.read_only:
+                raise Problem(tr("Для чтения истории запустите make kepos-reader из репозитория."))
+            raise Problem(tr("Для автономного чата запустите make kepos-native из репозитория."))
+        peer = self._spawn(self.command)
         if self.read_only:
-            return self._spawn(self.command)
-        # Discovery comes before opening a database or sending even one
-        # request. An ambiguous greeting is never a reason to run a second host.
-        if self.rust and (self.native or self.binary.is_file()):
-            peer = self._spawn([str(self.binary), "terminal"])
-            keep = False
-            try:
-                greeting = decode(peer.stdout.readline(128))
-                version = greeting.get("owner") if isinstance(greeting, dict) else None
-                if isinstance(greeting, dict) and "transport" in greeting and greeting["transport"] != "native":
-                    raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
-                if type(version) is int and version == 1:
-                    self.standalone = greeting.get("transport") == "native"
-                    self.native = keep = True
-                    return peer
-                if self.native or type(version) is not int or version != 0:
-                    raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
-                if greeting.get("transport") == "native":
-                    self.standalone = keep = True
-                    return peer
-                self.standalone = False
-            finally:
-                if not keep:
-                    self._stop(peer)
-        return self._spawn(self.command)
+            return peer
+        # The owner selects the channel before the first request. A lost
+        # shared session must never turn a retry into a standalone mutation.
+        try:
+            greeting = decode(peer.stdout.readline(128))
+            owner = greeting.get("owner") if isinstance(greeting, dict) else None
+            if (type(owner) is not int or owner not in (0, 1) or greeting.get("transport") != "native"
+                    or (self.native and not owner)):
+                raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
+            self.native = bool(owner)
+            return peer
+        except BaseException:
+            self._stop(peer)
+            raise
 
     def request(self, route, data, emit, stop):
         if self.read_only and route not in ("/sessions", "/read", "/search", "/graph"):
@@ -153,12 +126,12 @@ class Local:
                         raise Problem(tr("Модель не завершила ответ. Проверьте локальный сервер."))
                     if result["body"].get("status") == 503:
                         raise Problem(tr("Не удалось открыть хранилище Kepos. Проверьте профиль и права доступа."))
-                if (self.read_only or self.standalone) and isinstance(result["body"], dict):
+                if isinstance(result["body"], dict):
                     if result["body"].get("status") == 503:
                         raise Problem(tr("Не удалось открыть локальную базу. Проверьте профиль и перезапустите чтение."))
                     if result["body"].get("status") == 415:
-                        raise Problem(tr("Старая запись не читается. Откройте её через make kepos-cli-legacy."))
-                if route in ("/queue-chat", "/live-chat") and isinstance(result["body"], dict):
+                        raise Problem(tr("Старая запись не читается. Проверьте резервную копию."))
+                if route == "/queue-chat" and isinstance(result["body"], dict):
                     return result["body"]
                 return checked(result["body"])
             emit(checked(result["event"]))
@@ -273,7 +246,7 @@ def can_monitor(client):
 
 
 def supports_jobs(client):
-    return isinstance(client, Local) and (client.rust is True or getattr(client, "standalone", False) is True)
+    return isinstance(client, Local) and client.standalone is True
 
 
 def can_queue(client):
@@ -281,7 +254,7 @@ def can_queue(client):
 
 
 def can_live(client):
-    return isinstance(client, Local) and client.rust is True and client.live_chat is True
+    return isinstance(client, Local) and client.native is True
 
 
 def call(client, route, data=None, emit=None, stop=None):
@@ -329,8 +302,6 @@ def _call(client, route, data=None, emit=None, stop=None):
         raise Problem(tr("Просмотр заданий недоступен."))
     if route == "/queue-chat" and not can_queue(client):
         raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
-    if route == "/live-chat" and not can_live(client):
-        raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
     discover_jobs = route == "/catalog" and supports_jobs(client)
     if discover_jobs:
         client.job_monitor = False
@@ -358,16 +329,6 @@ def _call(client, route, data=None, emit=None, stop=None):
         client.job_monitor = type(version) is int and version == 1
         version = body.get("queueChat")
         client.queue_chat = type(version) is int and version == 1
-        # Keep the chosen transport across Esc and failed requests. Only
-        # successful explicit discovery may switch back to standalone mode.
-        version = body.get("liveChat")
-        client.live_chat = can_queue(client) and type(version) is int and version == 1
-    if route == "/live-chat":
-        if body.get("status") == 503:
-            raise Problem(tr("Общий сервер недоступен. Нажмите u, чтобы обновить подключение."))
-        if body.get("status") == 504:
-            raise Problem(tr("Нет подтверждения записи. Проверьте историю перед повтором."))
-        checked(body)
     if route == "/queue-chat":
         if body.get("status") == 503:
             client.queue_chat = False
@@ -380,7 +341,7 @@ def _call(client, route, data=None, emit=None, stop=None):
                 or body.get("state") not in ("queued", "running", "completed", "paused", "unknown",
                                              "cancelled", "failed")):
             raise Problem(tr("Проверьте журнал (o) перед повторной отправкой. Черновик сохранён."))
-    if route not in ("/send", "/live-chat"):
+    if route != "/send":
         return body
     if not receipt:
         raise Problem(tr("Нет подтверждения записи. Проверьте историю перед повтором."))
