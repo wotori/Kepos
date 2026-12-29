@@ -72,7 +72,11 @@ def assemble(folder):
     copy(TERMINAL / "__main__.py", lib / "terminal/__main__.py")
     for path in sorted((TERMINAL / "kepos_tui").glob("*.py")):
         copy(path, lib / "terminal/kepos_tui" / path.name)
-    launcher(folder / "kepos-cli", 'exec python3 -I -B libexec/terminal --native "$@"')
+    launcher(folder / "kepos-cli", '''case " $* " in
+    *" --server "*|*" --server="*) ;;
+    *) if [ -z "${KEPOS_SERVER:-}" ]; then set -- --native "$@"; fi ;;
+esac
+exec python3 -I -B libexec/terminal "$@"''')
     if platform.system() == "Linux":
         launcher(folder / "kepos-lite", 'export KEPOS_LITE=1\nexec ./kepos "$@"')
     for name in ("public/kepos.svg", "dist/owner/index.html", "dist/frame/diagram.js"):
@@ -84,7 +88,8 @@ def assemble(folder):
     (folder / "NOTICES.txt").write_text("".join(license_text()))
     (folder / "README.txt").write_text(
         "Kepos\n\n./kepos  — локальный сервер, Enter открывает вкладку, Ctrl+C завершает работу.\n"
-        "./kepos-cli  — локальный терминал. Нужен Python 3.9+ с curses.\n"
+        "./kepos --remote  — личный вход по коду через Tailscale Serve.\n"
+        "./kepos-cli  — терминал. Нужен Python 3.9+ с curses. Для Tailscale добавьте --server АДРЕС.\n"
         "В Linux ./kepos-lite запускает сервер с экономным профилем GGUF.\n"
         "Для ответов установите Ollama с моделью или llama-server. Веса в архив не входят.\n"
         "Используется профиль Kepos текущего пользователя. Закройте запущенный сервер перед переходом.\n"

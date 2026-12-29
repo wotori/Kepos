@@ -410,7 +410,7 @@ class App:
             self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
         data = dict(self.ref(), question=question, model=self.model, replyLength=self.length)
-        if isinstance(self.client, Local) and self.client.standalone:
+        if getattr(self.client, "standalone", False) is True:
             data["path"] = [turn["id"] for turn in self.view["turns"]]
             data["requestId"] = str(uuid.uuid4())
         if self.can_think:

@@ -122,8 +122,15 @@ The host still launches models and handles OS signals. Before sending the prompt
 the core rechecks the llama.cpp model name or the Ollama tag's digest.
 An Ollama tag without a digest is unavailable in this mode.
 
-For private remote access from a Mac, use `make kepos-remote-rust` with
-Tailscale, `make kepos-public-rust` with configured Cloudflare Access, or
+For private remote access on macOS or Linux use `make kepos-remote-rust`
+or `./kepos --remote` from the archive. This starts the Rust host with
+foreground Tailscale Serve. Use an untagged machine with MagicDNS. On another
+device signed into the same Tailscale account, open the printed address in a
+browser or run `./kepos-cli --server ADDRESS` and enter the 12-digit code.
+The session grants access to your history and model controls. Local file tools,
+tasks and server microphone transcription stay private. Ctrl+C ends the session.
+
+On macOS use `make kepos-public-rust` with configured Cloudflare Access, or
 `make kepos-quick-rust KEPOS_EMAIL=…` for a temporary tunnel. Use one at a time.
 The existing commands without `-rust` retain their previous engine and pairing
 flows. Run `make kepos-remote-test` to test locally without opening a tunnel.

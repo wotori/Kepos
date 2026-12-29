@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.158.0 — 2026-12-29
+
+- Run personal Tailscale Serve on the standalone Rust host via `make kepos-remote-rust` or `./kepos --remote`. Keep owner identity, rate-limited pairing and model controls, with no remote desktop files, microphone API or task queue.
+- Negotiate request receipts for remote terminal chat and support browser sends on HTTP MagicDNS. Tested the packaged host protocol with simulated Serve and Ollama on isolated Linux, without exposing a real profile.
+
 ## 0.157.0 — 2026-12-29
 
 - Add make kepos-pack for a tested macOS or Linux archive with the React client, native host, local TUI and optional sensor adapter. Locate the UI beside the executable. Launch Linux Lite on Rust with the existing CPU preset.

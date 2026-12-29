@@ -1,6 +1,60 @@
 import { expect, test } from '@playwright/test'
 import { start } from './server.mjs'
 
+test('personal native browser pairs, reopens and sends without secure-context UUID support', async ({
+  page,
+}) => {
+  const app = await start()
+  const id = app.seed(1, 'Личная ветка')
+  const url = new URL(app.url)
+  try {
+    await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback()
+      const response = await route.fetch()
+      return route.fulfill({
+        response,
+        body: (await response.text()).replace('<html ', '<html data-native="true" data-remote="true" '),
+      })
+    })
+    await page.route('**/pair', (route) =>
+      route.fulfill({ json: { token: url.hash.slice(1), native: true } }),
+    )
+    await page.route('**/catalog', (route) =>
+      route.fulfill({
+        json: {
+          models: [{ id: 'llama', name: 'llama' }],
+          replyThinking: true,
+          remoteCore: { engine: 'rust', version: 1, treeShape: 1 },
+        },
+      }),
+    )
+    await page.route('**/send', (route) =>
+      route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: [{ text: 'Вижу вопрос' }, { id, turn: 'ok' }].map((e) => JSON.stringify(e) + '\n').join(''),
+      }),
+    )
+    await page.goto(app.url)
+    await page.fill('#pairCode', '123456789012')
+    await page.getByRole('button', { name: 'Открыть Kepos' }).click()
+    await expect(page.locator('#input')).toBeVisible()
+    await page.reload()
+    await page.getByText('Личная ветка', { exact: true }).first().click()
+    await expect(page.locator('.answer .content')).toHaveCount(1)
+    const sent = page.waitForRequest('**/send')
+    await page.fill('#input', 'Ты здесь?')
+    await page.locator('#input').press('Enter')
+    const data = (await sent).postDataJSON()
+    expect(data.path).toEqual(['t0'])
+    expect(data.requestId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    expect(data.selection).toBeUndefined()
+    await expect(page.locator('.answer .content').last()).toHaveText('Вижу вопрос')
+  } finally {
+    app.stop()
+  }
+})
+
 test('continuation keeps the draft, replaces the partial tip and recovers a lost stream receipt', async ({
   page,
 }) => {

@@ -197,6 +197,8 @@ def peer_ip(host, status):
 
 
 class Remote:
+    standalone = False
+
     def __init__(self, address):
         match = re.fullmatch(r"(https?)://([a-z0-9-]+\.[a-z0-9-]+\.ts\.net):8787/?", address)
         if not match:
@@ -222,7 +224,9 @@ class Remote:
         code = code.replace(" ", "").replace("-", "")
         if not re.fullmatch(r"[0-9]{12}", code):
             raise Problem(tr("Код входа состоит из 12 цифр."))
-        self.token = self.request("/pair", {"code": code}, None, threading.Event()).get("token")
+        session = self.request("/pair", {"code": code}, None, threading.Event())
+        self.token = session.get("token")
+        self.standalone = session.get("native") is True
         if not self.token:
             raise Problem(tr("Не удалось войти."))
 
@@ -282,7 +286,7 @@ def can_live(client):
 
 def call(client, route, data=None, emit=None, stop=None):
     """Only a persisted turn receipt means success, even after streamed text."""
-    if not (route == "/send" and isinstance(client, Local) and client.standalone
+    if not (route == "/send" and isinstance(client, (Local, Remote)) and client.standalone
             and data and data.get("requestId")):
         return _call(client, route, data, emit, stop)
     chunks = []

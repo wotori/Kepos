@@ -180,6 +180,14 @@ impl Service {
         Ok(host)
     }
 
+    pub fn personal(&self) -> Result<Host, Error> {
+        let mut host = Host::attach(self.profile.clone())?;
+        host.terminal = false;
+        host.analysis = self.analysis.clone();
+        host.models = self.models.clone();
+        Ok(host)
+    }
+
     fn terminal(&self) -> Result<Host, Error> {
         let mut host = Host::attach(self.profile.clone())?;
         host.queue = self.queue.clone();

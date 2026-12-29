@@ -312,6 +312,9 @@ impl Host {
                 let mut catalog = json!({"models":models,"replyThinking":true});
                 if !self.terminal {
                     catalog["attachments"] = json!({"version":1,"pdf":media::pdf()});
+                    if self.projects.is_none() {
+                        catalog["remoteCore"] = json!({"version":1,"engine":"rust","treeShape":1});
+                    }
                 }
                 if self.projects.is_some() && !self.terminal {
                     catalog["turnProtocol"] = json!(1);

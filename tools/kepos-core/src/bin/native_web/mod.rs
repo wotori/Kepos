@@ -1,7 +1,9 @@
 //! HTTP is a transport for the same fixed-profile host as the local terminal.
 //! The local session exposes only explicit routes on the fixed owner profile.
 mod assets;
+mod personal;
 mod response;
+mod tailscale;
 
 use assets::Assets;
 use http_body_util::{BodyExt, Limited};
@@ -34,6 +36,7 @@ struct Server {
     authority: String,
     origin: String,
     session: String,
+    remote: Option<tailscale::Access>,
 }
 
 fn session() -> io::Result<String> {
@@ -60,9 +63,10 @@ fn open(url: &str) {
 }
 
 pub(super) fn run() -> Result<(), &'static str> {
-    let pipe = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [arg] if arg == "--pipe" => true,
+    let (pipe, remote) = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => (false, false),
+        [arg] if arg == "--pipe" => (true, false),
+        [arg] if arg == "--remote" => (false, true),
         _ => return Err("Запустите make kepos-native-web."),
     };
     if pipe {
@@ -74,7 +78,7 @@ pub(super) fn run() -> Result<(), &'static str> {
             return Err("Нужен закрытый канал запуска.");
         }
     }
-    let listener = TcpListener::bind(("127.0.0.1", if pipe { 0 } else { PORT })).map_err(|_| {
+    let listener = TcpListener::bind(("127.0.0.1", if pipe || remote { 0 } else { PORT })).map_err(|_| {
         "Порт недоступен. Если Kepos уже открыт, используйте его окно или остановите его через Ctrl+C."
     })?;
     let authority = listener
@@ -105,7 +109,7 @@ pub(super) fn run() -> Result<(), &'static str> {
             supervisor.stop_models();
             std::process::exit(0);
         });
-    } else {
+    } else if !remote {
         println!("Kepos · Rust · {origin}/ · Enter откроет вкладку, Ctrl+C остановит сервер.");
         std::thread::spawn(move || {
             open(&url);
@@ -114,23 +118,52 @@ pub(super) fn run() -> Result<(), &'static str> {
             }
         });
     }
-    let app = Arc::new(Server {
-        service,
+    let mut app = Server {
+        service: service.clone(),
         assets,
         authority,
         origin,
         session,
-    });
+        remote: None,
+    };
     listener
         .set_nonblocking(true)
         .map_err(|_| "Не удалось запустить сервер.")?;
-    tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(16)
         .build()
-        .map_err(|_| "Не удалось запустить обработчики.")?
-        .block_on(serve(listener, app))
-        .map_err(|_| "Сервер остановлен.")
+        .map_err(|_| "Не удалось запустить обработчики.")?;
+    let result=runtime.block_on(async {
+        if remote {
+            let (access,mut child)=tailscale::launch(&app.authority).await?;
+            app.origin=access.origin();
+            app.assets.personal();
+            app.remote=Some(access);
+            tokio::select! {
+                result=serve(listener,Arc::new(app))=>result.map_err(|_|"Сервер остановлен."),
+                _=shutdown()=>Ok(()),
+                status=child.wait()=>if status.is_ok_and(|s|s.success()){Ok(())}else{Err("Tailscale Serve завершился. Проверьте подключение.")}
+            }
+        } else {
+            tokio::select! {
+                result=serve(listener,Arc::new(app))=>result.map_err(|_|"Сервер остановлен."),
+                _=shutdown()=>Ok(()),
+            }
+        }
+    });
+    runtime.shutdown_timeout(Duration::from_secs(2));
+    service.stop_models();
+    result
+}
+
+async fn shutdown() -> io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut int = signal(SignalKind::interrupt())?;
+    let mut term = signal(SignalKind::terminate())?;
+    let mut hup = signal(SignalKind::hangup())?;
+    tokio::select! { _=int.recv()=>{}, _=term.recv()=>{}, _=hup.recv()=>{} }
+    Ok(())
 }
 
 async fn serve(listener: TcpListener, app: Arc<Server>) -> io::Result<()> {
@@ -165,12 +198,12 @@ async fn serve(listener: TcpListener, app: Arc<Server>) -> io::Result<()> {
 impl Server {
     async fn route(&self, request: Request<Incoming>) -> hyper::Response<Body> {
         let (parts, body) = request.into_parts();
-        let unique = |key: &str| {
-            let mut values = parts.headers.get_all(key).iter();
-            let value = values.next()?.to_str().ok()?;
-            values.next().is_none().then_some(value)
+        let unique = |key: &str| personal::unique(&parts.headers, key);
+        let trusted = match &self.remote {
+            Some(access) => access.accepts(&parts.headers, &self.authority),
+            None => unique("host") == Some(&self.authority),
         };
-        if unique("host") != Some(&self.authority) || parts.uri.authority().is_some() {
+        if !trusted || parts.uri.authority().is_some() {
             return problem(403);
         }
         let Some(url) = parts.uri.path_and_query().map(|s| s.as_str()) else {
@@ -184,7 +217,26 @@ impl Server {
         }
         if parts.method != Method::POST
             || unique("origin") != Some(&self.origin)
-            || unique("x-session") != Some(&self.session)
+            || (self.remote.is_some() && !personal::permits(url))
+        {
+            return problem(403);
+        }
+        if let Some(remote) = &self.remote
+            && url == "/pair"
+        {
+            let Ok(Ok(bytes)) =
+                timeout(Duration::from_secs(5), Limited::new(body, 128).collect()).await
+            else {
+                return problem(413);
+            };
+            let Ok(data) = serde_json::from_slice(&bytes.to_bytes()) else {
+                return problem(400);
+            };
+            return remote.pairing.check(&data, &self.session);
+        }
+        use subtle::ConstantTimeEq;
+        if !unique("x-session")
+            .is_some_and(|s| bool::from(s.as_bytes().ct_eq(self.session.as_bytes())))
         {
             return problem(403);
         }
@@ -246,11 +298,19 @@ impl Server {
                 Ok(Err(_)) => return problem(413),
                 Err(_) => return problem(408),
             };
+        let personal = self.remote.is_some();
+        let service = self.service.clone();
+        let host = move || {
+            if personal {
+                service.personal()
+            } else {
+                service.web()
+            }
+        };
         if importing {
             // Preserve the wire bytes so the tree decoder can reject duplicate keys.
-            let service = self.service.clone();
             return match tokio::task::spawn_blocking(move || {
-                service.web().map_err(Failure::Store)?.import_tree(&bytes)
+                host().map_err(Failure::Store)?.import_tree(&bytes)
             })
             .await
             {
@@ -266,8 +326,14 @@ impl Server {
         let Ok(Value::Object(data)) = serde_json::from_slice(&bytes) else {
             return problem(400);
         };
+        if personal
+            && ["fileTurn", "agent", "selection", "file", "activeFile"]
+                .iter()
+                .any(|key| data.contains_key(*key))
+        {
+            return problem(403);
+        }
         let frame = json!({"route":url,"data":data}).to_string();
-        let service = self.service.clone();
         // Blocking inference and SQLite stay off the reactor. The first event
         // selects NDJSON, so preflight errors retain their HTTP status.
         let (tx, rx) = tokio::sync::mpsc::channel(8);
@@ -276,7 +342,7 @@ impl Server {
                 return;
             }
             let mut streaming = false;
-            let result = service.web().map_err(Failure::Store).and_then(|host| {
+            let result = host().map_err(Failure::Store).and_then(|host| {
                 host.request_connected(
                     frame.as_bytes(),
                     |event| {

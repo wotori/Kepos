@@ -90,6 +90,11 @@ impl Assets {
         files.insert("/katex.js".into(), ("text/javascript", math));
         Ok(Self { page, files })
     }
+    pub fn personal(&mut self) {
+        let html = std::str::from_utf8(&self.page).expect("validated index");
+        self.page = Bytes::from(html.replacen("<html ", "<html data-remote=\"true\" ", 1));
+    }
+
     pub fn get(&self, url: &str) -> Option<(&'static str, Bytes)> {
         if url == "/" || url.starts_with("/?chat=") || url == "/?view=math" {
             return Some(("text/html", self.page.clone()));

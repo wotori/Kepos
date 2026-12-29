@@ -180,7 +180,11 @@ kepos-remote-test: kepos-core kepos-build
 	  tools/qwen-runner/kepos/ekza*.test.mjs tools/qwen-runner/kepos/attachments.test.mjs
 
 .PHONY: kepos-remote-rust kepos-quick-rust kepos-public-rust
-kepos-remote-rust kepos-quick-rust kepos-public-rust: kepos-core
+kepos-remote-rust: kepos-build
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
+	@tools/kepos-core/target/release/kepos-web-host --remote
+
+kepos-quick-rust kepos-public-rust: kepos-core
 	@./Kepos.command --$(patsubst kepos-%-rust,%,$@) --rust
 
 kepos-public-setup:

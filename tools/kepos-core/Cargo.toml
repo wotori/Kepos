@@ -14,7 +14,7 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 [workspace]
 
 [features]
-web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio"]
+web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "dep:subtle"]
 local-http = ["dep:reqwest", "dep:sha2", "dep:base64"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
@@ -64,7 +64,8 @@ base64 = { version = "0.22.1", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 http-body-util = { version = "0.1", optional = true }
-tokio = { version = "1", features = ["rt", "net", "sync", "time", "io-util"], optional = true }
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "io-util", "signal", "macros", "process"], optional = true }
+subtle = { version = "2.6.1", optional = true }
 sha2 = { version = "0.10.9", optional = true }
 reqwest = { version = "0.12.28", default-features = false, features = ["blocking"], optional = true }
 serde = { version = "1", features = ["derive"] }

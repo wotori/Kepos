@@ -1,4 +1,4 @@
-import { nativeHost } from '../api/native'
+import { nativeHost, newRequestId } from '../api/native'
 import { tr } from '../i18n'
 import { prepareAttachment, withAttachment, type DraftAttachment, type Attachment } from './attachment'
 import type { TaskRequest } from '../api/tasks'
@@ -135,7 +135,7 @@ function snapshotRequest(
   const { strategy, maxRepairs, checkSeconds } = preferences
   // The agent's optional plan and the chat model's reasoning are independent.
   const thinking = local.mode === 'chat' ? local.chatThinking : preferences.thinking
-  const base = { protocol: turnProtocol, requestId: crypto.randomUUID(), thinking } as const
+  const base = { protocol: turnProtocol, requestId: newRequestId(), thinking } as const
   if (local.mode === 'chat') return { request: { ...base, selection: { mode: 'chat' as const } } }
 
   const selection: Selection = {
@@ -887,7 +887,7 @@ export class Threads {
         throw Error(tr('Локальные задачи недоступны.'))
       return {
         protocol: turnProtocol,
-        requestId: crypto.randomUUID(),
+        requestId: newRequestId(),
         selection: { mode: 'chat' },
         thinking: this.state.chatThinking,
         autoContinue: this.state.autoContinue,
@@ -937,7 +937,7 @@ export class Threads {
       !canContinue(turn)
     )
       return
-    const requestId = crypto.randomUUID()
+    const requestId = newRequestId()
     const target = this.target()
     const controller = new AbortController()
     let resolve!: (saved?: Saved) => void
@@ -1113,7 +1113,7 @@ export class Threads {
     // Publish the row and clear the input in one snapshot, before waiting for
     // headers. A queued job must never clear the next draft in its branch.
     const destination = { ...target, project: job.project }
-    const requestId = nativeHost ? (job.request.requestId ?? crypto.randomUUID()) : undefined
+    const requestId = nativeHost ? (job.request.requestId ?? newRequestId()) : undefined
     const backedUp = this.recovery?.save(destination, job.question, requestId)
     this.patch(target, {
       ...(!queued && { draft: '', attachment: undefined }),
