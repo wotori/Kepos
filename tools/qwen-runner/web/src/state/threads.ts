@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import { prepareAttachment, withAttachment, type DraftAttachment, type Attachment } from './attachment'
 import type { TaskRequest } from '../api/tasks'
@@ -88,6 +89,7 @@ type RequestKind =
       requestId?: never
     }
 type Job = {
+  path?: string[]
   id: number
   target: Target
   question: string
@@ -648,7 +650,12 @@ export class Threads {
     text: string,
     options: { note?: string; parent?: string; marker?: Marker; insight?: boolean },
   ) {
-    const result = await this.api.call('/note', { ...target, ...anchor, ...options, text })
+    const result = await this.api.call(
+      '/note',
+      nativeHost && options.note
+        ? { ...target, note: options.note, marker: options.marker, insight: options.insight, text }
+        : { ...target, ...anchor, ...options, text },
+    )
     this.syncNotes(target, result.notes)
   }
   private async settle(target: Target, saved?: Saved) {
@@ -761,7 +768,10 @@ export class Threads {
     if (busy || !paused?.length || uncertain || this.deletingTurn || this.firstNeedsFile()) return
     const idle = !this.jobs.length
     const target = this.target()
-    for (const job of paused) job.target = target
+    for (const job of paused) {
+      job.target = target
+      if (job.path) job.path = this.state.chat.turns.map((t) => t.id)
+    }
     paused[0].first = !chat.turns.some((t) => t.branch === target.branch)
     this.analysis?.abort()
     this.jobs.push(...paused)
@@ -854,6 +864,7 @@ export class Threads {
         ? this.state.paused
         : this.jobs.filter((j) => key(j.target) === key(target))
     const job: Job = {
+      path: nativeHost ? this.state.chat.turns.map((t) => t.id) : undefined,
       id: ++this.jobSequence,
       attachment,
       target,
@@ -926,6 +937,7 @@ export class Threads {
           replyLength: job.replyLength,
           project: target.id ? undefined : job.project,
           ...job.request,
+          ...(job.path ? { path: job.path } : {}),
         },
         signal,
       )
@@ -1037,6 +1049,12 @@ export class Threads {
       stream.finish()
       await this.settle(target, saved)
       this.jobs.shift()
+      // Only our own receipt extends the path captured at enqueue time.
+      // An intervening terminal write must still cause a conflict.
+      if (job.path && saved)
+        for (const later of this.jobs) {
+          if (later.target === target) later.path = [...job.path, saved.turn]
+        }
       if (!completed) this.pause(target)
       if (output) {
         // Bind only explicit dependants to the exact version from this receipt.
@@ -1052,7 +1070,7 @@ export class Threads {
         this.patch(target, { pending: this.placeholder(waitingHere), notice: tr('Вопрос в очереди.') })
       job.resolve(saved)
       this.advance()
-      if (!this.jobs.length && completed && saved) void this.afterReply(saved, job)
+      if (!nativeHost && !this.jobs.length && completed && saved) void this.afterReply(saved, job)
     }
   }
   private pause(target: Target) {

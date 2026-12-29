@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
@@ -146,7 +147,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
             : tr('Название появится автоматически. Shift+Enter переносит строку.')}
         </p>
       )}
-      {edit.reflection && (
+      {!nativeHost && edit.reflection && (
         <ChatReflection
           {...edit.reflection}
           saving={saving}
@@ -154,7 +155,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           setRunning={setReflecting}
         />
       )}
-      {edit.transfer && (
+      {!nativeHost && edit.transfer && (
         <button
           id="transfer"
           className="minor"
@@ -185,7 +186,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
         {error || (busy && edit.waiting ? tr('Отправлю после окончания ответа…') : '')}
       </p>
       <div className="actions">
-        {edit.remove && (
+        {!nativeHost && edit.remove && (
           <button id="remove" disabled={busy} onClick={edit.remove}>
             {tr('Удалить')}
           </button>

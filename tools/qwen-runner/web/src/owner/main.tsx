@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, useLanguage } from '../i18n'
 import { Attach, AttachmentPreview } from './Attachment'
 import { useHostQueue } from './HostQueue'
@@ -18,7 +19,7 @@ import {
 } from 'react'
 import { createRoot } from 'react-dom/client'
 import { defaultChatTokens } from '../../../kepos/prompt.mjs'
-import { ownerApi, type Theme, type Target } from '../api/owner'
+import { ownerApi, themes, type Theme, type Target } from '../api/owner'
 import { RequestError } from '../api/transport'
 import { Threads, thinkingLimit } from '../state/threads'
 import { Visuals } from '../markdown/Markdown'
@@ -69,7 +70,20 @@ const mobile = matchMedia('(max-width:920px)')
 
 function useAppearance(threads: Threads) {
   const api = threads.api
-  const [theme, set] = useState(document.documentElement.dataset.theme as Theme)
+  const [theme, set] = useState(() => {
+    if (nativeHost) {
+      try {
+        const saved = localStorage.getItem('kepos.native.theme')
+        if (saved && Object.hasOwn(themes, saved)) return saved as Theme
+      } catch {
+        /* Storage is optional. */
+      }
+    }
+    return document.documentElement.dataset.theme as Theme
+  })
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
   const [visible, show] = useState(!mobile.matches)
   const writes = useRef(Promise.resolve())
   useEffect(() => {
@@ -86,7 +100,8 @@ function useAppearance(threads: Threads) {
       document.documentElement.dataset.theme = theme
       writes.current = writes.current
         .then(async () => {
-          await api.call('/theme', { theme })
+          if (nativeHost) localStorage.setItem('kepos.native.theme', theme)
+          else await api.call('/theme', { theme })
         })
         .catch(() => threads.notice(tr('Тема изменена в этой вкладке. Не удалось сохранить выбор на диске.')))
     },
@@ -117,7 +132,7 @@ function Kepos({ credential }: { credential: string }) {
   )
   const [dialog, openFile] = useState<{ snippet?: Snippet }>()
   const writeCode = useCallback((snippet: Snippet) => openFile({ snippet }), [])
-  const localFiles = !remote && !privateGpu && !ekzaTransport()
+  const localFiles = !nativeHost && !remote && !privateGpu && !ekzaTransport()
   const voice = useVoiceSupport(localFiles || ekzaTransport() ? api.voice : undefined)
   const [guard, warn] = useState('')
   const memory = useCallback((message = '') => {
@@ -131,7 +146,7 @@ function Kepos({ credential }: { credential: string }) {
       new Threads(
         api,
         (error) => {
-          if (error instanceof RequestError && error.status === 412) memory(error.message)
+          if (!nativeHost && error instanceof RequestError && error.status === 412) memory(error.message)
         },
         // Keep ordinary Ekza chat on /send, including older personal hosts.
         agent && ((mode) => (localFiles || mode === 'agent' ? agent.read() : undefined)),
@@ -217,7 +232,8 @@ function Kepos({ credential }: { credential: string }) {
   const visuals = useMemo(
     () => ({
       plot: (expression: string) => setPanel({ mode: 'slope', expression }),
-      diagram: (source: string) => <Diagram source={source} key={theme} />,
+      diagram: (source: string) =>
+        nativeHost ? <pre>{source}</pre> : <Diagram source={source} key={theme} />,
     }),
     [theme],
   )
@@ -302,7 +318,8 @@ function Kepos({ credential }: { credential: string }) {
           </>
         }
         threads={threads}
-        {...{ chats, projects, hide, guest, invite, busy: working, actions, open }}
+        invite={nativeHost ? undefined : invite}
+        {...{ chats, projects, hide, guest, busy: working, actions, open }}
         lock={ekzaTransport()?.leave ?? (remote ? lockRemote : undefined)}
         id={chat.id}
         branch={chat.branch}
@@ -344,7 +361,7 @@ function Kepos({ credential }: { credential: string }) {
               {!!(queue.pending || queue.attention) && <b>{queue.pending || '!'}</b>}
             </button>
           )}
-          <button hidden={privateGpu} id="memory" onClick={() => memory()}>
+          <button hidden={privateGpu || nativeHost} id="memory" onClick={() => memory()}>
             {tr('Память') + ' '}
             <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
@@ -412,6 +429,7 @@ function Kepos({ credential }: { credential: string }) {
           />
           <button
             id="openTemporary"
+            hidden={nativeHost}
             className="icon"
             aria-label={tr('Чат без истории')}
             title={tr('Чат без истории')}
@@ -668,7 +686,9 @@ function Kepos({ credential }: { credential: string }) {
           working={working}
           agent={agent && canAct && <AgentPanel preferences={agent} core={hub.capabilities?.core} />}
         >
-          {privateGpu ? (
+          {nativeHost ? (
+            <p>{tr('На этом компьютере')} · Rust</p>
+          ) : privateGpu ? (
             <p>
               {tr(
                 'Личная модель Ekza GPU. История хранится на домашнем компьютере. Для беседы без сохранения откройте «Чат без истории».',

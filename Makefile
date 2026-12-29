@@ -22,6 +22,7 @@ help:
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
 	  '  make kepos-native  Локальный чат и история на Rust без Node.js' \
+	  '  make kepos-native-web  Общий хост Rust для браузера и терминала' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
@@ -90,7 +91,7 @@ kepos-art-card: kepos-art-core
 
 .PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench kepos-core-skills
 kepos-core:
-	@cd tools/kepos-core && cargo build --locked --release --features sqlite,local-http --target-dir target
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --target-dir target
 
 .PHONY: kepos-art-core
 kepos-art-core:
@@ -118,7 +119,7 @@ kepos-rust: kepos-core
 	@./Kepos.command --rust
 
 kepos-core-test: kepos-core kepos-build
-	@cd tools/kepos-core && cargo test --locked --features sqlite,local-http
+	@cd tools/kepos-core && cargo test --locked --features web-host
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
 	@KEPOS_TEST_RUST=1 node --test tools/qwen-runner/kepos/jobs-http.test.mjs
 
@@ -128,6 +129,11 @@ kepos-lite:
 
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
+
+.PHONY: kepos-native-web
+kepos-native-web: kepos-build
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
+	@tools/kepos-core/target/release/kepos-web-host
 
 .PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader kepos-native
 kepos-native:

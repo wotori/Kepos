@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, uiText } from '../i18n'
 import { inlineText } from '../markdown/Inline'
 import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mjs'
@@ -279,6 +280,7 @@ export function SelectionMenu({
                 {thought.underline === false ? tr('Подчеркнуть') : tr('Убрать линию')}
               </button>
               <button
+                hidden={nativeHost}
                 onClick={() => {
                   set(undefined)
                   actions.removeThought(thought)

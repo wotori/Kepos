@@ -1,0 +1,138 @@
+// No inference or personal history. Both clients use a single temporary owner.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { history } from '../../qwen-runner/history.mjs'
+
+const cwd = fileURLToPath(new URL('../../../', import.meta.url))
+const bin = join(cwd, 'tools/kepos-core/target/release')
+function launch(t, name, args, home) {
+  const child = spawn(join(bin, name), args, { cwd, env: { HOME: home, PATH: '' } })
+  const stream = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  const closed = once(child, 'close')
+  t.after(async () => {
+    if (child.exitCode === null) child.kill()
+    await closed
+  })
+  const next = async () => {
+    const { value } = await stream.next()
+    assert.ok(value, 'expected a private protocol frame')
+    return JSON.parse(value)
+  }
+  return { child, next, closed }
+}
+
+test(
+  'loopback host enforces tab access and shares the pinned owner with the terminal',
+  { timeout: 15000 },
+  async (t) => {
+    const home = mkdtempSync('/tmp/kp-')
+    const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    t.after(() => rmSync(home, { force: true, recursive: true }))
+    const library = history(dir)
+    const { id, turn } = library.begin({ question: 'Тест', model: 'fixture' }).finish('答案')
+    library.close()
+    const host = launch(t, 'kepos-web-host', ['--pipe'], home)
+    const { origin, hash, hostname } = new URL((await host.next()).url)
+    assert.equal(hostname, '127.0.0.1')
+    assert.ok(/^#[a-f0-9]{64}$/.test(hash))
+    const headers = { 'X-Session': hash.slice(1), Origin: origin }
+    const post = (path, data = {}, override = {}) =>
+      fetch(origin + path, {
+        method: 'POST',
+        headers: { ...headers, ...override },
+        body: JSON.stringify(data),
+      })
+    const index = await fetch(origin)
+    assert.equal(index.headers.get('cache-control'), 'no-store')
+    assert.match(index.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+    const html = await index.text()
+    assert.ok(html.includes('data-native="true"') && !html.includes(hash.slice(1)))
+    for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g))
+      assert.equal((await fetch(origin + path)).status, 200)
+    assert.equal((await fetch(origin + '/sessions')).status, 404)
+    assert.equal((await fetch(origin + '/assets/secret.sqlite')).status, 404)
+    assert.equal((await post('/session')).status, 200)
+    for (const override of [{ 'X-Session': '' }, { Origin: 'null' }, { Origin: origin + '.invalid' }])
+      assert.equal((await post('/sessions', {}, override)).status, 403)
+    const wrong = request(origin + '/sessions', {
+      headers: { ...headers, Host: 'wrong.invalid' },
+      method: 'POST',
+    })
+    const result = once(wrong, 'response')
+    wrong.end('{}')
+    const [rejected] = await result
+    assert.equal(rejected.statusCode, 403)
+    rejected.resume()
+    for (const path of ['/delete', '/jobs', '/turn', '/file', '/unload', '/sessions?override'])
+      assert.equal((await post(path)).status, 403)
+    assert.equal((await post('/sessions', { path: '/tmp' })).status, 400)
+    assert.equal(
+      (
+        await post('/send', {
+          question: 'test',
+          model: 'ollama:fixture',
+          path: [],
+          selection: { mode: 'agent' },
+        })
+      ).status,
+      400,
+    )
+    const target = { id, branch: 'root' }
+    assert.equal(
+      (await post('/send', { ...target, question: 'test', model: 'ollama:fixture', path: [] })).status,
+      409,
+    )
+    const cli = launch(t, 'kepos-native', ['stdio'], home)
+    const terminal = async (route, data = {}) => {
+      cli.child.stdin.write(JSON.stringify({ route, data }) + '\n')
+      return (await cli.next()).body
+    }
+    assert.equal((await terminal('/sessions')).chats[0].id, id)
+    const fork = await (
+      await post('/branch', {
+        ...target,
+        at: turn,
+        side: 'answer',
+        start: 0,
+        quote: '答案',
+        question: 'Почему?',
+      })
+    ).json()
+    assert.ok(fork.branch && fork.branch !== 'root')
+    const branch = { id, branch: fork.branch }
+    assert.equal((await terminal('/read', branch)).turns[0].answer, '答案')
+    const note = await terminal('/note', {
+      ...branch,
+      at: turn,
+      side: 'answer',
+      start: 0,
+      quote: '答案',
+      text: 'понятно',
+      marker: 'note',
+    })
+    assert.equal(note.notes.length, 1)
+    assert.equal((await (await post('/read', branch)).json()).notes[0].text, 'понятно')
+    assert.equal(
+      (await post('/directions', { id, value: { areas: ['Электроника'], goals: [] } })).status,
+      200,
+    )
+    assert.equal((await post('/graph', { id, withThoughts: true })).status, 200)
+    const db = join(dir, 'kepos.sqlite')
+    renameSync(db, db + '.old')
+    writeFileSync(db, '')
+    assert.equal((await post('/sessions')).status, 503)
+    assert.equal((await terminal('/sessions')).status, 503)
+    host.child.stdin.end()
+    assert.equal((await host.closed)[0], 0)
+    // stdin is still open. An independent terminal host would never exit here.
+    assert.equal((await cli.closed)[0], 0)
+  },
+)

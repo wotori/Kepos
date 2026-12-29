@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { LanguagePicker } from '../i18n/LanguagePicker'
 import { tr, useLanguage } from '../i18n'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -63,11 +64,17 @@ export function OwnerSession({
               'Ссылка указывает место в переписке. Доступ к истории остаётся в той вкладке, которую открыл Kepos.',
             )}
           </p>
-          <p>
-            {tr('Вставьте адрес в «Открыть по ссылке» в авторизованной вкладке или в терминал, где работает')}{' '}
-            <code>make kepos</code>
-            {tr(', и нажмите Enter.')}
-          </p>
+          {nativeHost ? (
+            <p>{tr('Нажмите Enter в окне make kepos-native-web, чтобы открыть новую вкладку.')}</p>
+          ) : (
+            <p>
+              {tr(
+                'Вставьте адрес в «Открыть по ссылке» в авторизованной вкладке или в терминал, где работает',
+              )}{' '}
+              <code>make kepos</code>
+              {tr(', и нажмите Enter.')}
+            </p>
+          )}
           {error && <p role="status">{error}</p>}
         </div>
       </main>

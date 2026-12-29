@@ -22,6 +22,13 @@ use serde_json::{Value, json};
 use std::{fs::File, time::Instant};
 
 #[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum LengthChoice {
+    Preset(Length),
+    Custom { mode: Length, tokens: u32 },
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Send {
     #[serde(default)]
@@ -32,7 +39,12 @@ pub(super) struct Send {
     question: String,
     model: String,
     #[serde(default)]
-    reply_length: Length,
+    reply_length: Option<LengthChoice>,
+    project: Option<String>,
+    #[serde(default)]
+    power: Power,
+    #[serde(default)]
+    allow_multiple: bool,
     #[serde(default)]
     reply_thinking: bool,
 }
@@ -185,6 +197,9 @@ impl Host {
             question,
             reply_length,
             reply_thinking,
+            project,
+            power,
+            allow_multiple,
         } = request;
         if question.trim().is_empty()
             || question.encode_utf16().count() > 8000
@@ -195,11 +210,19 @@ impl Host {
         {
             return Err(Error::Invalid.into());
         }
+        if allow_multiple || (project.is_some() && !id.is_empty()) {
+            return Err(Error::Invalid.into());
+        }
+        let (length, tokens) = match reply_length {
+            Some(LengthChoice::Preset(mode)) => (mode, None),
+            Some(LengthChoice::Custom { mode, tokens }) => (mode, Some(tokens)),
+            None => (Length::Auto, None),
+        };
         let plan = chat::plan(Preferences {
             formats: Formats::detect(&question),
-            length: reply_length,
-            tokens: None,
-            power: Power::Standard,
+            length,
+            tokens,
+            power,
             cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
             thinking: if reply_thinking {
                 Thinking::Quiet
@@ -233,7 +256,7 @@ impl Host {
                 uuid()?,
                 Some(NewChat {
                     created_at: now()?,
-                    project: None,
+                    project,
                 }),
                 context,
                 0,
@@ -277,8 +300,7 @@ impl Host {
         if !output.complete {
             return Err(local_http::Error::Interrupted.into());
         }
-        let mut energy =
-            json!({"mode":"standard","seconds":begin.elapsed().as_secs_f64(),"samples":0});
+        let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
         if let Some(tokens) = output.tokens {
             energy["tokens"] = json!(tokens)
         }

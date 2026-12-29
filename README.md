@@ -266,6 +266,18 @@ and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run
 `make kepos-core-bench` to measure context and streaming overhead without inference.
 
+## One Rust host for browser and terminal
+
+On macOS or Linux, start Ollama with an installed text model or run llama.cpp on port 8080. Use the usual web build prerequisites and Rust 1.88+ with Cargo. If a local server already occupies port 8788, wait for its work to finish and stop it in its terminal before switching.
+
+```sh
+make kepos-native-web
+```
+
+This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
+
+Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The browser queue belongs to the tab. Use `make kepos` for the agent, background jobs, voice, attachments, model management, reflection, transfers and deletion. The native host offers no remote or guest access.
+
 ## Kepos in the terminal
 
 **Local chat without Node.js.** On macOS or Linux, start Ollama with an installed text model or a local llama.cpp server. In the repository root run
@@ -277,7 +289,7 @@ make kepos-native
 
 Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The target builds offline. On a new machine run `make kepos-core` once with network access to fetch the locked dependencies. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
 
-This mode streams foreground replies only. It reports elapsed time and provider token counts when available. It does not host a network service, launch a GGUF server, manage files, run the web queue or measure model energy. Use `make kepos-cli-rust` to connect to a running web owner.
+This mode streams foreground replies only. It reports elapsed time and provider token counts when available. It does not host a network service, launch a GGUF server, manage files, run the web queue or measure model energy. It connects to a running `make kepos-native-web` on startup, otherwise it runs independently. Use `make kepos-cli-rust` with the full web owner.
 
 **Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
 

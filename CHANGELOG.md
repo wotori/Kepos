@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.145.0 — 2026-12-29
+
+- Add `make kepos-native-web` on macOS and Linux. A loopback-only Rust host serves the built React client at port 8788 and shares its pinned local history and generation service with `make kepos-native` through a private Unix socket. Node.js is needed to build the UI.
+- Both clients check the visible branch before inference and again at commit. A queued browser question follows only confirmed turns. A conflict keeps the draft for review.
+- This optional host covers foreground text chat and non-destructive library edits. Use the existing `make kepos` for agent tools, background jobs, reflection, transfers, deletion, attachments and model management.
+
 ## 0.144.0 — 2026-12-29
 
 - Add `make kepos-native` on macOS and Linux. The Python terminal uses one Rust process for local model discovery, streaming text chat, history, branches, notes, labels and projects. The existing terminal, shared owner and offline reader commands remain available.

@@ -170,6 +170,33 @@ fn library_edits_use_existing_rules_and_return_a_visible_branch() {
         )
         .unwrap();
         assert_ne!(edited["notes"][0]["insight"], true);
+        let thought = call(
+            host,
+            "/note",
+            json!({
+                "id":id,"branch":branch,"at":at,"side":"answer","start":0,
+                "quote":"答案","text":"答案","marker":"yellow"
+            }),
+        )
+        .unwrap();
+        let mark = thought["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["marker"] == "yellow")
+            .unwrap();
+        let toggle = json!({"id":id,"branch":branch,"note":mark["id"],"underline":false});
+        let result = call(host, "/note", toggle.clone()).unwrap();
+        assert!(
+            result["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["id"] == mark["id"] && n["underline"] == false)
+        );
+        let mut mixed = toggle;
+        mixed["insight"] = true.into();
+        assert!(call(host, "/note", mixed).is_err());
         assert_eq!(
             call(host, "/sessions", json!({})).unwrap()["chats"][0]["project"],
             project["project"]["id"]

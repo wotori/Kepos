@@ -223,6 +223,7 @@ fn identity(dir: &Path) -> Result<Identity, Error> {
 
 /// A fixed-profile reader. There is deliberately no constructor accepting
 /// a database name or arbitrary connection options.
+#[derive(Clone)]
 pub struct Reader {
     directory: PathBuf,
     expected: Identity,

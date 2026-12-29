@@ -1,8 +1,9 @@
-//! Synchronous private owner for local text clients. No listener, arbitrary
-//! paths, command execution or job recovery. A send holds the cooperating
+//! Synchronous private owner for local text clients. No arbitrary paths,
+//! command execution or job recovery. A send holds the cooperating
 //! hosts' model slot, never a SQLite transaction, while awaiting inference.
 mod edits;
 mod generation;
+pub mod transport;
 
 use super::{Error, Reader, bootstrap::Bootstrap, browse, writer::Writer};
 use crate::local_http::{self, catalog, memory};
@@ -88,6 +89,11 @@ struct Envelope {
 }
 
 impl Host {
+    /// Connections in a shared service must all pin the original database.
+    pub fn profile(&self) -> Reader {
+        self.reader.clone()
+    }
+
     /// Initialize only the local user's fixed profile. Reject linked databases
     /// and do not replace a failed migration with a blank library.
     pub fn local() -> Result<Self, Error> {

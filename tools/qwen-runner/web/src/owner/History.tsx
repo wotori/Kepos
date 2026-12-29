@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, useLanguage } from '../i18n'
 import { viaCloudflare, ekzaTransport } from '../api/access'
 import { lazy, Suspense, memo, useMemo, useState, useLayoutEffect } from 'react'
@@ -65,7 +66,8 @@ const Tree = memo(function Tree({
       items = children.get(branch)
     const expanded = !collapsed.has(branch)
     const menu =
-      (depth === 0 ? tr('Настройки беседы ·') + ' ' : tr('Переименовать или удалить ·') + ' ') + title
+      (nativeHost || depth === 0 ? tr('Настройки беседы ·') + ' ' : tr('Переименовать или удалить ·') + ' ') +
+      title
     return (
       <div key={branch}>
         <div className={'tree' + (active === branch ? ' active' : '')}>
@@ -281,7 +283,7 @@ export const History = memo(function History({
           {bookmark}
         </div>
       )}
-      {!chats.length && (
+      {!nativeHost && !chats.length && (
         <button
           className="minor"
           id="importTree"
@@ -342,11 +344,13 @@ export const History = memo(function History({
               : viaCloudflare()
                 ? tr('Домашний Mac · Cloudflare Access')
                 : tr('Домашний Mac · Tailscale')
-            : invite
-              ? tr('На этом компьютере')
-              : persistent
-                ? tr('В этом браузере')
-                : tr('До перезагрузки вкладки')}
+            : nativeHost
+              ? tr('На этом компьютере') + ' · Rust'
+              : invite
+                ? tr('На этом компьютере')
+                : persistent
+                  ? tr('В этом браузере')
+                  : tr('До перезагрузки вкладки')}
         </p>
       </footer>
     </aside>

@@ -1,4 +1,4 @@
-//! Only the non-destructive library edits exposed by the terminal. Never
+//! Only the non-destructive library edits exposed by native clients. Never
 //! deserialize a wire request directly into a writer command.
 use super::{Host, now, uuid};
 use crate::{
@@ -26,6 +26,15 @@ struct Directions {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Underline {
+    id: String,
+    branch: String,
+    note: String,
+    underline: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "route", content = "data", deny_unknown_fields)]
 enum Request {
     #[serde(rename = "/rename")]
@@ -49,6 +58,7 @@ enum Request {
     #[serde(rename = "/directions")]
     Label {
         id: String,
+        #[serde(default = "root")]
         branch: String,
         value: Option<Directions>,
     },
@@ -66,6 +76,10 @@ enum Request {
         marker: Option<String>,
         insight: Option<bool>,
     },
+}
+
+fn root() -> String {
+    "root".into()
 }
 
 impl Host {
@@ -111,6 +125,19 @@ impl Host {
     pub(super) fn edit(&self, route: &str, data: Value) -> Result<Value, Error> {
         if route == "/projects" {
             return self.project(serde_json::from_value(data).map_err(|_| Error::Invalid)?);
+        }
+        if route == "/note" && data.get("underline").is_some() {
+            let Underline {
+                id,
+                branch,
+                note,
+                underline: enabled,
+            } = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+            let edit = Edit::Tree {
+                branch: branch.clone(),
+                operation: Box::new(Operation::Underline { note, enabled }),
+            };
+            return self.apply(id, branch, edit);
         }
         let request: Request = serde_json::from_value(json!({"route":route,"data":data}))
             .map_err(|_| Error::Invalid)?;
@@ -226,6 +253,10 @@ impl Host {
                 (id, branch, edit)
             }
         };
+        self.apply(id, branch, edit)
+    }
+
+    fn apply(&self, id: String, branch: String, edit: Edit) -> Result<Value, Error> {
         self.writer.begin()?.commit(
             Some(Change::Edit {
                 id: id.clone(),

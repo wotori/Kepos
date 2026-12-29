@@ -80,6 +80,10 @@ fn invalid() -> io::Error {
 }
 
 fn socket_stamp(profile: &Path) -> io::Result<(u64, u64)> {
+    socket_stamp_at(profile, "owner.sock")
+}
+
+pub(crate) fn socket_stamp_at(profile: &Path, name: &str) -> io::Result<(u64, u64)> {
     let uid = rustix::process::getuid().as_raw();
     let folder = profile.join("launcher");
     for (path, mask) in [
@@ -92,7 +96,7 @@ fn socket_stamp(profile: &Path) -> io::Result<(u64, u64)> {
             return Err(ErrorKind::PermissionDenied.into());
         }
     }
-    let socket = fs::symlink_metadata(folder.join("owner.sock"))?;
+    let socket = fs::symlink_metadata(folder.join(name))?;
     if !socket.file_type().is_socket() || socket.uid() != uid {
         return Err(ErrorKind::PermissionDenied.into());
     }

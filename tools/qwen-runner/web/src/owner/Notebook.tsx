@@ -1,3 +1,4 @@
+import { nativeHost } from '../api/native'
 import { tr, useLanguage, uiText, dateFormatter } from '../i18n'
 import { markerOf, markerLabels } from '../../../kepos/markers.mjs'
 import { memo, useLayoutEffect, useRef } from 'react'
@@ -52,6 +53,7 @@ export const Notebook = memo(function Notebook({ notes, temporary, discard, clos
           <InsightToggle active={n.insight} toggle={() => actions.toggleInsight(n)} />
           <button
             type="button"
+            hidden={nativeHost}
             className="note-delete"
             title={remove}
             aria-label={remove}

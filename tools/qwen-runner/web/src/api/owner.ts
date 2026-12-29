@@ -1,3 +1,4 @@
+import { nativeHost } from './native'
 import { tr } from '../i18n'
 import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
@@ -278,6 +279,7 @@ export type Routes = {
     Target &
       (
         | (Anchor & { insight?: boolean; marker?: Marker; note?: string; parent?: string; text: string })
+        | { note: string; text: string; marker?: Marker; insight?: boolean }
         | { note: string; underline: boolean }
         | { note: string; insight: boolean }
       ),
@@ -309,20 +311,28 @@ export function ownerApi(token: string, remote = false) {
   let listing = 0
   const ekza = !!ekzaTransport()
   const local = !remote && !ekza
-  const reopen = ekza
-    ? 'Проверьте доступность компьютера и откройте Kepos заново.'
-    : remote
-      ? viaCloudflare()
-        ? 'Обновите вкладку для входа в Cloudflare Access. После перезапуска Kepos потребуется новый код.'
-        : 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
-      : 'Снова откройте Kepos через Plasma или командой make kepos.'
+  const reopen = nativeHost
+    ? tr('Нажмите Enter в окне make kepos-native-web, чтобы открыть новую вкладку.')
+    : ekza
+      ? 'Проверьте доступность компьютера и откройте Kepos заново.'
+      : remote
+        ? viaCloudflare()
+          ? 'Обновите вкладку для входа в Cloudflare Access. После перезапуска Kepos потребуется новый код.'
+          : 'Проверьте Tailscale и обновите вкладку. Если сервер перезапущен, потребуется новый код.'
+        : 'Снова откройте Kepos через Plasma или командой make kepos.'
   const request = transport(
     'X-Session',
     {
       400: 'Проверьте данные и обновите историю.',
       403: reopen,
-      409: 'Модель занята в другой вкладке или в гостевом чате.',
-      412: 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
+      409: nativeHost
+        ? tr('Модель занята или ветка изменилась. Откройте беседу заново.')
+        : 'Модель занята в другой вкладке или в гостевом чате.',
+      424: tr('Предыдущая модель недоступна. Выберите другую.'),
+      502: tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.'),
+      412: nativeHost
+        ? tr('В памяти уже есть другая модель. Сначала выгрузите её.')
+        : 'В памяти уже есть другая модель. Выгрузите её или разрешите совместную загрузку, затем повторите действие.',
       422: 'Беседа заполнена. Начните новую.',
     },
     reopen,

@@ -1,0 +1,165 @@
+//! Same framed private protocol for a standalone terminal and the native
+//! web host's local terminal clients. No session key crosses this socket.
+use super::{Error, Failure, Host, Reader};
+use crate::owner::{local_profile, socket_stamp_at};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, BufRead, Read, Write},
+    net::Shutdown,
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::Path,
+    sync::Arc,
+    thread,
+    time::Duration,
+};
+
+const SOCKET: &str = "native.sock";
+const HELLO: &[u8] = b"kepos-native 1\n";
+
+pub fn serve(
+    host: Result<Host, Error>,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> io::Result<()> {
+    fn send(output: &mut impl Write, body: Value) -> io::Result<()> {
+        let bytes = serde_json::to_vec(&body)?;
+        if bytes.len() >= 24 * 1024 * 1024 {
+            output.write_all(br#"{"body":{"status":413}}"#)?
+        } else {
+            output.write_all(&bytes)?
+        }
+        output.write_all(b"\n")?;
+        output.flush()
+    }
+
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if input
+            .by_ref()
+            .take(256 * 1024 + 1)
+            .read_until(b'\n', &mut bytes)?
+            == 0
+        {
+            return Ok(());
+        }
+        if bytes.pop() != Some(b'\n') {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let result = match &host {
+            Ok(host) => host.request(&bytes, |event| {
+                send(&mut output, json!({"event":event})).is_ok()
+            }),
+            Err(e) => Err(Failure::Store(*e)),
+        };
+        let body = result.unwrap_or_else(|e| json!({"status":e.status()}));
+        send(&mut output, json!({"body":body}))?;
+    }
+}
+
+/// A rejected or ambiguous connection never triggers an independent writer.
+fn discover(profile: &Path) -> io::Result<Option<UnixStream>> {
+    let path = profile.join("launcher").join(SOCKET);
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let stamp = socket_stamp_at(profile, SOCKET)?;
+    let mut peer = match UnixStream::connect(&path) {
+        Ok(peer) => peer,
+        Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    peer.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut hello = [0; HELLO.len()];
+    peer.read_exact(&mut hello)?;
+    if hello != HELLO || socket_stamp_at(profile, SOCKET)? != stamp {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    peer.set_read_timeout(None)?;
+    Ok(Some(peer))
+}
+
+// A persistent Python client waits for the response before writing more.
+// Avoid kernel bulk-copy paths that can wait for more pipe input on Linux.
+fn relay(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
+    let mut buffer = [0; 8192];
+    loop {
+        match input.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                output.write_all(&buffer[..n])?;
+                output.flush()?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+pub fn terminal() -> io::Result<()> {
+    let Some(mut peer) = discover(&local_profile()?)? else {
+        return serve(Host::local(), io::stdin().lock(), io::stdout().lock());
+    };
+    let mut outgoing = peer.try_clone()?;
+    thread::spawn(move || {
+        let _ = relay(io::stdin().lock(), &mut outgoing);
+        let _ = outgoing.shutdown(Shutdown::Write);
+    });
+    relay(&mut peer, io::stdout().lock())
+}
+
+/// Call once after acquiring the fixed HTTP port. The owner directory is
+/// private and shared with the older launcher, which uses a separate socket.
+pub fn listen(reader: Reader) -> io::Result<()> {
+    let profile = reader
+        .directory
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let folder = profile.join("launcher");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&folder)?;
+    let st = fs::symlink_metadata(&folder)?;
+    if !st.is_dir() || st.uid() != rustix::process::getuid().as_raw() || st.mode() & 0o077 != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let path = folder.join(SOCKET);
+    if path.try_exists()? {
+        socket_stamp_at(profile, SOCKET)?;
+        match UnixStream::connect(&path) {
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => fs::remove_file(&path)?,
+            Err(e) => return Err(e),
+            Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
+        }
+    }
+    let listener = UnixListener::bind(path)?;
+    socket_stamp_at(profile, SOCKET)?;
+    thread::Builder::new()
+        .name("kepos-local".into())
+        .spawn(move || {
+            let source = Arc::new(reader);
+            for connection in listener.incoming() {
+                let Ok(mut peer) = connection else {
+                    thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                if Arc::strong_count(&source) > 8 {
+                    continue;
+                }
+                let source = source.clone();
+                let _ = thread::Builder::new().spawn(move || -> io::Result<()> {
+                    peer.set_write_timeout(Some(Duration::from_secs(15)))?;
+                    let host =
+                        Host::open((*source).clone()).map_err(|_| io::ErrorKind::NotConnected)?;
+                    peer.write_all(HELLO)?;
+                    serve(Ok(host), io::BufReader::new(peer.try_clone()?), peer)
+                });
+            }
+        })?;
+    Ok(())
+}

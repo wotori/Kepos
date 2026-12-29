@@ -1,0 +1,77 @@
+//! Freeze only the owner build. Neither a URL nor a model can name a file.
+use hyper::body::Bytes;
+use std::{collections::HashMap, fs, io, path::Path};
+
+pub(super) struct Assets {
+    page: Bytes,
+    files: HashMap<String, (&'static str, Bytes)>,
+}
+
+fn read(path: &Path) -> io::Result<Bytes> {
+    let info = path.symlink_metadata()?;
+    if !info.is_file() || info.len() > 16 * 1024 * 1024 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(fs::read(path)?.into())
+}
+
+impl Assets {
+    pub fn load(dir: &Path) -> io::Result<Self> {
+        let index = read(&dir.join("index.html"))?;
+        let html = std::str::from_utf8(&index).map_err(|_| io::ErrorKind::InvalidData)?;
+        if !html.contains("<html ") || !html.contains("/assets/") {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let page = Bytes::from(html.replacen("<html ", "<html data-native=\"true\" ", 1));
+        let mut files = HashMap::new();
+        let assets = dir.join("assets");
+        if !assets.symlink_metadata()?.is_dir() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut total = 0;
+        for entry in fs::read_dir(assets)? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !entry.file_type()?.is_file()
+                || !name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            {
+                continue;
+            }
+            let mime = if name.ends_with(".js") {
+                "text/javascript"
+            } else if name.ends_with(".css") {
+                "text/css"
+            } else {
+                continue;
+            };
+            let bytes = read(&entry.path())?;
+            total += bytes.len();
+            if total > 64 * 1024 * 1024 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            files.insert(format!("/assets/{name}"), (mime, bytes));
+        }
+        let public = dir.join("../../public");
+        files.insert(
+            "/kepos.svg".into(),
+            ("image/svg+xml", read(&public.join("kepos.svg"))?),
+        );
+        let math = [
+            "/opt/homebrew/lib/node_modules/katex/dist/katex.min.js",
+            "/usr/local/lib/node_modules/katex/dist/katex.min.js",
+            "/Applications/ChatGPT Classic.app/Contents/Frameworks/ChatGPT.framework/Versions/A/Resources/OAIMarkdown_OAIMarkdown.bundle/katex/katex.min.js",
+        ].iter().find_map(|s|read(Path::new(s)).ok()).unwrap_or_default();
+        files.insert("/katex.js".into(), ("text/javascript", math));
+        Ok(Self { page, files })
+    }
+    pub fn get(&self, url: &str) -> Option<(&'static str, Bytes)> {
+        if url == "/" || url.starts_with("/?chat=") || url == "/?view=math" {
+            return Some(("text/html", self.page.clone()));
+        }
+        self.files.get(url).cloned()
+    }
+}

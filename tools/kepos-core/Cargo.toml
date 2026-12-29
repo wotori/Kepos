@@ -1,7 +1,7 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.52.0"
+version = "0.53.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
@@ -14,9 +14,15 @@ include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.
 [workspace]
 
 [features]
+web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio"]
 local-http = ["dep:reqwest", "dep:sha2"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
+
+[[bin]]
+name = "kepos-web-host"
+path = "src/bin/kepos-web-host.rs"
+required-features = ["web-host"]
 
 [[bin]]
 name = "kepos-native"
@@ -49,6 +55,10 @@ path = "src/bin/kepos-writer.rs"
 required-features = ["sqlite"]
 
 [dependencies]
+hyper = { version = "1", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1", optional = true }
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "io-util"], optional = true }
 sha2 = { version = "0.10.9", optional = true }
 reqwest = { version = "0.12.28", default-features = false, features = ["blocking"], optional = true }
 serde = { version = "1", features = ["derive"] }
