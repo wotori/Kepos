@@ -28,7 +28,7 @@ export async function beginNative(chats, data, signal, reader, expected) {
     data.selection?.mode !== 'agent' && data.file === undefined && data.attachment === undefined
   const prompt =
     data.id && reader
-      ? await reader.prompt(data.id, data.branch ?? 'root', canRecall, signal, expected)
+      ? await reader.prompt(data.id, data.branch ?? 'root', canRecall, signal, expected, data.question)
       : undefined
   signal?.throwIfAborted()
   const { snapshot, ...job } = chats.prepareTurn(data, prompt?.chat)
@@ -61,7 +61,20 @@ export async function beginNative(chats, data, signal, reader, expected) {
   )
     throw new CoreTransportError()
   const retained = path.slice(start).map((i) => chat.turns[i])
-  if (retained.some((t) => typeof t.question !== 'string' || typeof t.answer !== 'string'))
+  const prepared = prompt?.prepared
+  if (retained.some((t) => typeof t.question !== 'string' || (!prepared && typeof t.answer !== 'string')))
+    throw new CoreTransportError()
+  if (
+    prepared &&
+    (prepared.messages.length !== retained.length * 2 + 1 ||
+      !prepared.messages.every(
+        (m, i) =>
+          m?.role === (i % 2 ? 'assistant' : 'user') &&
+          typeof m.content === 'string' &&
+          Object.keys(m).length === 2,
+      ) ||
+      (canRecall && turns.length > 1 ? !prepared.memory : prepared.memory !== null))
+  )
     throw new CoreTransportError()
   if (prompt) {
     const forks = new Map(chat.branches.map((b) => [b.id, b]))
@@ -73,12 +86,21 @@ export async function beginNative(chats, data, signal, reader, expected) {
         (quotes[i] && typeof fork?.quote !== 'string')
       )
         throw new CoreTransportError()
+      if (prepared) {
+        const content = prepared.messages[2 * i].content
+        const raw = retained[i]?.question ?? question
+        const prefix = quotes[i] ? 'Цитата из беседы для уточнения: «' + fork.quote + '»\n\n' : ''
+        if (content !== prefix + raw) throw new CoreTransportError()
+        // Keep the host's previous-turn contract without another copy on the wire.
+        if (retained[i] && retained[i] === job.previous)
+          job.previous = { ...job.previous, answer: prepared.messages[2 * i + 1].content }
+      }
       previous = owner
     }
   }
   const messages = [
     { role: 'system', content: system },
-    ...formatContext(chat, branch, question, retained, quotes),
+    ...(prepared?.messages ?? formatContext(chat, branch, question, retained, quotes)),
   ]
   // Only saved text conversations have a history extract. Never augment
   // the input to an action, file review, attachment or structured call.
@@ -87,6 +109,8 @@ export async function beginNative(chats, data, signal, reader, expected) {
     maxTokens,
     reply,
     messages,
-    ...(canRecall && turns.length > 1 ? { reserve: recallWindow(turns, question, start) } : {}),
+    ...(canRecall && turns.length > 1
+      ? { reserve: recallWindow(turns, question, start, prepared?.memory) }
+      : {}),
   }
 }

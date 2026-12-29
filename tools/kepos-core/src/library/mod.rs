@@ -2,6 +2,7 @@
 //! Select only the fields needed for navigation. In particular, answers,
 //! execution traces and the text of notes do not participate in classification.
 //! The rules are bundled with the crate and shared with the static web client.
+pub mod conversation;
 pub mod ideas;
 #[cfg(feature = "sqlite")]
 pub(crate) mod projection;

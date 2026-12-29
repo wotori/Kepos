@@ -231,17 +231,24 @@ export function createHistoryReader(dir, chats, launch = spawn) {
         () => undefined,
       )
     },
-    async prompt(id, branch, recall, signal, expected) {
+    async prompt(id, branch, recall, signal, expected, question) {
       checkTarget(id, branch)
+      const compose = typeof question === 'string' && question.isWellFormed()
       return snapshot(
-        expected === undefined
-          ? { type: 'prompt', id, branch, recall }
-          : { type: 'guarded_prompt', id, branch, recall, expected },
+        compose
+          ? { type: 'compose', id, branch, recall, expected, question }
+          : expected === undefined
+            ? { type: 'prompt', id, branch, recall }
+            : { type: 'guarded_prompt', id, branch, recall, expected },
         signal,
         (value) => {
           const { type, chat, selection } = value
-          ensure(type === 'prompt' && value.branch === branch && chat?.id === id)
+          ensure(type === (compose ? 'composed' : 'prompt') && value.branch === branch && chat?.id === id)
           ensure(Array.isArray(chat.turns) && Array.isArray(chat.branches) && selection?.type === 'selected')
+          if (compose) {
+            ensure(Array.isArray(value.prepared?.messages))
+            return { chat, selection, prepared: value.prepared }
+          }
           return { chat, selection }
         },
         // A changed revision or an incompatible archive must use a fresh,

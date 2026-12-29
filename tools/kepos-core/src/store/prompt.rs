@@ -196,3 +196,38 @@ pub(super) fn read(
         selection,
     })
 }
+
+pub(super) fn compose(
+    db: &Connection,
+    id: String,
+    branch: String,
+    question: &str,
+    recall: bool,
+    expected: Option<&[String]>,
+) -> Result<Snapshot, Error> {
+    let Snapshot::Prompt {
+        mut chat,
+        branch,
+        selection,
+    } = read(db, id, branch, recall, expected)?
+    else {
+        return Err(Error::Invalid);
+    };
+    let prepared =
+        crate::library::conversation::compile(&chat, &branch, question, recall, &selection)
+            .map_err(|_| Error::Invalid)?;
+    // Keep recent raw questions for the host's independent quote check.
+    // Transmit large answers once and earlier text only as eligible hints.
+    for turn in chat["turns"].as_array_mut().ok_or(Error::Invalid)? {
+        let fields = turn.as_object_mut().ok_or(Error::Invalid)?;
+        if fields.remove("answer").is_none() {
+            fields.remove("question");
+        }
+    }
+    Ok(Snapshot::Composed {
+        chat,
+        branch,
+        selection,
+        prepared: Box::new(prepared),
+    })
+}

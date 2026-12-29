@@ -8,6 +8,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { conversationServer } from '../talk.mjs'
 
 const agent = { mode: 'agent', strategy: 'once', maxRepairs: 1, checkSeconds: 2 }
+// A job enters running before the history read. Wait for actual inference
+// when asserting which provider calls were interrupted.
+const streaming = ({ events }) => events.some((e) => e.type === 'delta')
 function submit(question, group, options = {}) {
   return {
     action: 'submit',
@@ -129,7 +132,7 @@ test('authenticated queue survives tab disconnect, links new chat, replays a cur
   await post(second)
   // The slot and history checks can finish after the job enters running.
   // Capture the cursor after the first actual token, before releasing the gate.
-  const progress = await wait(first, 'running', ({ events }) => events.some((e) => e.type === 'delta'))
+  const progress = await wait(first, 'running', streaming)
   assert.ok(progress.events.some((e) => e.type === 'delta' && e.text === 'start'))
   assert.doesNotMatch(JSON.stringify(progress), /private/)
   assert.equal((await action(second, 'events')).job.state, 'queued')
@@ -174,7 +177,7 @@ test('interrupted local work never restarts without a decision, then cancellatio
   const last = submit('Continue', undefined, { id })
   block('Cancel me')
   await post(second)
-  await wait(second, 'running')
+  await wait(second, 'running', streaming)
   await post(third)
   await post(last)
   await start()
@@ -186,7 +189,7 @@ test('interrupted local work never restarts without a decision, then cancellatio
   await action(second, 'remove')
   await action(third, 'resume', {}, 400)
   await action(third, 'resume', { confirm: true })
-  await wait(third, 'running')
+  await wait(third, 'running', streaming)
   await action(third, 'cancel')
   await wait(third, 'cancelled')
   await wait(last, 'paused')
@@ -269,7 +272,7 @@ test('cutting a branch cancels its task and removes waiting descendants without 
   const follow = submit('Later', undefined, { id, branch })
   const parent = submit('Continue', undefined, { id })
   await post(child)
-  await wait(child, 'running')
+  await wait(child, 'running', streaming)
   await post(follow)
   await post(parent)
   await post({ id, branch, confirm: true }, '/delete')

@@ -115,6 +115,14 @@ pub enum Query {
         recall: bool,
         expected: Vec<String>,
     },
+    /// Private host operation. The new question is never persisted here.
+    Compose {
+        id: String,
+        branch: String,
+        question: String,
+        recall: bool,
+        expected: Option<Vec<String>>,
+    },
     Load {
         id: String,
         branch: Option<String>,
@@ -160,6 +168,12 @@ pub enum Snapshot {
         chat: Value,
         branch: String,
         selection: crate::lineage::Selection,
+    },
+    Composed {
+        chat: Value,
+        branch: String,
+        selection: crate::lineage::Selection,
+        prepared: Box<crate::library::conversation::Prepared>,
     },
     Index {
         entries: Vec<Value>,
@@ -287,6 +301,13 @@ impl Reader {
                 recall,
                 expected,
             } => prompt::read(&tx, id, branch, recall, Some(&expected))?,
+            Query::Compose {
+                id,
+                branch,
+                question,
+                recall,
+                expected,
+            } => prompt::compose(&tx, id, branch, &question, recall, expected.as_deref())?,
             Query::Index {} => {
                 let (entries, projects) = records::index(&tx)?;
                 Snapshot::Index { entries, projects }

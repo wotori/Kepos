@@ -98,6 +98,38 @@ fn prompt_selects_recent_pairs_and_only_the_needed_quotes() {
         guarded(visible[start..].to_vec()),
         Err(Error::Branch)
     ));
+    let compose = |expected| {
+        reader.snapshot(Query::Compose {
+            id: id.clone(),
+            branch: "compare".into(),
+            recall: true,
+            question: "继续".into(),
+            expected,
+        })
+    };
+    assert!(matches!(
+        compose(Some(visible[start..].to_vec())),
+        Err(Error::Branch)
+    ));
+    let result = compose(Some(visible.clone())).unwrap();
+    assert!(!serde_json::to_string(&result).unwrap().contains("hidden-"));
+    let Snapshot::Composed {
+        chat: outline,
+        prepared,
+        ..
+    } = result
+    else {
+        panic!()
+    };
+    assert!(outline["turns"][0].get("question").is_none());
+    assert!(outline["turns"][4].get("answer").is_none());
+    assert_eq!(prepared.messages.len(), 25);
+    assert_eq!(
+        prepared.messages[0].content,
+        "Цитата из беседы для уточнения: «原文»\n\nВопрос 0"
+    );
+    assert_eq!(prepared.messages.last().unwrap().content, "继续");
+    assert_eq!(prepared.memory.unwrap().select(4, 200), ["理论"]);
     visible.swap(0, 1);
     assert!(matches!(guarded(visible.clone()), Err(Error::Branch)));
     visible.swap(0, 1);

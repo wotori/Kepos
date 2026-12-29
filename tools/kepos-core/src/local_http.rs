@@ -72,22 +72,7 @@ pub struct Options {
     pub threads: Option<u32>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    System,
-    User,
-    Assistant,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Message {
-    pub role: Role,
-    pub content: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub images: Option<Vec<String>>,
-}
+pub use crate::chat::{Message, Role};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

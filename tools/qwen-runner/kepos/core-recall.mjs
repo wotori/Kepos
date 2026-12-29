@@ -74,7 +74,41 @@ function extract({ type, indices }, { questions, probe }) {
   return indices.map((i) => questions[i])
 }
 
-export function recallWindow(turns, question, start) {
+// A private reader can compile these once, before the provider has counted
+// the request. Forward only bounded numeric IDs to the decision channel.
+function compiledOptions({ query, candidates }, turns, omitted, budget) {
+  const valid = (terms) =>
+    Array.isArray(terms) &&
+    terms.length <= 24 &&
+    terms.every((id) => Number.isInteger(id) && id > 0 && id <= 65535)
+  if (!valid(query) || !Array.isArray(candidates) || candidates.length > turns.length)
+    throw new CoreTransportError()
+  const questions = []
+  const probe = { query, budget, candidates: [] }
+  let last = -1
+  for (const { position, text, cost, terms } of candidates) {
+    if (
+      !Number.isInteger(position) ||
+      position <= last ||
+      position >= turns.length ||
+      typeof text !== 'string' ||
+      !text ||
+      text.length > 240 ||
+      !valid(terms) ||
+      cost !== estimateTokens(JSON.stringify(text) + ',') ||
+      turns[position].execution?.mode === 'agent' ||
+      (turns[position].question !== undefined && turns[position].question.trim() !== text)
+    )
+      throw new CoreTransportError()
+    last = position
+    if (position >= omitted || cost > budget) continue
+    questions.push(text)
+    probe.candidates.push({ cost, terms })
+  }
+  return { questions, probe }
+}
+
+export function recallWindow(turns, question, start, memory) {
   return async (messages, capacity, requested, count = estimatePrompt, signal, exchange) => {
     async function select(request) {
       const base = await reserveNative(messages, capacity, requested, count, signal, request)
@@ -84,7 +118,9 @@ export function recallWindow(turns, question, start) {
       // number of recent pairs. The extract may use only spare input space.
       const spare = Math.min(256, Math.floor(capacity / 8), capacity - base.input - base.limit)
       if (!omitted || base.messages.length < 4 || spare <= overhead) return window
-      const data = options(turns.slice(0, omitted), question, spare - overhead)
+      const data = memory
+        ? compiledOptions(memory, turns, omitted, spare - overhead)
+        : options(turns.slice(0, omitted), question, spare - overhead)
       if (!data.questions.length) return window
       const result = await request({ type: 'recall', probe: data.probe })
       signal?.throwIfAborted()

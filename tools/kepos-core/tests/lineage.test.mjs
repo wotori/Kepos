@@ -198,3 +198,46 @@ test('malformed paths, missing answers and foreign quotes stop prompt constructi
     )
   }
 })
+
+test('compiled messages and recall match the full branch after a second token cut', async (t) => {
+  const { reader, chats, id, branches } = fixture(t, 14)
+  const branch = branches.child
+  const data = { id, branch, question, model: 'fake' }
+  const expected = chats.edit('/read', { id, branch }).turns.map((t) => t.id)
+  const frame = await reader.prompt(id, branch, true, t.signal, expected, question)
+  assert.ok(frame.prepared)
+  assert.equal(frame.chat.turns.filter((t) => Object.hasOwn(t, 'question')).length, 12)
+  assert.ok(frame.chat.turns.every((t) => !Object.hasOwn(t, 'answer')))
+  assert.doesNotMatch(JSON.stringify(frame), /private-|x{100}|a-r0|a-r1|a-p1"|notes/)
+  const native = await beginNative(chats, data, t.signal, reader, expected)
+  const full = await beginNative(chats, data, t.signal)
+  const count = async (messages) => (messages.length > 10 ? 4200 : 2400)
+  const reserve = (job) => job.reserve(job.messages, 4096, 256, count, t.signal)
+  const reduced = await reserve(native)
+  assert.equal(reduced.omitted, 13)
+  assert.ok(reduced.recalled > 0)
+  assert.deepEqual(reduced, await reserve(full))
+  await assert.rejects(beginNative(chats, data, t.signal, reader, expected.slice(1)), /branch|stale/)
+})
+
+test('compiled prompt rejects substituted roles, stale user text and malformed private hints', async (t) => {
+  const { reader, chats, id, branches } = fixture(t, 14)
+  const branch = branches.child
+  const data = { id, branch, question, model: 'fake' }
+  const frame = await reader.prompt(id, branch, true, t.signal, undefined, question)
+  for (const tamper of [
+    (p) => (p.messages[1].role = 'system'),
+    (p) => (p.messages[0].images = ['image']),
+    (p) => (p.messages.at(-1).content = 'different'),
+    (p) => (p.memory.query = ['word']),
+    (p) => (p.memory.candidates[0].cost = 0),
+    (p) => (p.memory.candidates[0].position = 999),
+  ]) {
+    const value = structuredClone(frame)
+    tamper(value.prepared)
+    await assert.rejects(async () => {
+      const job = await beginNative(chats, data, t.signal, { prompt: async () => value })
+      await job.reserve(job.messages, 4096, 256, undefined, t.signal)
+    }, /ядром Kepos/)
+  }
+})

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.143.0 — 2026-12-29
+
+- Kepos Core 0.51.0 compiles the last twelve visible pairs, fork quotes and the current question for saved conversations. Rust-enabled web and terminal hosts use the same private SQLite operation. Embedders can call `library::conversation::prepare` on an in-memory tree.
+- Filter older questions before returning them from the reader. During ordinary text chat, only questions outside the final window can be recalled. The host checks the branch, roles and remaining token budget. Actions, files and attachments still disable recall.
+- The private reader receives the current question transiently. The separate decision channel receives numeric recall metadata only. New chats and incompatible archives retain the compatibility path. No migration or additional model call is required.
+
 ## 0.142.0 — 2026-12-29
 
 - Add `make kepos-reader` for offline browsing of an existing local SQLite history on macOS and Linux. The terminal starts only a read-only Rust worker. Search, filters, notes, tree navigation, Markdown and full-screen reading work without Node.js, a running model or a web host.
