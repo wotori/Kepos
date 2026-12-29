@@ -24,6 +24,7 @@ use crate::{
     },
 };
 pub(super) use agent::set::Sets;
+pub(super) use agent::supports_probe;
 pub(super) use analysis::Analysis;
 pub(super) use project::Projects;
 use rustix::fs::{FlockOperation, flock};

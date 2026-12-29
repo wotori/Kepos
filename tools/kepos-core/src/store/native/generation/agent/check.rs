@@ -126,14 +126,51 @@ impl Drop for Copy {
     }
 }
 
-pub(super) fn run(name: &str, source: &str, seconds: u8, capture: bool) -> Report {
-    if !cfg!(target_os = "macos") || !matches!(seconds, 1 | 2 | 3 | 5) {
-        return Report::default();
-    }
-    sandbox(&ext(name), source, seconds, capture).unwrap_or_default()
+pub(super) fn python_runtime() -> Option<(PathBuf, PathBuf)> {
+    [
+        "/Library/Developer/CommandLineTools",
+        "/Applications/Xcode.app/Contents/Developer",
+    ]
+    .into_iter()
+    .find_map(|root| {
+        let lib = Path::new(root)
+            .join("Library/Frameworks/Python3.framework/Versions/Current")
+            .canonicalize()
+            .ok()?;
+        Some((
+            lib.join("Resources/Python.app/Contents/MacOS/Python")
+                .canonicalize()
+                .ok()?,
+            lib,
+        ))
+    })
 }
 
-fn sandbox(ext: &str, source: &str, seconds: u8, capture: bool) -> Option<Report> {
+pub(super) fn run(
+    name: &str,
+    source: &str,
+    seconds: u8,
+    capture: bool,
+    probe: bool,
+    method: Option<&str>,
+) -> Report {
+    if !cfg!(target_os = "macos")
+        || !matches!(seconds, 1 | 2 | 3 | 5)
+        || (probe && (capture || ext(name) != "py"))
+    {
+        return Report::default();
+    }
+    sandbox(&ext(name), source, seconds, capture, probe, method).unwrap_or_default()
+}
+
+fn sandbox(
+    ext: &str,
+    source: &str,
+    seconds: u8,
+    capture: bool,
+    probe: bool,
+    method: Option<&str>,
+) -> Option<Report> {
     if !matches!(ext, "py" | "js" | "mjs") {
         return None;
     }
@@ -149,30 +186,20 @@ fn sandbox(ext: &str, source: &str, seconds: u8, capture: bool) -> Option<Report
         .write_all(source.as_bytes())
         .ok()?;
     let (bin, lib) = if ext == "py" {
-        [
-            "/Library/Developer/CommandLineTools",
-            "/Applications/Xcode.app/Contents/Developer",
-        ]
-        .into_iter()
-        .find_map(|root| {
-            let lib = Path::new(root)
-                .join("Library/Frameworks/Python3.framework/Versions/Current")
-                .canonicalize()
-                .ok()?;
-            Some((
-                lib.join("Resources/Python.app/Contents/MacOS/Python")
-                    .canonicalize()
-                    .ok()?,
-                lib,
-            ))
-        })?
+        python_runtime()?
     } else {
         (node()?, dir.clone())
     };
     let tty = ext == "py" && !capture;
+    let mut relay = None;
     let mut command = if tty {
         let mut c = Command::new(&bin);
         c.args(["-ISB", "-c", PTY]);
+        if probe {
+            let (reader, writer) = std::io::pipe().ok()?;
+            c.arg("--probe-stdin").stdin(writer);
+            relay = Some(reader);
+        }
         c
     } else {
         Command::new("/usr/bin/sandbox-exec")
@@ -194,10 +221,18 @@ fn sandbox(ext: &str, source: &str, seconds: u8, capture: bool) -> Option<Report
             "-p",
             &format!("{BASE}{}", if tty { TTY } else { "" }),
         ])
-        .arg(&bin)
-        .stdin(Stdio::null());
+        .arg(&bin);
+    if !probe {
+        command.stdin(Stdio::null());
+    }
     if ext == "py" {
-        command.args(["-ISBu", "-c", PYTHON, "", &seconds.to_string()]);
+        command.args([
+            "-ISBu",
+            "-c",
+            PYTHON,
+            method.unwrap_or(""),
+            &seconds.to_string(),
+        ]);
     } else {
         command.args([
             "--permission",
@@ -220,6 +255,20 @@ fn sandbox(ext: &str, source: &str, seconds: u8, capture: bool) -> Option<Report
             &evidence.error,
             "Программа завершилась с ошибкой.",
         )));
+    }
+    if let Some(reader) = relay {
+        if evidence.timeout {
+            return Some(failure(
+                "Игра не завершилась по Q. Ожидайте D и завершайте игровой цикл по Q.",
+            ));
+        }
+        if !evidence.ok {
+            return Some(inconclusive("Не удалось проверить управление."));
+        }
+        let offsets = drain(reader);
+        if let Err(detail) = super::game::compare(&evidence.out, &offsets) {
+            return Some(failure(detail));
+        }
     }
     let frame = evidence.timeout && !capture && visible(&evidence.out);
     if !evidence.ok && !frame {

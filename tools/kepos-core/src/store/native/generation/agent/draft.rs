@@ -42,6 +42,24 @@ impl<'a> Draft<'a> {
         }
     }
 
+    pub fn style(&self) -> Style {
+        if self.file.traceback.is_some() {
+            Style::Traceback
+        } else if super::game::terminal(&self.prior.name, self.task.question) {
+            if self.prior.source.is_none()
+                && self.file.run
+                && self.file.expected.is_none()
+                && super::game::available()
+            {
+                Style::GameProbe
+            } else {
+                Style::Game
+            }
+        } else {
+            Style::General
+        }
+    }
+
     pub fn propose(
         &mut self,
         emit: &mut Stream<'_>,
@@ -69,18 +87,7 @@ impl<'a> Draft<'a> {
             self.edit(data, emit)?
         } else {
             data["source"] = json!(self.last.as_ref().or(self.prior.source.as_ref()));
-            let text = request.to_lowercase();
-            let style = if self.file.traceback.is_some() {
-                Style::Traceback
-            } else if self.prior.name.ends_with(".py")
-                && ["змейк", "snake", "игру", "игра", "game"]
-                    .iter()
-                    .any(|k| text.contains(k))
-            {
-                Style::Game
-            } else {
-                Style::General
-            };
+            let style = self.style();
             self.driver.generate(
                 data,
                 style,
@@ -271,7 +278,8 @@ impl Driver<'_> {
         // Reserve the entire allowance if the provider omits token counts,
         // but display an estimate of actual text, never the reservation.
         self.usage.displayed = self.usage.displayed.saturating_add(
-            out.tokens.unwrap_or_else(|| out.text.chars().count().div_ceil(3) as u64),
+            out.tokens
+                .unwrap_or_else(|| out.text.chars().count().div_ceil(3) as u64),
         );
         self.usage.reserved = self
             .usage

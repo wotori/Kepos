@@ -3,6 +3,8 @@
 //! skills. Only a workflow receipt and a fresh SQLite reservation permit a save.
 mod check;
 mod draft;
+mod game;
+pub(in crate::store::native) use game::available as supports_probe;
 pub(in crate::store::native) mod set;
 #[cfg(test)]
 mod tests;
@@ -258,7 +260,12 @@ impl Task<'_> {
             );
         };
         let command = self.host.file_command(&scope, &prior.name)?;
+        let method = file
+            .traceback
+            .as_ref()
+            .and_then(|trace| game::method(&trace.error));
         let mut draft = draft::Draft::new(&self, &input, &prior, file, result.tokens);
+        let probe = create && draft.style() == crate::prompts::Style::GameProbe;
         let mut candidate = None;
         let mut check = check::Report::default();
         let (operation, verdict, publish, outcome) = loop {
@@ -280,7 +287,10 @@ impl Task<'_> {
                             }
                         }
                         Step::Probe | Step::Verify => {
-                            send(emit, json!({"stage":"Проверяю запуск…"}))?;
+                            send(
+                                emit,
+                                json!({"stage":if probe {"Проверяю движение и выход…"}else{"Проверяю запуск…"}}),
+                            )?;
                             let source = if step == Step::Probe {
                                 prior.source.as_deref()
                             } else {
@@ -291,6 +301,8 @@ impl Task<'_> {
                                 source.ok_or(Error::Invalid)?,
                                 self.selection.check_seconds,
                                 file.expected.is_some(),
+                                probe,
+                                method,
                             );
                             Observation::Checked {
                                 result: check.result,
@@ -343,6 +355,9 @@ impl Task<'_> {
         };
         let details = match verdict {
             Some(Check::Passed) if file.expected.is_some() => "Вывод совпал с ожидаемым.",
+            Some(Check::Passed) if probe => {
+                "После D кадр изменился, после Q программа завершилась с кодом 0."
+            }
             Some(Check::Passed) => "Проверка запуска пройдена.",
             Some(Check::Skipped) => "Без запуска.",
             Some(Check::Unavailable) => "Изолированный запуск недоступен.",

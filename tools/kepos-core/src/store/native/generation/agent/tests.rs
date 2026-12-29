@@ -180,6 +180,54 @@ fn rejects_tool_escalation_partial_drafts_and_disconnect_before_publish() {
 }
 #[test]
 #[cfg(target_os = "macos")]
+fn private_keyboard_probe_repairs_a_static_frame_and_checks_self() {
+    use workflow::CheckResult::*;
+    if !game::available() {
+        return;
+    }
+    let source = r#"import curses, os
+def play(screen):
+    assert os.get_terminal_size() == (100,32)
+    screen.addstr(3,4,"private-frame @.")
+    screen.refresh()
+    assert screen.getch()==ord("d")
+    screen.addstr(3,4,"private-frame .@")
+    screen.refresh()
+    assert screen.getch()==ord("q")
+curses.wrapper(play)
+"#;
+    let broken = source.replace(".@", "@.");
+    web(|host| {
+        let events = turn(
+            host,
+            request("Создай и запусти файл demo.py на Python, игру в терминале"),
+            &[
+                json!({"tool":"create"}),
+                json!({"source":broken}),
+                json!({"source":source}),
+            ],
+        );
+        assert_eq!(
+            events.last().unwrap()["execution"]["check"],
+            "passed",
+            "{events:?}"
+        );
+        let stream = json!(events).to_string();
+        assert!(stream.contains("После D кадр изменился"), "{stream}");
+        assert!(!stream.contains("private-frame"));
+    });
+    let issue =
+        "class Game:\n    def clear_lines(): pass\n    def freeze(self): self.clear_lines()";
+    let bad = check::run("demo.py", issue, 2, false, false, Some("clear_lines"));
+    assert!(matches!(bad.result, Failed), "{:?}", bad.result);
+    let fixed = issue.replace("def clear_lines()", "def clear_lines(self)");
+    assert!(matches!(
+        check::run("demo.py", &fixed, 2, false, false, Some("clear_lines")).result,
+        Passed
+    ));
+}
+#[test]
+#[cfg(target_os = "macos")]
 fn sandbox_isolates_writes_compares_exact_output_and_repairs_once() {
     use workflow::CheckResult::*;
     let result = check::run(
@@ -187,6 +235,8 @@ fn sandbox_isolates_writes_compares_exact_output_and_repairs_once() {
         "open('outside.txt','w').write('unsafe')",
         2,
         true,
+        false,
+        None,
     );
     assert!(matches!(result.result, Failed), "{:?}", result.result);
     assert!(check::validate("test.py", Some("print(")).detail.is_some());

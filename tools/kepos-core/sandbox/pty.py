@@ -59,6 +59,11 @@ def relay(master, probe, owner):
 
 
 def main():
+    # Rust supplies the trusted relay's write-only evidence pipe as stdin.
+    # Move it before allocating PTY descriptors. Neither copy reaches the game.
+    if sys.argv[1:2] == ["--probe-stdin"]:
+        os.dup2(0, 3, inheritable=False)
+        sys.argv[1] = "--probe-wasd"
     probe = sys.argv[1:2] == ["--probe-wasd"]
     if probe:
         sys.argv.pop(1)
