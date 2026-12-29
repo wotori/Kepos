@@ -164,6 +164,7 @@ async function ownerFixture(t: import('node:test').TestContext, profiles = false
               gameProbe: false,
               editProfiles: true,
               draftProfiles: true,
+              editMemory: true,
             }
           : undefined,
       })
@@ -259,6 +260,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
   const next = threads.send(opts, 'queue')
   threads.setMode('agent')
   threads.setPower('eco')
+  prefs.editProfile = 'memory-v1'
   threads.type('Исправь код')
   const edit = threads.send({ ...opts, model: 'other' }, 'queue')
   threads.setMode('chat')
@@ -283,7 +285,7 @@ test('queued modes and settings are snapshots; only an explicit agent follow-up 
     strategy: 'repair',
     maxRepairs: 1,
     checkSeconds: 2,
-    editProfile: 'precise-v1',
+    editProfile: 'memory-v1',
     draftProfile: 'compact-v1',
     target: baseFile,
   })

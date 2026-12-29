@@ -54,8 +54,12 @@ export function AgentPanel({
 }) {
   const [settings, set] = useState(preferences.read)
   const { strategy, checkSeconds, maxRepairs: retries, thinking } = settings
+  const editProfile =
+    settings.editProfile === 'memory-v1' && !core?.editMemory
+      ? 'classic-v1'
+      : (settings.editProfile ?? 'classic-v1')
   const changed =
-    settings.editProfile === 'precise-v1' ||
+    editProfile !== 'classic-v1' ||
     settings.draftProfile === 'compact-v1' ||
     strategy !== defaultAgent.strategy ||
     thinking !== defaultAgent.thinking ||
@@ -130,11 +134,12 @@ export function AgentPanel({
           {tr('Промпт правки')}
           <select
             aria-label={tr('Промпт правки')}
-            value={settings.editProfile ?? 'classic-v1'}
+            value={editProfile}
             onChange={(e) => change({ editProfile: e.currentTarget.value as AgentSettings['editProfile'] })}
           >
             <option value="classic-v1">{tr('Базовый · v1')}</option>
             <option value="precise-v1">{tr('С примером · v1')}</option>
+            {core.editMemory && <option value="memory-v1">{tr('С памятью · v1')}</option>}
           </select>
         </label>
       )}
@@ -150,6 +155,13 @@ export function AgentPanel({
           <>
             {core?.editProfiles && settings.editProfile === 'precise-v1' && (
               <p>{tr('При правке файла модель увидит пример замены кода и вашу задачу в конце запроса.')}</p>
+            )}
+            {editProfile === 'memory-v1' && (
+              <p>
+                {tr(
+                  'Модель видит до трёх последних замен и версию с ошибкой. Эта память действует в пределах одной задачи.',
+                )}
+              </p>
             )}
             <strong>{tr('До {n} попыток').replace('{n}', String(retries + 1))}</strong>
             {tr(

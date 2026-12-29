@@ -32,13 +32,14 @@ export function stageLabel(value: string) {
   if (body.startsWith(summary)) return prefix + tr('Сжимаю сводку файла') + ' · ' + body.slice(summary.length)
 
   const location = body.match(
-    /^(Контекст сжат · )?(?:Исправляю · (\d+) из (\d+) · )?строки (\d+)–(\d+) из (\d+) · правок (\d+)$/,
+    /^(?:Замен выполнено · (\d+) из (\d+) · )?(Контекст сжат · )?(?:Исправляю · (\d+) из (\d+) · )?строки (\d+)–(\d+) из (\d+) · правок (\d+)$/,
   )
   if (location) {
-    const [, compressed, attempt, limit, start, end, lines, edits] = location
+    const [, completed, total, compressed, attempt, limit, start, end, lines, edits] = location
     const repair = attempt ? tr('Исправляю') + ' · ' + attempt + '/' + limit + ' · ' : ''
     return (
       prefix +
+      (completed ? tr('Замен выполнено') + ' · ' + completed + '/' + total + ' · ' : '') +
       (compressed ? tr('Контекст сжат') + ' · ' : '') +
       repair +
       tr('строки') +

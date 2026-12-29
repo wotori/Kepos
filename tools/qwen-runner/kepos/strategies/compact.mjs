@@ -13,7 +13,8 @@ export function compactEdit(request, inputs, steps, repairs, report) {
   const { revision } = inputs
   let before = inputs.window
   let content = JSON.stringify(inputs)
-  if (before.start === before.end && !before.outline) return
+  const optional = inputs.memory?.recent || inputs.memory?.visited
+  if (before.start === before.end && !before.outline && !optional) return
   return async (level) => {
     const state = await request({ type: 'compact_edit', revision, steps, repairs, level })
     const { window, changes } = state
@@ -41,7 +42,12 @@ export function compactEdit(request, inputs, steps, repairs, report) {
       .slice(window.start - before.start, window.end - before.start + 1)
       .join('')
     ensure(text && window.text === text)
-    if (before.start === window.start && before.end === window.end && before.outline === window.outline)
+    if (
+      !(level === 1 && optional) &&
+      before.start === window.start &&
+      before.end === window.end &&
+      before.outline === window.outline
+    )
       return content
     report(window)
     before = window
@@ -49,8 +55,22 @@ export function compactEdit(request, inputs, steps, repairs, report) {
       ...inputs,
       window: { start: window.start, end: window.end, lines: window.lines, text, outline: window.outline },
     }
-    // A summary of past edits can be larger than the lines it replaced.
-    const summary = revision && JSON.stringify({ ...reduced, changedAtByRevision: changes })
+    if (inputs.memory) {
+      const { changedAtByRevision, failedRevision, stepsLeft, repairsLeft } = inputs.memory
+      ensure(changes.every((at, i) => at === changedAtByRevision[i]))
+      reduced.memory = { changedAtByRevision, failedRevision, stepsLeft, repairsLeft }
+      content = JSON.stringify(reduced)
+      return content
+    }
+    // Keep a request-last profile in the same order after a reduction.
+    const { request: task, ...context } = reduced
+    const summary =
+      revision &&
+      JSON.stringify(
+        Object.keys(inputs).at(-1) === 'request'
+          ? { ...context, changedAtByRevision: changes, request: task }
+          : { ...reduced, changedAtByRevision: changes },
+      )
     content = summary && summary.length < content.length ? summary : JSON.stringify(reduced)
     return content
   }

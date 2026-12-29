@@ -13,8 +13,8 @@ pub struct Profile {
     pub request_last: bool,
 }
 
-/// Both variants advertise exactly the same operations and limits.
-pub fn editor(skills: &str) -> [Profile; 2] {
+/// All variants advertise exactly the same operations and limits.
+pub fn editor(skills: &str) -> [Profile; 3] {
     let base = BASE.trim_end().replace("{{skills}}", skills);
     [
         Profile {
@@ -25,6 +25,15 @@ pub fn editor(skills: &str) -> [Profile; 2] {
         Profile {
             id: "precise-v1",
             instruction: format!("{base}\n{}", PRECISE.trim_end()),
+            request_last: true,
+        },
+        Profile {
+            id: "memory-v1",
+            instruction: format!(
+                "{base}\n{}\n{}",
+                PRECISE.trim_end(),
+                include_str!("../prompts/edit-memory-v1.txt").trim_end()
+            ),
             request_last: true,
         },
     ]

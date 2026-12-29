@@ -155,6 +155,7 @@ impl Engine {
                             "reader_packs",
                             "edit_review",
                             "agent_prompts",
+                            "edit_memory",
                             "batch",
                             "compare_screen",
                             "recover",

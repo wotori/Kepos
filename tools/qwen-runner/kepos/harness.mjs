@@ -72,6 +72,19 @@ function decode(raw, properties) {
       Object.keys(result).every((key) => Object.hasOwn(properties, key)) &&
       Object.entries(properties).every(([key, spec]) => {
         const value = result[key]
+        if (key === 'targets' && spec.type === 'array')
+          return (
+            Array.isArray(value) &&
+            value.length <= 4 &&
+            value.every(
+              (pair) =>
+                pair &&
+                Object.keys(pair).length === 2 &&
+                [pair.old, pair.new].every(
+                  (s) => typeof s === 'string' && s.isWellFormed() && s.length <= 128,
+                ),
+            )
+          )
         if (spec.type === 'integer')
           return Number.isSafeInteger(value) && value >= spec.minimum && value <= spec.maximum
         if (key === 'plan') return !(key in result) || typeof value === 'string'

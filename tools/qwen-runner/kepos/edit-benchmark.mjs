@@ -18,14 +18,27 @@ const source =
 const expected = source.replace('n + 4', 'n + 5')
 const question =
   'Исправь demo.py без запуска. Найди определение метода move и в нём замени прибавление 4 на прибавление 5. Остальное сохрани точно.'
-const data = { question, model: 'ollama:' + name }
+const single = { id: 'definition', source, expected, question }
+const distantSource = 'START_SPEED = 4\n' + '# other settings\n'.repeat(104) + 'MAX_SPEED = 8\n'
+const distant = {
+  id: 'distant',
+  source: distantSource,
+  expected: distantSource
+    .replace('START_SPEED = 4', 'START_SPEED = 5')
+    .replace('MAX_SPEED = 8', 'MAX_SPEED = 10'),
+  question:
+    'Исправь demo.py без запуска. Сначала замени START_SPEED = 4 на START_SPEED = 5, затем найди MAX_SPEED в конце файла и замени MAX_SPEED = 8 на MAX_SPEED = 10. Остальное сохрани точно.',
+}
 let identity
 function pin(id) {
   identity ??= id
   if (identity !== id) throw Error('Модель изменилась во время сравнения.')
 }
 
-async function trial(core, editProfile, editReview, inject) {
+async function trial(core, editProfile, editReview, inject, scenario = single) {
+  const { question, source, expected } = scenario
+  const data = { question, model: 'ollama:' + name }
+  let remembered = 0
   const start = performance.now()
   let output,
     injected = false,
@@ -37,6 +50,8 @@ async function trial(core, editProfile, editReview, inject) {
         meter.bindModel(id)
       })
       const fit = await meter.reserve(messages, 4096, Math.min(limit, 384), undefined, signal)
+      if (schema.properties.action && JSON.parse(fit.messages.at(-1).content).memory?.recent?.length)
+        remembered++
       const response = await localRequest(
         '/api/chat',
         {
@@ -116,6 +131,8 @@ async function trial(core, editProfile, editReview, inject) {
           : 'wrong'
   const { calls, input, output: tokens } = budget.snapshot()
   return {
+    scenario: scenario.id,
+    remembered,
     editProfile,
     review: editReview ?? 'off',
     inject,
@@ -134,6 +151,8 @@ console.log(name, '· synthetic Python · 4096 context · one repair · first ru
 const host = createCoreHost()
 try {
   const core = await withEditorPack(host, 'tools/kepos-core/packs/code.json')
+  for (const profile of editProfiles)
+    console.log(JSON.stringify(await trial(core, profile, undefined, false, distant)))
   for (const profile of editProfiles)
     console.log(JSON.stringify(await trial(core, profile, undefined, false)))
   for (const inject of [false, true])

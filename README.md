@@ -196,9 +196,13 @@ last, including when continuing a long file. Both strategies support it.
 Queued tasks keep the profile selected at submission. The token limit,
 available tools and launch permissions stay the same.
 
-In local Rust mode, **Settings → Agent → Edit prompt** lets you compare the
-original prompt with a worked example. The latter is `precise-v1`. Run
-`make kepos-edit-bench` to compare them on a synthetic Python edit with
+In local Rust mode, **Settings → Agent → Edit prompt** offers the original
+prompt, a worked example (`precise-v1`) and short task memory (`memory-v1`).
+Memory keeps recent substitutions and failed-check information within one
+edit. If your request quotes multiple unique lines, one extra call can
+identify two to four literal replacements. Once confirmed, each target
+must be present in the draft before verification. This checks text only.
+Run `make kepos-edit-bench` to compare the profiles on synthetic Python edits with
 an installed Ollama `gemma4:26b`. This intentionally starts inference, never
 executes generated code, and does not access your conversations.
 

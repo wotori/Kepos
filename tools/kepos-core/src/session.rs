@@ -12,6 +12,12 @@ pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping {},
+    /// Once before counting tokens for the current model step. Host only.
+    EditMemory {
+        revision: u8,
+        steps: u8,
+        repairs: u8,
+    },
     EnableReview {
         parallel: bool,
     },
@@ -33,6 +39,11 @@ pub enum Request {
     Start {
         source: String,
         at: usize,
+        max_repairs: u8,
+    },
+    StartPlanned {
+        source: String,
+        targets: Vec<crate::edit_memory::Target>,
         max_repairs: u8,
     },
     StartFocused {
@@ -71,6 +82,12 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Pong,
+    EditSummary {
+        revision: u8,
+        steps: u8,
+        repairs: u8,
+        memory: crate::edit_memory::Summary,
+    },
     ReviewEnabled {},
     ReviewPlan {
         revision: u8,
@@ -99,6 +116,12 @@ pub enum Response {
         window: Window,
         issue: Option<&'static str>,
     },
+    ContinueEdit {
+        revision: u8,
+        repairs: u8,
+        window: Window,
+        pending: Vec<usize>,
+    },
     Verify {
         revision: u8,
         source: String,
@@ -120,7 +143,9 @@ struct Draft {
     window: Window,
     anchor: usize,
     reductions: u8,
-    changes: Vec<usize>,
+    history: crate::edit_memory::History,
+    targets: Vec<crate::edit_memory::Target>,
+    summarized: bool,
     revision: u8,
     steps: u8,
     repairs: u8,
@@ -182,6 +207,7 @@ impl Draft {
             }
             self.repairs += 1;
             self.awaiting_check = false;
+            self.history.failed_revision = Some(revision);
             if at > 0 {
                 self.window = focus(&self.source, at).map_err(|err| err.code())?;
                 self.anchor = at.min(self.window.lines);
@@ -191,6 +217,35 @@ impl Draft {
         }
         if self.awaiting_check {
             return Err("check_required");
+        }
+        if let Request::EditMemory {
+            revision,
+            steps,
+            repairs,
+        } = step
+        {
+            if self.summarized
+                || self.reductions > 0
+                || revision != self.revision
+                || steps != self.steps
+                || repairs != self.repairs
+            {
+                return Err("stale_view");
+            }
+            if steps >= MAX_STEPS {
+                return Err("step_limit");
+            }
+            self.summarized = true;
+            return Ok(Response::EditSummary {
+                revision,
+                steps,
+                repairs,
+                memory: self.history.summary(
+                    &self.window,
+                    MAX_STEPS - steps,
+                    self.max_repairs - repairs,
+                ),
+            });
         }
         if let Request::CompactEdit {
             revision,
@@ -215,7 +270,7 @@ impl Draft {
                 repairs,
                 level,
                 window: self.window.clone(),
-                changes: self.changes.clone(),
+                changes: self.history.lines.clone(),
             });
         }
         if self.steps >= MAX_STEPS {
@@ -223,6 +278,7 @@ impl Draft {
         }
         self.steps += 1;
         self.reductions = 0;
+        self.summarized = false;
         // Normalize before comparing. Switching between the embedding API and
         // the model-facing schema cannot reset the no-progress guard.
         let step = match step {
@@ -272,6 +328,7 @@ impl Draft {
         if let Some(result) = view {
             return match result {
                 Ok((anchor, window)) => {
+                    self.history.visit(&self.window);
                     self.anchor = anchor;
                     self.window = window;
                     self.last_unproductive = Some(step);
@@ -307,10 +364,24 @@ impl Draft {
                 }
                 self.window = focus(&candidate, at).map_err(|err| err.code())?;
                 self.anchor = at.min(self.window.lines);
-                self.changes.push(at);
+                self.history.record(at, old, new);
                 self.source = candidate;
                 self.revision += 1;
                 self.last_unproductive = None;
+                if let Some((pending, at)) =
+                    crate::edit_memory::pending(&self.source, &self.targets)
+                {
+                    if let Some(line) = at {
+                        self.anchor = line;
+                        self.window = focus(&self.source, line).map_err(|err| err.code())?;
+                    }
+                    return Ok(Response::ContinueEdit {
+                        revision: self.revision,
+                        repairs: self.repairs,
+                        window: self.window.clone(),
+                        pending,
+                    });
+                }
                 if *more {
                     Ok(self.observe(None))
                 } else {
@@ -368,7 +439,25 @@ impl Session {
         if let Some(draft) = &mut self.draft {
             return draft.advance(request);
         }
+        let mut targets = Vec::new();
         let (request, hint) = match request {
+            Request::StartPlanned {
+                source,
+                targets: plan,
+                max_repairs,
+            } => {
+                crate::edit::checked_units(&source).map_err(|err| err.code())?;
+                let at = crate::edit_memory::validate(&source, &plan).ok_or("invalid_targets")?;
+                targets = plan;
+                (
+                    Request::Start {
+                        source,
+                        at,
+                        max_repairs,
+                    },
+                    None,
+                )
+            }
             Request::StartFocused {
                 source,
                 symbol,
@@ -401,7 +490,9 @@ impl Session {
                     anchor: at.clamp(1, window.lines),
                     window,
                     reductions: 0,
-                    changes: Vec::new(),
+                    history: crate::edit_memory::History::default(),
+                    targets,
+                    summarized: false,
                     original: source.clone(),
                     source,
                     revision: 0,

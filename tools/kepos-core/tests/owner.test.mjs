@@ -72,6 +72,7 @@ async function owner(t, { rust = true, externalWrite = false, initial = original
           conditionalRepair: hasSandbox(),
           editProfiles: true,
           draftProfiles: true,
+          editMemory: true,
         }
       : undefined,
   )

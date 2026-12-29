@@ -111,7 +111,7 @@ function snapshotRequest(
   question: string,
   preferences: AgentSettings | undefined,
   predecessors: Job[],
-  { supportsThinking, supportsEditProfiles, supportsDraftProfiles }: OwnerApi,
+  { supportsThinking, supportsEditProfiles, supportsDraftProfiles, supportsEditMemory }: OwnerApi,
 ): Pick<Job, 'request' | 'createsOrEdits' | 'dependsOn'> {
   const { file } = local
   // Only hosts advertising attachments accept them on the owner chat endpoint.
@@ -130,7 +130,10 @@ function snapshotRequest(
     strategy: strategy === 'once' ? 'once' : 'repair',
     maxRepairs,
     checkSeconds,
-    ...(supportsEditProfiles && strategy === 'repair' && preferences.editProfile
+    ...(supportsEditProfiles &&
+    strategy === 'repair' &&
+    preferences.editProfile &&
+    (preferences.editProfile !== 'memory-v1' || supportsEditMemory)
       ? { editProfile: preferences.editProfile }
       : {}),
     ...(supportsDraftProfiles && preferences.draftProfile ? { draftProfile: preferences.draftProfile } : {}),

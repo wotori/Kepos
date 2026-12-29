@@ -92,10 +92,15 @@ class TerminalTests(unittest.TestCase):
         output = bytearray()
         pending = list(actions)
         start = time.monotonic()
+        # A cold interpreter can still be importing modules at the first key
+        # or SIGINT. Schedule input from curses' alternate-screen handshake
+        # while keeping the original process deadline and exit assertions.
+        ready = None
         try:
             while time.monotonic() - start < 5:
-                elapsed = time.monotonic() - start
-                while pending and elapsed >= pending[0][0]:
+                if ready is None and b"\x1b[?1049h" in output:
+                    ready = time.monotonic()
+                while pending and ready is not None and time.monotonic() - ready >= pending[0][0]:
                     _, action = pending.pop(0)
                     if action == "resize":
                         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))

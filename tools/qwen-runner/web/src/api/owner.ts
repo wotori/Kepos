@@ -156,6 +156,7 @@ export type CoreCapabilities = {
   editReview?: 'serial' | 'parallel'
   editProfiles?: boolean
   draftProfiles?: boolean
+  editMemory?: boolean
 }
 type Catalog = {
   core?: CoreCapabilities
@@ -178,6 +179,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
     typeof core.recovery === 'boolean' &&
     typeof core.gameProbe === 'boolean' &&
     (core.editProfiles === undefined || core.editProfiles === true) &&
+    (core.editMemory === undefined || (core.editMemory === true && core.editProfiles === true)) &&
     (core.draftProfiles === undefined || core.draftProfiles === true) &&
     (core.editReview === undefined || core.editReview === 'serial' || core.editReview === 'parallel') &&
     (core.readers === undefined ||
@@ -265,6 +267,7 @@ export function ownerApi(token: string, remote = false) {
   let supportsThinking = false
   let supportsEditProfiles = false
   let supportsDraftProfiles = false
+  let supportsEditMemory = false
   let acceptsMedia = false
   let agentAvailable = false
   let tasks = false
@@ -296,6 +299,9 @@ export function ownerApi(token: string, remote = false) {
     get supportsEditProfiles() {
       return supportsEditProfiles
     },
+    get supportsEditMemory() {
+      return supportsEditMemory
+    },
     get supportsDraftProfiles() {
       return supportsDraftProfiles
     },
@@ -319,6 +325,7 @@ export function ownerApi(token: string, remote = false) {
         supportsThinking = result.replyThinking === true
         supportsEditProfiles = result.core?.editProfiles === true
         supportsDraftProfiles = result.core?.draftProfiles === true
+        supportsEditMemory = result.core?.editMemory === true
         const branch = ekza && result.agentScope === 'branch' && result.agentAvailable === true
         turnProtocol = result.turnProtocol === 1 && (local || branch)
         agentAvailable = turnProtocol && result.agentAvailable === true
@@ -377,9 +384,16 @@ export function ownerApi(token: string, remote = false) {
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
 export type OwnerApi = Omit<
   ReturnType<typeof ownerApi>,
-  'temporary' | 'voice' | 'tasks' | 'supportsThinking' | 'supportsEditProfiles' | 'supportsDraftProfiles'
+  | 'temporary'
+  | 'voice'
+  | 'tasks'
+  | 'supportsThinking'
+  | 'supportsEditProfiles'
+  | 'supportsDraftProfiles'
+  | 'supportsEditMemory'
 > & {
   readonly supportsThinking?: boolean
   readonly supportsEditProfiles?: boolean
   readonly supportsDraftProfiles?: boolean
+  readonly supportsEditMemory?: boolean
 }

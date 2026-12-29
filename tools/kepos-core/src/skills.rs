@@ -183,4 +183,17 @@ fn attach_prompts(catalog: &mut Value) {
         .collect::<Vec<_>>()
         .join("\n");
     catalog["edit_profiles"] = json!(crate::prompts::editor(&rows));
+    catalog["edit_planner"] = json!({
+        "instruction": include_str!("../prompts/edit-targets-v1.txt").trim_end(),
+        "properties":{"targets":{
+            "type":"array","maxItems":4,"items":{
+                "type":"object","additionalProperties":false,"required":["old","new"],
+                "properties":{
+                    "old":{"type":"string","maxLength":128},
+                    "new":{"type":"string","maxLength":128}
+                }
+            }
+        }},
+        "limit": 256
+    });
 }

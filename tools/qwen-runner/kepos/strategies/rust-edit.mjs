@@ -3,6 +3,7 @@
 // The host still owns model budgets, validation, execution and publication.
 import { withCore, editorCatalog, CoreTransportError } from '../core-transport.mjs'
 import { compactEdit } from './compact.mjs'
+import { editMemory, planEdits, remainingEdits, validateTargets } from './edit-memory.mjs'
 import { beginReview } from './edit-review.mjs'
 
 export class EditError extends Error {}
@@ -72,18 +73,22 @@ export async function rustEdit(ctx, task, validate) {
   const { signal, stage, ask, history, budget } = ctx
   return withCore(signal, async (request) => {
     const { source, traceback, maxRepairs, name, interactive } = task
-    const { byId, properties, instructions, requestLast } = editor(
-      await editorCatalog(request),
-      ctx.agent.editProfile,
-    )
+    const catalog = await editorCatalog(request)
+    const { byId, properties, instructions, requestLast } = editor(catalog, ctx.agent.editProfile)
     const review = await beginReview(request, ctx)
+    const journal = ctx.agent.editProfile === 'memory-v1' ? editMemory(maxRepairs) : undefined
+    const targets = journal ? await planEdits(ctx, task, catalog.edit_planner) : []
+    if (!targets) throw new EditError('Не удалось сверить список замен с запросом.')
+    let pending = targets
     const at = traceback?.frames.at(-1)?.line ?? task.failureLine
     const symbol =
       at === undefined && [...byId.values()].some((item) => item.limits) && namedSymbol(task.request)
     let state = await request(
-      symbol
-        ? { type: 'start_focused', symbol, source, max_repairs: maxRepairs }
-        : { type: 'start', source, at: at ?? 1, max_repairs: maxRepairs },
+      targets.length
+        ? { type: 'start_planned', targets, source, max_repairs: maxRepairs }
+        : symbol
+          ? { type: 'start_focused', symbol, source, max_repairs: maxRepairs }
+          : { type: 'start', source, at: at ?? 1, max_repairs: maxRepairs },
     )
     let revision = 0,
       steps = 0,
@@ -109,6 +114,9 @@ export async function rustEdit(ctx, task, validate) {
       const report = (view, compact = false) =>
         stage(
           'Rust · ' +
+            (pending.length
+              ? 'Замен выполнено · ' + (targets.length - pending.length) + ' из ' + targets.length + ' · '
+              : '') +
             (compact ? 'Контекст сжат · ' : '') +
             (kind === 'repair' ? 'Исправляю · ' + repairs + ' из ' + maxRepairs + ' · ' : '') +
             'строки ' +
@@ -121,6 +129,13 @@ export async function rustEdit(ctx, task, validate) {
             revision,
         )
       report(window)
+      let memory
+      if (journal && steps) {
+        const reply = await request({ type: 'edit_memory', revision, steps, repairs })
+        if (reply.type === 'failed' && reply.code === 'step_limit')
+          throw new EditError(errors.get(reply.code))
+        memory = journal.read(reply, { revision, steps, repairs, window })
+      }
       const details = {
         file: name,
         interactive,
@@ -129,6 +144,8 @@ export async function rustEdit(ctx, task, validate) {
         window,
         issue,
         diagnostic,
+        ...(memory && { memory }),
+        ...(pending.length && { pending }),
       }
       const inputs = requestLast
         ? { ...details, request: task.request }
@@ -153,13 +170,25 @@ export async function rustEdit(ctx, task, validate) {
       if (state.type === 'failed') continue
       if (skill.access === 'stop') throw new CoreTransportError()
       if (state.type === 'observe' && state.issue) continue
+      if (state.type === 'continue_edit' && skill.access === 'draft') {
+        pending = remainingEdits(targets, state.pending)
+        revision++
+        journal.applied(revision, step)
+        state = { ...state, type: 'observe', issue: null }
+        continue
+      }
       if (state.type !== skill.success) throw new CoreTransportError()
-      if (skill.access === 'draft') revision++
+      if (skill.access === 'draft') {
+        pending = []
+        revision++
+        journal?.applied(revision, step)
+      }
       if (state.type === 'observe') continue
       if (state.type !== 'verify' || state.revision !== revision || state.source === source)
         throw new CoreTransportError()
       budget.check()
       const candidate = state.source
+      validateTargets(candidate, targets)
       const issueFound = await review?.(revision)
       budget.check()
       const result = await validate(candidate, issueFound)
@@ -178,6 +207,7 @@ export async function rustEdit(ctx, task, validate) {
       }
       if (repairs >= maxRepairs) throw new EditError(issueFound ?? errors.get('check_failed'))
       // The next candidate hasn't been tested yet.
+      journal?.failed(revision)
       ctx.checkStatus = undefined
       repairs++
       kind = 'repair'

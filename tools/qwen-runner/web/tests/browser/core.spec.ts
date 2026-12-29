@@ -41,6 +41,7 @@ test('agent settings show only supported Core features from the current local ca
       editReview: 'parallel',
       editProfiles: true,
       draftProfiles: true,
+      editMemory: true,
       readers: ['read_python_definition', 'read_' + 'a'.repeat(35)],
     }
     await page.reload()
@@ -63,6 +64,11 @@ test('agent settings show only supported Core features from the current local ca
     await page.reload()
     await openAgent(page)
     await expect(profile).toHaveValue('precise-v1')
+    await profile.selectOption('memory-v1')
+    await expect(panel).toContainText('трёх последних замен')
+    await page.reload()
+    await openAgent(page)
+    await expect(profile).toHaveValue('memory-v1')
     await expect(writing).toHaveValue('compact-v1')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
@@ -91,6 +97,7 @@ test('agent settings show only supported Core features from the current local ca
       { readers: ['read_../file'] },
       { editReview: true },
       { editProfiles: 'unknown' },
+      { editMemory: 'unknown' },
       { draftProfiles: ['other'] },
     ]) {
       advertised = { ...core, ...invalid }

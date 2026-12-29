@@ -1,6 +1,6 @@
 // This module is shared with the web client. Keep server code and prompts out of it.
-/** @typedef {{strategy:'repair'|'once'|'chat', maxRepairs:number, checkSeconds:number, thinking:boolean, editProfile?:'classic-v1'|'precise-v1', draftProfile?:'classic-v1'|'compact-v1'}} AgentSettings */
-export const editProfiles = Object.freeze(['classic-v1', 'precise-v1'])
+/** @typedef {{strategy:'repair'|'once'|'chat', maxRepairs:number, checkSeconds:number, thinking:boolean, editProfile?:'classic-v1'|'precise-v1'|'memory-v1', draftProfile?:'classic-v1'|'compact-v1'}} AgentSettings */
+export const editProfiles = Object.freeze(['classic-v1', 'precise-v1', 'memory-v1'])
 export const draftProfiles = Object.freeze(['classic-v1', 'compact-v1'])
 export const checkDurations = Object.freeze([1, 2, 3, 5])
 export const maxRepairs = 5
@@ -40,7 +40,10 @@ export function agentSettings(value = defaultAgent) {
   const draftProfile = 'draftProfile' in value ? value.draftProfile : undefined
   if (
     typeof thinking !== 'boolean' ||
-    (editProfile !== undefined && editProfile !== 'classic-v1' && editProfile !== 'precise-v1') ||
+    (editProfile !== undefined &&
+      editProfile !== 'classic-v1' &&
+      editProfile !== 'precise-v1' &&
+      editProfile !== 'memory-v1') ||
     (draftProfile !== undefined && draftProfile !== 'classic-v1' && draftProfile !== 'compact-v1') ||
     (strategy !== 'repair' && strategy !== 'once' && strategy !== 'chat') ||
     typeof count !== 'number' ||

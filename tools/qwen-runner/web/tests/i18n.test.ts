@@ -74,6 +74,11 @@ test('only agent stages are localized, leaving filenames and model output untouc
     'Rust · 正在修复 · 1/2 · 行号 1–3/8 · 修改次数 1',
   )
   assert.equal(stageLabel('Готовлю · 2 из 4 · имя.js'), '正在准备 · 2/4 · имя.js')
+  assert.equal(stageLabel('Rust · Уточняю список замен…'), 'Rust · 正在确认替换清单…')
+  assert.equal(
+    stageLabel('Rust · Замен выполнено · 0 из 2 · строки 1–3 из 8 · правок 0'),
+    'Rust · 已完成替换 · 0/2 · 行号 1–3/8 · 修改次数 0',
+  )
   assert.equal(
     stageLabel('Rust · Контекст сжат · Исправляю · 1 из 2 · строки 3–4 из 8 · правок 1'),
     'Rust · 上下文已压缩 · 正在修复 · 1/2 · 行号 3–4/8 · 修改次数 1',

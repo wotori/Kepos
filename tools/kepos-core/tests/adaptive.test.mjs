@@ -9,12 +9,28 @@ import { bindCore, createCoreHost, CoreTransportError } from '../../qwen-runner/
 import { candidate, harness } from '../../qwen-runner/kepos/harness.mjs'
 import { taskBudget } from '../../qwen-runner/kepos/task-budget.mjs'
 import { compactEdit, compactDraft } from '../../qwen-runner/kepos/strategies/compact.mjs'
+import {
+  editMemory,
+  remainingEdits,
+  validateTargets,
+} from '../../qwen-runner/kepos/strategies/edit-memory.mjs'
 
 const change = (old, value) => ({ action: 'replace_exact', old, new: value, start: 0, end: 0 })
 const question = 'Исправь demo.py и проверь запуск'
 const source = 'first = 1\n' + '# private padding\n'.repeat(140) + 'last = 0\n'
 
-async function run(t, { task = question, original = source, replies, fail = false, overfull = false }) {
+async function run(
+  t,
+  {
+    task = question,
+    original = source,
+    replies,
+    fail = false,
+    overfull = false,
+    memory = false,
+    large = false,
+  },
+) {
   const host = createCoreHost()
   t.after(() => host.stop())
   const data = { question: task, model: 'llama' }
@@ -26,7 +42,8 @@ async function run(t, { task = question, original = source, replies, fail = fals
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const path = new URL(url).pathname
     if (path === '/v1/models') return Response.json({ data: [{ id: 'local.gguf' }] })
-    if (path === '/props') return Response.json({ default_generation_settings: { n_ctx: 1024 } })
+    if (path === '/props')
+      return Response.json({ default_generation_settings: { n_ctx: large ? 4096 : 1024 } })
     if (path === '/tokenize') {
       const { content } = JSON.parse(opts.body)
       const last = content.split('\n').at(-1)
@@ -69,6 +86,9 @@ async function run(t, { task = question, original = source, replies, fail = fals
     harness,
   )({
     rust: true,
+    ...(memory && {
+      agent: { mode: 'agent', editProfile: 'memory-v1', maxRepairs: 1, checkSeconds: 1, strategy: 'repair' },
+    }),
     data,
     intent: candidate(data),
     budget,
@@ -127,6 +147,108 @@ test('small windows keep the task, search hit and diagnostic while editing a ful
   assert.deepEqual(inputs[2].changedAtByRevision, [142])
   assert.match(inputs[2].window.text, /first = 1/)
   assert.match(JSON.stringify(r.events), /Контекст сжат/)
+})
+
+const multi = 'Исправь demo.py. Замени first = 1 на first = 3 и last = 0 на last = 2. Проверь запуск.'
+const pairs = {
+  targets: [
+    { old: 'first = 1', new: 'first = 3' },
+    { old: 'last = 0', new: 'last = 2' },
+  ],
+}
+
+for (const large of [true, false])
+  test('memory profile holds publication across distant early finishes, large=' + large, async (t) => {
+    const r = await run(t, {
+      memory: true,
+      large,
+      task: multi,
+      replies: [{ tool: 'edit' }, pairs, change('first = 1', 'first = 3'), change('last = 0', 'last = 2')],
+    })
+    const final = source.replace('first = 1', 'first = 3').replace('last = 0', 'last = 2')
+    assert.deepEqual(r.commits, [final], JSON.stringify(r.receipt))
+    assert.deepEqual(r.checks, [final])
+    assert.equal(r.budget.calls, 4)
+    assert.equal(r.calls[1].messages.length, 2)
+    assert.doesNotMatch(JSON.stringify(r.calls[1]), /private padding|private-old/)
+    const input = JSON.parse(r.calls[3].messages.at(-1).content)
+    assert.equal(Object.keys(input).at(-1), 'request')
+    assert.deepEqual(input.pending, [{ old: 'last = 0', new: 'last = 2' }])
+    assert.match(input.window.text, /last = 0/)
+    assert.doesNotMatch(input.window.text, /first = 3/)
+    assert.deepEqual(input.memory.changedAtByRevision, [1])
+    assert.equal(input.memory.stepsLeft, 10)
+    assert.equal(input.memory.repairsLeft, 1)
+    assert.equal(input.memory.failedRevision, null)
+    if (large)
+      assert.deepEqual(input.memory.recent, [
+        { revision: 1, old: 'first = 1', new: 'first = 3', clipped: false },
+      ])
+    else assert.equal(input.memory.recent, undefined)
+    assert.doesNotMatch(JSON.stringify([r.events, r.receipt]), /first = 3|last = 2/)
+  })
+
+test('a failed check survives context reduction without counting a planner step', async (t) => {
+  const r = await run(t, {
+    memory: true,
+    fail: true,
+    replies: [{ tool: 'edit' }, change('first = 1', 'first = 2'), change('first = 2', 'first = 3')],
+  })
+  assert.equal(r.calls.length, 3)
+  assert.equal(r.commits.length, 1, JSON.stringify(r.receipt))
+  const input = JSON.parse(r.calls[2].messages.at(-1).content)
+  assert.equal(input.memory.failedRevision, 1)
+  assert.equal(input.memory.repairsLeft, 0)
+  assert.equal(input.diagnostic, 'Строка 1. TypeError')
+  assert.equal(input.memory.recent, undefined)
+})
+
+test('a fabricated target or refusal halfway through leaves both file and verification untouched', async (t) => {
+  for (const plan of [{ targets: [pairs.targets[0], { old: 'last = 0', new: 'other = 42' }] }, pairs]) {
+    await t.test(plan === pairs ? 'stop' : 'invented', async (t) => {
+      const r = await run(t, {
+        memory: true,
+        task: multi,
+        replies: [
+          { tool: 'edit' },
+          plan,
+          change('first = 1', 'first = 3'),
+          { action: 'stop', start: 0, end: 0, old: '', new: '' },
+        ],
+      })
+      assert.equal(r.commits.length + r.checks.length, 0)
+      assert.equal(r.calls.length, plan === pairs ? 4 : 2)
+    })
+  }
+})
+
+test('the adapter refuses unsupported memory claims, forged prior edits and unchecked goals', () => {
+  const journal = editMemory(1)
+  journal.applied(1, { old: 'old', new: 'accepted' })
+  journal.failed(1)
+  const cursor = { revision: 1, steps: 1, repairs: 1, window: { lines: 4 } }
+  const memory = {
+    stepsLeft: 10,
+    repairsLeft: 0,
+    failedRevision: 1,
+    changedAtByRevision: [1],
+    visited: [],
+    recent: [{ revision: 1, old: 'old', new: 'accepted', clipped: false }],
+  }
+  const read = (changes) =>
+    journal.read({ ...cursor, type: 'edit_summary', memory: { ...memory, ...changes } }, cursor)
+  assert.equal(read({}).recent[0].new, 'accepted')
+  for (const forged of [
+    { failedRevision: null },
+    { recent: [{ ...memory.recent[0], new: 'unseen' }] },
+    { stepsLeft: 11 },
+    { visited: [[3, 5]] },
+    { repairsLeft: 1 },
+  ]) {
+    assert.throws(() => read(forged), CoreTransportError)
+  }
+  assert.throws(() => remainingEdits([{}], [0, 0]), CoreTransportError)
+  assert.throws(() => validateTargets('A=3\nB=2', [{ old: 'B=2', new: 'B=4' }]), CoreTransportError)
 })
 
 test('interrupted generation sends a smaller checkpoint but publishes the entire assembled source', async (t) => {

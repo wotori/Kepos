@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.131.0 — 2026-12-29
+
+- In local Rust mode, select **С памятью · v1** for multi-step edits. The agent sees up to three recent substitutions, visited ranges in the current revision, the last failed revision and remaining editor limits. Excerpts are dropped under context pressure and discarded at task end.
+- When a request quotes multiple unique source lines, this profile can spend one additional model call to identify two to four literal whole-line replacements. Kepos Core 0.41.0 keeps accepted targets pending until the draft contains each new line and no old line. The agent must still make each change through the usual tools. This check covers recognized literal targets only.
+- Compare all three profiles on a pair of distant edits and a method lookup with `make kepos-edit-bench`. The benchmark uses local Ollama and synthetic source in memory. It never writes or runs the candidate.
+- Schedule terminal integration-test input from alternate-screen entry so a slow Python startup does not consume keystrokes or receive an early interrupt. The application and test deadline stay unchanged.
+
 ## 0.130.0 — 2026-12-29
 
 - Choose a file generation prompt independently of the targeted edit prompt in local Rust mode. Classic v1 preserves the existing instructions. Compact v1 shortens general requests and places the task last. The local queue keeps the submitted choice across continuations and repairs.
