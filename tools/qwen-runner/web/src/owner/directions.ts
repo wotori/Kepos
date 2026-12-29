@@ -1,6 +1,6 @@
 import { tr, uiText } from '../i18n'
 import type { Summary } from '../api/owner'
-import { purposes, subjects } from '../../../kepos/directions.mjs'
+import { purposes, subjects } from '../../../client/directions.mjs'
 
 export const fold = (label: string) => label.normalize('NFC').toLowerCase().replaceAll('ё', 'е')
 export type Option = { key: string; label: string; matches: Set<Summary>; parent?: string }

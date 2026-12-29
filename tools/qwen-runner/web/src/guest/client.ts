@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import type { ReplyLength } from '../../../kepos/prompt.mjs'
+import type { ReplyLength } from '../../../client/prompt.mjs'
 import { transport } from '../api/transport'
 
 export type Pair = { question: string; answer: string }

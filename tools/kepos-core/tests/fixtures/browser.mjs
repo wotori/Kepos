@@ -39,7 +39,7 @@ function args(name) {
   return ['--ignored', '--exact', 'native_web::fixtures::' + name, '--nocapture']
 }
 
-export async function browser(home, generate, pair = false, sensors = false) {
+export async function browser(home, generate, pair = false, sensors = false, editor = undefined) {
   let bin = executable()
   if (sensors) {
     // Test the production sensor protocol using an isolated package layout.
@@ -48,18 +48,26 @@ export async function browser(home, generate, pair = false, sensors = false) {
     bin = target
     const power = join(home, 'libexec/power')
     mkdirSync(power, { recursive: true })
-    writeFileSync(join(power, 'sensors.py'), `import json, sys
+    writeFileSync(
+      join(power, 'sensors.py'),
+      `import json, sys
 sample = dict(seconds=2, samples=2, source='system', watts=18, wh=0.01, tempC=55)
 print(json.dumps(dict(ready=True)))
 print(json.dumps(dict(live=sample)))
 sys.stdin.read()
 print(json.dumps(dict(final=sample)))
-`)
+`,
+    )
   }
   writeFileSync(join(home, '.kepos-browser-test'), '', { mode: 0o600 })
-  const models = ['fixture', 'local'].map((name) => ({ name, digest: 'fake-' + name, size: 2 ** 30 }))
+  const models = ['fixture', 'local'].map((name) => ({
+    name,
+    digest: 'fake-' + name,
+    size: 2 ** 30,
+  }))
   const releases = []
   let resident = ''
+  let probe
   const mock = createServer(async (req, res) => {
     const send = (value) => res.end(JSON.stringify(value))
     const frame = (message) => res.write(JSON.stringify({ message, done: false }) + '\n')
@@ -75,6 +83,12 @@ print(json.dumps(dict(final=sample)))
         case '/api/tags':
           return send({ models })
         case '/api/ps':
+          if (probe) {
+            const wait = probe
+            probe = undefined
+            wait.entered.resolve()
+            await wait.release.promise
+          }
           return send({ models: models.filter((m) => m.name === resident) })
         case '/api/show':
           return send({ capabilities: ['completion', 'thinking'] })
@@ -97,8 +111,8 @@ print(json.dumps(dict(final=sample)))
             done: true,
             done_reason: result?.finishReason || 'stop',
             message: { content: '' },
-            eval_count: 12,
-            prompt_eval_count: 1024,
+            eval_count: result?.usage ? result.usage.output : 12,
+            prompt_eval_count: result?.usage ? result.usage.input : 1024,
           })
         }
         default:
@@ -115,9 +129,18 @@ print(json.dumps(dict(final=sample)))
     PATH: process.env.PATH,
     KEPOS_SENSORS: sensors ? '1' : '0',
     KEPOS_BROWSER_TEST: String(mock.address().port),
+    ...(editor
+      ? {
+          KEPOS_EDITOR_PACK: join(core, 'packs/code.json'),
+          KEPOS_EDIT_REVIEW: editor.review || '',
+        }
+      : {}),
     ...(pair ? { KEPOS_PAIR_TEST: String(pair) } : {}),
   }
-  const child = spawn(bin, args('browser'), { env, stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(bin, args('browser'), {
+    env,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
   const closed = once(child, 'close')
   const timer = setTimeout(() => child.kill(), 10000)
   try {
@@ -126,7 +149,36 @@ print(json.dumps(dict(final=sample)))
       const { url, code } = JSON.parse(line)
       return {
         url,
+        async post(path, body) {
+          const { origin, hash } = new URL(url)
+          const response = await fetch(origin + path, {
+            method: 'POST',
+            headers: {
+              Origin: origin,
+              'X-Session': hash.slice(1),
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+            redirect: 'error',
+            signal: AbortSignal.timeout(320000),
+          })
+          if (!response.ok) throw Error(path + ' · ' + response.status)
+          return (await response.text())
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line))
+        },
         pairing: code,
+        holdProbe() {
+          probe = {
+            entered: Promise.withResolvers(),
+            release: Promise.withResolvers(),
+          }
+          return {
+            started: probe.entered.promise,
+            release: probe.release.resolve,
+          }
+        },
         releases,
         resident(name = 'fixture') {
           resident = name
@@ -154,15 +206,26 @@ print(json.dumps(dict(final=sample)))
 // use the native SQLite writer, with no fixture routes on the HTTP listener.
 export function records(home) {
   const dir = join(home, 'Library/Application Support/QwenRunner/conversations')
-  const db = new DatabaseSync(join(dir, 'kepos.sqlite'), { readOnly: true, timeout: 3000 })
+  const db = new DatabaseSync(join(dir, 'kepos.sqlite'), {
+    readOnly: true,
+    timeout: 3000,
+  })
   const row = db.prepare('SELECT metadata FROM chats WHERE id=?')
   const write = (change) =>
-    execFileSync(executable(), args('seed'), { env: { HOME: home }, input: JSON.stringify(change) })
+    execFileSync(executable(), args('seed'), {
+      env: { HOME: home },
+      input: JSON.stringify(change),
+    })
   return {
     close: () => db.close(),
     count: () => db.prepare('SELECT count(*) AS n FROM chats').get().n,
     save(chat) {
-      write({ type: 'document', data: JSON.stringify(chat), insert: !row.get(chat.id), updated: Date.now() })
+      write({
+        type: 'document',
+        data: JSON.stringify(chat),
+        insert: !row.get(chat.id),
+        updated: Date.now(),
+      })
     },
     projects(rows) {
       write({ type: 'projects', rows })

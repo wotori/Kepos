@@ -72,7 +72,7 @@ async function personal(t, branchAgent = true) {
       }),
     /structured/,
   )
-  const app = ekzaServer(dir, gpu, access, { branchAgent, rust: process.env.KEPOS_TEST_RUST === '1' })
+  const app = ekzaServer(dir, gpu, access, { branchAgent })
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   t.after(() => {

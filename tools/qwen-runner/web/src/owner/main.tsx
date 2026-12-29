@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { defaultChatTokens } from '../../../kepos/prompt.mjs'
+import { defaultChatTokens } from '../../../client/prompt.mjs'
 import { ownerApi, themes, type Theme, type Target } from '../api/owner'
 import { RequestError } from '../api/transport'
 import { Threads, thinkingLimit } from '../state/threads'

@@ -2,12 +2,12 @@ import { nativeHost } from './native'
 import { tr } from '../i18n'
 import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
-import { type agentSettings, editProfiles } from '../../../kepos/strategy-settings.mjs'
-import type { Execution, Selection } from '../../../kepos/turn-protocol.mjs'
-import type { Marker } from '../../../kepos/markers.mjs'
+import { type agentSettings, editProfiles } from '../../../client/strategy-settings.mjs'
+import type { Execution, Selection } from '../../../client/turn-protocol.mjs'
+import type { Marker } from '../../../client/markers.mjs'
 import { ekzaTransport } from './access'
 import type { Energy, GenerationBudget, PowerMode } from '../state/energy'
-import type { ReplyLength } from '../../../kepos/prompt.mjs'
+import type { ReplyLength } from '../../../client/prompt.mjs'
 import type { TreeDocument, TreeView } from '../../../tree/document.mjs'
 import { viaCloudflare } from './access'
 import { readEvents, RequestError, transport, type Receipt } from './transport'
@@ -324,7 +324,7 @@ export function ownerApi(token: string, remote = false) {
   const ekza = !!ekzaTransport()
   const local = !remote && !ekza
   const reopen = nativeHost
-    ? tr('Нажмите Enter в окне make kepos-native-web, чтобы открыть новую вкладку.')
+    ? tr('Нажмите Enter в окне make kepos, чтобы открыть новую вкладку.')
     : ekza
       ? 'Проверьте доступность компьютера и откройте Kepos заново.'
       : remote

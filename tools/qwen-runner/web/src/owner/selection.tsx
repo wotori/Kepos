@@ -1,6 +1,6 @@
 import { tr, uiText } from '../i18n'
 import { inlineText } from '../markdown/Inline'
-import { markerLabels, markerOf, thoughtColors } from '../../../kepos/markers.mjs'
+import { markerLabels, markerOf, thoughtColors } from '../../../client/markers.mjs'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Anchor, Note } from '../api/owner'
 import type { Actions } from './Editor'

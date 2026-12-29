@@ -2,12 +2,12 @@ import { nativeHost, newRequestId } from '../api/native'
 import { tr } from '../i18n'
 import { prepareAttachment, withAttachment, type DraftAttachment, type Attachment } from './attachment'
 import type { TaskRequest } from '../api/tasks'
-import { actionIntent } from '../../../kepos/action-intent.mjs'
-import { turnProtocol, type Selection } from '../../../kepos/turn-protocol.mjs'
+import { actionIntent } from '../../../client/action-intent.mjs'
+import { turnProtocol, type Selection } from '../../../client/turn-protocol.mjs'
 import { markdownParts } from '../markdown/parser'
 import { ceiling, type GenerationBudget, type PowerMode } from './energy'
-import { replyLengths, type ReplyLength } from '../../../kepos/prompt.mjs'
-import { minThinkingTokens } from '../../../kepos/strategy-settings.mjs'
+import { replyLengths, type ReplyLength } from '../../../client/prompt.mjs'
+import { minThinkingTokens } from '../../../client/strategy-settings.mjs'
 import type {
   AgentSettings,
   Anchor,

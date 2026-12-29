@@ -1,6 +1,6 @@
 import { tr } from '../i18n'
 import { useEffect, useState } from 'react'
-import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../kepos/strategy-settings.mjs'
+import { agentSettings, checkDurations, defaultAgent, maxRepairs } from '../../../client/strategy-settings.mjs'
 import { availableEdits, type AgentSettings, type CoreCapabilities } from '../api/owner'
 import './agent-settings.css'
 

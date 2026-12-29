@@ -1,6 +1,6 @@
 import type { Energy } from './energy'
 import { stageLabel } from '../i18n/stage'
-import { maxThinkingChars } from '../../../kepos/strategy-settings.mjs'
+import { maxThinkingChars } from '../../../client/strategy-settings.mjs'
 
 export type ContextUsage = {
   capacity: number

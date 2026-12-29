@@ -42,7 +42,6 @@ stay in their original language.
 | --- | --- | --- |
 | Local web | `make kepos` | Saved chats, projects, trees and the file agent |
 | Terminal | `make kepos-cli` | Text chat and branch navigation in Python 3.9+ |
-| Install and run Rust locally | `make kepos-rust` | Build the core once, then use `make kepos` |
 | Art | `make kepos-art` | An offline reading loop in the terminal |
 | GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
 | [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |
@@ -90,29 +89,26 @@ and keeps execution disabled. For a Python traceback, include the change you
 want outside the log. Only the entry script can be selected. The owner checks
 the file and permissions independently. See the [embedding API](tools/kepos-core/README.md#выбор-действия-до-обращения-к-модели).
 
-**Which server runs?** `make kepos`, `make chat`, `Kepos.command`,
-`make kepos-rust` and `make kepos-native-web` all start the same Rust server.
+**Which server runs?** `make kepos`, `make chat` and `Kepos.command` start the same Rust server.
 Press Enter in its terminal for a new tab or paste an old bookmark and press Enter.
 Running the same command again with `KEPOS_LINK='…'` opens that branch through the
 running owner. The link can point at an earlier port. Only the owner adds the
 session key. `make math` opens the math view on the same local Rust host.
-Use `make kepos` for daily work during the [transition to one server](docs/evolution/kepos-core.md#как-закончить-переход).
 
 **Local startup.** The first launch builds the selected binary from the locked
 dependencies. Later Cargo checks run offline. After a dependency update, run
 `make kepos-core` if a crate is missing. Once built, both web and terminal
 can start without Cargo or Node.js. Build errors stop the launcher.
 
-**Switch back.** Finish or cancel running jobs and stop the local server with
-Ctrl+C. Run `make kepos-legacy` for the previous engine.
-Both use the same local SQLite history. Switching does not revert file edits.
-Run `make kepos-switch-test` to verify both directions on disposable data.
+**Updating.** Finish active jobs and stop the previous owner with Ctrl+C.
+Use `make kepos` from the updated checkout. It opens the existing SQLite profile.
+Run `make kepos-switch-test` to exercise recovery on disposable profiles.
 
 Run `make kepos-core-package` for a standalone source archive under
 `tools/kepos-core/target/package/`. Building the core alone requires Rust 1.88+
 and Cargo. The archive includes the manifest, dependency lockfile and Rust tests.
 
-Run `make kepos-rust` for the local web UI or `make kepos-cli-rust` for the
+Run `make kepos` for the local web UI or `make kepos-cli` for the
 local terminal. Both use Rust for branch history, [reply settings](tools/kepos-core/src/chat.rs), token reservation and
 streaming responses from Ollama and llama.cpp. The web host also uses Rust
 for file generation, bounded exact edits, queue scheduling and job recovery.
@@ -123,7 +119,7 @@ The host still launches models and handles OS signals. Before sending the prompt
 the core rechecks the llama.cpp model name or the Ollama tag's digest.
 An Ollama tag without a digest is unavailable in this mode.
 
-For private remote access on macOS or Linux use `make kepos-remote-rust`
+For private remote access on macOS or Linux use `make kepos-remote`
 or `./kepos --remote` from the archive. This starts the Rust host with
 foreground Tailscale Serve. Use an untagged machine with MagicDNS. On another
 device signed into the same Tailscale account, open the printed address in a
@@ -131,13 +127,12 @@ browser or run `./kepos-cli --server ADDRESS` and enter the 12-digit code.
 The session grants access to your history and model controls. Local file tools,
 tasks and server microphone transcription stay private. Ctrl+C ends the session.
 
-With [Cloudflare](tools/qwen-runner/CLOUDFLARE.md) use `make kepos-public-rust`
-for a configured Access application or `make kepos-quick-rust KEPOS_EMAIL=…`
+With [Cloudflare](tools/qwen-runner/CLOUDFLARE.md) use `make kepos-public`
+for a configured Access application or `make kepos-quick KEPOS_EMAIL=…`
 for two hours. Both commands use the same Rust server. The archive accepts
 `./kepos --public` and `KEPOS_EMAIL=… ./kepos --quick`. Install cloudflared
 separately. Cloudflare processes the traffic. Use one mode at a time.
-The existing commands without `-rust` retain their previous engine and pairing
-flows. Run `make kepos-remote-test` to test locally without opening a tunnel.
+Run `make kepos-remote-test` to test locally without opening a tunnel.
 
 Run `make memory` to see resident models and reported memory use.
 Use `make unload MODEL=ollama:example` with an exact ID, or `make unload-all`.
@@ -177,20 +172,17 @@ topic titles and numeric hints to the model. The writer verifies that the
 questions and topics are still current before updating the index. Rust saves each
 answer and its task receipt in one transaction. On compatible chats the Rust
 writer checks the visible path before file publication and appends the answer
-in the same transaction. Run `make kepos-history-bench`
-to compare preparation and save times on synthetic chat histories without
-starting a model. If a save is unconfirmed,
+in the same transaction. Run `make kepos-bench` to time HTTP and SQLite with a simulated provider. If a save is unconfirmed,
 check history before retrying. Building these modes requires a C compiler
 for bundled SQLite. The default library and art players do not require SQLite.
 
-On macOS and Linux, both Rust hosts coordinate model access when they use the
-same history directory. You can keep reading while the model is busy. Web
-jobs wait in the queue. No additional network ports are opened.
+The browser and terminal take turns using the model. You can read history
+during generation. Connecting a terminal adds no network listener.
 
-Start `make kepos-rust` first, then run `make kepos-cli-rust` under the same
+Start `make kepos` first, then run `make kepos-cli` under the same
 account. **общий сервер · Rust** in the terminal means the web host supplies
 the list of available models, handles generation and serves history. The
-[Rust client](tools/kepos-core/src/owner.rs) also sends search, notes, forks,
+[Rust client](tools/kepos-core/src/store/native/transport.rs) also sends search, notes, forks,
 projects and job queries to that host. In this mode the terminal starts no
 separate database owner. **Enter** streams a live
 reply. **Esc** or disconnecting cancels unfinished work. A lost acknowledgement
@@ -201,20 +193,20 @@ Both local Rust clients use the same [tree layout](tools/kepos-core/src/shape.rs
 Forks stay anchored to their original questions, including empty branches.
 Custom renderers can use the layout without passing message text or identifiers.
 
-To leave a question running after closing the terminal, start `make kepos-rust`
-and keep that process running. In another terminal run `make kepos-cli-rust`
+To leave a question running after closing the terminal, start `make kepos`
+and keep that process running. In another terminal run `make kepos-cli`
 under the same user. Type a message and press **Ctrl+T** or **F6**. Wait for
 the queue confirmation before exiting. **Enter** sends a foreground message.
 If the web host started later, press **U** outside the editor to refresh.
 Only chat questions can be submitted this way. A stale branch requires a refresh.
 
-In `make kepos-cli-rust`, press **O** to see a read-only snapshot of web jobs
+In `make kepos-cli`, press **O** to see a read-only snapshot of web jobs
 from the past seven days. Press **U** to refresh or **Enter** to open a saved
 answer on its original branch. Status can be stale if the web host stopped.
 Check **Настройки → Агент** for the **Kepos Core · Rust** indicator on the local server.
 Stop the previous web owner with Ctrl+C before switching web modes.
 
-On macOS, choose **Агент** in `make kepos-rust` and try **Run demo.py and fix
+On macOS, choose **Агент** in `make kepos` and try **Run demo.py and fix
 it only if it fails**. Use a Python file created in this branch during the
 current session or explicitly attached for repair. Kepos checks the original
 in isolation. A confirmed failure allows a draft, which must pass a new check
@@ -231,7 +223,7 @@ local host, then run these commands from the repository root.
 
 ```sh
 KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos-core-skills
-KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos-rust
+KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos
 ```
 
 In **Настройки → Агент → Навыки чтения**, check the installed names.
@@ -240,7 +232,7 @@ Python draft and correct its return value. The readers match literal line
 patterns. They cannot open other files or run commands. Restart without
 `KEPOS_EDITOR_PACK` to restore the built-in catalog.
 
-With `make kepos-rust`, open **Settings → Agent → Generation prompt**
+With `make kepos`, open **Settings → Agent → Generation prompt**
 to choose how the agent writes whole files. Classic v1 keeps the original
 instructions. Compact v1 uses a shorter general prompt and puts your request
 last, including when continuing a long file. Both strategies support it.
@@ -266,7 +258,7 @@ an installed Ollama `gemma4:26b`. This intentionally starts inference, never
 executes generated code, and does not access your conversations.
 
 For an optional second opinion on targeted edits, restart the local host with
-`KEPOS_EDIT_REVIEW=serial make kepos-rust`. Each candidate costs two additional
+`KEPOS_EDIT_REVIEW=serial make kepos`. Each candidate costs two additional
 calls to the selected model, one for requirements and one for regressions.
 Both share the task's existing limits. Set `parallel` to allow overlap outside
 Eco and Balanced modes. Only the parent can test and save. See the
@@ -274,20 +266,18 @@ Eco and Balanced modes. Only the parent can test and save. See the
 
 See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
-for protocol and host integration tests with fixture models. Run
-`make kepos-core-bench` to measure context and streaming overhead without inference.
+for protocol and host integration tests with fixture models. Use `make kepos-browser`
+for end-to-end testing and `make kepos-bench-ui` for opening and rendering history.
 
 ## One Rust host for browser and terminal
 
-On macOS or Linux, start Ollama with an installed text model or run llama.cpp on port 8080. Use the usual web build prerequisites and Rust 1.88+ with Cargo. If a local server already occupies port 8788, wait for its work to finish and stop it in its terminal before switching.
-
-```sh
-make kepos-native-web
-```
-
-This alias for `make kepos` builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
-
-Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection, idea extraction, model management, background tasks, project inspection and single or multi-file review. Local dictation uses Whisper. Ollama vision models accept photos and selected PDF pages with Poppler. Remote and guest modes remain separate.
+Start `make kepos` before `make kepos-cli` to share a running server. For offline reading,
+use `make kepos-reader`. In Chat, open the model menu to set reply style, reasoning and
+power separately. Expand **Бюджет ответа** to limit the context window, number of calls,
+total tokens and time. The server compacts earlier messages on the current branch.
+When a provider reports a length stop, automatic continuation can append two more parts
+to one answer. A manual token ceiling applies across all parts. See the
+[continuation policy](docs/evolution/kepos-continuation.md).
 
 ### Portable local build
 
@@ -314,12 +304,12 @@ Unless the request specifies a new file under `~/`, files live in `conversations
 
 ```sh
 unset KEPOS_SERVER
-make kepos-native
+make kepos-cli
 ```
 
 Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The first build fetches the locked crates. Subsequent builds work offline. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
 
-When running independently this mode streams foreground replies only. The core records elapsed time, available sensor readings and provider token counts. It connects to a running `make kepos-native-web` on startup. Launch GGUF models and manage files in the browser.
+When running independently this mode streams foreground replies only. The core records elapsed time, available sensor readings and provider token counts. It connects to a running `make kepos` on startup. Launch GGUF models and manage files in the browser.
 
 **Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
 
@@ -444,21 +434,21 @@ For example, ask “Write a Python terminal Snake game in ~/snake-hi.py” and t
 
 To report a crash in Agent mode, paste a single Python traceback and add a separate line such as “Fix this and add a pause key”. The agent receives the exception, relevant frames and request together. A log alone grants no edit. For a home script after a restart, select **Подключить файл** on the latest unresolved reply and choose the exact file on the host. Review the restored draft and send it. This grants read, edit and isolated check access to the selected file for this branch and server session. Linux needs Zenity for this dialog.
 
-If a new file fails validation, immediately ask “Try again” or describe the change in the same branch. “Try again without running” revokes the launch check for the retry. A previous no-run instruction stays in effect even if you just say “Try again”. A retry still requires a free filename. In `make kepos-rust`, a request to run a program without a filename or current attachment prompts for the target before using the model. After a server restart, click **Вернуть запрос в поле ввода** under the failure to review and resend the original request. The button never submits automatically.
+If a new file fails validation, immediately ask “Try again” or describe the change in the same branch. “Try again without running” revokes the launch check for the retry. A previous no-run instruction stays in effect even if you just say “Try again”. A retry still requires a free filename. In `make kepos`, a request to run a program without a filename or current attachment prompts for the target before using the model. After a server restart, click **Вернуть запрос в поле ввода** under the failure to review and resend the original request. The button never submits automatically.
 
-**Small model windows.** In `make kepos-rust`, the agent first removes old exchanges from the current prompt. If space is still tight, it can narrow a code view around a search hit or error line, or shorten a continuation summary. The draft stays intact. If the task and smallest view still leave too little room for a reply, the agent stops without writing the file. The 16,384 UTF-16 unit file limit still applies.
+**Small model windows.** In `make kepos`, the agent first removes old exchanges from the current prompt. If space is still tight, it can narrow a code view around a search hit or error line, or shorten a continuation summary. The draft stays intact. If the task and smallest view still leave too little room for a reply, the agent stops without writing the file. The 16,384 UTF-16 unit file limit still applies.
 
 Python checks on macOS get a private 100×32 terminal for `curses` and `termios`. A recognized terminal game must produce visible output and remain open until the timer expires. This check does not play the game or read the owner's keyboard.
 
 On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .mjs, Node) get a brief launch check in a temporary read-only sandbox. The runner blocks network access and subprocesses. It stops after two seconds by default. First output from a long-running program confirms startup only. When creation or editing exhausts all attempts, the target stays untouched. “Run it” checks without editing. Say “without running” to skip execution. Other file types are saved without running. If isolation is unavailable, Kepos reports it, saves a new file without running it and declines an edit that required a check.
 
-For new Python terminal games, `make kepos-rust` on macOS additionally sends `d` and `q` to an isolated terminal. The test looks for a changed screen after the first key and a normal exit after the second. It cannot verify all controls or game rules. Use “without running” to skip it.
+For new Python terminal games, `make kepos` on macOS additionally sends `d` and `q` to an isolated terminal. The test looks for a changed screen after the first key and a normal exit after the second. It cannot verify all controls or game rules. Use “without running” to skip it.
 
 **Settings → Agent (Настройки → Агент).** Choose a single attempt or retries until a check passes. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
 
 No arbitrary shell commands or package installations are available. Temporary, guest and static web sessions have no file tools. Remote access is limited to the opt-in personal Ekza branch agent. See the [action workflow](tools/qwen-runner/web/README.md#owner-file-actions).
 
-**Check a result before saving.** On macOS, use `make kepos-rust`, choose Agent and send both lines as one message.
+**Check a result before saving.** On macOS, use `make kepos`, choose Agent and send both lines as one message.
 
 ```text
 Create demo.py that prints the sum of 20 and 22
@@ -474,7 +464,7 @@ Open **Задачи** in the header of the primary `make kepos` window. It uses 
 - **Фоновая очередь → Выполнить в фоне** submits a Chat question or single-file Agent task to the host. Once the job appears, you can close the tab. Keep the computer awake and the server running. Reopen **Задачи** to see progress, cancel work or jump to the saved answer. Ordinary Enter and the shortcut queue still belong to the tab.
 - While a file task is pending, queue its follow-ups on the same branch. An unnamed edit inherits its source name, so a later request to run that file waits for the edit. Click **Файл из задачи** to inspect the exact source task. A pinned target retains its version.
 - The local SQLite journal holds up to 64 background jobs for seven days, including prompts and status. Answers stay in history. After a server restart, review paused jobs before resuming them. Check history and disk if an interrupted action has no confirmed receipt. Permissions to edit files are session-bound.
-- **Несколько файлов** requires Agent mode. Supply 2–6 filenames or ask for a proposed list. Review the scope, select **Подготовить изменения**, expand the previews and select **Подтвердить запись** to publish. The review stays in this tab and expires in ten minutes. The staged set receives static checks without running generated code. Only flat files in the current branch folder are supported. With `make kepos-rust`, if a repair reproduces an entire previously rejected set, Kepos stops early and reports the original check failure. A file can return to an earlier version if its neighbors changed.
+- **Несколько файлов** requires Agent mode. Supply 2–6 filenames or ask for a proposed list. Review the scope, select **Подготовить изменения**, expand the previews and select **Подтвердить запись** to publish. The review stays in this tab and expires in ten minutes. The staged set receives static checks without running generated code. Only flat files in the current branch folder are supported. With `make kepos`, if a repair reproduces an entire previously rejected set, Kepos stops early and reports the original check failure. A file can return to an earlier version if its neighbors changed.
 - A new folder publishes as a unit. Existing folders update file by file. After a partial write, compare each file against the original and expected versions in **Задачи**. Recovery never overwrites external changes or grants edit rights. There is no automatic rollback.
 - Each agent task has a shared limit of 12 model calls, 32,768 generated tokens and five minutes across files, continuations and repairs. Expand **Ход работы** for task totals. Per-call context remains separate. Estimated counts use ≈.
 
@@ -554,7 +544,7 @@ Open **Карта** to follow all saved questions and parallel branches. Select 
 **Mark a breakthrough.** Select a passage, open the arrow beside **Мысль** and choose the last star. You can also star a **Заметка** or a reply. Click the gold dot beside a question to revisit the passage. Repeated clicks move between insights in the same exchange. The **★ С инсайтами** filter works in history and both gardens. See [private insights](tools/qwen-runner/README.md#private-insights).
 
 Select text and choose **Мысль** to highlight a quote and save it as a colored circle on the tree. Use the adjacent arrow to choose a color or recolor the same selection. **Заметка** adds a comment, shown as an amber square. Hollow circles mark ideas extracted by the model. **Карта → Извлечь тезисы** asks the selected model for up to three cited ideas per answer. Hover to preview, click to pin, then use **К источнику** to jump to the quote or **Углубиться** to fork. See the [Kepos guide](tools/qwen-runner/README.md) for limits and privacy. Run `make help` for all targets.
-Chat and graphs use Node.js 22.12+ and npm. First launch builds the three
+Building the interface from source requires Node.js 22.13+ and npm. First launch builds the three
 React and TypeScript pages using the lockfile and an npm cache. Later launches
 reuse the local build. Search by chat or branch title and use the question map
 to jump beyond the 24 initially rendered pairs. See the [Kepos architecture

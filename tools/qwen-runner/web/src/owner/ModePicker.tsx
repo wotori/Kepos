@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import { actionIntent } from '../../../kepos/action-intent.mjs'
+import { actionIntent } from '../../../client/action-intent.mjs'
 import type { Selection } from '../api/owner'
 import './mode-picker.css'
 

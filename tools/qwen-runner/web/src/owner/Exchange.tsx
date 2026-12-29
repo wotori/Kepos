@@ -8,7 +8,7 @@ import { CopyLink } from './Bookmarks'
 import { Thinking } from './Thinking'
 import { Markdown, Streaming } from '../markdown/Markdown'
 import type { Actions } from './Editor'
-import { actionIntent } from '../../../kepos/action-intent.mjs'
+import { actionIntent } from '../../../client/action-intent.mjs'
 import { ExecutionBadge } from './ExecutionBadge'
 
 type Props = {

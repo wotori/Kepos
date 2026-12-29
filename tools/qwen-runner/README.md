@@ -55,89 +55,16 @@ retries an access denial or a failed certificate check automatically.
 
 ## Conversations
 
-For the public browser client, see [Kepos Web setup](../../README.md#kepos-web) and the [loopback API routes](web/README.md#public-site). The instructions below cover the local owner server.
+Run `make kepos` from the repository root for the local web interface. The
+[Rust owner](../kepos-core/README.md) handles conversations, models, the agent,
+the queue and SQLite. [Terminal](../../README.md#kepos-in-the-terminal)
+and [mobile](../../mobile/README.md) clients use the same profile.
+The [browser-only site](web/README.md#public-site) has separate storage.
+The worker described above is independent of the conversation server.
 
-**Kepos** runs on Rust. Source builds require Rust 1.88+, Cargo, a C compiler,
-Node.js 22.12+ and npm. The [archive](../../README.md#portable-local-build)
-includes the compiled host and browser assets.
-The first launch prepares a locked React and TypeScript build. Later starts
-reuse the local assets. See [web development and architecture](web/README.md)
-for the test commands, storage contract and performance measurements.
-
-Run `make kepos` or `make chat` from the
-checkout, or double-click [Kepos.command](../../Kepos.command). From the Agent
-tab in Plasma press **T** or click **Kepos**. You can also run
-`./tools/qwen-runner/Start.command --talk` on macOS. The local browser UI streams
-responses from llama.cpp on 127.0.0.1:8080 or installed models in Ollama on 127.0.0.1:11434.
-The local owner uses `http://127.0.0.1:8788/` and stops after one hour
-of inactivity. Repeating `make kepos` opens a tab through a private Unix socket.
-If another program owns 8788, the launcher stops. The old `KEPOS_PORT` override is ignored.
-The initial launch fragment grants access to your history. Never share it.
-Kepos removes it before showing the chat. Browser bookmarks contain `chat` and
-`branch` IDs. The chain icon beside a saved message adds `turn` and `side`.
-Use **Открыть по ссылке** or paste the link into the running terminal and press
-Enter to open an old port's bookmark. `make kepos KEPOS_LINK='…'` accepts the
-same address at startup. Only the validated target is used. Another host never
-receives the session key. The guest and static web clients have no saved links.
-The local owner can explicitly attach a file using [the branch workspace](../../README.md#editing-a-file-in-a-local-chat).
-The server reads the selected file at generation time and checks its content hash on an approved write.
-Only the question and model answer enter history. Workspace files survive chat deletion.
-No shell, arbitrary path or automatic execution is available to a model.
-Completed turns and projects are stored in
-`~/Library/Application Support/QwenRunner/conversations/kepos.sqlite`. Stop older
-processes before the first run. The [one-time migration](web/README.md#data-and-limits)
-retains legacy files as a private backup. A conversation holds up to
-200 turns, 200 branches and 1,000 notes. Portable JSON is limited to 4 MiB. The active path supplies up
-to 12 recent turns, subject to available context. Branches include their origin
-turn. Select **Ветка**, type the first question and press Enter to create the
-branch and send it together with the quote. Shift+Enter adds a line. The parent
-draft stays in the current tab until you return. If generation is in progress,
-Kepos waits for the source turn before sending the new question.
-
-After a fork, select **Основная беседа** or a branch name above the input to
-continue either path during a reply. Each branch has its own draft. If the model
-is busy on another path, press Enter to queue one question for this branch.
-**Снять с очереди** cancels that question without stopping the current reply.
-Drafts and queued questions are local to the tab and disappear on reload.
-
-New conversations and branches show an immediate topic label. After the first
-answer, Kepos can ask the same resident model for a two- or three-word title
-using excerpts of the question, quote and answer. This background request is
-limited to 32 tokens, skipped during guest sharing and cancelled on a new
-request. Manual names take precedence. Reopening history never runs inference.
-
-Notes and replies are
-private and shared wherever the annotated turn appears. Select text for either action.
-Notes on a streaming answer
-wait in the tab until the turn completes. If interrupted, copy the unsaved drafts
-before switching conversations or reloading the tab.
-Use **…** to rename or delete a branch or an entire conversation. Deleting the
-root unlinks the file without a trash copy. This does not purge external backups,
-other open tabs or inference caches. Stop an unfinished response before deleting.
-
-Inside a fork, a sticky divider marks each change of branch along the quoted
-path. Click its title to return to the start or its quote to highlight the source.
-**Текущая** marks the destination of your next question. Dots on the question
-map mark the first question of each fork. The main conversation stays plain.
-
-After a reply finishes, open **Карта** to explore all paths in the conversation.
-Select a question to see its path and answer preview. Double-click to open it,
-or use **Создать ветку** to ask a follow-up from that point. Drag the canvas
-to pan, pinch or scroll to zoom and use **Вся карта** to fit the tree.
-Switch to **Дерево 3D → Линии** to see one continuous line per branch. Each circle
-represents one question. A new line starts only at an explicit fork. A diamond
-marks a branch with no saved questions. Older conversations without branch
-metadata stay on one line, even across topic changes. Drag to rotate,
-use Shift-drag to pan, pinch or scroll to zoom. The play button repeats growth
-from the root. Select a circle to preview the answer or double-click to open it.
-The map is available in local and personal remote owner sessions.
-
-Choose **Крона** in the upper left to see the original spreading tree. Questions
-appear at the ends of short shoots or at fork junctions. Notes and extracted
-ideas remain in the reading pane. Switch back to **Линии** for separate idea
-leaves. Comparing layouts preserves selection, rotation and zoom. The choice
-lasts until the tab reloads and requires no inference or changes to saved data.
-
+See the [local guide](../../README.md#kepos-core-on-rust) for installation,
+switching models and private access. Use [the web guide](web/README.md)
+for the protocol, storage limits and authentication.
 ### Private insights
 
 Use the star at the end of the **Мысль** palette to mark a passage without writing
@@ -201,116 +128,18 @@ may browse public websites. Model quality affects planning and verification. Use
 `--ollama=gemma3:4b` with a locally installed model to select it on the command line.
 Choosing an unavailable Ollama model does not fall back to llama.cpp.
 
-### Personal remote access
+### Remote access
 
-Run `make kepos-remote` on the Mac with Tailscale connected and MagicDNS
-enabled. Both devices need the same untagged Tailscale owner, with access to
-TCP port 8787 allowed by the tailnet policy. Use the exact URL and 12 digits
-printed in the terminal. The code is valid until shutdown. Treat it as a
-private credential. Five incorrect entries trigger a one-minute cooldown.
-Lock the tab before walking away. Stop the server with Ctrl+C to invalidate
-all sessions. Keep the Mac powered with the lid open. The foreground launcher
-uses `caffeinate -i` to inhibit idle sleep and omits the local idle timeout.
-No login item or permanent serving rule is installed.
-
-[Serve](https://tailscale.com/docs/features/tailscale-serve) forwards the
-tailnet address to a random loopback port. The handler checks the proxy's
-owner login and forwarded host and scheme, then checks the browser origin
-and session credential on API requests. It rejects Funnel traffic and
-remote guest management. The owner's history and model controls are shared.
-The port uses HTTPS when the device has a certificate domain, otherwise
-HTTP inside Tailscale. Issuing a certificate records the device DNS name in
-[certificate transparency logs](https://tailscale.com/docs/how-to/set-up-https-certificates).
-Use `tailscale status` and `tailscale serve status` for diagnostics.
-The automated suite simulates Serve headers and checks the browser flow with
-a temporary store. Test the exact URL from another device before leaving home.
-
-### Personal access through Cloudflare
-
-For a two-hour trial without a domain, run `make kepos-quick KEPOS_EMAIL=owner@example.com`
-with your own address. The protected connector handles the email PIN. Use
-the terminal code to pair the [Android Quick client](../../mobile/README.md)
-or a browser. Cloudflare terminates HTTPS. Recheck the URL after each restart.
-
-[Setup and troubleshooting](CLOUDFLARE.md) cover a separate hostname,
-a locally managed tunnel and the Access application. Run
-`make kepos-public-check` to check files, the sign-in redirect and team keys.
-`make kepos-public` runs the connector in the foreground. Each request must
-have a signed Access application token for the configured team, audience
-and owner email. The terminal pairing code is also required. HTTPS ends at
-Cloudflare. The Mac still runs the models and stores the history.
-
-### Guest access
-
-In Kepos, open **Гостевой доступ**, choose a local model and create a 30-minute
-invitation. `make guest` opens the picker. `make guest MODEL=ollama:gemma4:26b`
-or `make guest MODEL=llama` explicitly starts an invitation for that model
-on first launch. If the owner is already running, confirm the model in the picker.
-The owner stays on loopback. A separate HTTP listener binds to a private IPv4
-address on a physical LAN interface and checks the peer subnet. The Rust host
-uses `ifconfig` on macOS and `ip` on Linux. Use a trusted network.
-HTTP traffic including the messages is unencrypted.
-
-Share only the link or macOS QR code from the invitation panel. The first person
-who taps **Начать беседу** exchanges the fragment for a guest session tied to
-that IP and browser tab. Subsequent use of the invitation fails. The guest
-server keeps up to 12 turns in memory. It has no routes for owner history,
-notes, settings, files, agent tools or model management. Ollama can load
-the selected local model on the first guest question if no other model is
-resident. An existing llama.cpp server must still be running with the same model.
-Plot and Mermaid blocks appear as source in this view.
-
-In the same owner session, use **Отключить гостевой доступ** to revoke access
-and stop any active guest generation. Closing the invitation dialog keeps
-the listener open. Access ends automatically after 30 minutes or when
-the server exits. Revocation leaves already displayed messages on the guest
-device and leaves the model loaded.
+Use `make kepos-remote` for personal Tailscale access. See the [Cloudflare guide](CLOUDFLARE.md)
+for an alternative with Access. For visitors on the same local network,
+use the guest invitation in the owner interface. An invitation does not grant
+access to the owner's chat history, model controls or file tools.
 
 ### Reply length
 
-The selector beside Send applies to owner, guest and standalone chats until the tab reloads.
-**Авто** keeps the usual provider settings. **Кратко** requests 1–3 sentences (up to 256 tokens),
-**Средне** requests 2–4 paragraphs (1,024 tokens) and **Подробно** asks for an explanation with
-examples where useful (4,096 tokens). These are upper bounds. Available context and guest
-limits can reduce them, and a model may stop mid-sentence. Each queued question keeps its
-original choice. The setting stays out of saved turns, tree exports, titles and idea requests.
-
-### Local model folders and math
-
-Use **Настройки** in conversation to list GGUF directories. One absolute path per line,
-up to 16 directories. Home-relative paths with `~/` are accepted. The scan is bounded
-to five levels, 6,000 entries and 150 models. It skips symlink entries, named adapters,
-auxiliary files and noninitial split shards. Folder preferences are stored in
-`conversations/folders.json`. Ollama supplies its own installed list through the local API.
-Loading a GGUF uses an existing Homebrew llama-server, offline on port 8080. Use a model's own
-launcher when it needs a special build or adapter.
-
-**Память** and `make memory` show Ollama's `/api/ps` estimates and macOS
-llama-server RSS separately from weight size. RSS can exclude GPU allocations.
-The chat guards against a second model load by default, with an opt-in per tab.
-This check applies to the conversation UI, independently of agents and other apps.
-Use `make unload MODEL=llama` or `make unload MODEL=ollama:gemma4:26b` with the
-exact identifier shown by `make memory`. `make unload-all` attempts all listed
-targets. These commands act immediately, without deleting weights. Ollama uses
-`keep_alive: 0`. Check for other clients first. For llama.cpp, only an idle,
-verified current-user loopback listener on 8080 is eligible for SIGTERM, including
-a separately launched Homebrew server or the bundled Qwen server under
-`~/Documents/models`. Additional processes are read-only. Missing metrics are
-reported separately from an empty model list.
-
-Use **Построить график** on a reply containing a fenced `plot` block, or run
-`make math` to open the standalone math panel. It includes numerical tangent
-and integral estimates, a parameterized planar
-vector field and a geometric illustration of the SU(2) nonlinear term for unit vectors
-([field strength, equation 29](https://edu.itp.phys.ethz.ch/fs09/pert/QCD_Lagrangian1.pdf#page=28)).
-No field equation is solved. The plot grammar accepts numbers, x, pi, e, parentheses,
-explicit arithmetic (+, -, *, /, ^), sin, cos, tan, ln, log, abs, exp and sqrt.
-Numerical estimates assume smooth functions. A model may offer a single expression
-in a fenced plot block. The parser never evaluates arbitrary code.
-LaTeX is rendered as MathML if a local KaTeX browser build is present in the
-supported local application bundle or global npm prefix (/opt/homebrew or /usr/local).
-After the initial UI build, the plots work offline without a running model.
-
+The model menu controls style and custom limits. In owner chat, open the
+[answer budget](../../docs/evolution/kepos-continuation.md) to set the context
+window and limits across all parts of an answer.
 ## Projects
 
 In Plasma on macOS, select **Проект** or press **P**. Write a task, use **Куда сохранить…**

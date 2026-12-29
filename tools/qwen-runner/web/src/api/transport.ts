@@ -1,6 +1,6 @@
 import { tr, uiText } from '../i18n'
 import { ownerCredentials, ekzaTransport } from './access'
-import { isExecution, type Execution } from '../../../kepos/turn-protocol.mjs'
+import { isExecution, type Execution } from '../../../client/turn-protocol.mjs'
 import type { ContextUsage, TaskUsage } from '../state/answer'
 import type { Energy } from '../state/energy'
 export class RequestError extends Error {

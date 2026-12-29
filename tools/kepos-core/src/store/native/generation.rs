@@ -416,9 +416,10 @@ pub(super) type Runner =
 
 /// During a concurrent fork, a child can hold a duplicate until exec.
 /// Release the lock at task completion even if that copy is still open.
-pub(super) struct ModelSlot(File);
+pub(super) struct ModelSlot(File, std::sync::Arc<std::sync::atomic::AtomicBool>);
 impl Drop for ModelSlot {
     fn drop(&mut self) {
+        self.1.store(false, std::sync::atomic::Ordering::Release);
         let _ = flock(&self.0, FlockOperation::Unlock);
     }
 }
@@ -427,9 +428,21 @@ impl Drop for ModelSlot {
 fn completed_slot_is_free_before_a_forked_child_execs() {
     super::tests::fixture(|host| {
         let slot = host.try_slot().unwrap();
+        let peer = Host::attach(host.profile()).unwrap();
+        assert!(
+            peer.reader
+                .model_busy
+                .load(std::sync::atomic::Ordering::Acquire)
+        );
         let _inherited = slot.0.try_clone().unwrap();
         assert!(matches!(host.try_slot(), Err(Failure::Busy)));
         drop(slot);
+        assert!(
+            !peer
+                .reader
+                .model_busy
+                .load(std::sync::atomic::Ordering::Acquire)
+        );
         assert!(host.try_slot().is_ok());
     });
 }
@@ -444,7 +457,10 @@ fn try_slot(profile: &super::Reader) -> Result<ModelSlot, Failure> {
             Failure::Store(Error::Unavailable)
         }
     })?;
-    Ok(ModelSlot(slot))
+    profile
+        .model_busy
+        .store(true, std::sync::atomic::Ordering::Release);
+    Ok(ModelSlot(slot, profile.model_busy.clone()))
 }
 
 impl Host {

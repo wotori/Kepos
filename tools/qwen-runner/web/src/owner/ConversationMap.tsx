@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import { markerOf } from '../../../kepos/markers.mjs'
+import { markerOf } from '../../../client/markers.mjs'
 import { PruneButton } from './PruneButton'
 import {
   lazy,

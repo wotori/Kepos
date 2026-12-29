@@ -1,7 +1,7 @@
 import { LanguagePicker } from '../i18n/LanguagePicker'
 import { tr, useLanguage, locale } from '../i18n'
 import { useFollowStream } from '../components/useFollowStream'
-import type { ReplyLength } from '../../../kepos/prompt.mjs'
+import type { ReplyLength } from '../../../client/prompt.mjs'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CopyAnswer } from '../components/CopyAnswer'

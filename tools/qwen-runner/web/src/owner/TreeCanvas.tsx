@@ -1,5 +1,5 @@
 import { tr, uiText } from '../i18n'
-import { markerOf } from '../../../kepos/markers.mjs'
+import { markerOf } from '../../../client/markers.mjs'
 import { useMemo, useState, useRef, useLayoutEffect, type PointerEvent, type MouseEvent } from 'react'
 import { ancestry, project, type MapProps, type Step, type TreePosition } from '../state/graph'
 import { visualizers, type TreeLayout } from '../../../tree/visualizers'

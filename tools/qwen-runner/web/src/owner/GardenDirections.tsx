@@ -1,7 +1,7 @@
 import { tr } from '../i18n'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { purposes, subjects } from '../../../kepos/directions.mjs'
+import { purposes, subjects } from '../../../client/directions.mjs'
 import { Modal } from '../components/Modal'
 import { describe } from '../api/transport'
 import type { Directions, OwnerApi, Summary } from '../api/owner'

@@ -34,8 +34,8 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
     authenticated:req=>req.headers['x-session']==='paired'
   }
   assert.throws(()=>ekzaServer(dir,gpu,null))
-  assert.throws(()=>ekzaServer(dir,gpu,access,{rust:true}),/context/i)
-  const app=ekzaServer(dir,{...gpu,contextSize:8192},access,{rust:process.env.KEPOS_TEST_RUST==='1'})
+  assert.throws(()=>ekzaServer(dir,gpu,access),/context/i)
+  const app=ekzaServer(dir,{...gpu,contextSize:8192},access)
   app.server.listen(0,'127.0.0.1')
   await once(app.server,'listening')
   t.after(()=>{app.stop();app.server.close();app.server.closeAllConnections();rmSync(dir,{recursive:true,force:true})})

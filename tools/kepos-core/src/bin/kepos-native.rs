@@ -13,6 +13,9 @@ fn main() -> ExitCode {
             (Some("stdio"), None) => transport::terminal(),
             (Some("bridge"), None) => transport::bridge(),
             (Some("relay"), None) => native_relay::run(),
+            (Some("skills"), None) => kepos_core::store::native::skills()
+                .map(|catalog| println!("{catalog}"))
+                .inspect_err(|e| eprintln!("Kepos · {e}")),
             (
                 Some(action @ ("memory" | "models" | "models-json" | "unload" | "unload-all")),
                 None,

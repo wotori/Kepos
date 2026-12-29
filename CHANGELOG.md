@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.160.0 — 2026-12-30
+
+- Retired the previous JavaScript owner, its subprocess adapters and duplicate launch targets. Web, terminal, Lite and private remote launches use the Rust profile owner. Kept the Ekza transport and static browser client separate.
+- Moved protocol regressions and HTTP benchmarks to an isolated Rust owner. Snapshotting model memory no longer takes the generation lock.
+
 ## 0.159.5 — 2026-12-30
 
 - Route desktop model listing, memory reports and unload commands through the Rust catalog and the owner's model slot. Recheck each selected revision and refuse busy or unrelated processes. The portable package now includes kepos-models.

@@ -54,5 +54,5 @@ try {
   console.table(results)
 } finally {
   await browser?.close()
-  app.stop()
+  await app.stop()
 }

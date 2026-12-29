@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import { requestedFile } from '../../../kepos/file-request.mjs'
+import { requestedFile } from '../../../client/file-request.mjs'
 import { useEffect, useState } from 'react'
 import { CopyCommand } from '../components/CopyAnswer'
 import { Modal } from '../components/Modal'

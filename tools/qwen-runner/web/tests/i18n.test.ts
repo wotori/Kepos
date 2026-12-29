@@ -4,9 +4,9 @@ import { detectLanguage, language, setLanguage, tr, uiText } from '../src/i18n'
 import { reviewError, stageLabel } from '../src/i18n/stage'
 import { Answer } from '../src/state/answer'
 import { directions } from '../src/owner/directions'
-import { replyLengths } from '../../kepos/prompt.mjs'
-import { subjects, purposes } from '../../kepos/directions.mjs'
-import { markerLabels } from '../../kepos/markers.mjs'
+import { replyLengths } from '../../client/prompt.mjs'
+import { subjects, purposes } from '../../client/directions.mjs'
+import { markerLabels } from '../../client/markers.mjs'
 import { profiles } from '../src/state/energy'
 import chinese from '../src/i18n/zh-CN.json' with { type: 'json' }
 

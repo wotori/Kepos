@@ -84,7 +84,7 @@ class Local:
         if not self.path.is_file():
             if self.read_only:
                 raise Problem(tr("Для чтения истории запустите make kepos-reader из репозитория."))
-            raise Problem(tr("Для автономного чата запустите make kepos-native из репозитория."))
+            raise Problem(tr("Для автономного чата запустите make kepos-cli из репозитория."))
         peer = self._spawn(self.command)
         if self.read_only:
             return peer
@@ -301,7 +301,7 @@ def _call(client, route, data=None, emit=None, stop=None):
     if route == "/jobs" and not (can_monitor(client) and data == {"action": "list"}):
         raise Problem(tr("Просмотр заданий недоступен."))
     if route == "/queue-chat" and not can_queue(client):
-        raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
+        raise Problem(tr("Очередь недоступна. Запустите make kepos и нажмите u."))
     discover_jobs = route == "/catalog" and supports_jobs(client)
     if discover_jobs:
         client.job_monitor = False
@@ -332,7 +332,7 @@ def _call(client, route, data=None, emit=None, stop=None):
     if route == "/queue-chat":
         if body.get("status") == 503:
             client.queue_chat = False
-            raise Problem(tr("Очередь недоступна. Запустите make kepos-rust и нажмите u."))
+            raise Problem(tr("Очередь недоступна. Запустите make kepos и нажмите u."))
         if body.get("status") == 409:
             raise Problem(tr("Ветка изменилась или номер занят. Обновите историю (u). Черновик сохранён."))
         if body.get("status") == 429:

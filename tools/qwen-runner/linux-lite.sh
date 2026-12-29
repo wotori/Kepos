@@ -19,7 +19,7 @@ case ${1:-} in
     fi
     echo 'Kepos · GGUF на CPU · 2 потока · контекст 2048. Выберите модель вверху чата.'
     export KEPOS_LITE=1
-    exec make kepos-native-web
+    exec make kepos
     ;;
   setup) ;;
   *) fail 'Используйте make kepos-lite или make kepos-lite-setup.' ;;

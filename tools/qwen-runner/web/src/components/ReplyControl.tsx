@@ -1,7 +1,7 @@
 import { tr, uiText } from '../i18n'
 import type { GenerationBudget } from '../state/energy'
 import { useState } from 'react'
-import { maxReplyTokens, replyLengths, type ReplyLength, type ReplyMode } from '../../../kepos/prompt.mjs'
+import { maxReplyTokens, replyLengths, type ReplyLength, type ReplyMode } from '../../../client/prompt.mjs'
 
 export type ReplyProps = {
   continuation?: {

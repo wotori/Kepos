@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from 'react'
 import { Modal } from '../components/Modal'
-import { bookmarkPath, localBookmark, readBookmark, type Bookmark } from '../../../kepos/links.mjs'
+import { bookmarkPath, localBookmark, readBookmark, type Bookmark } from '../../../client/links.mjs'
 import type { Conversation, Target } from '../api/owner'
 import type { Threads } from '../state/threads'
 import type { Navigation } from './Feed'

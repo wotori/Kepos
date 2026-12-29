@@ -227,6 +227,9 @@ fn identity(dir: &Path) -> Result<Identity, Error> {
 pub struct Reader {
     directory: PathBuf,
     expected: Identity,
+    // Informational only. All clients and workers of one profile share
+    // this indicator. The directory lease still authorizes each operation.
+    model_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Reader {
@@ -238,6 +241,7 @@ impl Reader {
         Ok(Self {
             directory,
             expected,
+            model_busy: Default::default(),
         })
     }
 

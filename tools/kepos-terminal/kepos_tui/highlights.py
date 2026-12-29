@@ -6,7 +6,7 @@ from . import markdown
 from .mathtext import CLOSE
 from .text import size, wrap
 
-# Keep keys and picker order in sync with qwen-runner/kepos/markers.mjs.
+# Keep keys and picker order in sync with qwen-runner/client/markers.mjs.
 MARKERS = {
     "note": "Заметка", "red": "Красный", "orange": "Оранжевый", "yellow": "Жёлтый",
     "green": "Зелёный", "mint": "Мятный", "blue": "Голубой", "indigo": "Синий",

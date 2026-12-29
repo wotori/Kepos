@@ -5,24 +5,14 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { ggufRuntime } from '../library.mjs'
 
 const script = readFileSync(new URL('../linux-lite.sh', import.meta.url), 'utf8')
 
-test('laptop preset uses the installed server, preserves the standard GGUF profile', () => {
-  const { flags, candidates } = ggufRuntime(true, '/home/test')
+test('the installed Linux runner matches the pinned Lite setup', () => {
   const tag = script.match(/^build=(b\d+)$/m)[1]
-  assert.equal(candidates[0], '/home/test/.local/share/kepos/llama-' + tag + '/llama-server')
-  for (const [name, value] of Object.entries({
-    '--ctx-size': '2048',
-    '--threads': '2',
-    '--threads-batch': '2',
-    '--gpu-layers': '0',
-  })) {
-    assert.equal(flags[flags.indexOf(name) + 1], value)
-  }
-  assert.ok(flags.includes('--no-warmup'))
-  assert.deepEqual(ggufRuntime(false).flags, ['--ctx-size', '8192'])
+  const launch = readFileSync(new URL('../../kepos-core/src/store/native/models/launch.rs', import.meta.url), 'utf8')
+  assert.ok(launch.includes('llama-' + tag + '/llama-server'))
+  assert.match(script, /export KEPOS_LITE=1\s+exec make kepos\s/)
 })
 
 test(
@@ -31,7 +21,8 @@ test(
   (t) => {
     const home = mkdtempSync(join(tmpdir(), 'kepos lite-'))
     t.after(() => rmSync(home, { recursive: true, force: true }))
-    const server = ggufRuntime(true, home).candidates[0]
+    const tag = script.match(/^build=(b\d+)$/m)[1]
+    const server = join(home, '.local/share/kepos/llama-' + tag + '/llama-server')
     const bin = join(home, 'tools/qwen-runner')
     const folder = join(home, '.local/share/kepos/models')
     for (const dir of [bin, folder, join(server, '..')]) mkdirSync(dir, { recursive: true })

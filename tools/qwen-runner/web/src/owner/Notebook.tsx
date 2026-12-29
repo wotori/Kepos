@@ -1,5 +1,5 @@
 import { tr, useLanguage, uiText, dateFormatter } from '../i18n'
-import { markerOf, markerLabels } from '../../../kepos/markers.mjs'
+import { markerOf, markerLabels } from '../../../client/markers.mjs'
 import { memo, useLayoutEffect, useRef } from 'react'
 import type { Anchor, Note } from '../api/owner'
 import type { ThreadState, Threads } from '../state/threads'

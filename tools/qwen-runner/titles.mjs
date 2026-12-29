@@ -1,5 +1,5 @@
 import rules from '../kepos-core/src/library/rules.json' with { type: 'json' }
-import {excerpt} from './kepos/excerpt.mjs'
+import {excerpt} from './client/excerpt.mjs'
 // Immediate labels for the sidebar, including history opened with no model running.
 const filler=new Set(rules.filler)
 function keywords(text){

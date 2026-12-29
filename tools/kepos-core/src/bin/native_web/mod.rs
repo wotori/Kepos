@@ -91,7 +91,7 @@ pub(super) fn run() -> Result<(), &'static str> {
         {
             arg.as_str()
         }
-        _ => return Err("Запустите make kepos-native-web."),
+        _ => return Err("Запустите make kepos."),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

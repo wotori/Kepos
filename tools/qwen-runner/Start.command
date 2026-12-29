@@ -19,17 +19,4 @@ if ! command -v node >/dev/null; then
   echo "Требуется Node.js 22 или новее."
   exit 1
 fi
-if [[ "$1" == "--legacy-talk" ]]; then
-  shift
-  node web/build.mjs --ensure || exit 1
-  # Node 22.12 still gates its built-in SQLite module behind this flag.
-  sqlite_flags=()
-  if [[ "$(node -v)" == v22.12.* ]]; then
-    sqlite_flags=(--experimental-sqlite)
-  fi
-  if [[ "$1" == "--remote" || "$1" == "--public" || "$1" == "--quick" ]]; then
-    exec /usr/bin/caffeinate -i node "${sqlite_flags[@]}" talk.mjs "$@"
-  fi
-  exec node "${sqlite_flags[@]}" talk.mjs "$@"
-fi
 exec node run.mjs --start "$@"

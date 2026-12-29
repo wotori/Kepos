@@ -1,6 +1,6 @@
 import { tr, uiText } from '../i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { replyLengths } from '../../../kepos/prompt.mjs'
+import { replyLengths } from '../../../client/prompt.mjs'
 import { profiles } from '../state/energy'
 import { PowerSelector, type PowerControl } from './Energy'
 import { ReplyControl, type ReplyProps } from './ReplyControl'

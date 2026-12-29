@@ -195,7 +195,7 @@ pub fn run(action: &str) -> io::Result<()> {
     }
     if selection.is_none() {
         let memory = super::super::models::Models::default()
-            .memory(false)
+            .memory(|| false)
             .map_err(|_| io::Error::other("Не удалось получить состояние моделей."))?;
         return describe(&memory, &mut out);
     }

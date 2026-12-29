@@ -70,17 +70,19 @@ impl Host {
     }
 
     pub(super) fn desktop_memory(&self) -> Result<Value, Failure> {
-        self.models.memory(self.try_slot().is_err())
+        self.models
+            .memory(|| self.reader.model_busy.load(Ordering::Acquire))
     }
 }
 
 impl Models {
-    pub(super) fn memory(&self, busy: bool) -> Result<Value, Failure> {
+    pub(super) fn memory(&self, busy: impl FnOnce() -> bool) -> Result<Value, Failure> {
         let observations = self.observations();
         let state = Manager::local()?.snapshot(observations.as_deref());
         let mut result = json!(&state);
         result["total"] = json!(process::total());
-        result["busy"] = json!(busy);
+        // A read-only probe must never compete for the inference slot.
+        result["busy"] = json!(busy());
         for (i, row) in state.rows.iter().enumerate() {
             let (engine, basis) = match row.engine {
                 Engine::Ollama => ("Ollama", "Ollama"),

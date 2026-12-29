@@ -25,6 +25,11 @@ use std::{
 };
 
 pub const VOICE_LIMIT: usize = 90 * 32000 / 3 * 4 + 64;
+
+/// Inspect the exact, validated skill pack that the local owner would load.
+pub fn skills() -> std::io::Result<Value> {
+    Ok(generation::EditorConfig::local()?.pack.catalog())
+}
 pub const UPLOAD_LIMIT: usize = (4usize * 1024 * 1024).div_ceil(3) * 4 + 33000;
 
 pub struct Host {

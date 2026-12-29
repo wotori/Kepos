@@ -65,7 +65,7 @@ export function OwnerSession({
             )}
           </p>
           {nativeHost ? (
-            <p>{tr('Нажмите Enter в окне make kepos-native-web, чтобы открыть новую вкладку.')}</p>
+            <p>{tr('Нажмите Enter в окне make kepos, чтобы открыть новую вкладку.')}</p>
           ) : (
             <p>
               {tr(

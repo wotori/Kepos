@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { bookmarkPath, readBookmark } from '../../../kepos/links.mjs'
+import { bookmarkPath, readBookmark } from '../../../client/links.mjs'
 import type { Conversation } from '../api/owner'
 import type { Navigation } from './Feed'
 

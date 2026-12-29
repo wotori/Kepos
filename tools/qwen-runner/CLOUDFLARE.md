@@ -9,7 +9,7 @@
 Нужны работающий Kepos на Mac и `cloudflared` версии 2026.9.2 или новее из Homebrew. Запустите в корне репозитория команду со своим адресом электронной почты.
 
 ```sh
-make kepos-quick-rust KEPOS_EMAIL=owner@example.com
+make kepos-quick KEPOS_EMAIL=owner@example.com
 ```
 
 Команда открывает [защищённый Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) с `--allowed-mail` для одного адреса. Cloudflare получает email, обрабатывает трафик и обслуживает проверку почты. Kepos ждёт подтверждения режима One-Time PIN от клиента и проверяет перенаправление анонимного запроса на вход. До этого локальный сервер отклоняет все запросы. При ошибке открытый туннель взамен не создаётся.
@@ -22,7 +22,7 @@ make kepos-quick-rust KEPOS_EMAIL=owner@example.com
 
 ## Первая настройка именованного туннеля
 
-Понадобятся Mac с работающим `make kepos`, Node.js 22.12+, [cloudflared](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/) из Homebrew и собственный домен с активным DNS в Cloudflare. Если клиента нет, установите `brew install cloudflared`. Фоновая служба не нужна.
+Понадобятся Mac с работающим `make kepos`, [cloudflared](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/) из Homebrew и собственный домен с активным DNS в Cloudflare. Если клиента нет, установите `brew install cloudflared`. Фоновая служба не нужна.
 
 1. Выберите свободный поддомен, например `kepos.example.com`. В [Cloudflare Zero Trust](https://one.dash.cloudflare.com/) создайте [приложение Access типа Self-hosted](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Защитите **весь поддомен**. Поле пути оставьте пустым. Включите HTTPS для поддомена и перенаправление HTTP на HTTPS.
 2. Создайте правило **Allow** с **Include → Emails** только для своего адреса. Настройте [обязательную MFA](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/). Избегайте правил Everyone, Bypass и исключений для отдельных путей. Для проверки при запуске оставьте стандартную страницу входа Access без автоматического перенаправления прямо к внешнему провайдеру. Отключите кэширование и преобразование содержимого на этом поддомене.
@@ -33,7 +33,7 @@ make kepos-quick-rust KEPOS_EMAIL=owner@example.com
 ## Каждый запуск
 
 ```sh
-make kepos-public-rust
+make kepos-public
 ```
 
 Дождитесь `Registered tunnel connection`. На телефоне откройте HTTPS-адрес из терминала, пройдите вход Cloudflare и введите 12 цифр с Mac. Для проверки откройте адрес в приватном окне через мобильную сеть. До входа должна появиться страница Cloudflare. После входа Kepos запросит код. Проверьте отправку сообщения и доступ к истории. Если что-то идёт иначе, остановите сервер.

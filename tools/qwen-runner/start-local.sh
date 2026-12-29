@@ -15,7 +15,6 @@ case "$client" in
   web)
     binary=kepos-web-host
     features=web-host
-    if [[ ${1:-} == --rust ]]; then shift; fi
     case "${1:-}" in
       ''|--math|--guest|--remote|--quick|--public|--public-check|--public-setup) ;;
       *) fail 'Неизвестный режим. Выполните make help.' ;;

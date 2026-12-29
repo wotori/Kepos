@@ -7,28 +7,20 @@ help:
 	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
-	  '  make kepos-rust    То же ядро Rust, что у make kepos' \
-	  '  make kepos-legacy  Проверка совместимости прежнего веб-сервера' \
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
-	  '  make kepos-core-bench   Сравнить подготовку контекста и поток JS и Rust без модели' \
 	  '  make kepos-edit-bench   Сравнить промпты и проверки на локальной Gemma 4 26B' \
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
-	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
-	  '  make kepos-native  Локальный чат и история на Rust без Node.js' \
-	  '  make kepos-native-web  Локальный Rust-сервер для браузера и терминала с агентом' \
 	  '  make kepos-pack    Собрать и проверить архив Kepos для этой системы без Node.js при запуске' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
-	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \
 	  '  make kepos-remote-test  Проверить удалённые режимы без туннеля' \
-	  '  make kepos-quick-rust / kepos-public-rust  Те же режимы Cloudflare с ядром Rust' \
 	  '  make kepos-quick KEPOS_EMAIL=...  Cloudflare на 2 часа без домена и VPN' \
 	  '  make kepos-public-setup  Настроить поддомен Cloudflare Access' \
 	  '  make kepos-public  Личный Kepos через Cloudflare Access до Ctrl+C' \
@@ -67,19 +59,16 @@ help:
 	  'В Kepos нажмите «Настройки» для выбора папок GGUF.' \
 	  'Завершить локальный чат в этом терминале — Ctrl+C. Подробности в README.ru.md.'
 
-kepos chat kepos-rust kepos-native-web:
+kepos chat:
 	@./Kepos.command
 
-.PHONY: kepos-legacy kepos-switch-test
-kepos-legacy:
-	@./tools/qwen-runner/Start.command --legacy-talk
-
+.PHONY: kepos-switch-test
 .PHONY: kepos-browser-fixture
 kepos-browser-fixture:
 	@cd tools/kepos-core && cargo test --locked --release --no-run --features browser-fixtures --bin kepos-web-host
 
 kepos-switch-test: kepos-core kepos-build kepos-browser-fixture
-	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/queue-link.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
+	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/native-web.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
 
 .PHONY: kepos-art kepos-art-gpu kepos-art-card
 kepos-art kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
@@ -93,7 +82,7 @@ kepos-art-gpu:
 kepos-art-card: kepos-art-core
 	@tools/kepos-core/target/release/kepos-core art "$${ART_SEED:-42}" "$${ART_INDEX:-0}"
 
-.PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench kepos-core-skills
+.PHONY: kepos-core kepos-core-test kepos-core-package kepos-core-skills
 kepos-core:
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --target-dir target
 
@@ -104,25 +93,16 @@ kepos-art-core:
 kepos-core-package:
 	@cd tools/kepos-core && cargo package --locked --target-dir target
 
-kepos-core-skills: kepos-core
-	@if [ -n "$$KEPOS_EDITOR_PACK" ]; then node tools/qwen-runner/kepos/editor-pack.mjs; \
-	else tools/kepos-core/target/release/kepos-core skills; fi
-
-kepos-core-bench: kepos-core
-	@node tools/qwen-runner/kepos/core-benchmark.mjs
+kepos-core-skills: kepos-relay
+	@tools/kepos-core/target/release/kepos-native skills
 
 .PHONY: kepos-edit-bench
-kepos-edit-bench: kepos-core
-	@node tools/qwen-runner/kepos/edit-benchmark.mjs
-
-.PHONY: kepos-history-bench
-kepos-history-bench: kepos-core
-	@node tools/qwen-runner/kepos/history-benchmark.mjs
+kepos-edit-bench: kepos-build kepos-browser-fixture
+	@node tools/kepos-core/tests/edit-benchmark.mjs
 
 kepos-core-test: kepos-core kepos-build kepos-browser-fixture
 	@cd tools/kepos-core && cargo test --locked --features web-host
-	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
-	@KEPOS_TEST_RUST=1 node --test tools/qwen-runner/kepos/jobs-http.test.mjs
+	@node --test tools/kepos-core/tests/*.test.mjs
 
 .PHONY: kepos-lite kepos-lite-setup
 kepos-lite:
@@ -136,8 +116,7 @@ kepos-pack: kepos-build
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --bin kepos-native --target-dir target
 	@python3 -B tools/kepos-core/package.py
 
-.PHONY: kepos-native-web
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack kepos-reader kepos-native kepos-relay
+.PHONY: kepos-cli kepos-cli-pack kepos-reader kepos-relay
 kepos-relay:
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-native --target-dir target
 
@@ -145,30 +124,27 @@ kepos-reader:
 	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
 	@python3 -B tools/kepos-terminal --reader
 
-kepos-cli kepos-cli-rust kepos-native: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
-kepos-cli kepos-native kepos-cli-rust:
+kepos-cli: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
+kepos-cli:
 	@bash tools/qwen-runner/start-local.sh terminal
 
 kepos-cli-pack:
 	@python3 tools/kepos-terminal/pack.py
 
-kepos-remote kepos-remote-rust:
+kepos-remote:
 	@./Kepos.command --remote
 
-kepos-quick kepos-quick-rust:
+kepos-quick:
 	@./Kepos.command --quick
 
-kepos-public kepos-public-rust:
+kepos-public:
 	@./Kepos.command --public
 
 .PHONY: kepos-remote-test
-kepos-remote-test: kepos-core kepos-build
-	@KEPOS_TEST_RUST=1 node --test tools/kepos-core/tests/remote.test.mjs \
-	  tools/qwen-runner/kepos/remote.test.mjs tools/qwen-runner/kepos/cloudflare.test.mjs \
-	  tools/qwen-runner/kepos/quick.test.mjs tools/qwen-runner/kepos/reopen.test.mjs \
-	  tools/qwen-runner/kepos/ekza*.test.mjs tools/qwen-runner/kepos/attachments.test.mjs
+kepos-remote-test: kepos-core kepos-build kepos-browser-fixture
+	@node --test tools/kepos-core/tests/native-web.test.mjs tools/qwen-runner/kepos/ekza*.test.mjs tools/qwen-runner/kepos/attachments.test.mjs
+	@cd tools/qwen-runner/web && ./node_modules/.bin/playwright test -g 'personal|Tailscale|Cloudflare|phone|mobile owner'
 
-.PHONY: kepos-remote-rust kepos-quick-rust kepos-public-rust
 kepos-public-setup kepos-public-check:
 	@./Kepos.command --$(patsubst kepos-%,%,$@)
 
@@ -181,10 +157,10 @@ plasma:
 models memory unload unload-all:
 	@/bin/bash tools/qwen-runner/start-local.sh $@
 
-kepos-bench:
-	@node tools/qwen-runner/kepos/benchmark.mjs
+kepos-bench: kepos-build kepos-browser-fixture
+	@node tools/kepos-core/tests/benchmark.mjs
 
-kepos-bench-ui: kepos-build
+kepos-bench-ui: kepos-build kepos-browser-fixture
 	@node tools/qwen-runner/web/tests/benchmark.mjs
 
 kepos-build:
@@ -199,7 +175,7 @@ kepos-web: kepos-build
 
 kepos-test: kepos-build kepos-relay
 	@npm --prefix tools/qwen-runner/web test
-	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/kepos/*.test.mjs
+	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/client/*.test.mjs tools/qwen-runner/kepos/*.test.mjs
 
 kepos-browser: kepos-core kepos-build kepos-browser-fixture
 	@npm --prefix tools/qwen-runner/web run test:browser
