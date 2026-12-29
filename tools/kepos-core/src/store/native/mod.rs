@@ -259,6 +259,13 @@ impl Host {
                 )
             }
             "/turn" if !self.terminal => self.project_turn(data, &mut emit, generation::infer),
+            "/continue" if !self.terminal => {
+                let saved = self.continue_answer(data, &mut emit, generation::infer)?;
+                if !emit(saved) {
+                    return Err(Failure::Disconnected);
+                }
+                Ok(json!({}))
+            }
             "/send" => {
                 let mut data = data;
                 let identity = if data.get("requestId").is_some() {

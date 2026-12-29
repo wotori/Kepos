@@ -1,6 +1,74 @@
 import { expect, test } from '@playwright/test'
 import { start } from './server.mjs'
 
+test('continuation keeps the draft, replaces the partial tip and recovers a lost stream receipt', async ({
+  page,
+}) => {
+  const app = await start()
+  const id = app.seed(1, 'Длинный ответ')
+  const power = { mode: 'standard', seconds: 1, samples: 0 }
+  const before = 'Начало **части'
+  let answer = before
+  let issued = ''
+  let requests = 0
+  try {
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback()
+      const response = await route.fetch()
+      return route.fulfill({
+        response,
+        body: (await response.text()).replace('<html ', '<html data-native="true" '),
+      })
+    })
+    await page.route('**/catalog', (route) =>
+      route.fulfill({ json: { models: [{ id: 'llama', name: 'llama' }] } }),
+    )
+    await page.route('**/read', async (route) => {
+      const data = await (await route.fetch()).json()
+      Object.assign(data.turns[0], {
+        answer,
+        model: 'llama',
+        energy: {
+          ...power,
+          generation: {
+            stop: answer === before ? 'budget' : 'stop',
+            capacity: 4096,
+            calls: [{ input: 20, limit: 64, output: 64 }],
+          },
+        },
+      })
+      return route.fulfill({ json: data })
+    })
+    await page.route('**/continue', (route) => {
+      const body = route.request().postDataJSON()
+      expect(body).toMatchObject({ id, branch: 'root', path: ['t0'], answer: before })
+      issued = body.requestId
+      requests++
+      answer += ' два**.'
+      return route.abort()
+    })
+    await page.route('**/receipt', (route) => {
+      expect(route.request().postDataJSON()).toEqual({ requestId: issued })
+      return route.fulfill({ json: { state: 'saved', result: { id, branch: 'root', turn: 't0' } } })
+    })
+    await page.goto(app.url)
+    await page.getByText('Длинный ответ', { exact: true }).first().click()
+    const resume = page.getByRole('button', { name: 'Продолжить ответ' })
+    await expect(resume).toBeVisible()
+    const field = page.locator('#input')
+    await field.fill('Мой следующий вопрос')
+    await expect(field).toHaveValue('Мой следующий вопрос')
+    await resume.click()
+    await expect(page.locator('.answer .content strong')).toHaveText('части два')
+    await expect(resume).toHaveCount(0)
+    await expect(page.locator('.answer')).toHaveCount(1)
+    await expect(field).toHaveValue('Мой следующий вопрос')
+    expect(requests).toBe(1)
+  } finally {
+    app.stop()
+  }
+})
+
 test('native chat queues only confirmed turns and preserves the draft on a concurrent write', async ({
   page,
 }) => {

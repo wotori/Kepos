@@ -6,6 +6,7 @@ export type Energy = {
     stop: string
     capacity: number
     calls: Array<{
+      capacity?: number
       input: number
       output: number | null
       estimated: boolean

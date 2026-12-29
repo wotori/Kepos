@@ -3,7 +3,7 @@ import { tr, useLanguage } from '../i18n'
 import { Usage, LiveUsage } from '../components/Energy'
 import { memo, useRef, useState } from 'react'
 import type { Anchor } from '../api/owner'
-import type { Pending } from '../state/threads'
+import { canContinue, type Pending, type Threads } from '../state/threads'
 import { CopyAnswer } from '../components/CopyAnswer'
 import { CopyLink } from './Bookmarks'
 import { Thinking } from './Thinking'
@@ -12,7 +12,14 @@ import type { Actions } from './Editor'
 import { actionIntent } from '../../../kepos/action-intent.mjs'
 import { ExecutionBadge } from './ExecutionBadge'
 
-type Props = { insights?: Anchor[]; turn: Pending; index: number; actions: Actions; trace?: Pending['trace'] }
+type Props = {
+  insights?: Anchor[]
+  turn: Pending
+  index: number
+  actions: Actions
+  trace?: Pending['trace']
+  continueAnswer?: Threads['continueAnswer']
+}
 
 function ProgramPicker({ program }: { program: NonNullable<Actions['program']> }) {
   const [waiting, setWaiting] = useState(false)
@@ -67,7 +74,15 @@ function ExecutionActions({ turn, actions }: Pick<Props, 'turn' | 'actions'>) {
   )
 }
 
-function Message({ turn, index, actions, side, insights, trace }: Props & { side: Anchor['side'] }) {
+function Message({
+  turn,
+  index,
+  actions,
+  side,
+  insights,
+  trace,
+  continueAnswer,
+}: Props & { side: Anchor['side'] }) {
   const host = useRef<HTMLDivElement>(null)
   const user = side === 'question'
   const stars = insights?.filter((n) => n.side === side)
@@ -165,6 +180,16 @@ function Message({ turn, index, actions, side, insights, trace }: Props & { side
         {!user && <Thinking stream={turn.stream} trace={trace ?? turn.trace} />}
         {!user && !turn.stream && <ExecutionActions turn={turn} actions={actions} />}
         {!user && (turn.stream ? <LiveUsage stream={turn.stream} /> : <Usage data={turn.energy} />)}
+        {!user && !turn.stream && continueAnswer && canContinue(turn) && (
+          <button
+            type="button"
+            className="minor"
+            title={tr('Ещё один вызов исходной модели с текущим лимитом ответа')}
+            onClick={() => void continueAnswer(turn)}
+          >
+            {tr('Продолжить ответ')}
+          </button>
+        )}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>
     </article>

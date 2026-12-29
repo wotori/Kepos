@@ -172,11 +172,11 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
               <b>
                 {tr('Вызовы')} · {generation.calls.length}
               </b>
-              {generation.calls.slice(0, 3).map((part, i) =>
+              {generation.calls.map((part, i) =>
                 part && Number.isSafeInteger(part.input) && Number.isSafeInteger(part.limit) ? (
                   <span key={i}>
                     {i + 1} · {tr('Контекст')} {part.estimated ? '≈' : ''}
-                    {part.input} / {generation.capacity}
+                    {part.input} / {Number.isSafeInteger(part.capacity) ? part.capacity : generation.capacity}
                     {' · '}
                     {tr('Ответ')} {Number.isSafeInteger(part.output) ? part.output : '—'} / {part.limit}
                     {part.sources && Number.isSafeInteger(part.sources)

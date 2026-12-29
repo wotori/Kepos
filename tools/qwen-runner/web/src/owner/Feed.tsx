@@ -33,14 +33,20 @@ type Props = {
   actions: Actions
   ref: Ref<Navigation>
   traceFor?: Threads['traceFor']
+  continueAnswer?: Threads['continueAnswer']
 }
 
 // Keep the question map complete. Only mount a page of expensive answers
 // until the reader requests adjacent history or jumps to another question.
-export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }: Props) {
+export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor, continueAnswer }: Props) {
   const lang = useLanguage()
   const turns = useMemo<Pending[]>(
-    () => (pending ? [...chat.turns, pending] : chat.turns),
+    () =>
+      pending
+        ? pending.id === chat.turns.at(-1)?.id
+          ? [...chat.turns.slice(0, -1), pending]
+          : [...chat.turns, pending]
+        : chat.turns,
     [chat.turns, pending],
   )
   const { sections, byBranch } = useMemo(() => feedSections(chat, turns), [chat, turns, lang])
@@ -262,6 +268,9 @@ export const Feed = memo(function Feed({ chat, pending, actions, ref, traceFor }
                     insights={insights.get(turn.id)}
                     turn={turn}
                     trace={traceFor?.(chat.id, turn.id)}
+                    continueAnswer={
+                      turn.branch === chat.branch && turn === chat.turns.at(-1) ? continueAnswer : undefined
+                    }
                     index={first + i}
                     actions={actions}
                   />

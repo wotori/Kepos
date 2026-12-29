@@ -469,6 +469,9 @@ function Kepos({ credential }: { credential: string }) {
               pending={pending}
               actions={actions}
               traceFor={threads.traceFor}
+              continueAnswer={
+                nativeHost && !working && !pending && !uncertain ? threads.continueAnswer : undefined
+              }
             />
           </WriteCode.Provider>
         </BookmarkContext.Provider>

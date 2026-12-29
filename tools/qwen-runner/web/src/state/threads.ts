@@ -382,7 +382,7 @@ export class Threads {
     const { chat: prior, draft, pending, temporary, notice, file, paused, mode, uncertain } = this.state
     if (prior.id)
       this.inactive.set(key(prior), { draft, pending, temporary, notice, file, paused, mode, uncertain })
-    else if (paused?.length || uncertain)
+    else if (paused?.length || uncertain || (draft && chat.id))
       this.newDrafts.set(prior.project ?? '', { draft, paused, mode, uncertain })
     const restored = this.inactive.get(key(chat))
     this.inactive.delete(key(chat))
@@ -412,11 +412,7 @@ export class Threads {
     }
   }
   async openSavedTemporary(target: Target, draft: string) {
-    const { chat: prior, draft: original, mode } = this.state
     if (!(await this.open(target))) return false
-    // A brand new ordinary chat has no ID under which to park its unfinished message.
-    if (!prior.id && original && !this.newDrafts.has(prior.project ?? ''))
-      this.newDrafts.set(prior.project ?? '', { draft: original, mode })
     if (draft) this.prefill(draft)
     return true
   }
@@ -915,6 +911,100 @@ export class Threads {
       ...(!chat.id && chat.project ? { project: chat.project } : {}),
     }
   }
+  // The job occupies the foreground slot like a send, but never consumes the
+  // draft or grows the path. Queued questions still follow the same tip.
+  continueAnswer = async (turn: Turn) => {
+    const { chat, power, replyLength, pending, uncertain } = this.state
+    const send = this.api.continueAnswer
+    if (
+      !nativeHost ||
+      !send ||
+      !chat.id ||
+      pending ||
+      uncertain ||
+      this.jobs.length ||
+      this.deletingTurn ||
+      turn !== chat.turns.at(-1) ||
+      turn.branch !== chat.branch ||
+      !canContinue(turn)
+    )
+      return
+    const requestId = crypto.randomUUID()
+    const target = this.target()
+    const controller = new AbortController()
+    let resolve!: (saved?: Saved) => void
+    const done = new Promise<Saved | undefined>((finish) => {
+      resolve = finish
+    })
+    const stream = new Answer()
+    stream.append(turn.answer)
+    stream.stage(tr('Продолжаю ответ…'))
+    this.reading++
+    this.analysis?.abort()
+    this.jobs.push({
+      id: ++this.jobSequence,
+      target,
+      request: {},
+      first: false,
+      question: turn.question,
+      replyLength,
+      options: { model: turn.model, allowMultiple: false, power },
+      controller,
+      done,
+      resolve,
+    })
+    this.update({ pending: { ...turn, stream }, notice: '' })
+    let saved: Saved | undefined
+    let failure: unknown
+    try {
+      try {
+        const response = await send(
+          {
+            ...target,
+            requestId,
+            path: chat.turns.map((t) => t.id),
+            answer: turn.answer,
+            power,
+            replyLength,
+          },
+          controller.signal,
+        )
+        const result = await readAnswer(response, stream.append, stream.meter, stream)
+        if (result.saved.id !== chat.id || result.saved.turn !== turn.id) throw new InterruptedTurnError()
+      } catch (error) {
+        failure = error
+      }
+      const found = await this.confirmed(target, requestId, turn.question)
+      if (!found || found.saved.turn !== turn.id || !found.row.answer.startsWith(turn.answer)) {
+        this.patch(target, {
+          notice: controller.signal.aborted
+            ? tr('Генерация остановлена.')
+            : failure instanceof RequestError
+              ? describe(failure)
+              : tr('Продолжение не подтверждено. Обновите историю перед повтором.'),
+        })
+        return
+      }
+      saved = found.saved
+      this.writes++
+      this.remember(saved, target.branch, stream.trace())
+      // A user may now be reading a child fork that inherited this answer.
+      const current = this.state.chat
+      if (current.id === saved.id && current.turns.some((t) => t.id === turn.id))
+        this.update({
+          chat: { ...current, turns: current.turns.map((t) => (t.id === turn.id ? found.row : t)) },
+        })
+      void this.refresh()
+    } finally {
+      stream.finish()
+      this.patch(target, { pending: undefined })
+      await this.settle(target, saved)
+      this.jobs.shift()
+      if (!saved) this.pause(target)
+      resolve(saved)
+      this.advance()
+    }
+  }
   send(options: SendOptions, delivery: 'send' | 'queue' = 'send') {
     if (this.deletingTurn) return
     const { attachment } = this.state
@@ -1196,4 +1286,15 @@ export class Threads {
     this.update({})
     if (next) void this.run(next, true)
   }
+}
+
+export function canContinue(turn: Turn) {
+  return (
+    (!turn.execution || turn.execution.mode === 'chat') &&
+    !!turn.model &&
+    turn.answer.length < 63900 &&
+    ['manual', 'budget', 'calls', 'context', 'repeat', 'time', 'interrupted'].includes(
+      turn.energy?.generation?.stop ?? '',
+    )
+  )
 }

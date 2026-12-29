@@ -1,6 +1,7 @@
 mod continuation;
 pub(super) mod memory;
 mod project;
+mod resume;
 use super::{Failure, Host, now, uuid};
 use crate::{
     chat::{self, Formats, Length, Power, Preferences, Thinking},

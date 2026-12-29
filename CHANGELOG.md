@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.150.2 — 2026-12-29
+
+- The standalone Rust web host can extend an incomplete text answer in place. Each click requests one more call on the original model with the current reply limit and power profile.
+- The client keeps the next draft intact and checks the receipt after a lost connection. SQLite verifies the branch tip and previous answer, refreshes the search index and clears stale model ideas without moving notes or forks.
+
 ## 0.150.1 — 2026-12-29
 
 - The standalone Rust host now retrieves short source-linked excerpts from older turns when context is tight or the recent window omits history. It ranks the original goal, corrections and evidence related to the current question without another model call.

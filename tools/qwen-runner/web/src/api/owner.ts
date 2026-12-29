@@ -419,6 +419,16 @@ export function ownerApi(token: string, remote = false) {
       },
       signal: AbortSignal,
     ) => request('/temporary', token, data, signal),
+    continueAnswer: (
+      data: Target & {
+        requestId: string
+        path: string[]
+        answer: string
+        power: PowerMode
+        replyLength: ReplyLength
+      },
+      signal: AbortSignal,
+    ) => request('/continue', token, data, signal),
     async send(data: SendRequest, signal: AbortSignal) {
       if (data.protocol === 1) {
         // Never retry on the legacy route. Older hosts default to automatic tools.
@@ -438,8 +448,15 @@ export function ownerApi(token: string, remote = false) {
 export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
 export type OwnerApi = Omit<
   ReturnType<typeof ownerApi>,
-  'temporary' | 'voice' | 'tasks' | 'supportsThinking' | 'editVariants' | 'supportsDraftProfiles'
+  | 'temporary'
+  | 'voice'
+  | 'tasks'
+  | 'supportsThinking'
+  | 'editVariants'
+  | 'supportsDraftProfiles'
+  | 'continueAnswer'
 > & {
+  continueAnswer?: ReturnType<typeof ownerApi>['continueAnswer']
   readonly supportsThinking?: boolean
   readonly editVariants?: readonly string[]
   readonly supportsDraftProfiles?: boolean

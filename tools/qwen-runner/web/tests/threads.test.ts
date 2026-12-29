@@ -34,6 +34,20 @@ test('late reads, including after New, cannot replace the active conversation', 
   assert.equal(state.snapshot().chat.id, '')
 })
 
+test('typing during a slow chat switch keeps the draft with its original new conversation', async (t) => {
+  const { fetch, pending } = pendingRequests()
+  t.mock.method(globalThis, 'fetch', fetch)
+  const state = new Threads(ownerApi('test'))
+  const chat = { ...empty(), id: 'existing' }
+  const loading = state.open(chat)
+  state.type('private draft')
+  pending[0](chat)
+  await loading
+  assert.equal(state.snapshot().draft, '')
+  state.fresh()
+  assert.equal(state.snapshot().draft, 'private draft')
+})
+
 test('stale sidebar results cannot resurrect deleted conversations or drafts', async (t) => {
   const { fetch, pending } = pendingRequests()
   t.mock.method(globalThis, 'fetch', fetch)

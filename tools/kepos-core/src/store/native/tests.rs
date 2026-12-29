@@ -245,6 +245,97 @@ fn strict_limits_and_manual_mode_never_force_a_continuation() {
 }
 
 #[test]
+fn continue_tip_updates_one_answer_and_preserves_anchors_and_receipts() {
+    fixture(|host| {
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"Текст **части\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":7}\n",
+        ]);
+        let input = serde_json::from_value(
+            json!({"question":"Тест","model":"ollama:fixture","path":[],"autoContinue":false}),
+        )
+        .unwrap();
+        let initial = host
+            .send(input, &mut |_| true, |i, o, e| {
+                generation::infer_session(i, o, e, session)
+            })
+            .unwrap();
+        wire.join().unwrap();
+        let id = &initial["id"];
+        let turn = &initial["turn"];
+        let fork=call(host,"/branch",json!({"id":id,"branch":"root","at":turn,"side":"answer","start":0,"quote":"Текст","question":"Что это?"})).unwrap();
+        call(host,"/note",json!({"id":id,"branch":"root","at":turn,"side":"answer","start":0,"quote":"Текст","text":"Тезис","marker":"note","insight":true})).unwrap();
+        let key = uuid().unwrap();
+        let data = json!({"id":id,"branch":"root","path":[turn],"answer":"Текст **части","requestId":key,"power":"eco"});
+        for (name, value) in [
+            ("answer", json!("old")),
+            ("branch", fork["branch"].clone()),
+            ("path", json!([])),
+            ("model", json!("ollama:other")),
+        ] {
+            let mut bad = data.clone();
+            bad[name] = value;
+            assert!(
+                host.continue_answer(bad, &mut |_| true, |_, _, _| panic!())
+                    .is_err()
+            );
+        }
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\" два**.\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":4}\n",
+        ]);
+        let mut delta = String::new();
+        let result = host
+            .continue_answer(
+                data.clone(),
+                &mut |event| {
+                    delta.push_str(event["text"].as_str().unwrap_or_default());
+                    true
+                },
+                |i, o, e| generation::infer_session(i, o, e, session),
+            )
+            .unwrap();
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies[1]["messages"].as_array().unwrap().len(), 2);
+        assert!(
+            bodies[1]["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Текст **части")
+        );
+        assert_eq!(bodies[1]["options"]["num_predict"], 64);
+        assert_eq!(delta, " два**.");
+        assert_eq!(result["energy"]["tokens"], 11);
+        assert_eq!(result["energy"]["generation"]["stop"], "stop");
+        assert_eq!(
+            result["energy"]["generation"]["calls"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let replay = host
+            .continue_answer(data.clone(), &mut |_| panic!(), |_, _, _| panic!())
+            .unwrap();
+        assert_eq!(replay, result);
+        assert_eq!(
+            call(host, "/receipt", json!({"requestId":key})).unwrap()["result"],
+            result
+        );
+        let chat = call(host, "/read", json!({"id":id,"branch":fork["branch"]})).unwrap();
+        assert_eq!(chat["turns"].as_array().unwrap().len(), 1);
+        assert_eq!(chat["turns"][0]["id"], *turn);
+        assert_eq!(chat["turns"][0]["answer"], "Текст **части два**.");
+        assert_eq!(chat["notes"][0]["quote"], "Текст");
+        let mut stale = data;
+        stale["requestId"] = json!(uuid().unwrap());
+        stale["answer"] = chat["turns"][0]["answer"].clone();
+        assert_eq!(
+            host.continue_answer(stale, &mut |_| true, |_, _, _| panic!()),
+            Err(Error::Stale.into())
+        );
+    })
+}
+
+#[test]
 fn committed_and_unconfirmed_requests_survive_reopening_without_inference() {
     fixture(|host| {
         let key = uuid().unwrap();
