@@ -107,7 +107,8 @@ export async function rustGenerate(ctx, task, validate) {
             : 'failed'
       state = await request({ type: 'inspected', verdict })
       if (verdict === 'failed') {
-        if (attempt >= maxRepairs) throw new GenerationError(errors.get('check_failed'))
+        if (attempt >= maxRepairs)
+          throw new GenerationError(task.expected ? result.detail : errors.get('check_failed'))
         diagnostic = result.detail.slice(0, 240)
         continue
       }

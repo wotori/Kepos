@@ -124,7 +124,7 @@ function diagnostic(stderr, dir, exit) {
   ).slice(0, 400)
 }
 
-function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, probe) {
+function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, probe, capture) {
   return new Promise((resolve) => {
     const sandbox = [
       '-D',
@@ -172,6 +172,7 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, 
       const unit = checkSeconds === 1 ? 'секунду' : checkSeconds === 5 ? 'секунд' : 'секунды'
       const duration = checkSeconds + ' ' + unit
       if (!stderr.includes(ready)) stop(unavailable.status, unavailable.detail)
+      else if (capture) stop('failed', 'Программа не завершилась за отведённое время.')
       else if (probe)
         stop('failed', 'За ' + duration + ' игра не прошла проверку ввода. Ждите D и завершайте игру по Q.')
       else if (interactive ? hasFrame(screen) : output)
@@ -202,7 +203,7 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, 
     child.stdout.on('data', (chunk) => {
       count(chunk)
       output = true
-      if (probe && !result && bytes <= 128 * 1024) chunks.push(chunk)
+      if ((probe || capture) && !result && bytes <= 128 * 1024) chunks.push(chunk)
       else if (!probe && interactive && !result) screen += chunk
     })
     child.stderr.setEncoding('utf8')
@@ -221,6 +222,9 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, 
       if (bytes > 128 * 1024)
         return resolve({ status: 'failed', detail: 'Превышен предел вывода при проверке.' })
       if (!stderr.includes(ready)) return resolve(unavailable)
+      // Private evidence for one comparison. Never treat a partial line,
+      // timeout or failed exit as proof, even if a prefix matched.
+      if (capture && code === 0 && !killed) return resolve({ status: 'ok', stdout: Buffer.concat(chunks) })
       if (code === 0 && probe) return resolve({ output: Buffer.concat(chunks), offsets })
       if (code === 0 && interactive)
         return resolve({
@@ -232,7 +236,7 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, 
       // Timeouts, signals and host resource limits never supply this evidence.
       resolve({
         status: 'failed',
-        detail: diagnostic(stderr, dir, killed ?? code),
+        detail: capture ? 'Программа завершилась с ошибкой.' : diagnostic(stderr, dir, killed ?? code),
         ...(Number.isInteger(code) && code > 0 && !killed ? { exitCode: code } : {}),
       })
     })
@@ -259,7 +263,8 @@ export async function smoke({
   if (!checkDurations.includes(checkSeconds))
     throw new RangeError('Недопустимая длительность проверки запуска.')
   const ext = typeof name === 'string' ? extname(name).toLowerCase() : ''
-  if (probe !== undefined && (probe !== 'wasd' || !interactive || ext !== '.py'))
+  const capture = probe === 'stdout'
+  if (capture ? interactive : probe !== undefined && (probe !== 'wasd' || !interactive || ext !== '.py'))
     throw new TypeError('Некорректный сценарий проверки ввода.')
   if (!['.py', '.js', '.mjs'].includes(ext))
     return { status: 'unavailable', detail: 'Проверка запуска доступна для Python и JavaScript.' }
@@ -276,7 +281,17 @@ export async function smoke({
     if (!tool) return unavailable
     file = join(dir, 'main' + ext)
     writeFileSync(file, source, { mode: 0o400, flag: 'wx' })
-    const result = await check(tool, dir, signal, checkSeconds, interactive, probe)
+    // A pipe preserves exact bytes and supplies EOF. Never send keystrokes
+    // or interpret terminal escape codes in an output assertion.
+    const result = await check(
+      capture ? { ...tool, tty: false } : tool,
+      dir,
+      signal,
+      checkSeconds,
+      interactive,
+      probe === 'wasd',
+      capture,
+    )
     signal?.throwIfAborted()
     if (result.output) return await inspectScreen(result, signal)
     return result

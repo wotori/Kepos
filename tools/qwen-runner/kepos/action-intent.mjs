@@ -280,12 +280,35 @@ function diagnosticInstruction(text) {
  * recover an earlier failed creation, or authorize a standalone launch.
  * @param {string} question
  * @returns {ReturnType<typeof conditionalEdit> | (NonNullable<ReturnType<typeof directRequest>> & {
- *   condition?: never, reply?: 'launch'|'cause'|'overview', instruction?: string,
+ *   condition?: never, reply?: 'launch'|'cause'|'overview', instruction?: string, expected?: string,
  *   traceback?: NonNullable<ReturnType<typeof pythonTraceback>>['diagnostic']
  * })}
  */
 export function actionIntent(question) {
   if (typeof question !== 'string' || question.length > 8000 || question.includes('\0')) return
+  const marker = /(?:^|\n)[ \t]*(?:ожидаемый вывод|expected output)[ \t]*:/iu.exec(question)
+  if (!marker) return parseAction(question)
+  // Never authorize an action from the value of an assertion. Check only
+  // the verb and destination on the preceding line, independently of Rust.
+  const base = question.slice(0, marker.index).trim()
+  const tail = question.slice(marker.index + marker[0].length).trimEnd()
+  const expected = tail.trimStart()
+  if (
+    /[\r\n\u2028\u2029]/u.test(base) ||
+    /[\r\n]/u.test(tail) ||
+    !expected ||
+    expected.length > 256 ||
+    !expected.isWellFormed() ||
+    /[\p{Cc}\u2028-\u202e\u2066-\u2069\ufeff]/u.test(expected)
+  )
+    return
+  const action = parseAction(base)
+  if (!action?.run || 'condition' in action || 'traceback' in action) return
+  return { ...action, expected }
+}
+
+/** @param {string} question */
+function parseAction(question) {
   if (condition.test(question)) {
     const input = question
       .trim()

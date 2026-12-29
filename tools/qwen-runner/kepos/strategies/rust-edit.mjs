@@ -220,7 +220,8 @@ export async function rustEdit(ctx, task, validate) {
         if (state.type !== 'complete' || state.revision !== revision) throw new CoreTransportError()
         return { source: candidate, result, attempt: repairs }
       }
-      if (repairs >= maxRepairs) throw new EditError(issueFound ?? errors.get('check_failed'))
+      if (repairs >= maxRepairs)
+        throw new EditError(issueFound ?? (task.expected ? result.detail : errors.get('check_failed')))
       // The next candidate hasn't been tested yet.
       journal?.failed(revision)
       checklist?.repair()

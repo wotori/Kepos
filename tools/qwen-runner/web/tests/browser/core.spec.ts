@@ -10,6 +10,7 @@ const core: CoreCapabilities = {
   recovery: true,
   gameProbe: true,
   conditionalRepair: true,
+  outputCheck: true,
 }
 
 async function openAgent(page: Page) {
@@ -61,6 +62,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).toContainText('пример замены кода')
     await expect(panel).toContainText('смену кадра после D и выход по Q')
     await expect(panel).toContainText('Запусти demo.py, если будет ошибка')
+    await expect(panel).toContainText('Ожидаемый вывод: 42')
     expect(requests).toBe(2)
     await page.reload()
     await openAgent(page)
@@ -84,7 +86,7 @@ test('agent settings show only supported Core features from the current local ca
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
     await page.setViewportSize({ width: 1340, height: 860 })
 
-    advertised = { ...core, gameProbe: false, recovery: false, conditionalRepair: false }
+    advertised = { ...core, gameProbe: false, recovery: false, conditionalRepair: false, outputCheck: false }
     await page.reload()
     await openAgent(page)
     await expect(label).toBeVisible()
@@ -94,6 +96,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).not.toContainText('два запроса к модели')
     await expect(panel).not.toContainText('состояние очереди')
     await expect(panel).not.toContainText('Запусти demo.py')
+    await expect(panel).not.toContainText('Ожидаемый вывод: 42')
     await expect(panel).not.toContainText('выход по Q')
 
     for (const invalid of [
@@ -137,6 +140,9 @@ test('composer previews a conditional repair only for a capable local host and n
     await picker.getByRole('button', { name: 'Агент', exact: true }).click()
     await field.fill(question)
     await expect(hint).toHaveAttribute('title', 'При сбое · demo.py')
+    const assertion = 'Запусти demo.py\nОжидаемый вывод: 42'
+    await field.fill(assertion)
+    await expect(hint).toHaveAttribute('title', 'Сверка вывода · demo.py')
     await field.fill('Исправь demo.py')
     await expect(hint).toHaveAttribute('title', 'demo.py')
     advertised = undefined
@@ -144,6 +150,8 @@ test('composer previews a conditional repair only for a capable local host and n
     await picker.getByRole('button', { name: 'Агент', exact: true }).click()
     await field.fill(question)
     await expect(hint).toContainText('Условная правка недоступна')
+    await field.fill(assertion)
+    await expect(hint).toContainText('Сверка вывода недоступна')
     expect(app.calls).toHaveLength(0)
   } finally {
     app.stop()

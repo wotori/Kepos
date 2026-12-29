@@ -31,6 +31,7 @@ const features = [
   'chat_plan',
   'batch',
   'compare_screen',
+  'compare_output',
   'recover',
   'queue_control',
   'schedule',

@@ -70,6 +70,7 @@ async function owner(t, { rust = true, externalWrite = false, initial = original
           recovery: true,
           gameProbe: supportsGameProbe(),
           conditionalRepair: hasSandbox(),
+          outputCheck: hasSandbox(),
           editProfiles: true,
           draftProfiles: true,
           editMemory: true,
@@ -113,6 +114,38 @@ async function owner(t, { rust = true, externalWrite = false, initial = original
   }
   return { edit, path, calls, observations, post, turn }
 }
+
+test(
+  'a stdout mismatch on a run stays private, read-only and failed in history',
+  {
+    skip: !supportsGameProbe(),
+    timeout: 30000,
+  },
+  async (t) => {
+    const { edit, path, calls, post, turn } = await owner(t)
+    const before = statSync(path, { bigint: true })
+    const task = {
+      ...edit,
+      question: 'Запусти ~/demo.py\nОжидаемый вывод: 42',
+      selection: { ...edit.selection, checkSeconds: 3 },
+    }
+    const { events, result } = await turn(task)
+    assert.ok(events.some((e) => e.stage?.startsWith('Сверяю вывод')))
+    assert.deepEqual(result.execution, {
+      mode: 'agent',
+      operation: 'run',
+      outcome: 'failed',
+      check: 'failed',
+    })
+    assert.deepEqual(calls, ['route', 'whole', 'route'])
+    const after = statSync(path, { bigint: true })
+    assert.equal(after.ino, before.ino)
+    assert.equal(after.mtimeNs, before.mtimeNs)
+    const view = await (await post('/read', { id: edit.id, branch: edit.branch })).json()
+    assert.match(view.turns.at(-1).answer, /не совпал/)
+    assert.doesNotMatch(JSON.stringify(view), /private-old/)
+  },
+)
 
 test(
   'real sandbox checks the original Python failure, verifies its repair and keeps a working file untouched',

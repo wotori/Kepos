@@ -26,6 +26,9 @@ pub enum Probe {
     CompareScreen {
         sample: screen::Sample,
     },
+    CompareOutput {
+        sample: crate::output::Sample,
+    },
     Shape {
         tree: lineage::Tree,
     },
@@ -103,6 +106,7 @@ pub enum Response {
     Inference(inference::Response),
     Provider(provider::Response),
     Probe(screen::Observation),
+    Output(crate::output::Verdict),
     Shape(shape::Response),
     Jobs(jobs::Response),
     Schedule(schedule::Response),
@@ -182,6 +186,7 @@ impl Engine {
                             "chat_plan",
                             "batch",
                             "compare_screen",
+                            "compare_output",
                             "recover",
                             "queue_control",
                             "schedule",
@@ -205,6 +210,10 @@ impl Engine {
                 Request::Probe(Probe::CompareScreen { sample }) => {
                     *self = Self::Inspected;
                     return Some(Response::Probe(screen::compare(sample)));
+                }
+                Request::Probe(Probe::CompareOutput { sample }) => {
+                    *self = Self::Inspected;
+                    return Some(Response::Output(crate::output::compare(sample)));
                 }
                 Request::Probe(Probe::Shape { tree }) => {
                     *self = Self::Inspected;

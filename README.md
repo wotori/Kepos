@@ -400,6 +400,15 @@ For new Python terminal games, `make kepos-rust` on macOS additionally sends `d`
 
 No arbitrary shell commands or package installations are available. Temporary, guest and static web sessions have no file tools. Remote access is limited to the opt-in personal Ekza branch agent. See the [action workflow](tools/qwen-runner/web/README.md#owner-file-actions).
 
+**Check a result before saving.** On macOS, use `make kepos-rust`, choose Agent and send both lines as one message.
+
+```text
+Create demo.py that prints the sum of 20 and 22
+Expected output: 42
+```
+
+For one noninteractive Python or JavaScript file, Kepos checks for a successful exit and compares stdout with the given line. It ignores one final newline. Wrong results use the configured repair limit. An unavailable check leaves the file unchanged. Use `Run demo.py` as the first line to check an existing file without editing it. This checks only the example you give.
+
 ### Run local tasks
 
 Open **Задачи** in the header of the primary `make kepos` window. It uses the current draft and selected model.

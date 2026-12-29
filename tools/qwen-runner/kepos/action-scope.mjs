@@ -26,6 +26,7 @@ function recovered(retry, intent) {
     ...retry,
     retry: true,
     run: retry.run && intent.run !== false,
+    ...(intent.expected && { expected: intent.expected }),
     ...(intent.reply && { reply: intent.reply, instruction: intent.instruction }),
   }
 }

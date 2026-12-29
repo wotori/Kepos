@@ -54,6 +54,12 @@ pub enum Observation {
     Bound {
         runnable: bool,
     },
+    /// Host confirmed an authorized, runnable script and an explicit
+    /// stdout requirement for this task. No raw text enters this channel.
+    BoundOutput {},
+    Compared {
+        matched: bool,
+    },
     Validated {
         valid: bool,
     },
@@ -116,6 +122,7 @@ pub enum Step {
     Bind,
     List,
     Probe,
+    CompareOutput,
     Draft,
     Verify,
 }
@@ -184,6 +191,7 @@ struct Single {
     operation: Operation,
     probe: bool,
     verify: bool,
+    output: bool,
     repairs: u8,
 }
 
@@ -262,6 +270,7 @@ impl Workflow {
                         operation: task.operation,
                         probe: conditional || task.operation == Operation::Run,
                         verify,
+                        output: false,
                         repairs,
                     }),
                 };
@@ -301,6 +310,13 @@ impl Single {
         use Observation::*;
         let step = match (step, observation) {
             (Step::List, Listed {}) => return Some(Self::receipt(seq, Operation::List, None)),
+            (Step::Bind, BoundOutput {}) => {
+                if !self.verify || (self.probe && self.operation != Operation::Run) {
+                    return None;
+                }
+                self.output = true;
+                if self.probe { Step::Probe } else { Step::Draft }
+            }
             (Step::Bind, Bound { runnable }) => {
                 if self.probe {
                     if !runnable {
@@ -311,6 +327,29 @@ impl Single {
                     self.verify &= runnable;
                     Step::Draft
                 }
+            }
+            (
+                Step::Verify | Step::Probe,
+                Checked {
+                    result: CheckResult::Passed,
+                },
+            ) if self.output => Step::CompareOutput,
+            (Step::CompareOutput, Compared { matched: true }) => {
+                return Some(Self::receipt(seq, self.operation, Some(Check::Passed)));
+            }
+            (
+                Step::Verify,
+                Checked {
+                    result: CheckResult::Unavailable,
+                },
+            ) if self.output => {
+                return Some(Response::Receipt {
+                    seq,
+                    operation: self.operation,
+                    check: Some(Check::Unavailable),
+                    outcome: Outcome::Failed,
+                    publish: false,
+                });
             }
             (
                 Step::Probe,
@@ -332,6 +371,7 @@ impl Single {
             }
             // Validation and execution failures spend the same repair budget.
             (Step::Draft, Validated { valid: false })
+            | (Step::CompareOutput, Compared { matched: false })
             | (
                 Step::Verify,
                 Checked {

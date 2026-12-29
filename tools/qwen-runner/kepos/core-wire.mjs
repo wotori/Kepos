@@ -57,6 +57,7 @@ export function verifyFeatures(reply, sessions = false) {
     'chat_plan',
     'batch',
     'compare_screen',
+    'compare_output',
     'recover',
     'queue_control',
     'schedule',

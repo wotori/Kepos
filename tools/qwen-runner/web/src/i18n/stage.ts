@@ -63,7 +63,7 @@ export function stageLabel(value: string) {
     return prefix + uiText(label) + ' ' + part + '/' + total + suffix
   }
   const file = body.match(
-    /^(Готовлю файл|Сохраняю|Проверяю запуск|Проверяю движение и выход|Проверяю исходную версию|Разбираю ошибку Python) · (.+)$/,
+    /^(Готовлю файл|Сохраняю|Проверяю запуск|Проверяю движение и выход|Сверяю вывод|Проверяю исходную версию|Разбираю ошибку Python) · (.+)$/,
   )
   if (file) return prefix + uiText(file[1] + ' ·') + ' ' + file[2]
   return value

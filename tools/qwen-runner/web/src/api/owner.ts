@@ -152,6 +152,7 @@ export type CoreCapabilities = {
   recovery: boolean
   gameProbe: boolean
   conditionalRepair?: boolean
+  outputCheck?: boolean
   readers?: string[]
   editReview?: 'serial' | 'parallel'
   editProfiles?: boolean
@@ -220,6 +221,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
         core.readers.length <= 8 &&
         new Set(core.readers).size === core.readers.length &&
         core.readers.every((id) => typeof id === 'string' && /^read_[a-z0-9_]{1,35}$/.test(id)))) &&
+    (core.outputCheck === undefined || typeof core.outputCheck === 'boolean') &&
     (core.conditionalRepair === undefined || typeof core.conditionalRepair === 'boolean')
   )
 }

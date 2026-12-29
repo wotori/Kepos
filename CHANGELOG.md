@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.141.0 — 2026-12-29
+
+- In Agent mode on a local Mac with Kepos Core 0.49.0, add a final line such as `Expected output: 42` to check a noninteractive Python or JavaScript program. The composer previews the check in Russian and Simplified Chinese.
+- Require a successful exit and an exact match before saving the draft. A mismatch spends the existing repair budget. A run-only request never edits the program. A missing sandbox cannot waive the check.
+- Compare bounded UTF-8 output in a disposable Rust session. Only the verdict enters the workflow. Tested with Python, Node and local Gemma 4 26B using a deliberately incorrect first candidate.
+
 ## 0.140.0 — 2026-12-29
 
 - Kepos Core 0.48.0 resolves file dependencies for background agent tasks and checks restored tasks for missing permissions. The private writer reads candidate instructions from the branch journal. Its reply contains only a decision and a position.

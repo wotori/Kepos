@@ -9,6 +9,7 @@ import { rustEdit, EditError } from './strategies/rust-edit.mjs'
 import { rustGenerate, GenerationError } from './strategies/rust-generate.mjs'
 import { CoreTransportError } from './core-transport.mjs'
 import { withTaskPolicy } from './core-task.mjs'
+import { inspectOutput } from './core-output.mjs'
 import { completeLines, handoff, maxParts } from './strategies/handoff.mjs'
 import { smoke } from './smoke.mjs'
 import { BudgetError, taskBudget } from './task-budget.mjs'
@@ -332,18 +333,21 @@ async function program(ctx) {
   const file = files.action(data, intent)
   const name = fileLabel(file.name)
   const canRun = /\.(py|m?js)$/i.test(file.name)
-  if (flow) {
-    if (!canRun && (conditional || intent.operation === 'run'))
-      throw new NeedsInput('Для проверки запуска выберите программу Python или JavaScript.')
-    await flow.observe('bind', { kind: 'bound', runnable: canRun })
-  }
+  const expected = intent.expected
   const interactive =
     /\.py$/i.test(file.name) &&
     (file.interactive ||
       intent.interactive ||
       (intent.traceback
         ? /^(?:from\s+curses\s+import|import\s+curses\b)/m.test(file.source)
-        : terminalGame(data.question.replaceAll(file.name, ''))))
+        : terminalGame(ctx.actionText.replaceAll(file.name, ''))))
+  if (flow) {
+    if (expected && (!canRun || !ctx.dispatch.check || interactive))
+      throw new NeedsInput('Для сверки вывода нужен неинтерактивный скрипт Python или JavaScript.')
+    if (!canRun && (conditional || intent.operation === 'run'))
+      throw new NeedsInput('Для проверки запуска выберите программу Python или JavaScript.')
+    await flow.observe('bind', expected ? { kind: 'bound_output' } : { kind: 'bound', runnable: canRun })
+  }
   // Only test controls on a new draft that received our interactive game
   // prompt. Never send input to an existing program or an arbitrary script.
   const probe =
@@ -370,12 +374,14 @@ async function program(ctx) {
       source,
       signal,
       interactive,
-      ...(probe && { probe }),
+      ...(expected ? { probe: 'stdout' } : probe && { probe }),
       traceback: intent.traceback,
       checkSeconds: agent.checkSeconds,
     })
     budget.check()
     if (flow && intent.operation !== 'create') file.assertCurrent?.()
+    if (expected && result.status === 'running')
+      throw new ActionError('Для сверки вывода программа должна завершиться.')
     ctx.checkStatus =
       result.status === 'ok' || result.status === 'running'
         ? 'passed'
@@ -384,6 +390,25 @@ async function program(ctx) {
           : 'failed'
     if (ctx.checkStatus === 'failed' && result.status !== 'failed')
       throw new ActionError('Неизвестный результат проверки запуска.')
+    if (expected) {
+      const measured = ctx.checkStatus
+      if (measured === 'passed') ctx.checkStatus = 'failed'
+      await flow.observe(intent.operation === 'run' ? 'probe' : 'verify', {
+        kind: 'checked',
+        result: measured,
+      })
+      if (measured !== 'passed') return result
+      flow.requireStep('compare_output')
+      stage('Сверяю вывод · ' + file.name)
+      const observed = await inspectOutput(expected, result.stdout, signal)
+      budget.check()
+      if (intent.operation !== 'create') file.assertCurrent?.()
+      const matched = observed.status === 'ok'
+
+      await flow.observe('compare_output', { kind: 'compared', matched })
+      if (matched) ctx.checkStatus = 'passed'
+      return observed
+    }
     return result
   }
   let initialFailure
@@ -397,7 +422,11 @@ async function program(ctx) {
       conditional &&
       ctx.checkStatus === 'failed' &&
       !(Number.isInteger(result.exitCode) && result.exitCode > 0 && result.exitCode <= 255)
-    await flow?.observe('probe', { kind: 'checked', result: inconclusive ? 'inconclusive' : ctx.checkStatus })
+    if (!expected)
+      await flow?.observe('probe', {
+        kind: 'checked',
+        result: inconclusive ? 'inconclusive' : ctx.checkStatus,
+      })
     const allowRepair = conditional && ctx.checkStatus === 'failed' && !inconclusive
     if (flow && (flow.step === 'draft') !== allowRepair) throw new CoreTransportError()
     if (flow?.step !== 'draft') {
@@ -428,7 +457,14 @@ async function program(ctx) {
   // Remember only the destination already authorized and checked by the host.
   // No failed source, model plan or transcript is a capability to write a file.
   if (intent.operation === 'create' && !data.activeFile)
-    ctx.retry = { name: file.name, explicit: true, operation: 'create', run: intent.run, interactive }
+    ctx.retry = {
+      name: file.name,
+      explicit: true,
+      operation: 'create',
+      run: intent.run,
+      interactive,
+      ...(expected && { expected }),
+    }
   const maxRepairs = ctx.dispatch?.max_repairs ?? (agent.strategy === 'once' ? 0 : agent.maxRepairs)
   const task = Object.freeze({
     request: ctx.question,
@@ -440,6 +476,7 @@ async function program(ctx) {
     name: file.name,
     source: file.source,
     maxRepairs,
+    expected,
     interactive,
     probe,
   })
@@ -495,7 +532,9 @@ async function program(ctx) {
         throw new CoreTransportError()
       if (flow.step === 'verify') {
         const result = await verify(source)
-        await flow.observe('verify', { kind: 'checked', result: ctx.checkStatus })
+        if (!expected) await flow.observe('verify', { kind: 'checked', result: ctx.checkStatus })
+        if (expected && ctx.checkStatus === 'unavailable')
+          throw new ActionError('Не удалось сверить вывод. Изолированный запуск недоступен.')
         if (
           ctx.checkStatus === 'passed' ||
           (ctx.checkStatus === 'unavailable' && intent.operation === 'create')
@@ -593,6 +632,8 @@ function authorizeAction({ intent, reason }, data, files, rust) {
         ? 'Укажите действие и имя файла без пути. Например, «Создай demo.py», «Исправь demo.py» или «Покажи файлы в этой ветке».'
         : 'Уточните действие. Можно создать файл, исправить его, проверить запуск или перечислить файлы ветки. Для обсуждения выберите «Чат».',
     )
+  if (intent.expected && (!rust || !intent.run || intent.condition || intent.traceback))
+    throw new NeedsInput('Сверка вывода доступна в Kepos Core для отдельной команды с разрешённым запуском.')
   if (
     intent.condition &&
     (!rust || intent.condition !== 'on_failure' || intent.operation !== 'edit' || !intent.run)
@@ -656,13 +697,14 @@ export async function harness({
       work.check()
       const intent = authorizeAction(scope, data, files, rust)
       ctx.intent = intent
+      ctx.actionText = intent.expected ? question.trim().split('\n')[0].trim() : question
       stage(intent.traceback ? 'Разбираю ошибку Python · ' + intent.name : 'Определяю действие…')
       ctx.budget = work
       ctx.ask = generator(work, emit, power, rust)
       const selected = await plan({
         request,
         intent,
-        question: intent.instruction ?? question,
+        question: intent.instruction ?? ctx.actionText,
         ask: ctx.ask,
         emit,
         preview: preview && ['create', 'edit'].includes(intent.operation),
@@ -679,10 +721,12 @@ export async function harness({
       // Send the current source, scoped request and compact diagnostic instead.
       const pairs = ctx.dispatch?.history_pairs ?? (intent.traceback ? 0 : 3)
       ctx.history = pairs ? messages.slice(1, -1).slice(-2 * pairs) : []
+      const current = intent.instruction ?? ctx.actionText
       ctx.question = intent.retry
         ? 'Предыдущая версия не сохранена. Создай программу заново по исходному заданию из этой беседы с уточнением: ' +
-          (intent.instruction ?? question)
-        : (intent.instruction ?? messages.at(-1).content)
+          current
+        : (intent.instruction ?? (intent.expected ? current : messages.at(-1).content))
+      if (intent.expected) ctx.question += '\nОжидаемый вывод: ' + intent.expected
       return tools[selected].prepare(ctx)
     })
     publish = prepared.publish

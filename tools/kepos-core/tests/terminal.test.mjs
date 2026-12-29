@@ -47,6 +47,7 @@ for (const rust of [false, true]) {
             recovery: false,
             gameProbe: false,
             conditionalRepair: false,
+            outputCheck: false,
           }
         : undefined,
     )

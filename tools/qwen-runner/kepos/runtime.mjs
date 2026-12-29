@@ -401,7 +401,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async(readyModels)=>{
       const ready=readyModels??await discover()
-      const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe(),conditionalRepair:!!files&&hasSandbox()}
+      const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe(),conditionalRepair:!!files&&hasSandbox(),outputCheck:!!files&&hasSandbox()}
       return {replyThinking:true,...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()||!!(await slot?.busy())})

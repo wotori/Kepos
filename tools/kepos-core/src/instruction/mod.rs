@@ -36,6 +36,8 @@ pub struct FileTask {
     pub instruction: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traceback: Option<Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 impl FileTask {
@@ -48,6 +50,7 @@ impl FileTask {
             reply: None,
             instruction: None,
             traceback: None,
+            expected: None,
         }
     }
 }
@@ -186,6 +189,35 @@ pub fn parse(question: &str) -> Option<Clause> {
     if question.encode_utf16().count() > 8000 || question.contains('\0') {
         return None;
     }
+    // The declaration is data, never a verb, path or permission. Only one
+    // ordinary instruction may precede the final line. A rejected declaration
+    // must not fall through to a plain launch or a less strict publication.
+    let marker = rx!(r"(?im)^[ \t]*(?:ожидаемый вывод|expected output)[ \t]*:");
+    if let Some(label) = marker.find(question) {
+        let task = question[..label.start()].trim_matches(space);
+        let expected = question[label.end()..].trim_matches(space);
+        if task.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+            || !crate::output::valid_expected(expected)
+            || question[label.end()..]
+                .trim_end_matches(space)
+                .contains(['\r', '\n'])
+        {
+            return None;
+        }
+        let mut clause = parse_action(task)?;
+        let (Clause::Create(file) | Clause::Edit(file) | Clause::Run(file)) = &mut clause else {
+            return None;
+        };
+        if !file.run || file.condition.is_some() || file.traceback.is_some() {
+            return None;
+        }
+        file.expected = Some(expected.to_owned());
+        return Some(clause);
+    }
+    parse_action(question)
+}
+
+fn parse_action(question: &str) -> Option<Clause> {
     let text = question.trim_matches(space);
     if rx!(
         r#"(?i)^(?:покажи|перечисли|какие|список) (?:мне )?файл(?:ы|"#,
