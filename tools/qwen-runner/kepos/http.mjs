@@ -28,6 +28,8 @@ export async function readBody(req,limit){
 export function failure(res,error){
   if(res.destroyed||res.writableEnded)return
   if(!res.headersSent){
+    if(error.code==='storage'||error.code==='outcome_unknown')
+      return json(res,400,{code:error.code,error:failureMessage(error)})
     const tooLarge=error instanceof RangeError&&error.message==='body'
     return json(res,tooLarge?413:error.message==='context'?422:400)
   }
@@ -36,6 +38,8 @@ export function failure(res,error){
 
 export function failureMessage(error){
   return ['ENOENT','branch','stale'].includes(error.code||error.message)?'Беседа была изменена или удалена. Обновите историю.':
+    error.code==='outcome_unknown'?'Сохранение не подтверждено. Проверьте историю перед повтором.':
+    error.code==='storage'?'Не удалось записать изменения. Проверьте место на диске и доступность базы Kepos.':
     error.message==='context'?'Сократите вопрос или начните новую беседу.':
     error.message==='stream_limit'?'Сервер модели превысил лимит потоковых данных. Уменьшите длину ответа.':
     error.message==='interrupted'?'Соединение с моделью прервалось до завершения ответа.':

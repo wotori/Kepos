@@ -8,7 +8,7 @@ export const jobLifetime = 7 * 86400000
 export const jobCapacity = 64
 const digest = (value) => (value === null ? null : createHash('sha256').update(value).digest('hex'))
 
-export function taskStore(db) {
+export function taskStore(db, writer) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS owner_jobs(
       request TEXT PRIMARY KEY, data TEXT NOT NULL,
@@ -59,8 +59,12 @@ export function taskStore(db) {
     FROM owner_receipts WHERE turn IS NULL ORDER BY stamp DESC`)
   const forget = db.prepare('DELETE FROM owner_receipts WHERE turn IS NULL AND request=?')
   const expire = db.prepare('DELETE FROM owner_receipts WHERE stamp<?')
-  const purge = () => expire.run(Date.now() - jobLifetime)
-  purge()
+  function purge() {
+    const before = Date.now() - jobLifetime
+    if (writer) writer.job({ type: 'purge', before })
+    else expire.run(before)
+  }
+  if (!writer) purge()
   const trim = ['owner_jobs', 'owner_receipts'].map((table) =>
     db.prepare(`
     DELETE FROM ${table} WHERE chat=? AND (
@@ -69,17 +73,32 @@ export function taskStore(db) {
     )`),
   )
   return {
+    purge,
     monitor: (since) => monitor.all(since),
     list: () =>
       db
         .prepare('SELECT data FROM owner_jobs ORDER BY rowid')
         .all()
         .map((row) => JSON.parse(row.data)),
-    save: (record) => insert.run(record.requestId, JSON.stringify(record)),
-    update: (record) => change.run(JSON.stringify(record), record.requestId).changes === 1,
-    checkpoint: (request, seq) => cursor.run(seq, request).changes === 1,
+    save(record) {
+      const data = JSON.stringify(record),
+        request = record.requestId
+      return writer ? writer.job({ type: 'save', request, data }) : insert.run(request, data)
+    },
+    update(record) {
+      const data = JSON.stringify(record),
+        request = record.requestId
+      return (
+        (writer ? writer.job({ type: 'update', request, data }) : change.run(data, request).changes) === 1
+      )
+    },
+    checkpoint: (request, seq) =>
+      (writer ? writer.job({ type: 'checkpoint', request, seq }) : cursor.run(seq, request).changes) === 1,
     has: (request) => !!exists.get(request),
-    remove: (request) => db.prepare('DELETE FROM owner_jobs WHERE request=?').run(request),
+    remove: (request) =>
+      writer
+        ? writer.job({ type: 'remove', request })
+        : db.prepare('DELETE FROM owner_jobs WHERE request=?').run(request),
     recorded(request) {
       const row = recorded.get(request)
       if (!row) return
@@ -87,6 +106,7 @@ export function taskStore(db) {
       return { id, branch, turn, execution: JSON.parse(data).execution }
     },
     prune(id) {
+      if (writer) throw Error('pruning is part of the Rust save transaction')
       for (const statement of trim) statement.run(id, id, id)
     },
     prepare(request, { id, branch }, changes) {
@@ -96,6 +116,15 @@ export function taskStore(db) {
         before: digest(before),
         after: digest(after),
       }))
+      if (writer)
+        return writer.job({
+          type: 'prepare',
+          request,
+          id,
+          branch,
+          stamp: Date.now(),
+          paths: JSON.stringify(paths),
+        })
       db.prepare('INSERT INTO owner_receipts VALUES(?,?,?,NULL,?,?)').run(
         request,
         id,
@@ -107,6 +136,7 @@ export function taskStore(db) {
     // Invoked with the write lock held, after the conversation was saved.
     commit(request, { id, turn }, branch) {
       if (!request) return
+      if (writer) return writer.receipt({ type: 'receipt', request, id, turn, branch, stamp: Date.now() })
       const saved = db
         .prepare(
           `UPDATE owner_receipts SET turn=?,paths=NULL,stamp=?
@@ -139,7 +169,8 @@ export function taskStore(db) {
     pending(request) {
       return !!db.prepare('SELECT 1 FROM owner_receipts WHERE request=? AND turn IS NULL').get(request)
     },
-    forget: (request) => forget.run(request).changes === 1,
+    forget: (request) =>
+      (writer ? writer.job({ type: 'forget', request }) : forget.run(request).changes) === 1,
     inspect(files) {
       purge()
       return pending.all().map(({ paths, ...entry }) => {

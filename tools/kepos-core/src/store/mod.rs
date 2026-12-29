@@ -1,9 +1,11 @@
-//! Optional local SQLite host adapter. Each request reads one committed
-//! snapshot. The decision engine and the art players never open a database.
+//! Optional local SQLite host adapter. Reads and writes have separate
+//! entry points. The decision engine and the art players never open a database.
 //! A host supplies an already authorized profile and pins the same database
 //! file for the lifetime of the reader. No path, SQL or pragma comes from a client.
 
+mod journal;
 mod records;
+pub mod writer;
 
 use crate::lineage::{self, Fork, Selection, Tree};
 use rusqlite::{Connection, OpenFlags, limits::Limit};
@@ -136,36 +138,48 @@ impl Reader {
         Ok(())
     }
 
-    fn connect(&self) -> Result<Connection, Error> {
+    fn connect(&self, writable: bool) -> Result<Connection, Error> {
         self.check()?;
+        let mode = if writable {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
         let db = Connection::open_with_flags(
             self.directory.join("kepos.sqlite"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            mode | OpenFlags::SQLITE_OPEN_NO_MUTEX
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW
                 | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE,
         )?;
         self.check()?;
-        if !db.is_readonly("main")? {
+        if db.is_readonly("main")? == writable {
             return Err(Error::Unavailable);
         }
-        db.busy_timeout(Duration::from_secs(3))?;
+        db.busy_timeout(Duration::from_secs(if writable { 5 } else { 3 }))?;
         db.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_BYTES as i32)?;
         db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
-        db.execute_batch(
-            "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;",
-        )?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")?;
+        if writable {
+            db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;")?;
+        } else {
+            db.execute_batch("PRAGMA query_only=ON;")?;
+        }
         Ok(db)
     }
 
-    pub fn snapshot(&self, query: Query) -> Result<Snapshot, Error> {
-        let mut db = self.connect()?;
-        let tx = db.transaction()?;
-        let app: i64 = tx.query_row("PRAGMA application_id", [], |row| row.get(0))?;
-        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    fn verify(&self, db: &Connection) -> Result<(), Error> {
+        let app: i64 = db.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if app != APP || version != SCHEMA {
             return Err(Error::Invalid);
         }
+        self.check()
+    }
+
+    pub fn snapshot(&self, query: Query) -> Result<Snapshot, Error> {
+        let mut db = self.connect(false)?;
+        let tx = db.transaction()?;
+        self.verify(&tx)?;
         let result = match query {
             Query::Index {} => {
                 let (entries, projects) = records::index(&tx)?;

@@ -1,7 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ownerApi } from '../src/api/owner'
-import { transport } from '../src/api/transport'
+import { InterruptedTurnError, transport } from '../src/api/transport'
+
+test('history edits warn before repeating an unconfirmed save and filter unknown errors', async (t) => {
+  const replies = [
+    { code: 'outcome_unknown' },
+    { code: 'outcome_unknown' },
+    { code: 'storage', error: 'Ошибка записи' },
+    { code: 'other', error: 'private' },
+  ]
+  t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift(), { status: 400 }))
+  const send = transport('X-Session', { 400: 'Ошибка запроса' }, 'offline')
+  await assert.rejects(send('/tree/import', 'test'), InterruptedTurnError)
+  await assert.rejects(send('/projects', 'test'), InterruptedTurnError)
+  await assert.rejects(send('/branch', 'test'), /Ошибка записи/)
+  await assert.rejects(send('/note', 'test'), /Ошибка запроса/)
+  assert.equal(replies.length, 0)
+})
 
 test('only an explicitly hosted owner session uses the injected Ekza connection', async (t) => {
   const calls: string[] = []

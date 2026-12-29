@@ -1,0 +1,226 @@
+//! Single-profile SQLite writer. A guard takes the write lock *before* the
+//! host re-reads the branch and authorizes any file publication. Dropping
+//! the guard on a rejected change, EOF or host error rolls everything back.
+//! No request can choose a table, supply SQL, initialize a database or migrate it.
+//!
+//! The owner passes only changed collection rows. Raw JSON strings preserve
+//! extension fields and escaped UTF-16 values across a round trip through JS.
+
+pub use super::journal::Job;
+use super::{Error, Identity, Reader, journal};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rows {
+    pub length: usize,
+    pub changes: Vec<(usize, String)>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chat {
+    pub id: String,
+    pub insert: bool,
+    pub updated: i64,
+    pub metadata: String,
+    pub summary: String,
+    pub turns: Rows,
+    pub branches: Rows,
+    pub notes: Rows,
+    pub topics: Rows,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Change {
+    Save { chat: Box<Chat> },
+    Delete { id: String },
+    Projects { rows: Vec<Project> },
+}
+
+pub struct Writer {
+    profile: Reader,
+    db: Connection,
+}
+
+pub struct Pending<'a> {
+    profile: &'a Reader,
+    tx: Transaction<'a>,
+}
+
+impl Writer {
+    pub fn open(directory: &Path, expected: Identity) -> Result<Self, Error> {
+        let profile = Reader::open(directory, expected)?;
+        let db = profile.connect(true)?;
+        profile.verify(&db)?;
+        Ok(Self { profile, db })
+    }
+
+    /// The caller can now read the stable base on a second connection.
+    /// No inference or other long-lived work belongs inside this guard.
+    pub fn begin(&self) -> Result<Pending<'_>, Error> {
+        self.profile.check()?;
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        self.profile.verify(&tx)?;
+        Ok(Pending {
+            profile: &self.profile,
+            tx,
+        })
+    }
+
+    /// Journal operations outside a turn are independent transactions.
+    /// Only Pending::commit can acknowledge a saved answer.
+    pub fn job(&self, job: Job) -> Result<usize, Error> {
+        if matches!(job, Job::Receipt { .. }) {
+            return Err(Error::Invalid);
+        }
+        let pending = self.begin()?;
+        let count = journal::apply(&pending.tx, job)?;
+        pending.finish()?;
+        Ok(count)
+    }
+}
+
+impl Pending<'_> {
+    pub fn rollback(self) -> Result<(), Error> {
+        self.tx.rollback()?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), Error> {
+        self.profile.check()?;
+        self.tx.commit()?;
+        Ok(())
+    }
+
+    pub fn commit(self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
+        self.profile.check()?;
+        if let Some(job) = &receipt {
+            // A receipt can acknowledge only the last newly added turn in
+            // this same transaction. The journal also checks its branch.
+            let (Some(Change::Save { chat }), Job::Receipt { id, turn, .. }) = (&change, job)
+            else {
+                return Err(Error::Invalid);
+            };
+            let Some((pos, raw)) = chat.turns.changes.last() else {
+                return Err(Error::Invalid);
+            };
+            let next: usize =
+                self.tx
+                    .query_row("SELECT count(*) FROM turns WHERE chat=?", [id], |r| {
+                        r.get(0)
+                    })?;
+            if id != &chat.id
+                || *pos != next
+                || chat.turns.length != next + 1
+                || !self
+                    .tx
+                    .query_row("SELECT json_extract(?1,'$.id') IS ?2", (raw, turn), |r| {
+                        r.get::<_, bool>(0)
+                    })?
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        match change {
+            Some(Change::Save { chat }) => save(&self.tx, *chat)?,
+            Some(Change::Delete { id }) => {
+                if self.tx.execute("DELETE FROM chats WHERE id=?", [&id])? != 1 {
+                    return Err(Error::Missing);
+                }
+            }
+            Some(Change::Projects { rows }) => {
+                self.tx.execute("DELETE FROM projects", [])?;
+                let mut insert = self
+                    .tx
+                    .prepare("INSERT INTO projects(id,position,name) VALUES(?,?,?)")?;
+                for (i, p) in rows.into_iter().enumerate() {
+                    if p.id.is_empty()
+                        || p.name.trim().is_empty()
+                        || p.name.encode_utf16().count() > 80
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    insert.execute(params![p.id, i, p.name])?;
+                }
+            }
+            None => {}
+        }
+        if let Some(job) = receipt {
+            journal::apply(&self.tx, job)?;
+        }
+        self.finish()
+    }
+}
+
+fn save(db: &Connection, chat: Chat) -> Result<(), Error> {
+    let id = &chat.id;
+    if id.is_empty()
+        || chat.turns.length == 0
+        || !db.query_row(
+            "SELECT json_extract(?1,'$.id') IS ?2
+          AND json_extract(?3,'$.row.id') IS ?2
+          AND json_extract(?3,'$.row.questions') IS ?4",
+            params![chat.metadata, id, chat.summary, chat.turns.length],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(Error::Invalid);
+    }
+    let sql = if chat.insert {
+        "INSERT INTO chats(id,updated,metadata,summary) VALUES(?1,?2,?3,?4)"
+    } else {
+        "UPDATE chats SET updated=?2,metadata=?3,summary=?4 WHERE id=?1"
+    };
+    if db.execute(sql, params![id, chat.updated, chat.metadata, chat.summary])? != 1 {
+        return Err(Error::Missing);
+    }
+    for (table, rows) in [
+        ("turns", chat.turns),
+        ("branches", chat.branches),
+        ("notes", chat.notes),
+        ("topics", chat.topics),
+    ] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE chat=? AND position>=?"),
+            (id, rows.length),
+        )?;
+        let mut put = db.prepare(&format!(
+            "INSERT INTO {table}(chat,position,data) VALUES(?,?,?)
+             ON CONFLICT(chat,position) DO UPDATE SET data=excluded.data WHERE data<>excluded.data"
+        ))?;
+        let mut previous = None;
+        for (i, value) in rows.changes {
+            if i >= rows.length
+                || previous.is_some_and(|last| last >= i)
+                || !db.query_row("SELECT json_type(?) IS 'object'", [&value], |r| {
+                    r.get::<_, bool>(0)
+                })?
+            {
+                return Err(Error::Invalid);
+            }
+            previous = Some(i);
+            put.execute(params![id, i, value])?;
+        }
+        // Every position is unique. Never commit a partial list on a gap.
+        let count: usize = db.query_row(
+            &format!("SELECT count(*) FROM {table} WHERE chat=? AND position>=0"),
+            [id],
+            |row| row.get(0),
+        )?;
+        if count != rows.length {
+            return Err(Error::Invalid);
+        }
+    }
+    journal::prune(db, id)
+}

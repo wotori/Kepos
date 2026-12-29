@@ -173,6 +173,10 @@ kepos-test: kepos-build
 kepos-browser: kepos-build
 	@npm --prefix tools/qwen-runner/web run test:browser
 
+.PHONY: kepos-browser-rust
+kepos-browser-rust: kepos-core kepos-build
+	@KEPOS_TEST_RUST=1 npm --prefix tools/qwen-runner/web run test:browser
+
 test: kepos-test airllm-test
 	@python3 -m unittest discover -s tests
 	@cargo test --locked -p plasma-reactor

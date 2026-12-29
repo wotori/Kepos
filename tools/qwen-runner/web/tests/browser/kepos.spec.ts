@@ -39,6 +39,15 @@ async function ask(page: Page, value: string) {
   await page.locator('#input').fill(value)
   await page.locator('#input').press('Enter')
 }
+function expectInitialProgram(request: string) {
+  const action = JSON.parse(request)
+  if (process.env.KEPOS_TEST_RUST === '1') {
+    expect(action.window).toMatchObject({ start: 1, end: 1, text: 'print(1)\n' })
+    expect(action).not.toHaveProperty('source')
+  } else {
+    expect(action.source).toBe('print(1)\n')
+  }
+}
 async function select(page: Page, selector: string) {
   await page
     .locator(selector)
@@ -1013,7 +1022,7 @@ test('queued file edits use the receipt from the preceding task', async ({ page,
   await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
   await saved(page)
   expect(readFileSync(app.dir + '/program.py', 'utf8')).toBe('print(2)\n')
-  expect(JSON.parse(app.calls.at(-1)!.request).source).toBe('print(1)\n')
+  expectInitialProgram(app.calls.at(-1)!.request)
   expect(app.count()).toBe(1)
 })
 
@@ -3602,7 +3611,7 @@ test('a direct home action saves and edits without streaming source or asking fo
   await page.keyboard.press('Escape')
   await ask(page, 'Исправь код без запуска')
   await saved(page)
-  expect(JSON.parse(app.calls.at(-1)!.request).source).toBe('print(1)\n')
+  expectInitialProgram(app.calls.at(-1)!.request)
   await expect(page.locator('.answer .content').last()).toContainText('Обновлён')
   expect(readFileSync(path, 'utf8')).toBe('print(2)\n')
   await chip.click()

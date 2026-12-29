@@ -84,12 +84,13 @@ for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
 to existing topics. Model discovery and network access stay on the host.
 
-Each local host runs a private Rust engine and starts a separate
-[read-only SQLite worker](tools/kepos-core/README.md#чтение-истории-sqlite)
-when you browse or search history. Building these modes requires a C
-compiler for bundled SQLite. They use the existing database. Node handles
-all changes to history, including migrations and deletion. The default
-library and art players do not require SQLite.
+Each local Rust host runs the engine and a private [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite).
+A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlite) starts when
+you browse or search history. Node initializes and migrates the existing
+database, then switches its connection to query-only mode. Rust saves each
+answer and its task receipt in one transaction. If a save is unconfirmed,
+check history before retrying. Building these modes requires a C compiler
+for bundled SQLite. The default library and art players do not require SQLite.
 
 On macOS and Linux, both Rust hosts coordinate model access when they use the
 same history directory. You can keep reading while the model is busy. Web

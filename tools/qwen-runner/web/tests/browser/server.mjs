@@ -109,6 +109,12 @@ export async function start(personal = false) {
       emit(JSON.stringify({names:['main.py','helper.py']}))
       return
     }
+    if (schema?.properties.action?.enum?.includes('replace_exact')) {
+      const { window } = JSON.parse(request)
+      if (window.text !== 'print(1)\n') throw Error('Unexpected editor snapshot')
+      emit(JSON.stringify({ action: 'replace_exact', old: 'print(1)', new: 'print(2)', start: 0, end: 0 }))
+      return
+    }
     if (schema?.properties.source) {
       const { source, request: task } = JSON.parse(request)
       if (task.includes('таймер по частям')) {
@@ -187,6 +193,8 @@ export async function start(personal = false) {
     models,
     access,
     dir, // isolate ~/ destinations inside the test fixture
+    true,
+    !personal && process.env.KEPOS_TEST_RUST === '1',
   )
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
   const db = sqliteRepository(dir)

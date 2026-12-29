@@ -41,15 +41,16 @@ export function transport(header: string, errors: Record<number, string>, offlin
     }
     if (!response.ok) {
       if (path === '/turn' && response.status >= 500) throw new InterruptedTurnError()
-      if (
+      const detailed =
         path === '/jobs' ||
         path === '/file-set' ||
         path === '/turn' ||
         ((path === '/projects' || path === '/send') && response.status === 400)
-      ) {
+      if (detailed || (header === 'X-Session' && response.status === 400)) {
         const info = await response.json().catch(() => null)
         if (info?.code === 'outcome_unknown') throw new InterruptedTurnError()
-        if (info?.error) throw new RequestError(response.status, info.error)
+        if ((detailed || info?.code === 'storage') && typeof info?.error === 'string' && info.error)
+          throw new RequestError(response.status, info.error)
       }
       throw new RequestError(response.status, errors[response.status] ?? 'Не удалось выполнить запрос.')
     }

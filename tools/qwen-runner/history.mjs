@@ -3,8 +3,8 @@ import { sqliteRepository } from './kepos/sqlite.mjs'
 import { conversationRepository } from './kepos/repository.mjs'
 export { prompt } from './kepos/prompt.mjs'
 
-export function history(dir) {
-  const storage = sqliteRepository(dir)
+export function history(dir, options) {
+  const storage = sqliteRepository(dir, options)
   return {
     ...conversationRepository(storage, randomUUID),
     search: storage.search,

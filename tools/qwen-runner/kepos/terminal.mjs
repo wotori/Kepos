@@ -16,14 +16,21 @@ import {createOwnerCore} from './core-slot.mjs'
 import {observeJobs} from './job-monitor.mjs'
 import {projectGraph} from './core-graph.mjs'
 import {checkHistoryBinary,createHistoryReader} from './core-store.mjs'
+import {checkWriterBinary} from './core-writer.mjs'
 
 export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
-  const chats=history(dir)
-  const core=rust===true?(ownerCore??createOwnerCore(dir)):null
-  const reader=core?createHistoryReader(dir,chats):null
-  const runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot})
+  const chats=history(dir,{rust:rust===true})
+  let core,reader,runtime
+  try{
+    core=rust===true?(ownerCore??createOwnerCore(dir)):null
+    reader=core?createHistoryReader(dir,chats):null
+    runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot})
+  }catch(error){
+    reader?.stop();core?.stop();chats.close()
+    throw error
+  }
   async function request(route,data,signal,emit){
     switch(route){
       case '/sessions':return reader?reader.sessions(signal):chats.sessions()
@@ -57,7 +64,7 @@ async function serve(){
   const dir=join(dataDirectory(),'conversations')
   const ownerCore=rust?createOwnerCore(dir):null
   if(ownerCore){
-    try{checkHistoryBinary();await ownerCore.checkCore()}catch{
+    try{checkHistoryBinary();checkWriterBinary();await ownerCore.checkCore()}catch{
       ownerCore.stop()
       write({body:{error:coreError}})
       process.exitCode=1
@@ -77,7 +84,7 @@ async function serve(){
         const body=await bridge.request(route,data,controller.signal,event=>write({event}))
         write({body})
       }catch(error){
-        const message=error instanceof CoreTransportError?coreError:
+        const message=error instanceof CoreTransportError&&!error.code?coreError:
           error instanceof ProjectError?error.message:failureMessage(error)
         write({body:{error:message}})
       }

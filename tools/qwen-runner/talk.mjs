@@ -20,6 +20,7 @@ import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
 import {projectGraph} from './kepos/core-graph.mjs'
 import {checkHistoryBinary,createHistoryReader} from './kepos/core-store.mjs'
+import {checkWriterBinary} from './kepos/core-writer.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -42,20 +43,27 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
   const token=randomBytes(32).toString('hex')
-  const chats=history(dir),diagram=diagramAssets()
+  const native=primary===true&&!remote&&rust===true
+  const diagram=diagramAssets()
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
   let last=Date.now()
   const voice=remote?null:localVoice()
-  const files=remote?null:workspace(dir,chats,home)
+  const chats=history(dir,{rust:native})
   const branchAgent=remote?.restricted===true&&remote.branchAgent===true
-  const actions=branchAgent?branchWorkspace(dir,chats):files
   const attachments=generate===streamChat||remote?.attachments===true
-  const native=primary===true&&!remote&&rust===true
-  const core=native?(ownerCore??createOwnerCore(dir)):null
-  const reader=native?createHistoryReader(dir,chats):null
-  const runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-    desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot})
+  let core,reader,runtime,files,actions
+  try{
+    files=remote?null:workspace(dir,chats,home)
+    actions=branchAgent?branchWorkspace(dir,chats):files
+    core=native?(ownerCore??createOwnerCore(dir)):null
+    reader=native?createHistoryReader(dir,chats):null
+    runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
+      desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot})
+  }catch(error){
+    reader?.stop();core?.stop();chats.close()
+    throw error
+  }
   const {share,occupied}=runtime
   let jobs
   function stop(){
@@ -187,6 +195,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(req.url==='/projects'){
         try{return send(200,chats.project(data))}
         catch(error){
+          if(error.code==='storage'||error.code==='outcome_unknown')throw error
           const message=error instanceof ProjectError?error.message:'Не удалось изменить проект. Проверьте историю.'
           return send(400,{error:message})
         }
@@ -273,7 +282,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   if(!remote&&!view)await tryReopen()
   const core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
-    try{checkHistoryBinary();await core.checkCore()}
+    try{checkHistoryBinary();checkWriterBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')

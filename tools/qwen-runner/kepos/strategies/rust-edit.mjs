@@ -82,7 +82,7 @@ export async function rustEdit(ctx, task, validate) {
       const { window, issue } = state
       stage(
         'Rust · ' +
-          (kind === 'repair' ? 'Исправляю · ' : '') +
+          (kind === 'repair' ? 'Исправляю · ' + repairs + ' из ' + maxRepairs + ' · ' : '') +
           'строки ' +
           window.start +
           '–' +

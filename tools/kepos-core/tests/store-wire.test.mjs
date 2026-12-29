@@ -73,7 +73,7 @@ test('only v2 one-shot history channels can return data and malformed frames sto
     line(query(1, { type: 'load', id: 'a'.repeat(256 * 1024) })),
   ])
     reject(invalid)
-  reject(line(request), [...args, path])
+  reject(undefined, [...args, path])
   const frames = [
     open(1, { type: 'describe' }),
     { ...query(2, load), channel: 1, op: 'call' },
@@ -110,17 +110,17 @@ test('a symlink to the pinned file, hard links and linked sidecars are refused a
   const { path, reject } = fixture(t)
   const alias = path + '.private-backup'
   renameSync(path, alias)
-  reject(line(index()))
+  reject()
   for (const link of [symlinkSync, linkSync]) {
     link(alias, path)
-    reject(line(index()))
+    reject()
     unlinkSync(path)
   }
   renameSync(alias, path)
   writeFileSync(alias, 'private-sentinel')
   for (const suffix of ['-wal', '-shm', '-journal']) {
     symlinkSync(alias, path + suffix)
-    reject(line(index()))
+    reject()
     unlinkSync(path + suffix)
   }
   assert.equal(readFileSync(alias, 'utf8'), 'private-sentinel')
@@ -145,7 +145,7 @@ test('a live worker rechecks sidecars and inode even when the replacement has id
     renameSync(path, path + '.old')
     copyFileSync(path + '.old', path)
     assert.deepEqual(await read(4), problem)
-    reject(line(index()))
+    reject()
   } finally {
     child.stdin.end()
     await closed

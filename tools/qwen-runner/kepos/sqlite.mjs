@@ -1,4 +1,5 @@
 import { taskStore } from './task-store.mjs'
+import { createHistoryWriter } from './core-writer.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -108,22 +109,39 @@ function records(db) {
     }
     return chat
   }
-  function save(chat, updated = Date.now()) {
+  function encode(chat, updated = Date.now()) {
     if (!Array.isArray(chat.turns) || !chat.turns.length) throw Error('empty conversation')
     const meta = { ...chat }
     for (const key of collections) delete meta[key]
     if (chat.topics?.length === 0) meta.topics = []
-    upsert.run(chat.id, updated, JSON.stringify(meta), JSON.stringify(indexChat(chat)))
+    const saved = {
+      id: chat.id,
+      insert: !originals.has(chat),
+      updated,
+      metadata: JSON.stringify(meta),
+      summary: JSON.stringify(indexChat(chat)),
+    }
     for (const part of parts) {
       const items = chat[part.table] ?? []
       const prior = originals.get(chat)?.[part.table]
-      if (!prior || prior.length > items.length) part.trim.run(chat.id, items.length)
+      const changes = []
       items.forEach((item, i) => {
         const value = JSON.stringify(item)
-        if (prior?.[i] !== value) part.put.run(chat.id, i, value)
+        if (prior?.[i] !== value) changes.push([i, value])
       })
+      saved[part.table] = { length: items.length, changes }
     }
     originals.delete(chat)
+    return saved
+  }
+  function save(chat, updated) {
+    const row = encode(chat, updated)
+    upsert.run(row.id, row.updated, row.metadata, row.summary)
+    for (const part of parts) {
+      const { length, changes } = row[part.table]
+      part.trim.run(row.id, length)
+      for (const [pos, value] of changes) part.put.run(row.id, pos, value)
+    }
   }
   const all = db.prepare('SELECT summary FROM chats ORDER BY updated DESC, rowid DESC')
   const drop = db.prepare('DELETE FROM chats WHERE id=?')
@@ -135,6 +153,7 @@ function records(db) {
   return {
     load,
     save,
+    encode,
     remove(id) {
       drop.run(id)
     },
@@ -161,7 +180,7 @@ function records(db) {
   }
 }
 
-export function sqliteRepository(dir) {
+export function sqliteRepository(dir, { rust = false } = {}) {
   const path = join(dir, 'kepos.sqlite')
   const marker = path + '.migrated'
   const stat = (name) => lstatSync(name, { throwIfNoEntry: false })
@@ -181,6 +200,7 @@ export function sqliteRepository(dir) {
   }
   const identity = lstatSync(path, { bigint: true })
   const db = new DatabaseSync(path)
+  let writer
   function checkIdentity() {
     const now = lstatSync(path, { bigint: true })
     if (!now.isFile() || now.nlink !== 1n || now.ino !== identity.ino || now.dev !== identity.dev)
@@ -235,30 +255,59 @@ export function sqliteRepository(dir) {
         if (error.code !== 'EEXIST') throw error
       }
     }
-    const tasks = transaction(true, () => taskStore(db))
+    const file = { dev: String(identity.dev), ino: String(identity.ino) }
+    if (rust === true) writer = createHistoryWriter(dir, file, checkIdentity)
+    const tasks = transaction(true, () => taskStore(db, writer))
+    if (writer) {
+      // Only bootstrap/migration may modify SQLite from this connection.
+      db.exec('PRAGMA query_only=ON')
+      tasks.purge()
+    }
     // data_version observes other connections, total_changes our own.
     // The pair is an invalidation hint, not a durable conversation version.
     const changes = db.prepare('SELECT total_changes() AS writes')
     const versionProbe = db.prepare('PRAGMA data_version')
-    return {
-      ...store,
+    const { encode, ...recordsApi } = store
+    const storage = {
+      ...recordsApi,
       tasks,
       transaction,
       readStamp() {
         checkIdentity()
         return {
-          dev: String(identity.dev),
-          ino: String(identity.ino),
+          ...file,
           revision: versionProbe.get().data_version + '/' + changes.get().writes,
         }
       },
-      close: () => db.close(),
+      close() {
+        try {
+          writer?.stop()
+        } finally {
+          db.close()
+        }
+      },
       save(chat, updated) {
         store.save(chat, updated)
         tasks.prune(chat.id)
       },
     }
+    if (!writer) return storage
+    return {
+      ...storage,
+      transaction(write, fn) {
+        const read = (callback) => transaction(false, callback)
+        return write ? writer.transaction(read, fn) : read(fn)
+      },
+      projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },
+      save(chat, updated) {
+        writer.change({ type: 'save', chat: encode(chat, updated) })
+      },
+      remove(id) {
+        writer.change({ type: 'delete', id })
+      },
+    }
   } catch (error) {
+    writer?.stop()
     db.close()
     throw error
   }

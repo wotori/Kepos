@@ -55,7 +55,7 @@ export async function rustGenerate(ctx, task, makePrompt, validate) {
       const label = checkpoint
         ? 'Контекст сжат · часть ' + part + ' из 4'
         : diagnostic
-          ? 'Исправляю'
+          ? 'Исправляю' + (attempt ? ' · ' + attempt + ' из ' + maxRepairs : '')
           : 'Готовлю файл'
       stage('Rust · ' + label + ' · ' + task.name)
       const {

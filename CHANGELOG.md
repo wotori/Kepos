@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.108.0 — 2026-12-29
+
+- Local `make kepos-rust` and `make kepos-cli-rust` use Kepos Core 0.19.0 for SQLite writes to conversations, projects and the task journal. A saved answer and its task receipt commit together. Node still initializes and migrates the database, then switches its connection to query-only mode. The database format and the default launch commands are unchanged.
+- A lost commit acknowledgement stops the operation and prompts the owner to check history before retrying. The host never automatically repeats an uncertain write. A synchronous wait for the local writer can block the host for up to 15 seconds per command.
+- Agent repair stages now show the attempt number in both engines. `make kepos-browser-rust` runs the browser suite with the local Rust owner and a simulated model. Storage tests use temporary profiles and cover concurrent connections, rejected commits, deleted branches and loss of the writer process.
+
 ## 0.107.0 — 2026-12-29
 
 - The local Rust web and terminal modes use Kepos Core 0.18.0 to read conversations, follow branches, list chats and projects, build maps and search messages in the existing SQLite database. Node still handles all writes, imports, migrations and exports. The standard, remote and static modes are unchanged.
