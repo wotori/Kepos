@@ -66,7 +66,7 @@ export function fileReview({ chats, files, generate, shutdown, rust = false, rea
         const deadline = Date.now() + 300000
         const signal = AbortSignal.any([shutdown, cancel.signal])
         const job = rust ? await beginNative(chats, data, signal, reader) : chats.begin(data)
-        const power = budget(data.power, job.maxTokens)
+        const power = job.reply?.power ?? budget(data.power, job.maxTokens)
         const work = taskBudget({
           generate,
           model: data.model,

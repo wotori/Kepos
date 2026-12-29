@@ -3,7 +3,7 @@ import { actionIntent } from './action-intent.mjs'
 import { localControl, review, submission } from './queue-policy.mjs'
 import { recoverJobs, resolveJob, scheduleJob } from './core-jobs.mjs'
 import { budget } from './power.mjs'
-import { replySettings } from './prompt.mjs'
+import { replyChoice } from './prompt.mjs'
 import { isExecution, validTurn } from './turn-protocol.mjs'
 import { jobLifetime as lifetime, jobCapacity as capacity } from './task-store.mjs'
 
@@ -36,7 +36,7 @@ function valid(request, profiles = true) {
   if (!validTurn(request, profiles)) return false
   try {
     budget(request.power)
-    replySettings(request.question, request.replyLength)
+    replyChoice(request.replyLength)
     return true
   } catch {
     return false

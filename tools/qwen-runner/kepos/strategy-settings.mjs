@@ -1,11 +1,12 @@
-// This module is shared with the web client. Keep server code and prompts out of it.
+// Shared client settings use only the public reply threshold from the recipe.
+import recipe from '../../kepos-core/src/library/chat-v1.json' with { type: 'json' }
 /** @typedef {{strategy:'repair'|'once'|'chat', maxRepairs:number, checkSeconds:number, thinking:boolean, editProfile?:'classic-v1'|'precise-v1'|'memory-v1'|'plan-v1', draftProfile?:'classic-v1'|'compact-v1'}} AgentSettings */
 export const editProfiles = Object.freeze(['classic-v1', 'precise-v1', 'memory-v1', 'plan-v1'])
 export const draftProfiles = Object.freeze(['classic-v1', 'compact-v1'])
 export const checkDurations = Object.freeze([1, 2, 3, 5])
 export const maxRepairs = 5
 // Keep short replies and low-power profiles available even on reasoning models.
-export const minThinkingTokens = 1024
+export const minThinkingTokens = recipe.minThinkingTokens
 export const maxThinkingChars = 16384
 /** @type {Readonly<AgentSettings>} */
 export const defaultAgent = Object.freeze({

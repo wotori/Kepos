@@ -11,7 +11,8 @@ from sensors import Meter
 
 __all__ = ["PROFILES", "Meter", "describe", "settings"]
 
-PROFILES = json.loads((POWER / "profiles.json").read_text(encoding="utf-8"))
+PROFILE_PATH = POWER.parent / "kepos-core" / "src" / "library" / "power.json"
+PROFILES = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
 
 
 def settings(mode, threads=None, tokens=None):

@@ -53,6 +53,7 @@ export function verifyFeatures(reply, sessions = false) {
     'agent_prompts',
     'edit_memory',
     'edit_checklist',
+    'chat_plan',
     'batch',
     'compare_screen',
     'recover',

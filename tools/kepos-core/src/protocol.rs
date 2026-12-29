@@ -32,6 +32,9 @@ pub enum Description {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextRequest {
+    ChatPlan {
+        preferences: crate::chat::Preferences,
+    },
     RoutePrompt {
         preview: bool,
     },
@@ -82,6 +85,7 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Response {
+    Chat(ChatResponse),
     RoutePrompt(crate::prompts::Route),
     Reduction(Reduction),
     Meta(Description),
@@ -103,6 +107,12 @@ pub enum Response {
     Work(workflow::Response),
     Edit(session::Response),
     Generate(generation::Response),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatResponse {
+    ChatReady { plan: crate::chat::Plan },
 }
 
 #[derive(Serialize)]
@@ -157,6 +167,7 @@ impl Engine {
                             "agent_prompts",
                             "edit_memory",
                             "edit_checklist",
+                            "chat_plan",
                             "batch",
                             "compare_screen",
                             "recover",

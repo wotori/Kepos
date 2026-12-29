@@ -222,6 +222,8 @@ test(
         // The second web request continues the chat. The store now resolves
         // its lineage in the read transaction. Both TUI requests start fresh.
         assert.equal(seen.filter((x) => x === 'lineage').length, f === web ? 1 : 2)
+        // Fresh, continued and queued conversations all use the same policy.
+        assert.equal(seen.filter((x) => x === 'chat_plan').length, 2)
       }
       assert.deepEqual(followup, [
         { role: 'user', content: 'Реки' },

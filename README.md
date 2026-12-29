@@ -89,11 +89,16 @@ Run `make kepos-core-package` for a standalone source archive under
 and Cargo. The archive includes the manifest, dependency lockfile and Rust tests.
 
 Run `make kepos-rust` for the local web UI or `make kepos-cli-rust` for the
-local terminal. Both use Rust for branch history, reply token reservation and
+local terminal. Both use Rust for branch history, [reply settings](tools/kepos-core/src/chat.rs), token reservation and
 streaming responses from Ollama and llama.cpp. The web host also uses Rust
 for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
 to existing topics. Model discovery and network access stay on the host.
+
+The local Rust host plans each reply from the current question's formatting
+flags, the chosen length and the CPU profile. The same rules apply to
+temporary and queued chat. A custom token count changes the ceiling and
+keeps the selected writing style. The regular launcher still uses JavaScript.
 
 The local Rust web host also imports and exports [portable trees](tools/qwen-runner/tree/README.md).
 Each import creates a separate conversation. Both formats share full questions,

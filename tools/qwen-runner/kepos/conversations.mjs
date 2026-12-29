@@ -337,7 +337,7 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     return conversationView(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking},projection=undefined){
+  function prepareTurn({id,branch='root',project,model,question,replyThinking},projection=undefined){
     // The local reader can supply a sparse prompt through this separate
     // argument. Never take it from a request or use it for a document write.
     const chat=id?(projection??load(id)):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
@@ -348,12 +348,11 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     }
     const turns=path(chat,branch)
     if(chat.turns.length>=200)throw Error('context')
-    const {system,maxTokens}=replySettings(question,replyLength)
     const previous=turns.at(-1)?.branch===branch?turns.at(-1):undefined
     // Keep the destination independent of the snapshot exposed to prompt adapters.
     const destinationId=chat.id,expected=turns.map(t=>t.id)
     const create=id?undefined:{created_at:chat.createdAt,project:chat.project}
-    return {snapshot:{chat,branch,question,system,turns},maxTokens,previous,destination:{id:destinationId,branch},finish(answer,energy,execution=undefined){
+    return {snapshot:{chat,branch,question,turns},previous,destination:{id:destinationId,branch},finish(answer,energy,execution=undefined){
       // Check the original path under the final write lock. Native storage
       // can do this without pulling all earlier answers back into the host.
       const next=randomUUID()
@@ -384,8 +383,9 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     }}
   }
   function begin(data){
-    const {snapshot:{chat,branch,question,system},...job}=prepareTurn(data)
-    return {...job,messages:[{role:'system',content:system},...context(chat,branch,question)]}
+    const {snapshot:{chat,branch,question},...job}=prepareTurn(data)
+    const {system,maxTokens}=replySettings(question,data.replyLength)
+    return {...job,maxTokens,messages:[{role:'system',content:system},...context(chat,branch,question)]}
   }
   function titleRequest({id,branch='root',turn}){
     function pending(chat){

@@ -174,6 +174,39 @@ fn sessions(profile: &std::path::Path) -> std::io::Result<Option<Value>> {
 
 Проверка двух реализаций в браузере выполняется командами `make kepos-browser` и `make kepos-browser-rust`. Тесты используют временную историю и имитацию модели. Команда `make kepos-core-test` дополнительно проверяет отказ фиксации, потерю процесса и конкурентные изменения.
 
+## Настройка ответа
+
+[Модуль chat](src/chat.rs) готовит системную инструкцию и ограничения одного ответа. Встроенный хост с функцией Cargo `library` может вызвать `Formats::detect` для текста текущего вопроса. В базовой сборке передайте три признака явно. Историю и цитаты прошлых вопросов добавляйте уже после выбора формата.
+
+```rust
+use kepos_core::chat::{self, Formats, Length, Power, Preferences, Thinking};
+
+let input = Preferences {
+    formats: Formats { math: true, ..Formats::default() },
+    length: Length::Detailed,
+    tokens: Some(1500),
+    power: Power::Balanced,
+    cpus: 2,
+    thinking: Thinking::Preview,
+};
+let reply = chat::plan(input).unwrap();
+assert!(reply.system.contains("LaTeX"));
+assert_eq!(reply.requested, Some(1500));
+assert_eq!(reply.limit, Some(128));
+assert_eq!(reply.threads, Some(2));
+assert_eq!(reply.thinking, Thinking::Off);
+```
+
+Для stdio отправьте `chat_plan` в новом сеансе или сразу после `lineage`. После ответа `chat_ready` завершите сеанс. Пример команды без текста вопроса и идентификаторов модели или чата.
+
+```json
+{"type":"chat_plan","preferences":{"formats":{"plot":false,"diagram":false,"math":true},"length":"detailed","tokens":1500,"power":"balanced","cpus":2,"thinking":"preview"}}
+```
+
+В `plan.system` приходит готовая инструкция. `requested` задаёт лимит до учёта питания, `limit` учитывает профиль. При `null` размер ответа задаёт провайдер. `threads` ограничивает число потоков для Ollama. Значения `off`, `preview`, `quiet` отключают размышления, разрешают предпросмотр или запрашивают их без показа. При лимите меньше 1024 токенов план возвращает `off`. Терминал сообщает о несовместимом явном запросе. При дальнейшей нехватке контекста провайдер может уменьшить лимит и отключить размышления.
+
+Тексты, шаблоны распознавания формата и пороги заданы в [chat-v1.json](src/library/chat-v1.json). [Профили питания](src/library/power.json) используются также в веб-интерфейсе и AirLLM. На стороне Node остаются распознавание форматов по тем же шаблонам, проверка ограничений, сборка массива сообщений, выбор модели и HTTP.
+
 ## Как вернуть начало длинной беседы
 
 В обычном сохранённом чате продолжайте разговор как обычно. Если начало ветки вышло за границу последних 12 пар или за пределы окна, Kepos может вернуть до четырёх коротких вопросов целиком. В веб-интерфейсе рядом со шкалой контекста появится «Ранние вопросы · 2», если в запрос попали два таких вопроса. В терминале подбор работает без этого индикатора.

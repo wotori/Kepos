@@ -5,6 +5,7 @@ import { context } from '../tree/document.mjs'
 import { reserveContext } from './context-meter.mjs'
 import { reserveNative } from './core-context.mjs'
 import { beginNative } from './core-history.mjs'
+import { prompt } from './prompt.mjs'
 import { streamChat } from '../local.mjs'
 import { nativeProvider } from './core-provider.mjs'
 import { bindCore, createCoreHost } from './core-transport.mjs'
@@ -15,7 +16,7 @@ const order = (round) => modes.map((_, i) => (round + i) % modes.length)
 const run = (index, fn) => bindCore(index === 2 ? resident : null, fn)()
 
 const question = 'А с чем можно сравнить RS485?'
-const system = 'Отвечай кратко'
+const system = prompt(question)
 const branch = 'root'
 const signal = new AbortController().signal
 const trials = 31

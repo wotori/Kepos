@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.133.0 — 2026-12-29
+
+- Move local reply planning into Kepos Core 0.43.0. Web, terminal, temporary and queued requests use the same Rust policy for style, custom token limits, CPU caps and reasoning preferences. The provider can still reduce the limit to fit its context.
+- Share the public chat instructions and format rules between Rust and JavaScript. The new `chat_plan` command accepts format flags and settings only. Branch quotes and earlier messages cannot activate math or diagram hints.
+- Move the power profile table from `tools/power/profiles.json` to `tools/kepos-core/src/library/power.json` for the portable Rust package, web client and AirLLM. Existing mode names and limits are unchanged. Rebuild the core before starting a Rust host.
+
 ## 0.132.0 — 2026-12-29
 
 - Add an optional plan-based prompt for local Rust edits. The agent can identify up to four changes in the current request, focus on a named definition and present the latest changes for assessment after each proposed finish.

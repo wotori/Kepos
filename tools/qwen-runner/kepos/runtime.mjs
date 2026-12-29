@@ -8,13 +8,15 @@ import {reserveNative} from './core-context.mjs'
 import {nativeProvider} from './core-provider.mjs'
 import {nativeReflection} from './core-reflection.mjs'
 import {beginNative} from './core-history.mjs'
+import {nativeReply} from './core-chat.mjs'
+import {withCore} from './core-transport.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
 import {fileReview} from './file-review.mjs'
 import {hasSandbox,supportsGameProbe} from './smoke.mjs'
 import {turnLedger} from './turn-stream.mjs'
 import {budget} from './power.mjs'
-import {replySettings} from './prompt.mjs'
+import {replyChoice,replySettings} from './prompt.mjs'
 import {needsConfirmation} from '../memory.mjs'
 import {titleMessages} from '../titles.mjs'
 import {reflectionLimit,reflectionTokens,reflectionError,reflectionProgress} from './reflection.mjs'
@@ -167,17 +169,20 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
 
   // One owner request, with context supplied by the temporary window only.
   // This path never opens a conversation or starts title or idea generation.
-  function temporaryJob({turns,question,replyLength}){
+  async function temporaryJob(data,signal){
+    const {turns,question,replyLength}=data
     if(!Array.isArray(turns)||turns.length>12)throw Error('turns')
-    const {system,maxTokens}=replySettings(question,replyLength)
-    const messages=[{role:'system',content:system}]
+    const messages=[]
     for(const item of turns){
       if(typeof item?.question!=='string'||typeof item.answer!=='string'||
          item.question.length>8000||item.answer.length>64000)throw Error('turn')
       messages.push({role:'user',content:item.question},{role:'assistant',content:item.answer})
     }
     messages.push({role:'user',content:question})
-    return {messages,maxTokens}
+    const {system,...plan}=rust?await withCore(signal,request=>nativeReply(request,data,question)):
+      replySettings(question,replyLength)
+    messages.unshift({role:'system',content:system})
+    return {messages,...plan}
   }
 
   // Legacy clients retain explicit manual review and text-only chat. Never
@@ -244,7 +249,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const input={...data,replyThinking}
     let prepared
     try{
-      prepared=temporary?temporaryJob(data):
+      prepared=temporary?await temporaryJob(data,signal):
         rust?await beginNative(chats,input,signal,reader,expected):chats.begin(input)
     }catch(error){
       if(expected!==undefined&&['ENOENT','branch','stale'].includes(error.code||error.message))
@@ -262,11 +267,12 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       try{file=files.prepare(data,messages)}
       catch{return {status:400,error:'Не удалось прочитать выбранный файл. Проверьте его имя, размер и доступ в панели «Файл».'}}
     }
-    const power=budget(data.power,maxTokens)
-    const preview=(selection?data.thinking:data.agent?.thinking)===true && (power.limit??Infinity)>=minThinkingTokens
+    const power=prepared.reply?.power??budget(data.power,maxTokens)
+    const preview=prepared.reply?.preview??((selection?data.thinking:data.agent?.thinking)===true && (power.limit??Infinity)>=minThinkingTokens)
     // Text terminals request reasoning without receiving the intermediate stream.
-    const quietThinking=!selection&&data.replyThinking===true
-    if(quietThinking&&(power.limit??Infinity)<minThinkingTokens)return {status:400}
+    const quietRequested=!selection&&data.replyThinking===true
+    const quietThinking=prepared.reply?.quietThinking??(quietRequested&&(power.limit??Infinity)>=minThinkingTokens)
+    if(quietRequested&&!quietThinking)return {status:400}
     const emit=openStream()
     if(selection?.mode==='agent')
       return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
@@ -331,7 +337,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(review?.has(data.requestId))return {status:409,error:'Запрос занят подготовкой файлов.'}
       try{
         budget(data.power)
-        replySettings(data.question,data.replyLength)
+        replyChoice(data.replyLength)
       }catch{return {status:400}}
     }else if(route==='/send'||route==='/temporary'){
       const denied=legacyAdmission(data,route==='/temporary')

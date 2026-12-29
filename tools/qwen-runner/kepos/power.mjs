@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process'
 import {availableParallelism} from 'node:os'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
-import profiles from '../../power/profiles.json' with {type:'json'}
+import profiles from '../../kepos-core/src/library/power.json' with {type:'json'}
 
 export function budget(mode='standard', requested, cpus=availableParallelism()){
   if(typeof mode!=='string'||!Object.hasOwn(profiles,mode))throw Error('power')

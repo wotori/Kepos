@@ -1,4 +1,4 @@
-import profiles from '../../power/profiles.json' with { type: 'json' }
+import profiles from '../../kepos-core/src/library/power.json' with { type: 'json' }
 
 // Rebuild a fresh root conversation from completed exchanges only. No supplied
 // identifiers, branches, notes, settings or arbitrary metadata enter storage.

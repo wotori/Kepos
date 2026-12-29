@@ -116,6 +116,11 @@ impl Controller {
                 self.closed = true;
                 return None;
             }
+            ContextRequest::ChatPlan { preferences } => {
+                self.closed = true;
+                let plan = crate::chat::plan(preferences)?;
+                Response::Chat(crate::protocol::ChatResponse::ChatReady { plan })
+            }
             ContextRequest::ReserveTool { probe } => match reservation::reserve_tool(probe) {
                 Some(decision) => Response::Context(decision),
                 None => Response::Reduction(crate::protocol::Reduction::ReduceView {}),

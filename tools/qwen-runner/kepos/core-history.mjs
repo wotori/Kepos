@@ -2,6 +2,7 @@
 // one snapshot. The decision process never receives the conversation text.
 import { formatContext } from '../tree/document.mjs'
 import { recallWindow } from './core-recall.mjs'
+import { nativeReply } from './core-chat.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
 
 export function topology(chat, branch, deriveParents = false) {
@@ -31,7 +32,7 @@ export async function beginNative(chats, data, signal, reader, expected) {
       : undefined
   signal?.throwIfAborted()
   const { snapshot, ...job } = chats.prepareTurn(data, prompt?.chat)
-  const { chat, branch, question, system, turns } = snapshot
+  const { chat, branch, question, turns } = snapshot
   // The reader can delegate to the host on a concurrent change or a legacy
   // document. Pin the exact snapshot used by finish() on both paths.
   if (
@@ -39,9 +40,11 @@ export async function beginNative(chats, data, signal, reader, expected) {
     (expected.length !== turns.length || !turns.every((t, i) => t.id === expected[i]))
   )
     throw Error('stale')
-  const { type, path, start, quotes } =
-    prompt?.selection ??
-    (await withCore(signal, (request) => request({ type: 'lineage', tree: topology(chat, branch) })))
+  const { selection, system, maxTokens, reply } = await withCore(signal, async (request) => {
+    const selection = prompt?.selection ?? (await request({ type: 'lineage', tree: topology(chat, branch) }))
+    return { selection, ...(await nativeReply(request, data, question)) }
+  })
+  const { type, path, start, quotes } = selection
   signal?.throwIfAborted()
 
   // Never resolve an index outside the exact branch protected by finish().
@@ -81,6 +84,8 @@ export async function beginNative(chats, data, signal, reader, expected) {
   // the input to an action, file review, attachment or structured call.
   return {
     ...job,
+    maxTokens,
+    reply,
     messages,
     ...(canRecall && turns.length > 1 ? { reserve: recallWindow(turns, question, start) } : {}),
   }

@@ -4,7 +4,6 @@ use crate::provider::Provider;
 use serde::{Deserialize, Serialize};
 
 const MAX_COUNTER: u64 = (1 << 53) - 1;
-const MIN_REASONING: u64 = 1_024;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +49,9 @@ pub fn configure(settings: Settings) -> Option<Response> {
     if limit == 0 || limit > capacity || capacity > MAX_COUNTER || threads == Some(0) {
         return None;
     }
-    let thinking = supported.then_some(preview && !structured && limit >= MIN_REASONING);
+    let thinking = supported.then_some(
+        preview && !structured && limit >= u64::from(crate::chat::min_thinking_tokens()),
+    );
     let threads = match provider {
         Provider::Ollama => threads,
         Provider::Llama => None,
