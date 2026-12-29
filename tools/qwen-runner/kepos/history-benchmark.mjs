@@ -6,13 +6,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { history } from '../history.mjs'
+import { createHistoryReader } from './core-store.mjs'
+import { beginNative } from './core-history.mjs'
 
 const warmup = 2
 const samples = 11
 const rounds = warmup + samples
-const measure = (work, times, round) => {
+const measure = async (work, times, round) => {
   const start = performance.now()
-  const result = work()
+  const result = await work()
   if (round >= warmup) times.push(performance.now() - start)
   return result
 }
@@ -50,17 +52,23 @@ function profile(dir, count, rust) {
     db.close()
   }
   const client = history(dir, { rust })
+  const reader = rust ? createHistoryReader(dir, client) : null
   const begin = [],
     finish = []
   return {
-    close: client.close,
-    run(round) {
-      const request = measure(
-        () => client.begin({ id, model: 'm', question: 'Вопрос ' + round }),
+    close() {
+      reader?.stop()
+      client.close()
+    },
+    async run(round) {
+      const input = { id, model: 'm', question: 'Вопрос ' + round }
+      const request = await measure(
+        () => (reader ? beginNative(client, input, undefined, reader) : client.begin(input)),
         begin,
         round,
       )
-      measure(() => request.finish('Test final ' + round), finish, round)
+      await measure(() => request.finish('Test final ' + round), finish, round)
+      return request.messages
     },
     summary() {
       assert.equal(client.list()[0].questions, count + rounds)
@@ -82,14 +90,15 @@ function profile(dir, count, rust) {
   }
 }
 
-function compare(count) {
+async function compare(count) {
   const root = mkdtempSync(join(tmpdir(), 'kepos-history-bench-'))
   const clients = []
   try {
     for (const rust of [false, true]) clients.push(profile(join(root, rust ? 'rust' : 'node'), count, rust))
     for (let round = 0; round < rounds; round++) {
-      clients[round % 2].run(round)
-      clients[1 - (round % 2)].run(round)
+      const first = await clients[round % 2].run(round)
+      const second = await clients[1 - (round % 2)].run(round)
+      assert.deepEqual(first, second)
     }
     return clients.map((c) => c.summary())
   } finally {
@@ -104,4 +113,4 @@ console.log(
     warmup +
     ' warm-ups. No model time.',
 )
-console.table([1, 100].flatMap(compare))
+console.table([...(await compare(1)), ...(await compare(100))])

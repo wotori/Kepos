@@ -24,6 +24,15 @@ fn field<'a>(item: &'a Value, key: &str) -> Result<&'a str, Error> {
 }
 
 pub fn path(chat: &Value, name: &str) -> Result<Vec<usize>, Error> {
+    match selection(chat, name)? {
+        Selection::Selected { path, .. } => Ok(path),
+        Selection::InvalidTree {} => Err(Error::Invalid),
+    }
+}
+
+/// Resolve the complete ancestry and the recent prompt window in the
+/// caller's collection order. No question or answer text is required.
+pub fn selection(chat: &Value, name: &str) -> Result<Selection, Error> {
     let turns = chat["turns"].as_array().ok_or(Error::Invalid)?;
     let branches = chat["branches"].as_array().ok_or(Error::Invalid)?;
     let mut ids = HashMap::from([("root", 0)]);
@@ -55,7 +64,7 @@ pub fn path(chat: &Value, name: &str) -> Result<Vec<usize>, Error> {
         forks,
         turns: owners,
     }) {
-        Selection::Selected { path, .. } => Ok(path),
+        selected @ Selection::Selected { .. } => Ok(selected),
         Selection::InvalidTree {} => Err(Error::Invalid),
     }
 }

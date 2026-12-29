@@ -56,7 +56,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
   return {text,energy:result?.energy}
 }
 
-export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false,slot}){
+export function modelRuntime({chats,files,models,attachments=false,memory,generate:provider,invite,discover,launcher,desktop,rust=false,slot,reader}){
   // Only opted-in local hosts pass native context selection to their provider.
   const generate = rust
     ? (id,messages,signal,emit,limit,meter,schema)=>provider(id,messages,signal,emit,limit,meter,schema,meter?.reserve??reserveNative,nativeProvider)
@@ -74,7 +74,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   const localTurn=turnLedger(chats,resumeFile)
   let activeRequest
   const reserved=id=>activeRequest===id||localTurn.has(id)||!!review?.has(id)
-  const review=files&&chats.tasks&&files.fileSet?fileReview({chats,files,generate,shutdown:shutdown.signal,rust}):null
+  const review=files&&chats.tasks&&files.fileSet?fileReview({chats,files,generate,shutdown:shutdown.signal,rust,reader}):null
   function prune(id,view){
     if(!files)return
     review?.prune(id)
@@ -241,7 +241,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
     const input={...data,replyThinking}
     const {messages,maxTokens,finish,previous,destination,reserve}=temporary?temporaryJob(data):
-      rust?await beginNative(chats,input,signal):chats.begin(input)
+      rust?await beginNative(chats,input,signal,reader):chats.begin(input)
     if(data.attachment!==undefined){
       try{await applyAttachment(data.attachment,messages,signal)}
       catch(error){return {status:400,error:error.message}}

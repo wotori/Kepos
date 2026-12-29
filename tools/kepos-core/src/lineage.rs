@@ -1,8 +1,8 @@
 //! Select conversation history from topology alone. The host resolves
 //! indices to its private messages and quotes after selection.
 
-const MAX_TURNS: usize = 200;
-const MAX_FORKS: usize = 4_096;
+pub(crate) const MAX_TURNS: usize = 200;
+pub(crate) const MAX_FORKS: usize = 4_096;
 const HISTORY_PAIRS: usize = 12;
 
 #[derive(Debug, serde::Deserialize)]

@@ -12,6 +12,7 @@ import { reserveNative } from '../../qwen-runner/kepos/core-context.mjs'
 import { modelRuntime } from '../../qwen-runner/kepos/runtime.mjs'
 import { terminalBridge } from '../../qwen-runner/kepos/terminal.mjs'
 import { workspace } from '../../qwen-runner/kepos/workspace.mjs'
+import { createHistoryReader } from '../../qwen-runner/kepos/core-store.mjs'
 
 const question = 'А что меняется ближе к полюсам?'
 const answer = 'Продолжительность дня меняется сильнее.'
@@ -56,8 +57,10 @@ function fixture(t, turns = large, branches = []) {
         bridge.close()
       }
     } else {
+      const reader = rust ? createHistoryReader(dir, chats) : null
       const runtime = modelRuntime({
         chats,
+        reader,
         rust,
         generate,
         files: workspace(dir, chats, dir),
@@ -69,6 +72,7 @@ function fixture(t, turns = large, branches = []) {
         const reply = await runtime.foreground(route, data, signal, () => () => {})
         assert.equal(reply.streamed, true)
       } finally {
+        reader?.stop()
         runtime.stop()
       }
     }

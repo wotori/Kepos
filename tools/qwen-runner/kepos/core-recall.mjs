@@ -20,6 +20,7 @@ function eligible(turn) {
   const text = turn.question
   return (
     turn.execution?.mode !== 'agent' &&
+    typeof text === 'string' &&
     text.length <= 240 &&
     !/[\p{C}\p{Zl}\p{Zp}\/\\<>{}@=\x60]|\d{6}|\S{40}|парол|секрет|токен|ключ доступа|password|token|secret|api[-_ ]?key/iu.test(
       text,

@@ -335,8 +335,10 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     return conversationView(chat,target)
   }
   /** @param {{id?:string,branch?:string,project?:string,model:string,question:string,replyThinking?:boolean,replyLength?:import('./prompt.mjs').ReplyLength}} data */
-  function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking}){
-    const chat=id?load(id):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
+  function prepareTurn({id,branch='root',project,model,question,replyLength,replyThinking},projection=undefined){
+    // The local reader can supply a sparse prompt through this separate
+    // argument. Never take it from a request or use it for a document write.
+    const chat=id?(projection??load(id)):{id:randomUUID(),createdAt:Date.now(),turns:[],branches:[],notes:[]}
     if(id&&chat.id!==id)throw Error('stale')
     if(!id&&project!==undefined){
       projects.requireProject(project)

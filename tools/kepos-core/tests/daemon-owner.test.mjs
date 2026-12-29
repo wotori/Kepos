@@ -161,8 +161,10 @@ test(
   async (t) => {
     const web = fixture(t),
       tui = fixture(t)
+    let followup
     fakeProvider(t, ({ body }) => {
       const messages = JSON.parse(body).messages
+      if (messages.at(-1)?.content === 'Озёра') followup = messages.slice(1)
       const reply = messages[0].content.startsWith('Сгруппируй')
         ? '[{"title":"Вода","questions":[1,2]}]'
         : 'Ответ'
@@ -222,8 +224,15 @@ test(
         const seen = f.launches[0].commands
         assert.ok(seen.includes('acquire_slot'))
         assert.equal(seen.filter((x) => x === 'describe').length, 1)
-        assert.equal(seen.filter((x) => x === 'lineage').length, 2)
+        // The second web request continues the chat. The store now resolves
+        // its lineage in the read transaction. Both TUI requests start fresh.
+        assert.equal(seen.filter((x) => x === 'lineage').length, f === web ? 1 : 2)
       }
+      assert.deepEqual(followup, [
+        { role: 'user', content: 'Реки' },
+        { role: 'assistant', content: 'Ответ' },
+        { role: 'user', content: 'Озёра' },
+      ])
       assert.equal(tui.launches[0].commands.filter((x) => x === 'inference').length, 2)
       assert.equal(tui.launches[0].commands.includes('schedule'), false)
       bridge.close()

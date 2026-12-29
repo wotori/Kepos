@@ -97,7 +97,10 @@ to existing topics. Model discovery and network access stay on the host.
 
 Each local Rust host runs the engine and a private [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite).
 A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlite) starts when
-you browse or search history. Rust initializes SQLite, imports legacy projects
+you browse, search or continue a saved conversation. For follow-ups the
+reader resolves the branch and fetches up to 12 recent pairs plus relevant
+fork quotes. Ordinary chat can also consider short earlier questions.
+Rust initializes SQLite, imports legacy projects
 and chats in one transaction, verifies the search index and builds the library
 summary. Node opens the database read-only and decodes individual legacy
 chats only when Rust reports an incompatible representation. The Rust writer

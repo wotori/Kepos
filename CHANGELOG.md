@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.116.0 — 2026-12-29
+
+- Kepos Core 0.26.0 selects a saved conversation's branch and reads the prompt in a single SQLite snapshot. Local Rust web and terminal hosts receive the topology, up to 12 recent pairs and only the fork quotes needed for the next request. Sibling messages and private notes stay out of this projection.
+- Plain chat can still recall short earlier questions. Agent runs, file work and attachments skip that lookup. A change to an older ancestor still blocks stale publication. Concurrent database changes and unsupported archives use a fresh host read.
+- `make kepos-history-bench` now measures the Rust prompt reader and compares every prepared message with the ordinary launcher's result. No schema, export or default launcher change.
+
 ## 0.115.0 — 2026-12-29
 
 - Kepos Core 0.25.0 checks the full visible branch under a SQLite write lock before a local agent publishes files. The Rust launchers append a new answer and acknowledge its job in one transaction without reloading earlier answers into Node. Edits on other branches and new notes survive. A missing chat, a changed path or a full tree stops the operation before publication.

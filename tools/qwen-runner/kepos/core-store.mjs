@@ -74,13 +74,16 @@ export function createHistoryReader(dir, chats, launch = spawn) {
     ensure(reply.type === 'snapshot' && reply.value)
     return changed ? legacy() : project(reply.value)
   }
-  function load(id, branch, signal, project, legacy) {
+  function checkTarget(id, branch) {
     if (typeof id !== 'string' || !id || id.length > 512 || !id.isWellFormed()) throw Error('id')
     if (
       branch !== undefined &&
       (typeof branch !== 'string' || !branch || branch.length > 512 || !branch.isWellFormed())
     )
       throw Error('branch')
+  }
+  function load(id, branch, signal, project, legacy) {
+    checkTarget(id, branch)
     return snapshot(
       { type: 'load', id, branch },
       signal,
@@ -115,6 +118,22 @@ export function createHistoryReader(dir, chats, launch = spawn) {
       host.stop()
     },
     ready: host.checkCore,
+    async prompt(id, branch, recall, signal) {
+      checkTarget(id, branch)
+      return snapshot(
+        { type: 'prompt', id, branch, recall },
+        signal,
+        (value) => {
+          const { type, chat, selection } = value
+          ensure(type === 'prompt' && value.branch === branch && chat?.id === id)
+          ensure(Array.isArray(chat.turns) && Array.isArray(chat.branches) && selection?.type === 'selected')
+          return { chat, selection }
+        },
+        // A changed revision or an incompatible archive must use a fresh,
+        // complete local snapshot before selecting the model input.
+        () => undefined,
+      )
+    },
     sessions: (signal) => index(signal, sessionIndex, () => chats.sessions()),
     list: (signal) =>
       index(

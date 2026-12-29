@@ -26,7 +26,7 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
   try{
     core=rust===true?(ownerCore??createOwnerCore(dir)):null
     reader=core?createHistoryReader(dir,chats):null
-    runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot})
+    runtime=modelRuntime({chats,models:{stop(){}},memory,generate,discover,desktop:false,rust:rust===true,slot:core?.slot,reader})
   }catch(error){
     reader?.stop();core?.stop();chats.close()
     throw error

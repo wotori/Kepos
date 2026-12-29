@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { history } from '../../qwen-runner/history.mjs'
 import { beginNative } from '../../qwen-runner/kepos/core-history.mjs'
+import { createHistoryReader } from '../../qwen-runner/kepos/core-store.mjs'
 
 const question = 'Уточним 🌱'
 const quoted = (quote, prompt) => 'Цитата из беседы для уточнения: «' + quote + '»\n\n' + prompt
@@ -24,8 +25,10 @@ const fork = (id, parent, at, opts = {}) => ({
 
 function fixture(t, depth = 2) {
   const dir = mkdtempSync(join(tmpdir(), 'kepos-lineage-'))
-  const chats = history(dir)
+  const chats = history(dir, { rust: true })
+  const reader = createHistoryReader(dir, chats)
   t.after(() => {
+    reader.stop()
     chats.close()
     rmSync(dir, { recursive: true, force: true })
   })
@@ -57,13 +60,18 @@ function fixture(t, depth = 2) {
   async function begin(branch) {
     const input = { id, branch, model: 'fake', question, replyLength: { mode: 'short', tokens: 72 } }
     const js = chats.begin(input)
-    const rust = await beginNative(chats, input, new AbortController().signal)
-    for (const key of ['messages', 'maxTokens', 'previous', 'destination'])
-      assert.deepEqual(rust[key], js[key], key)
+    const full = await beginNative(chats, input, t.signal)
+    const rust = await beginNative(chats, input, t.signal, reader)
+    for (const key of ['messages', 'maxTokens', 'previous', 'destination']) {
+      assert.deepEqual(full[key], js[key], key)
+      if (key !== 'previous') assert.deepEqual(rust[key], js[key], key)
+    }
+    for (const key of ['id', 'branch', 'question', 'answer'])
+      assert.equal(rust.previous?.[key], js.previous?.[key], key)
     assert.doesNotMatch(JSON.stringify(rust.messages), /private-|x{100}/)
     return rust
   }
-  return { chats, id, branches, note, begin }
+  return { chats, id, branches, note, begin, reader }
 }
 
 test('nested forks stop at each middle anchor and add each quote exactly once', async (t) => {
@@ -146,4 +154,47 @@ test('concurrent notes survive but a competing answer blocks stale publication b
   const view = chats.edit('/read', { id, branch: branches.child })
   assert.equal(view.turns.at(-1).answer, 'Сохранённый ответ')
   assert.equal(view.notes.length, 2)
+})
+
+test('prompt projection excludes sibling messages, notes and quotes outside the retained window', async (t) => {
+  const { reader, chats, id, branches } = fixture(t, 14)
+  const prompt = await reader.prompt(id, branches.child, true, t.signal)
+  assert.ok(prompt)
+  const { chat, selection } = prompt
+  assert.equal(selection.start, 5)
+  assert.equal(chat.turns.filter((t) => Object.hasOwn(t, 'answer')).length, 12)
+  assert.equal(chat.turns.filter((t) => Object.hasOwn(t, 'question')).length, 17)
+  assert.equal(chat.branches.filter((b) => Object.hasOwn(b, 'quote')).length, 1)
+  assert.equal(chat.branches.find((b) => b.id === branches.child).quote, 'q-p14')
+  assert.doesNotMatch(
+    JSON.stringify(prompt),
+    /private-|x{100}|a-r0|a-r1|a-p1"|notes|model|ideas|energy|title/,
+  )
+  for (const extra of [{ selection: { mode: 'agent' } }, { file: {} }, { attachment: {} }]) {
+    const input = { id, branch: branches.child, question, model: 'fake', ...extra }
+    let actual
+    const capture = { prompt: async (...args) => (actual = await reader.prompt(...args)) }
+    const request = await beginNative(chats, input, t.signal, capture)
+    assert.equal(request.reserve, undefined)
+    assert.equal(actual.chat.turns.filter((t) => Object.hasOwn(t, 'question')).length, 12)
+    assert.deepEqual(request.messages, chats.begin(input).messages)
+  }
+})
+
+test('malformed paths, missing answers and foreign quotes stop prompt construction', async (t) => {
+  const { reader, chats, id, branches } = fixture(t)
+  const branch = branches.child
+  const prompt = await reader.prompt(id, branch, true, t.signal)
+  for (const corrupt of [
+    (p) => p.selection.path.splice(1, 1, 2),
+    (p) => delete p.chat.turns[p.selection.path[0]].answer,
+    (p) => (p.selection.quotes[1] = true),
+    (p) => delete p.chat.branches.find((b) => b.id === branch).quote,
+  ]) {
+    const value = structuredClone(prompt)
+    corrupt(value)
+    await assert.rejects(
+      beginNative(chats, { id, branch, question, model: 'fake' }, t.signal, { prompt: async () => value }),
+    )
+  }
 })

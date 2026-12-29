@@ -35,11 +35,18 @@ const SEARCH: &str = "
 
 /// Charge the raw UTF-8 bytes across every query in a response before copying
 /// or parsing the selected text. Do not truncate a large turn at a frame edge.
-struct Budget(usize);
+pub(super) struct Budget(pub(super) usize);
 
 impl Budget {
-    fn text<'row>(&mut self, row: &'row Row<'_>, column: usize) -> Result<&'row str, Error> {
-        let text = row.get_ref(column)?.as_str().map_err(|_| Error::Invalid)?;
+    pub(super) fn text<'row>(
+        &mut self,
+        row: &'row Row<'_>,
+        column: usize,
+    ) -> Result<&'row str, Error> {
+        let text = row
+            .get_ref(column)?
+            .as_str()
+            .map_err(|_| Error::Incompatible)?;
         self.0 = self.0.checked_sub(text.len()).ok_or(Error::Limit)?;
         Ok(text)
     }

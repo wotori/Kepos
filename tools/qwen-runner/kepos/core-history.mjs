@@ -1,5 +1,5 @@
-// The repository captures a consistent snapshot synchronously. No subprocess
-// runs in a database transaction. Only topology crosses the stdio boundary.
+// The private SQLite reader can select topology and fetch the prompt in
+// one snapshot. The decision process never receives the conversation text.
 import { formatContext } from '../tree/document.mjs'
 import { recallWindow } from './core-recall.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
@@ -21,14 +21,18 @@ export function topology(chat, branch, deriveParents = false) {
   }
 }
 
-export async function beginNative(chats, data, signal) {
+export async function beginNative(chats, data, signal, reader) {
   signal?.throwIfAborted()
-  const { snapshot, ...job } = chats.prepareTurn(data)
+  const canRecall =
+    data.selection?.mode !== 'agent' && data.file === undefined && data.attachment === undefined
+  const prompt =
+    data.id && reader ? await reader.prompt(data.id, data.branch ?? 'root', canRecall, signal) : undefined
+  signal?.throwIfAborted()
+  const { snapshot, ...job } = chats.prepareTurn(data, prompt?.chat)
   const { chat, branch, question, system, turns } = snapshot
-  const tree = topology(chat, branch)
-  const { type, path, start, quotes } = await withCore(signal, (request) =>
-    request({ type: 'lineage', tree }),
-  )
+  const { type, path, start, quotes } =
+    prompt?.selection ??
+    (await withCore(signal, (request) => request({ type: 'lineage', tree: topology(chat, branch) })))
   signal?.throwIfAborted()
 
   // Never resolve an index outside the exact branch protected by finish().
@@ -45,16 +49,30 @@ export async function beginNative(chats, data, signal) {
   )
     throw new CoreTransportError()
   const retained = path.slice(start).map((i) => chat.turns[i])
+  if (retained.some((t) => typeof t.question !== 'string' || typeof t.answer !== 'string'))
+    throw new CoreTransportError()
+  if (prompt) {
+    const forks = new Map(chat.branches.map((b) => [b.id, b]))
+    let previous = turns[start - 1]?.branch
+    for (const [i, owner] of [...retained.map((t) => t.branch), branch].entries()) {
+      const fork = forks.get(owner)
+      if (
+        quotes[i] !== (owner !== 'root' && owner !== previous && !fork?.variant) ||
+        (quotes[i] && typeof fork?.quote !== 'string')
+      )
+        throw new CoreTransportError()
+      previous = owner
+    }
+  }
   const messages = [
     { role: 'system', content: system },
     ...formatContext(chat, branch, question, retained, quotes),
   ]
   // Only saved text conversations have a history extract. Never augment
   // the input to an action, file review, attachment or structured call.
-  const canRecall =
-    turns.length > 1 &&
-    data.selection?.mode !== 'agent' &&
-    data.file === undefined &&
-    data.attachment === undefined
-  return { ...job, messages, ...(canRecall ? { reserve: recallWindow(turns, question, start) } : {}) }
+  return {
+    ...job,
+    messages,
+    ...(canRecall && turns.length > 1 ? { reserve: recallWindow(turns, question, start) } : {}),
+  }
 }

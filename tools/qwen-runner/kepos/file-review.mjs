@@ -17,7 +17,7 @@ const expired = () => fail(409, 'План устарел. Откройте за�
 const fields = (data, keys) => Object.keys(data).every((key) => keys.includes(key))
 const accepted = (body) => ({ status: 200, body })
 
-export function fileReview({ chats, files, generate, shutdown, rust = false }) {
+export function fileReview({ chats, files, generate, shutdown, rust = false, reader }) {
   const previews = new Map()
   const progress = new Map()
   // The host serializes inference. Keep its abort handle while the preview
@@ -65,7 +65,7 @@ export function fileReview({ chats, files, generate, shutdown, rust = false }) {
         running = { data, cancel }
         const deadline = Date.now() + 300000
         const signal = AbortSignal.any([shutdown, cancel.signal])
-        const job = rust ? await beginNative(chats, data, signal) : chats.begin(data)
+        const job = rust ? await beginNative(chats, data, signal, reader) : chats.begin(data)
         const power = budget(data.power, job.maxTokens)
         const work = taskBudget({
           generate,

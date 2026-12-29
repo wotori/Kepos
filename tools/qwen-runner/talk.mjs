@@ -59,7 +59,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
     core=native?(ownerCore??createOwnerCore(dir)):null
     reader=native?createHistoryReader(dir,chats):null
     runtime=modelRuntime({chats,files:actions,models,attachments,memory,generate,invite,discover,launcher,
-      desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot})
+      desktop:discover===available&&!remote?.restricted,rust:native,slot:core?.slot,reader})
   }catch(error){
     reader?.stop();core?.stop();chats.close()
     throw error

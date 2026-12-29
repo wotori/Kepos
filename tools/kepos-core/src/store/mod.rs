@@ -9,6 +9,7 @@ mod compact;
 mod document;
 mod edit;
 mod journal;
+mod prompt;
 mod records;
 pub mod writer;
 
@@ -65,13 +66,30 @@ pub struct Identity {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
     Index {},
-    Load { id: String, branch: Option<String> },
-    Search { words: Vec<String> },
+    /// Fetch only the messages needed for a follow-up, in one snapshot.
+    Prompt {
+        id: String,
+        branch: String,
+        recall: bool,
+    },
+    Load {
+        id: String,
+        branch: Option<String>,
+    },
+    Search {
+        words: Vec<String>,
+    },
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Snapshot {
+    /// A sparse, read-only view. Never pass it to a document write command.
+    Prompt {
+        chat: Value,
+        branch: String,
+        selection: crate::lineage::Selection,
+    },
     Index {
         entries: Vec<Value>,
         projects: Vec<Value>,
@@ -185,6 +203,7 @@ impl Reader {
         let tx = db.transaction()?;
         self.verify(&tx)?;
         let result = match query {
+            Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall)?,
             Query::Index {} => {
                 let (entries, projects) = records::index(&tx)?;
                 Snapshot::Index { entries, projects }

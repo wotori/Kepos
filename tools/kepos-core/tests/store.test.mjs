@@ -168,3 +168,26 @@ test('a mismatched branch projection cannot add, hide or reorder exchanges', () 
     assert.throws(() => conversationView(chat, 'root', path), /branch/)
   assert.deepEqual(conversationView(chat, 'root', [0, 1]).notes, [])
 })
+
+test('prompt reads handle a competing append, a deletion and old UTF-16 before inference', async (t) => {
+  const { dir, chats, reader, frames, launches } = fixture(t)
+  const { id } = chats.begin({ model: 'private-model', question: 'private-input' }).finish('first')
+  const writer = history(dir)
+  try {
+    await reader.ready()
+    const { stdout } = launches[0].child
+    stdout.once('data', () => writer.begin({ id, model: 'm', question: 'second' }).finish('new'))
+    assert.equal(await reader.prompt(id, 'root', false, t.signal), undefined)
+    const fresh = await reader.prompt(id, 'root', false, t.signal)
+    assert.equal(fresh.chat.turns.at(-1).answer, 'new')
+    assert.doesNotMatch(JSON.stringify(frames), /private-|second|first/)
+    stdout.once('data', () => writer.edit('/delete', { id, confirm: true }))
+    assert.equal(await reader.prompt(id, 'root', false, t.signal), undefined)
+    await assert.rejects(reader.prompt(id, 'root', true, t.signal), { code: 'ENOENT' })
+    const archived = chats.begin({ model: 'm', question: 'q' }).finish('old\ud800')
+    assert.equal(await reader.prompt(archived.id, 'root', true, t.signal), undefined)
+    assert.equal(chats.edit('/read', archived).turns[0].answer, 'old\ud800')
+  } finally {
+    writer.close()
+  }
+})
