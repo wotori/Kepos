@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.103.4 — 2026-12-29
+
+- On a Mac with the isolated Python runner, `make kepos-rust` tests newly generated terminal games with fixed D and Q inputs. Rust compares the displayed cells before and after D. Unchanged output, early exits and failure to quit can trigger a repair before saving.
+- This limited check applies only to new interactive Python drafts with launch permission. Existing programs, explicit launch checks and ordinary chat receive no simulated keys.
+
 ## 0.103.3 — 2026-12-29
 
 - The optional Rust controller selects the tool strategy, enforces model-call allowances and coordinates repairs across an approved set of files. Only the failing member is redrafted. The host checks the full set again before showing a preview and still requires explicit approval to save it.

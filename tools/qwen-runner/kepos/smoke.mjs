@@ -6,6 +6,8 @@ import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 import { checkDurations } from './strategy-settings.mjs'
+import { inspectScreen } from './core-screen.mjs'
+import { CoreTransportError } from './core-transport.mjs'
 
 const profile = `(version 1)
 (deny default (with no-log))
@@ -109,7 +111,7 @@ function diagnostic(stderr, dir, exit) {
   ).slice(0, 400)
 }
 
-function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) {
+function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, probe) {
   return new Promise((resolve) => {
     const sandbox = [
       '-D',
@@ -125,12 +127,12 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) 
     ]
     const child = spawn(
       tty ? bin : '/usr/bin/sandbox-exec',
-      tty ? ['-ISB', ttyLauncher, ...sandbox] : sandbox,
+      tty ? ['-ISB', ttyLauncher, ...(probe ? ['--probe-wasd'] : []), ...sandbox] : sandbox,
       {
         cwd: dir,
         detached: !!tty,
         env: { HOME: dir, TMPDIR: dir, LANG: 'en_US.UTF-8', TERM: 'xterm' },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: probe ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
       },
     )
     let bytes = 0,
@@ -138,6 +140,14 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) 
       screen = '',
       stderr = '',
       result
+    const chunks = []
+    let offsets = ''
+    if (probe) {
+      child.stdio[3].on('data', (chunk) => {
+        offsets = (offsets + chunk.toString('ascii')).slice(0, 32)
+      })
+      child.stdio[3].on('error', () => stop('failed', 'Не удалось получить результат проверки клавиш.'))
+    }
     function stop(status, detail) {
       if (result || child.exitCode !== null || child.signalCode !== null) return
       result = { status, detail }
@@ -149,6 +159,8 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) 
       const unit = checkSeconds === 1 ? 'секунду' : checkSeconds === 5 ? 'секунд' : 'секунды'
       const duration = checkSeconds + ' ' + unit
       if (!stderr.includes(ready)) stop(unavailable.status, unavailable.detail)
+      else if (probe)
+        stop('failed', 'За ' + duration + ' игра не прошла проверку ввода. Ждите D и завершайте игру по Q.')
       else if (interactive ? hasFrame(screen) : output)
         stop('running', 'Программа начала вывод и остановлена через ' + duration + '.')
       else stop('failed', 'Нет вывода за ' + duration + '. Проверка остановлена.')
@@ -177,7 +189,8 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) 
     child.stdout.on('data', (chunk) => {
       count(chunk)
       output = true
-      if (interactive && !result) screen += chunk
+      if (probe && !result && bytes <= 128 * 1024) chunks.push(chunk)
+      else if (!probe && interactive && !result) screen += chunk
     })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk) => {
@@ -195,6 +208,7 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive) 
       if (bytes > 128 * 1024)
         return resolve({ status: 'failed', detail: 'Превышен предел вывода при проверке.' })
       if (!stderr.includes(ready)) return resolve(unavailable)
+      if (code === 0 && probe) return resolve({ output: Buffer.concat(chunks), offsets })
       if (code === 0 && interactive)
         return resolve({
           status: 'failed',
@@ -212,12 +226,22 @@ function hasFrame(screen) {
   return /[^\s\x00-\x1f\x7f-\x9f]/.test(text)
 }
 
-export async function smoke({ name, source, signal, checkSeconds = 2, interactive = false, traceback }) {
+export async function smoke({
+  name,
+  source,
+  signal,
+  checkSeconds = 2,
+  interactive = false,
+  traceback,
+  probe,
+}) {
   signal?.throwIfAborted()
   if (typeof interactive !== 'boolean') throw new TypeError('Некорректный режим проверки запуска.')
   if (!checkDurations.includes(checkSeconds))
     throw new RangeError('Недопустимая длительность проверки запуска.')
   const ext = typeof name === 'string' ? extname(name).toLowerCase() : ''
+  if (probe !== undefined && (probe !== 'wasd' || !interactive || ext !== '.py'))
+    throw new TypeError('Некорректный сценарий проверки ввода.')
   if (!['.py', '.js', '.mjs'].includes(ext))
     return { status: 'unavailable', detail: 'Проверка запуска доступна для Python и JavaScript.' }
   if (process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec') || !existsSync('/bin/ps'))
@@ -234,11 +258,13 @@ export async function smoke({ name, source, signal, checkSeconds = 2, interactiv
     if (!tool) return unavailable
     file = join(dir, 'main' + ext)
     writeFileSync(file, source, { mode: 0o400, flag: 'wx' })
-    const result = await check(tool, dir, signal, checkSeconds, interactive)
+    const result = await check(tool, dir, signal, checkSeconds, interactive, probe)
     signal?.throwIfAborted()
+    if (result.output) return await inspectScreen(result, signal)
     return result
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted()
+    if (error instanceof CoreTransportError) throw error
     return unavailable
   } finally {
     if (file && existsSync(file)) unlinkSync(file)

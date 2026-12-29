@@ -1,6 +1,6 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
-use crate::{admission, batch, control, generation, lineage, policy, reservation, session};
+use crate::{admission, batch, control, generation, lineage, policy, reservation, screen, session};
 use serde::{Deserialize, Serialize};
 
 /// Feature negotiation is independent of the wire version. An older binary
@@ -9,6 +9,12 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Meta {
     Describe {},
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Probe {
+    CompareScreen { sample: screen::Sample },
 }
 
 #[derive(Serialize)]
@@ -30,6 +36,7 @@ pub enum ContextRequest {
 #[serde(untagged)]
 pub enum Request {
     Meta(Meta),
+    Probe(Probe),
     Context(ContextRequest),
     Batch(batch::Request),
     Edit(session::Request),
@@ -40,6 +47,7 @@ pub enum Request {
 #[serde(untagged)]
 pub enum Response {
     Meta(Description),
+    Probe(screen::Observation),
     Context(reservation::Decision),
     Lineage(lineage::Selection),
     Admission(admission::Decision),
@@ -53,6 +61,7 @@ pub enum Response {
 pub enum Engine {
     #[default]
     Idle,
+    Inspected,
     Context(control::Controller),
     Edit(session::Session),
     Generate(generation::Generation),
@@ -66,9 +75,20 @@ impl Engine {
                 Request::Meta(Meta::Describe {}) => {
                     return Some(Response::Meta(Description::Capabilities {
                         features: &[
-                            "edit", "generate", "lineage", "reserve", "admit", "plan", "batch",
+                            "edit",
+                            "generate",
+                            "lineage",
+                            "reserve",
+                            "admit",
+                            "plan",
+                            "batch",
+                            "compare_screen",
                         ],
                     }));
+                }
+                Request::Probe(Probe::CompareScreen { sample }) => {
+                    *self = Self::Inspected;
+                    return Some(Response::Probe(screen::compare(sample)));
                 }
                 Request::Context(_) | Request::Batch(_) => {
                     Self::Context(control::Controller::default())

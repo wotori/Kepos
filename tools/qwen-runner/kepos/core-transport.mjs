@@ -133,7 +133,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000) {
 
   async function checkCore() {
     const reply = await withCore(undefined, (request) => request({ type: 'describe' }))
-    const required = ['edit', 'generate', 'lineage', 'reserve', 'admit', 'plan', 'batch']
+    const required = ['edit', 'generate', 'lineage', 'reserve', 'admit', 'plan', 'batch', 'compare_screen']
     if (
       reply.type !== 'capabilities' ||
       Object.keys(reply).length !== 2 ||

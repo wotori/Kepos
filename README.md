@@ -167,6 +167,8 @@ Python checks on macOS get a private 100×32 terminal for `curses` and `termios`
 
 On macOS, Python (.py, Xcode Command Line Tools or Xcode) and JavaScript (.js, .mjs, Node) get a brief launch check in a temporary read-only sandbox. The runner blocks network access and subprocesses. It stops after two seconds by default. First output from a long-running program confirms startup only. When creation or editing exhausts all attempts, the target stays untouched. “Run it” checks without editing. Say “without running” to skip execution. Other file types are saved without running. If isolation is unavailable, Kepos reports it, saves a new file without running it and declines an edit that required a check.
 
+For new Python terminal games, `make kepos-rust` on macOS additionally sends `d` and `q` to an isolated terminal. The test looks for a changed screen after the first key and a normal exit after the second. It cannot verify all controls or game rules. Use “without running” to skip it.
+
 **Settings → Agent (Настройки → Агент).** Choose a single attempt or retries until a check passes. The repair limit counts extra drafts. Choose 1–5 repairs and 1, 2, 3 or 5 seconds per launch check. One repair and two seconds are the defaults. For example, three repairs allow at most four drafts. The first passing check, cancellation, exhausted token budget or the five-minute request deadline stops the loop. These preferences stay in this browser and apply when submitting the next request.
 
 No arbitrary shell commands or package installations are available. Temporary, guest and static web sessions have no file tools. Remote access is limited to the opt-in personal Ekza branch agent. See the [action workflow](tools/qwen-runner/web/README.md#owner-file-actions).

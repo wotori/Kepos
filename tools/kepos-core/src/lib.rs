@@ -12,4 +12,5 @@ pub mod lineage;
 pub mod policy;
 pub mod protocol;
 pub mod reservation;
+pub mod screen;
 pub mod session;
