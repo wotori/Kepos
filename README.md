@@ -42,7 +42,7 @@ stay in their original language.
 | --- | --- | --- |
 | Local web | `make kepos` | Saved chats, projects, trees and the file agent |
 | Terminal | `make kepos-cli` | Text chat and branch navigation in Python 3.9+ |
-| Local web with Rust | `make kepos-rust` | Experimental agent strategies and context management |
+| Install and run Rust locally | `make kepos-rust` | Build the core once, then use `make kepos` |
 | Art | `make kepos-art` | An offline reading loop in the terminal |
 | GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
 | [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |
@@ -84,6 +84,19 @@ for the current tab or terminal session.
 
 ## Kepos Core on Rust
 
+**Local startup.** Run `make kepos-core` once to build the full host in this checkout.
+With Cargo on PATH and the release `kepos-writer` present, `make kepos`,
+`Kepos.command`, `make chat` and `make kepos-cli` select Rust and check the build
+offline. The first build requires Rust 1.88+, a C compiler and the locked crates.
+After a dependency update, rerun `make kepos-core` if the offline check fails.
+A fresh checkout or an art-only build still works without Rust. Lite and remote
+connections keep their previous behavior.
+
+**Switch back.** Finish or cancel running jobs and stop the local server with
+Ctrl+C. Run `make kepos-legacy` or `make kepos-cli-legacy` for the previous engine.
+Both use the same local SQLite history. Switching does not revert file edits.
+Run `make kepos-switch-test` to verify both directions on disposable data.
+
 Run `make kepos-core-package` for a standalone source archive under
 `tools/kepos-core/target/package/`. Building the core alone requires Rust 1.88+
 and Cargo. The archive includes the manifest, dependency lockfile and Rust tests.
@@ -98,7 +111,7 @@ lists local models and scans configured GGUF folders for the desktop owner.
 The host still launches models and handles OS signals. Before sending the prompt,
 the core rechecks the llama.cpp model name or the Ollama tag's digest.
 An Ollama tag without a digest is unavailable in this mode.
-The standard and remote launchers keep their existing transport.
+The legacy and remote launchers keep their existing transport.
 
 Run `make memory-rust` to see resident models and reported memory use.
 In the Rust web UI, **Память** checks the selected revision and process
@@ -109,7 +122,7 @@ so check other clients before confirming an unload.
 The local Rust host plans each reply from the current question's formatting
 flags, the chosen length and the CPU profile. The same rules apply to
 temporary and queued chat. A custom token count changes the ceiling and
-keeps the selected writing style. The regular launcher still uses JavaScript.
+keeps the selected writing style.
 
 The local Rust web host also imports and exports [portable trees](tools/qwen-runner/tree/README.md).
 Each import creates a separate conversation. Both formats share full questions,
@@ -237,7 +250,7 @@ Both share the task's existing limits. Set `parallel` to allow overlap outside
 Eco and Balanced modes. Only the parent can test and save. See the
 [review protocol](tools/kepos-core/README.md#две-проверки-правки).
 
-`make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
+See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run
 `make kepos-core-bench` to measure context and streaming overhead without inference.
@@ -245,7 +258,7 @@ for protocol and host integration tests with fixture models. Run
 ## Kepos in the terminal
 
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI
-uses a private Node.js 22.13+ child process and the existing SQLite library.
+connects to the local Rust owner when available or uses a private Node.js 22.13+ child process.
 No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`
 to check access without generating a response.
 

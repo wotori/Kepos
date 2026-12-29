@@ -7,7 +7,9 @@ help:
 	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
-	  '  make kepos-rust    Локальный Kepos с точечными правками агента через Rust' \
+	  '  make kepos-rust    Собрать Rust и открыть Kepos. Дальше достаточно make kepos' \
+	  '  make kepos-legacy  Открыть локальный Kepos без Rust (терминал — make kepos-cli-legacy)' \
+	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
@@ -62,6 +64,13 @@ help:
 kepos chat:
 	@./Kepos.command
 
+.PHONY: kepos-legacy kepos-switch-test
+kepos-legacy:
+	@./tools/qwen-runner/Start.command --talk
+
+kepos-switch-test: kepos-core kepos-build
+	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/queue-link.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
+
 .PHONY: kepos-art kepos-art-gpu kepos-art-card
 kepos-art kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
@@ -114,9 +123,12 @@ kepos-lite:
 kepos-lite-setup:
 	@bash tools/qwen-runner/linux-lite.sh setup
 
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack
-kepos-cli kepos-cli-rust: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack
+kepos-cli kepos-cli-rust kepos-cli-legacy: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
 kepos-cli:
+	@bash tools/qwen-runner/start-local.sh terminal
+
+kepos-cli-legacy:
 	@python3 -B tools/kepos-terminal
 
 kepos-cli-rust: kepos-core

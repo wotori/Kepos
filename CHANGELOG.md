@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.137.0 — 2026-12-29
+
+- Prefer the installed Rust host for local `make kepos`, `make chat`, `Kepos.command` and `make kepos-cli` when the release SQLite writer and Cargo are available. Refresh the build offline. A fresh checkout, the art-only build, Lite and remote sessions keep their existing launch paths.
+- Use `make kepos-legacy` or `make kepos-cli-legacy` after closing the current host to return to the previous runtime with the same SQLite history. A failed build or host never triggers a second launch.
+- Add `make kepos-switch-test`. Exercise both switch directions, branch context, a private insight, a forced interruption and recovery without replay on macOS and Linux x86-64 in Docker. The test uses disposable profiles and synthetic model replies.
+
 ## 0.136.0 — 2026-12-29
 
 - Move local model residency, second-model confirmation and background admission into Kepos Core 0.46.0. Use `make memory-rust` for a read-only report. Automatic titles check residency while holding the model slot.
