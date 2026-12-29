@@ -90,6 +90,11 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
     if (open) meter.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
   if (!data) return null
+  const generation =
+    Array.isArray(data.generation?.calls) && Number.isSafeInteger(data.generation.capacity)
+      ? data.generation
+      : undefined
+  const reason = generation?.stop
   const { cpuPct, wh, seconds, tokens, watts, batteryPct, tempC, samples, threads } = data
   const consumption =
     wh == null
@@ -143,8 +148,42 @@ export function Usage({ data, live = false }: { data?: Energy; live?: boolean })
           <path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} />
         </svg>
       </button>
+      {reason && reason !== 'stop' && (
+        <small className="generation-stop" role="status">
+          {reason === 'repeat'
+            ? tr('Модель повторила фрагмент')
+            : reason === 'interrupted'
+              ? tr('Продолжение прервано')
+              : reason === 'context'
+                ? tr('Недостаточно места в контексте')
+                : reason === 'storage'
+                  ? tr('Достигнут предел размера записи')
+                  : reason === 'time'
+                    ? tr('Истекло время генерации')
+                    : reason === 'calls'
+                      ? tr('Исчерпаны автопродолжения')
+                      : tr('Достигнут лимит ответа')}
+        </small>
+      )}
       {open && (
         <div className="energy-readout">
+          {generation && (
+            <div className="generation-calls">
+              <b>
+                {tr('Вызовы')} · {generation.calls.length}
+              </b>
+              {generation.calls.slice(0, 3).map((part, i) =>
+                part && Number.isSafeInteger(part.input) && Number.isSafeInteger(part.limit) ? (
+                  <span key={i}>
+                    {i + 1} · {tr('Контекст')} {part.estimated ? '≈' : ''}
+                    {part.input} / {generation.capacity}
+                    {' · '}
+                    {tr('Ответ')} {Number.isSafeInteger(part.output) ? part.output : '—'} / {part.limit}
+                  </span>
+                ) : null,
+              )}
+            </div>
+          )}
           <dl>
             <div>
               <Gauge name="Генерация" />

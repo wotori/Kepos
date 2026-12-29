@@ -26,6 +26,8 @@ export function stageLabel(value: string) {
   if (language() === 'ru' || !value) return value
   const prefix = value.startsWith('Rust · ') ? 'Rust · ' : ''
   const body = value.slice(prefix.length)
+  const continuation = body.match(/^Продолжаю ответ · (\d+\/\d+)$/)
+  if (continuation) return tr('Продолжаю ответ') + ' · ' + continuation[1]
   const exact = uiText(body)
   if (exact !== body) return prefix + exact
   const summary = 'Сжимаю сводку файла · '

@@ -87,6 +87,12 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
       async (url) => {
         await openBranch(page, url, id, branch)
         await expect(page.locator('#model')).toHaveValue('llama')
+        await page.click('.options-toggle')
+        const continuation = page.getByRole('checkbox', { name: 'Продолжать автоматически' })
+        await expect(continuation).toBeChecked()
+        await continuation.uncheck()
+        await page.keyboard.press('Escape')
+        const sent = page.waitForRequest((req) => new URL(req.url()).pathname === '/turn')
         const picker = page.locator('.turn-picker')
         await expect(picker).toBeVisible()
         const select = picker.locator('select')
@@ -94,6 +100,7 @@ test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork an
         else await picker.getByRole('button', { name: 'Агент', exact: true }).click()
         await page.fill('#input', query)
         await page.press('#input', 'Enter')
+        expect((await sent).postDataJSON().autoContinue).toBe(false)
         await expect(page.locator('.answer .content').last()).toContainText('Cargo.toml')
         await expect(page.locator('.answer .content').last()).toHaveAttribute(
           'data-at',

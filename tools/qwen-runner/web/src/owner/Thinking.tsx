@@ -147,7 +147,9 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         >
           <path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2" />
         </svg>
-        {label}
+        {stream && steps.at(-1)?.label.startsWith('Продолжаю ответ · ')
+          ? stageLabel(steps.at(-1)!.label)
+          : label}
         {context && <ContextGauge usage={context} />}
         {context?.recalled && (
           <span className="context-recall" title={tr(recallHint)}>

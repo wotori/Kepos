@@ -165,6 +165,7 @@ function Kepos({ credential }: { credential: string }) {
     power,
     replyLength,
     chatThinking,
+    autoContinue,
     activity,
     notice,
     busy,
@@ -584,6 +585,7 @@ function Kepos({ credential }: { credential: string }) {
           autoTokens={model ? defaultChatTokens(model) : undefined}
           replyLength={replyLength}
           setReplyLength={threads.setReplyLength}
+          continuation={nativeHost ? { enabled: autoContinue, change: threads.setAutoContinue } : undefined}
           value={draft}
           change={threads.type}
           send={sendMessage}

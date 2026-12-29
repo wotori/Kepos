@@ -19,7 +19,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Prepared {
     /// Alternating user/assistant pairs followed by the new user message.
     /// The caller supplies the system instruction and any new attachment.
@@ -27,13 +27,13 @@ pub struct Prepared {
     pub memory: Option<Memory>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Memory {
     query: Vec<u16>,
     candidates: Vec<Hint>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 struct Hint {
     position: usize,
     text: String,

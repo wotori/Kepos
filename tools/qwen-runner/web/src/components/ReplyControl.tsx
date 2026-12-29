@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { maxReplyTokens, replyLengths, type ReplyLength, type ReplyMode } from '../../../kepos/prompt.mjs'
 
 export type ReplyProps = {
+  continuation?: { enabled: boolean; change: (enabled: boolean) => void }
   replyLength: ReplyLength
   setReplyLength: (length: ReplyLength) => void
   autoTokens?: number

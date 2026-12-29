@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.150.0 — 2026-12-29
+
+- The standalone Rust host can continue a text reply twice after an explicit length stop, using the same model and one conversation turn. Manual token limits and power caps apply to the combined output. Partial structured tool responses cannot enter this loop.
+- Added a switch to the native web composer's model menu, live context events, status outside Markdown and per-call counters in the timing disclosure. The switch applies to this tab. The default hybrid server has not changed.
+- Verified two length stops followed by a normal finish over a loopback Ollama fixture, split Markdown, duplicate text, strict budgets, provider loss and cancellation between calls. No live model benchmark in this release.
+
 ## 0.149.1 — 2026-12-29
 
 - The standalone Rust host now binds a foreground request ID to its contents and branch path before running the model or inspecting a project. A matching retry can read the stored answer without another model call or file access. Conflicting or unresolved requests cannot repeat the operation.

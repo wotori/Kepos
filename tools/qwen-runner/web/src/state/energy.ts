@@ -2,6 +2,11 @@ import profiles from '../../../../kepos-core/src/library/power.json'
 export { profiles }
 export type PowerMode = keyof typeof profiles
 export type Energy = {
+  generation?: {
+    stop: string
+    capacity: number
+    calls: Array<{ input: number; output: number | null; estimated: boolean; limit: number; omitted: number }>
+  }
   mode: PowerMode
   seconds: number
   samples: number

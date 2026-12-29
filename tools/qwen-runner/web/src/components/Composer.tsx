@@ -30,6 +30,7 @@ type Props = ReplyProps & {
   focus?: number
 }
 export function Composer({
+  continuation,
   model,
   power,
   replyLength,
@@ -68,6 +69,7 @@ export function Composer({
     if (focus) input.current!.focus({ preventScroll: true })
   }, [focus])
   const reply = {
+    continuation,
     replyLength,
     setReplyLength,
     autoTokens,

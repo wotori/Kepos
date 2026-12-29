@@ -65,6 +65,141 @@ fn first(host: &Host) -> Value {
 }
 
 #[test]
+fn two_length_stops_produce_one_turn_on_the_pinned_provider() {
+    fixture(|host| {
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"Начало. Движение по окружности описывается формулой\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":2048}\n",
+            "{\"message\":{\"content\":\"Движение по окружности описывается формулой **v\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":2048}\n",
+            "{\"message\":{\"content\":\" = ωr**.\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":6}\n",
+        ]);
+        let mut events = vec![];
+        let saved = host
+            .send(
+                input("", &[]),
+                &mut |v| {
+                    events.push(v);
+                    true
+                },
+                |i, o, e| generation::infer_session(i, o, e, session),
+            )
+            .unwrap();
+        let bodies = wire.join().unwrap();
+        assert_eq!(bodies.len(), 4);
+        assert_eq!(bodies[1]["messages"][1]["content"], "Тест");
+        assert!(
+            bodies[2]["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with("Тест\n")
+        );
+        assert!(
+            bodies[3]["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("последняя часть")
+        );
+        let answer = events
+            .iter()
+            .filter_map(|v| v["text"].as_str())
+            .collect::<String>();
+        assert_eq!(
+            answer,
+            "Начало. Движение по окружности описывается формулой **v = ωr**."
+        );
+        assert_eq!(events.iter().filter(|v| v["stage"].is_string()).count(), 2);
+        let read = call(host, "/read", json!({"id":saved["id"],"branch":"root"})).unwrap();
+        assert_eq!(read["turns"].as_array().unwrap().len(), 1);
+        let turn = &read["turns"][0];
+        assert_eq!(turn["answer"], answer);
+        assert_eq!(turn["energy"]["tokens"], 4102);
+        assert_eq!(
+            turn["energy"]["generation"]["calls"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(turn["energy"]["generation"]["stop"], "stop");
+    })
+}
+
+#[test]
+fn repeat_and_provider_loss_preserve_confirmed_text_without_an_extra_call() {
+    fixture(|host| {
+        const START: &str = "{\"message\":{\"content\":\"Последний законченный пункт был важным.\"},\"done\":true,\"done_reason\":\"length\",\"eval_count\":2048}\n";
+        for (next, stop) in [(START, "repeat"), ("not json\n", "interrupted")] {
+            let (session, wire) = local_http::text_fixture(&[START, next]);
+            let saved = host
+                .send(input("", &[]), &mut |_| true, |i, o, e| {
+                    generation::infer_session(i, o, e, session)
+                })
+                .unwrap();
+            assert_eq!(wire.join().unwrap().len(), 3);
+            assert_eq!(saved["energy"]["generation"]["stop"], stop);
+            let read = call(host, "/read", json!({"id":saved["id"],"branch":"root"})).unwrap();
+            assert_eq!(
+                read["turns"][0]["answer"],
+                "Последний законченный пункт был важным."
+            );
+        }
+    })
+}
+
+#[test]
+fn stopping_between_calls_cancels_the_append_and_never_asks_again() {
+    fixture(|host| {
+        let (session, wire) = local_http::text_fixture(&[
+            "{\"message\":{\"content\":\"Текст\"},\"done\":true,\"done_reason\":\"length\"}\n",
+        ]);
+        let result = host.send(
+            input("", &[]),
+            &mut |v| v.get("stage").is_none(),
+            |i, o, e| generation::infer_session(i, o, e, session),
+        );
+        assert_eq!(result, Err(Failure::Disconnected));
+        assert_eq!(wire.join().unwrap().len(), 2);
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+    })
+}
+
+#[test]
+fn strict_limits_and_manual_mode_never_force_a_continuation() {
+    fixture(|host| {
+        for (settings, stop, limit) in [
+            (json!({"power":"eco"}), "budget", 64),
+            (
+                json!({"replyLength":{"mode":"auto","tokens":32}}),
+                "budget",
+                32,
+            ),
+            (json!({"autoContinue":false}), "manual", 2048),
+        ] {
+            let mut data = settings;
+            data["question"] = json!("Тест");
+            data["model"] = json!("ollama:fixture");
+            data["path"] = json!([]);
+            let (session, wire) = local_http::text_fixture(&[
+                "{\"message\":{\"content\":\"Текст\"},\"done\":true,\"done_reason\":\"length\"}\n",
+            ]);
+            let saved = host
+                .send(
+                    serde_json::from_value(data).unwrap(),
+                    &mut |_| true,
+                    |i, o, e| generation::infer_session(i, o, e, session),
+                )
+                .unwrap();
+            let bodies = wire.join().unwrap();
+            assert_eq!(bodies.len(), 2);
+            assert_eq!(bodies[1]["options"]["num_predict"], limit);
+            assert_eq!(saved["energy"]["generation"]["stop"], stop);
+        }
+    })
+}
+
+#[test]
 fn committed_and_unconfirmed_requests_survive_reopening_without_inference() {
     fixture(|host| {
         let key = uuid().unwrap();

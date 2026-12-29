@@ -16,6 +16,25 @@ pub mod memory;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, feature = "sqlite"))]
+pub(crate) fn text_fixture(
+    parts: &[&'static str],
+) -> (Session, std::thread::JoinHandle<Vec<Value>>) {
+    let mut replies = vec![
+        ("GET /api/tags", tests::TAGS),
+        ("POST /api/show", r#"{"capabilities":[]}"#),
+    ];
+    for &part in parts {
+        replies.extend([("GET /api/tags", tests::TAGS), ("POST /api/chat", part)]);
+    }
+    let (port, handle) = tests::fixture(replies);
+    let target = Target::Ollama {
+        name: "fixture".into(),
+        vision: false,
+    };
+    (Session::connect(target, port).unwrap(), handle)
+}
+
 pub const MAX_INPUT: usize = 24 * 1024 * 1024;
 const MAX_METADATA: u64 = 8 * 1024 * 1024;
 const MAX_SAFE: u64 = (1 << 53) - 1;
@@ -55,7 +74,7 @@ pub enum Target {
     Llama {},
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Identity {
     pub model: String,
     pub digest: Option<String>,
@@ -81,6 +100,7 @@ pub struct Payload {
     pub schema: Option<Value>,
 }
 
+#[derive(Clone)]
 pub struct Session {
     client: Client,
     base: String,

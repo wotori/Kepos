@@ -90,6 +90,26 @@ export function ComposerOptions({
       <div hidden={!open} id="generationOptions" role="group" aria-label={tr('Модель и ответ')}>
         <div className="model-row">{model.picker}</div>
         <ReplyControl {...reply} />
+        {reply.continuation && (
+          <div className="reasoning-option">
+            <label className="reasoning-row">
+              {tr('Продолжать автоматически')}
+              <input
+                type="checkbox"
+                checked={reply.continuation.enabled}
+                onChange={(e) => reply.continuation?.change(e.currentTarget.checked)}
+              />
+            </label>
+            <small>
+              {length === 'auto' &&
+              reply.tokenCeiling == null &&
+              reply.autoTokens &&
+              reply.continuation.enabled
+                ? tr('До трёх частей по') + ' ' + reply.autoTokens + ' ' + tr('токенов')
+                : tr('Явный лимит и ограничение питания действуют на весь ответ.')}
+            </small>
+          </div>
+        )}
         {thinking && (
           <div className="reasoning-option" role="group" aria-label={tr('Размышления модели')}>
             <div className="reasoning-row">

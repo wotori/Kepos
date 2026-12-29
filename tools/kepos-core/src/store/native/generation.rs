@@ -1,3 +1,4 @@
+mod continuation;
 mod project;
 use super::{Failure, Host, now, uuid};
 use crate::{
@@ -51,6 +52,7 @@ pub(super) struct Send {
     allow_multiple: bool,
     #[serde(default)]
     reply_thinking: bool,
+    auto_continue: Option<bool>,
 }
 
 fn root() -> String {
@@ -63,6 +65,7 @@ pub(super) struct Input {
     context: Prepared,
     start: usize,
     plan: chat::Plan,
+    auto_continue: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +74,9 @@ pub(super) struct Output {
     text: String,
     units: usize,
     tokens: Option<u64>,
+    reason: Option<Reason>,
+    prompt: Option<u64>,
+    usage: Option<Value>,
     complete: bool,
 }
 
@@ -104,11 +110,13 @@ impl Output {
         }
         match outcome {
             None => Ok(()),
-            Some(Outcome::Done { reason, tokens, .. }) if !self.text.trim().is_empty() => {
-                let notice = "\n\n[Достигнут лимит ответа]";
-                if reason == Reason::Length && self.units + notice.encode_utf16().count() <= 64000 {
-                    self.push(notice.into(), emit)?;
-                }
+            Some(Outcome::Done {
+                reason,
+                tokens,
+                prompt,
+            }) if !self.text.trim().is_empty() => {
+                self.reason = Some(reason);
+                self.prompt = prompt;
                 self.tokens = tokens;
                 self.complete = true;
                 Ok(())
@@ -123,30 +131,36 @@ pub(super) fn infer(
     output: &mut Output,
     emit: &mut dyn FnMut(Value) -> bool,
 ) -> Result<(), Failure> {
-    let Input {
-        schema,
-        model,
-        context,
-        start,
-        plan,
-    } = input;
+    let model = &input.model;
     let snapshot = Manager::local()?.snapshot(None);
-    if snapshot.admit(&model, Purpose::Use, false) != Decision::Allow {
+    if snapshot.admit(model, Purpose::Use, false) != Decision::Allow {
         return Err(Failure::AnotherModel);
     }
     let ollama = model.starts_with("ollama:");
     if ollama && (snapshot.ollama != Status::Online || snapshot.llama == Status::Unknown) {
         return Err(local_http::Error::NotInstalled.into());
     }
-    let session = Session::open_selected(&model, false)?;
+    let session = Session::open_selected(model, false)?;
+    infer_session(input, output, emit, session)
+}
+
+pub(super) fn infer_session(
+    input: Input,
+    output: &mut Output,
+    emit: &mut dyn FnMut(Value) -> bool,
+    session: Session,
+) -> Result<(), Failure> {
+    let ollama = input.model.starts_with("ollama:");
     let capacity = session.identity().capacity;
-    let requested = plan.limit.unwrap_or(if ollama { 2048 } else { 3000 });
-    let window = window::fit(
-        context,
-        plan.system,
-        start,
+    let schema = input.schema.clone();
+    let thinking = input.plan.thinking == Thinking::Quiet;
+    let threads = input.plan.threads;
+    continuation::run(
+        input,
+        output,
+        emit,
         capacity,
-        requested.into(),
+        ollama,
         |messages| {
             if ollama {
                 Some(window::estimate(messages))
@@ -162,31 +176,32 @@ pub(super) fn infer(
                     .map(|n| n as u64)
             }
         },
+        |window, output, emit| {
+            let ready = session.clone().prepare(Options {
+                limit: window.limit,
+                structured: schema.is_some(),
+                preview: thinking,
+                threads,
+            })?;
+            let mut failure = None;
+            let result = ready.generate(
+                Payload {
+                    messages: window.messages,
+                    schema: schema.clone(),
+                },
+                |response| {
+                    output.receive(response, emit).map_err(|e| {
+                        failure = Some(e);
+                        local_http::Error::Interrupted
+                    })
+                },
+            );
+            if let Some(e) = failure {
+                return Err(e);
+            }
+            Ok(result?)
+        },
     )
-    .ok_or(local_http::Error::Context)?;
-    let ready = session.prepare(Options {
-        limit: window.limit,
-        structured: schema.is_some(),
-        preview: plan.thinking == Thinking::Quiet,
-        threads: plan.threads,
-    })?;
-    let mut failure = None;
-    let result = ready.generate(
-        Payload {
-            messages: window.messages,
-            schema,
-        },
-        |response| {
-            output.receive(response, emit).map_err(|e| {
-                failure = Some(e);
-                local_http::Error::Interrupted
-            })
-        },
-    );
-    if let Some(e) = failure {
-        return Err(e);
-    }
-    Ok(result?)
 }
 
 impl Send {
@@ -288,6 +303,7 @@ impl Host {
     ) -> Result<Value, Failure> {
         let Send {
             identity,
+            auto_continue,
             id,
             branch,
             path,
@@ -346,6 +362,7 @@ impl Host {
         run(
             Input {
                 schema: None,
+                auto_continue: auto_continue.unwrap_or(true),
                 model: model.clone(),
                 plan,
                 context,
@@ -360,6 +377,9 @@ impl Host {
         let mut energy = json!({"mode":power,"seconds":begin.elapsed().as_secs_f64(),"samples":0});
         if let Some(tokens) = output.tokens {
             energy["tokens"] = json!(tokens)
+        }
+        if let Some(usage) = output.usage {
+            energy["generation"] = usage;
         }
         let turn = uuid()?;
         let mut data = json!({

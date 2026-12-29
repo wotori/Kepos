@@ -60,6 +60,17 @@
   color: var(--ink);
   background: transparent;
 }
+.generation-stop {
+  margin-left: 6px;
+  font: 12px/1.5 var(--mono);
+  color: var(--dim);
+}
+.generation-calls {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
 .energy-readout {
   margin: 3px 0 6px 10px;
   padding-left: 13px;

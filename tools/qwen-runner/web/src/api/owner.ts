@@ -230,6 +230,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
 type Policy = { allowMultiple: boolean; power?: PowerMode }
 export type SendRequest = Target &
   Policy & {
+    autoContinue?: boolean
     question: string
     model: string
     replyLength?: ReplyLength

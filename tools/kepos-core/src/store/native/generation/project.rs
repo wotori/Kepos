@@ -31,6 +31,7 @@ fn choose(
         model: input.model.clone(),
         plan,
         schema: Some(schema),
+        auto_continue: false,
         start: 0,
         context: super::Prepared {
             memory: None,
@@ -103,6 +104,8 @@ impl Host {
             seq += 1;
             event["type"] = json!(if event.get("id").is_some() {
                 "result"
+            } else if event.get("context").is_some() {
+                "context"
             } else if event.get("stage").is_some() {
                 "stage"
             } else if event.get("error").is_some() {

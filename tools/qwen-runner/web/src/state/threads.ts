@@ -60,6 +60,7 @@ export type ThreadState = {
   draft: string
   power: PowerMode
   chatThinking: boolean
+  autoContinue: boolean
   replyLength: ReplyLength
   notice: string
   file?: WorkingFile
@@ -96,6 +97,7 @@ type RequestKind =
       requestId?: never
     }
 type Job = {
+  autoContinue?: boolean
   path?: string[]
   id: number
   target: Target
@@ -204,6 +206,7 @@ export class Threads {
     mode: 'chat',
     power: 'standard',
     chatThinking: false,
+    autoContinue: true,
     replyLength: 'auto',
     notice: '',
     busy: false,
@@ -320,6 +323,7 @@ export class Threads {
   setChatThinking = (enabled: boolean) => {
     this.update({ chatThinking: enabled && !thinkingLimit(this.state.replyLength, this.state.power) })
   }
+  setAutoContinue = (autoContinue: boolean) => this.update({ autoContinue })
   setMode = (mode: Mode) => {
     const { file } = this.state
     if (this.state.attachment && mode !== 'chat') return this.notice(tr('Сначала уберите вложение.'))
@@ -884,6 +888,7 @@ export class Threads {
         requestId: crypto.randomUUID(),
         selection: { mode: 'chat' },
         thinking: this.state.chatThinking,
+        autoContinue: this.state.autoContinue,
         ...this.target(),
         model,
         question,
@@ -945,6 +950,7 @@ export class Threads {
         ? this.state.paused
         : this.jobs.filter((j) => key(j.target) === key(target))
     const job: Job = {
+      autoContinue: nativeHost ? this.state.autoContinue : undefined,
       path: nativeHost ? this.state.chat.turns.map((t) => t.id) : undefined,
       id: ++this.jobSequence,
       attachment,
@@ -1024,6 +1030,7 @@ export class Threads {
           project: target.id ? undefined : job.project,
           ...job.request,
           ...(requestId ? { requestId } : {}),
+          ...(job.autoContinue === undefined ? {} : { autoContinue: job.autoContinue }),
           ...(job.path ? { path: job.path } : {}),
         },
         signal,
