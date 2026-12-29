@@ -9,6 +9,7 @@ help:
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
 	  '  make kepos-rust    Локальный Kepos с точечными правками агента через Rust' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
+	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
 	  '  make kepos-core-bench   Сравнить подготовку контекста и поток JS и Rust без модели' \

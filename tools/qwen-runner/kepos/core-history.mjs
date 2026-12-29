@@ -4,7 +4,7 @@ import { formatContext } from '../tree/document.mjs'
 import { recallWindow } from './core-recall.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
 
-export function topology(chat, branch) {
+export function topology(chat, branch, deriveParents = false) {
   const ids = new Map([['root', 0]])
   chat.branches.forEach((b, i) => ids.set(b.id, i + 1))
   const positions = new Map(chat.turns.map((t, i) => [t.id, i]))
@@ -12,7 +12,9 @@ export function topology(chat, branch) {
     branch: ids.get(branch),
     turns: chat.turns.map((t) => ids.get(t.branch)),
     forks: chat.branches.map(({ parent, at, variant }) => ({
-      parent: ids.get(parent),
+      // Public graph snapshots omit parent. The anchor's actual owner is
+      // independent of the sidebar folder a nested branch was opened from.
+      parent: ids.get(deriveParents ? chat.turns[positions.get(at)]?.branch : parent),
       at: positions.get(at),
       variant: variant === true,
     })),

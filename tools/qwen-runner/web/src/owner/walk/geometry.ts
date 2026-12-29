@@ -1,15 +1,15 @@
 import { growCrown } from '../../../../tree/crown'
 import { growTopics, topicLanes } from '../../../../tree/scene'
-import { topology } from '../../../../tree/topology'
 import type { Point3, Spline } from '../../../../tree/visualizers'
 import type { GraphData, Summary } from '../../api/owner'
+import { mapTopology } from '../../state/graph'
 import { gardenCrown, seed } from '../gardenLayout'
 import { windField } from '../gardenWind'
 
 // Only the selected tree needs real question IDs. The other silhouettes are
 // built entirely from the already-loaded conversation summaries.
 function detailed(graph: GraphData, reflected: boolean) {
-  const { nodes } = topology(graph)
+  const { nodes } = mapTopology(graph)
   if (reflected && graph.topics?.length) {
     const { lanes } = topicLanes(graph.turns, graph.topics)
     const byTopic = new Map(lanes.map((place) => [place.id, { ...nodes.get(place.id)!, ...place }]))

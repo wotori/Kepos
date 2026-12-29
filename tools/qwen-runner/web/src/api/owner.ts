@@ -90,6 +90,7 @@ export type ReflectionProgress = {
 }
 export type Topic = { title: string; turns: string[] }
 export type GraphData = {
+  treeShape?: { version: 1; nodes: [branch: number, parent: number | null, depth: number, lane: number][] }
   topics?: Topic[]
   title: string
   turns: (Target & {
@@ -287,6 +288,7 @@ export function ownerApi(token: string, remote = false) {
       const result = await (await request(path, token, args[0])).json()
       if (result.error) throw Error(result.error)
       if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
+      if (path === '/graph' && !local) delete result.treeShape
       if (version === listing) {
         acceptsMedia = result.attachments?.version === 1
         supportsThinking = result.replyThinking === true

@@ -14,10 +14,73 @@ export type Step = GraphData['turns'][number] & {
   empty?: boolean
 }
 
+// The host supplies only coordinates and indices. Bind every row to the
+// current conversation before exposing any navigation target or ancestry.
+export function hostTopology({
+  turns,
+  branches,
+  treeShape,
+}: GraphData): ReturnType<typeof topology> | undefined {
+  if (treeShape?.version !== 1 || !Array.isArray(treeShape.nodes)) return
+  const rows = treeShape.nodes
+  if (rows.length < turns.length || rows.length > turns.length + branches.length) return
+  const last = new Map<string, string>()
+  const nodes = new Map<string, TreeNode>()
+  const lanes = new Set<number>()
+  let lastEmpty = 0
+  for (const [index, row] of rows.entries()) {
+    if (!Array.isArray(row) || row.length !== 4) return
+    const [branchNumber, at, depth, lane] = row
+    if (!Number.isInteger(branchNumber) || branchNumber < 0 || branchNumber > branches.length) return
+    if (!Number.isInteger(lane) || lane < 0 || lane > branches.length) return
+    const info = branchNumber ? branches[branchNumber - 1] : undefined
+    const branch = info?.id ?? 'root'
+    const previous = last.get(branch)
+    const turn = turns[index]
+    if (turn) {
+      if (turn.branch !== branch) return
+    } else {
+      // Empty forks follow all real turns, in source branch order.
+      if (previous !== undefined || branchNumber <= lastEmpty) return
+      lastEmpty = branchNumber
+    }
+    const id = turn?.id ?? 'empty:' + branch
+    if (nodes.has(id)) return
+    const parent = previous ?? info?.at
+    const fork = previous === undefined && !!info
+    if (parent === undefined) {
+      if (index !== 0 || branchNumber !== 0 || at !== null || depth !== 0 || lane !== 0) return
+    } else {
+      if (at === null || !Number.isInteger(at) || at < 0 || at >= index || turns[at]?.id !== parent) return
+      const source = nodes.get(parent)
+      if (!source || depth !== source.depth + 1) return
+      if (fork ? lane <= source.lane || lanes.has(lane) : lane !== source.lane) return
+    }
+    lanes.add(lane)
+    last.set(branch, id)
+    nodes.set(id, {
+      id,
+      branch,
+      parent,
+      fork,
+      empty: !turn,
+      depth,
+      lane,
+      ideaCount: turn?.ideas?.length ?? 0,
+    })
+  }
+  if (last.size !== branches.length + (turns.length ? 1 : 0)) return
+  return { nodes, last }
+}
+
+export function mapTopology(graph: GraphData) {
+  return hostTopology(graph) ?? topology(graph)
+}
+
 export function layout(graph: GraphData) {
   const branches = new Map(graph.branches.map((b) => [b.id, b]))
   const turns = new Map(graph.turns.map((t) => [t.id, t]))
-  const { nodes: shape, last } = topology(graph)
+  const { nodes: shape, last } = mapTopology(graph)
   const nodes = new Map<string, Step>()
   for (const { id, branch, depth, parent, lane, empty, fork } of shape.values()) {
     const info = branches.get(branch)

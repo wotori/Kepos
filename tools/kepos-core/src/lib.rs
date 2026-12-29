@@ -41,5 +41,6 @@ pub mod schedule;
 pub mod screen;
 pub mod search;
 pub mod session;
+pub mod shape;
 pub mod skills;
 pub mod workflow;

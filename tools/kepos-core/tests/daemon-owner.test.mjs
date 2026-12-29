@@ -84,6 +84,61 @@ async function owner(f) {
   return { post, close }
 }
 
+test('local web and terminal owners project the same imported tree without changing the export', async (t) => {
+  const web = fixture(t)
+  const { post, close } = await owner(web)
+  const bridge = terminalBridge(web.dir, { rust: true, memory })
+  const legacy = terminalBridge(web.dir, { memory })
+  try {
+    const pair = (id, branch = 'root') => ({ id, branch, question: 'Question ' + id, answer: 'Answer ' + id })
+    const fork = (id, at, parent = 'root') => ({
+      id,
+      at,
+      parent,
+      title: id,
+      side: 'answer',
+      start: 0,
+      quote: 'Answer ' + at,
+    })
+    const { id } = await post('/tree/import', {
+      format: 'kepos.tree/v1',
+      title: 'Private conversation',
+      turns: [pair('r'), pair('p', 'primary'), pair('r2'), pair('n', 'nested'), pair('p2', 'primary')],
+      branches: [
+        fork('primary', 'r'),
+        fork('nested', 'p', 'primary'),
+        { ...fork('empty', 'r'), folder: 'nested' },
+      ],
+    })
+    const before = await post('/tree/export', { id })
+    const graph = await post('/graph', { id, withThoughts: true })
+    assert.deepEqual(graph.treeShape, {
+      version: 1,
+      nodes: [
+        [0, null, 0, 0],
+        [1, 0, 1, 1],
+        [0, 0, 1, 0],
+        [2, 1, 2, 2],
+        [1, 1, 2, 1],
+        [3, 0, 1, 3],
+      ],
+    })
+    assert.deepEqual(await bridge.request('/graph', { id }, t.signal), graph)
+    const { treeShape, ...rest } = graph
+    assert.deepEqual(await legacy.request('/graph', { id }, t.signal), rest)
+    const compact = await post('/graph', { id })
+    assert.deepEqual(compact.treeShape, treeShape)
+    assert.ok(!('ideas' in compact.turns[0]))
+    assert.deepEqual(await post('/tree/export', { id }), before)
+    assert.ok(!('treeShape' in before))
+    assert.equal(web.launches.flatMap((entry) => entry.commands).filter((name) => name === 'shape').length, 2)
+  } finally {
+    bridge.close()
+    legacy.close()
+    await close()
+  }
+})
+
 test(
   'simultaneous web and TUI owners reuse their own preflight for queue, context, provider and reflection',
   { timeout: 30000 },

@@ -2,7 +2,7 @@
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
     admission, batch, control, generation, inference, jobs, lineage, policy, provider, recall,
-    reflection, reservation, schedule, screen, session, workflow,
+    reflection, reservation, schedule, screen, session, shape, workflow,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,7 @@ pub enum Meta {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
     CompareScreen { sample: screen::Sample },
+    Shape { tree: lineage::Tree },
 }
 
 #[derive(Serialize)]
@@ -62,6 +63,7 @@ pub enum Response {
     Inference(inference::Response),
     Provider(provider::Response),
     Probe(screen::Observation),
+    Shape(shape::Response),
     Jobs(jobs::Response),
     Schedule(schedule::Response),
     Reflection(reflection::Response),
@@ -101,6 +103,7 @@ impl Engine {
                             "edit",
                             "generate",
                             "lineage",
+                            "shape",
                             "reserve",
                             "recall",
                             "admit",
@@ -124,6 +127,10 @@ impl Engine {
                 Request::Probe(Probe::CompareScreen { sample }) => {
                     *self = Self::Inspected;
                     return Some(Response::Probe(screen::compare(sample)));
+                }
+                Request::Probe(Probe::Shape { tree }) => {
+                    *self = Self::Inspected;
+                    return Some(Response::Shape(shape::project(tree)));
                 }
                 Request::Jobs(event) => {
                     *self = Self::Inspected;

@@ -14,6 +14,7 @@ import {modelRuntime} from './runtime.mjs'
 import {bindCore,CoreTransportError} from './core-transport.mjs'
 import {createOwnerCore} from './core-slot.mjs'
 import {observeJobs} from './job-monitor.mjs'
+import {projectGraph} from './core-graph.mjs'
 
 export function terminalBridge(dir,{generate=streamChat,discover=available,memory=memoryService(),rust=false,ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
@@ -31,7 +32,10 @@ export function terminalBridge(dir,{generate=streamChat,discover=available,memor
       case '/memory':return runtime.snapshot()
       case '/search':return {hits:chats.search(data.query)}
       case '/projects':return chats.project(data)
-      case '/graph':return chats.graph(data.id,true)
+      case '/graph':{
+        const graph=chats.graph(data.id,true)
+        return core?projectGraph(graph,signal):graph
+      }
       case '/read':case '/branch':case '/note':case '/rename':case '/directions':
         return chats.edit(route,data)
       case '/send':{

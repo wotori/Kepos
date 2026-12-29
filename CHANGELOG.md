@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.106.2 — 2026-12-29
+
+- The local Rust web UI and terminal now receive the same conversation structure from Kepos Core 0.17.0. Continuing an earlier branch keeps its lane. Each explicit fork starts at its original question, including an empty branch filed elsewhere in the sidebar.
+- The new optional `treeShape` field on local `/graph` responses carries only numeric positions. No titles, messages, notes or IDs are sent to the layout engine. Older hosts and the static viewer still use their own layout. Saved conversations and exported trees are unchanged.
+
 ## 0.106.1 — 2026-12-29
 
 - The local Rust repair strategy can find a literal in the current draft when the relevant code is outside the visible window. A search returns bounded context, keeps the revision and shares the existing step and model budgets.

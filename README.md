@@ -87,6 +87,10 @@ Each local host reuses one private Rust process over standard input and output.
 On macOS and Linux, both Rust hosts coordinate model access when they use the
 same history directory. You can keep reading while the model is busy. Web
 jobs wait in the queue. No additional network ports are opened.
+Both local Rust clients use the same [tree layout](tools/kepos-core/src/shape.rs).
+Forks stay anchored to their original questions, including empty branches.
+Custom renderers can use the layout without passing message text or identifiers.
+
 In `make kepos-cli-rust`, press **O** to see a read-only snapshot of web jobs
 from the past seven days. Press **U** to refresh or **Enter** to open a saved
 answer on its original branch. Status can be stale if the web host stopped.

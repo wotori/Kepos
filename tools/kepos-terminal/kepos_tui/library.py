@@ -79,13 +79,58 @@ class Node:
         return "★" if self.insights else "✎" if self.notes else ""
 
 
+def _tree_shape(graph, by_branch):
+    """Resolve the host's positional projection as a unit, never mixing stale rows."""
+    shape = graph.get("treeShape")
+    if not isinstance(shape, dict) or type(shape.get("version")) is not int or shape["version"] != 1:
+        return None
+    turns, branches, nodes = graph["turns"], graph["branches"], shape.get("nodes")
+    names = ["root"] + [b["id"] for b in branches]
+    owners = [t["branch"] for t in turns] + [b for b in names[1:] if b not in by_branch]
+    if not isinstance(nodes, list) or len(nodes) != len(owners):
+        return None
+    previous, numbers, anchors = {}, {}, {}
+    lanes = {"root": 0}
+    for i, (owner, row) in enumerate(zip(owners, nodes)):
+        if not isinstance(row, list) or len(row) != 4:
+            return None
+        branch, parent, depth, lane = row
+        if not all(type(n) is int and n >= 0 for n in (branch, depth, lane)):
+            return None
+        if branch >= len(names) or names[branch] != owner or lane > len(branches):
+            return None
+        if lanes.setdefault(owner, lane) != lane:
+            return None
+        if parent is not None and (type(parent) is not int or not 0 <= parent < min(i, len(turns))):
+            return None
+        if depth != (0 if parent is None else nodes[parent][2] + 1):
+            return None
+        if branch and owner not in previous:
+            if parent is None:
+                return None
+            at = turns[parent]["id"]
+            if branches[branch - 1].get("at", at) != at:
+                return None
+            anchors[owner] = at
+        elif parent != previous.get(owner):
+            return None
+        previous[owner] = i
+        if i < len(turns):
+            numbers[turns[i]["id"]] = depth + 1
+    if len(set(lanes.values())) != len(names):
+        return None
+    return numbers, anchors
+
+
 def tree_nodes(graph, folded=(), forks_only=False):
     """Derive rails from actual source turns, independent of sidebar folders."""
     by_branch, children = defaultdict(list), defaultdict(list)
     for turn in graph["turns"]:
         by_branch[turn["branch"]].append(turn)
+    numbers, anchors = _tree_shape(graph, by_branch) or ({}, {})
     for branch in graph["branches"]:
-        children[branch["at"]].append(branch)
+        at = anchors[branch["id"]] if anchors else branch["at"]
+        children[at].append(branch)
     rows = []
 
     def edge(last):
@@ -97,7 +142,7 @@ def tree_nodes(graph, folded=(), forks_only=False):
     def walk(branch, title, parent=None, offset=0, prefix="", last=True):
         key = branch, None
         own = by_branch[branch]
-        turns = [(i, t) for i, t in enumerate(own, offset + 1)
+        turns = [(numbers.get(t["id"], i), t) for i, t in enumerate(own, offset + 1)
                  if not forks_only or children[t["id"]]]
         rail = prefix + edge(last) if parent else ""
         rows.append(Node(key, parent, rail, title, len(own), bool(turns)))

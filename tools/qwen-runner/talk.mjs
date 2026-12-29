@@ -18,6 +18,7 @@ import {available,streamChat} from './local.mjs'
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {bindCore} from './kepos/core-transport.mjs'
 import {createOwnerCore} from './kepos/core-slot.mjs'
+import {projectGraph} from './kepos/core-graph.mjs'
 import {ownerPort,launchAddress} from './kepos/links.mjs'
 import {maxBytes} from './tree/document.mjs'
 import {history} from './history.mjs'
@@ -175,7 +176,6 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
         catch(error){return send(200,{error:error.message})}
       }
       if(req.url==='/memory')return send(200,await runtime.snapshot())
-      if(req.url==='/graph')return send(200,chats.graph(data.id,data.withThoughts===true))
       if(req.url==='/search')return send(200,{hits:chats.search(data.query)})
       if(req.url==='/sessions')return send(200,chats.sessions())
       if(req.url==='/projects'){
@@ -195,6 +195,12 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
       if(res.destroyed)return
       const controller=new AbortController()
       res.once('close',()=>controller.abort())
+      if(req.url==='/graph'){
+        const graph=chats.graph(data.id,data.withThoughts===true)
+        const result=native?await projectGraph(graph,controller.signal):graph
+        if(!res.destroyed)send(200,result)
+        return
+      }
       if(req.url==='/ideas'||req.url==='/reflect'){
         // Keep ordinary JSON for older clients, cached results and preflight errors.
         let emit

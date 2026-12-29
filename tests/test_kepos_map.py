@@ -8,7 +8,7 @@ from unittest.mock import patch
 SOURCE = Path(__file__).resolve().parents[1] / "tools/kepos-terminal"
 sys.path.insert(0, str(SOURCE))
 try:
-    from kepos_tui import app, display, map_view, navigation, text
+    from kepos_tui import app, display, library, map_view, navigation, text
 finally:
     sys.path.remove(str(SOURCE))
 
@@ -60,6 +60,32 @@ class MapTests(unittest.TestCase):
         self.assertEqual(self.map.node.key, ("wire", "w1"))
         self.keys("g")
         self.assertEqual(self.map.node.key, ("root", "t2"))
+
+    def test_native_shape_keeps_registry_order_and_nested_empty_folds(self):
+        branches, turns = self.data["branches"], self.data["turns"]
+        branches.insert(0, branches.pop())  # empty sibling comes first in the map
+        turns.append(turns.pop(2))  # parent continues after both forks
+        native = dict(self.data, branches=[dict(id=b["id"], title=b["title"]) for b in branches],
+                      treeShape=dict(version=1, nodes=[
+                          [0, None, 0, 0], [0, 0, 1, 0], [2, 1, 2, 1],
+                          [3, 2, 3, 2], [0, 1, 2, 0], [1, 1, 2, 3],
+                      ]))
+        for folded, overview in [((), False), ({"wire"}, False), ((), True), ({"wire"}, True)]:
+            with self.subTest(folded=folded, overview=overview):
+                self.assertEqual(library.tree_nodes(native, folded, overview),
+                                 library.tree_nodes(self.data, folded, overview))
+        self.assertEqual(library.tree_rows(native, "test"), library.tree_rows(self.data, "test"))
+
+    def test_stale_or_malformed_shape_falls_back_to_whole_graph(self):
+        nodes = [[0, None, 0, 0], [0, 0, 1, 0], [0, 1, 2, 0],
+                 [1, 1, 2, 1], [2, 3, 3, 2], [3, 1, 2, 3]]
+        for shape in [None, [], {"version": 2, "nodes": nodes}, {"version": 1, "nodes": nodes[:-1]}]:
+            self.assertEqual(library.tree_nodes(dict(self.data, treeShape=shape)), self.map.rows)
+        for bad in [None, {}, [1], [1, 0, 1, 1], [1, 3, 1, 1], [1, -1, 2, 1],
+                    [1, True, 2, 1], [1, 1, 99, 1], [7, 1, 2, 1], [1, 1, 2, -1]]:
+            with self.subTest(row=bad):
+                shape = dict(version=1, nodes=nodes[:3] + [bad] + nodes[4:])
+                self.assertEqual(library.tree_nodes(dict(self.data, treeShape=shape)), self.map.rows)
 
     def test_forks_only_and_cross_fold_insight_jump(self):
         self.keys(RIGHT, LEFT, " ")

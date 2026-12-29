@@ -38,6 +38,7 @@ export function verifyFeatures(reply, sessions = false) {
     'edit',
     'generate',
     'lineage',
+    'shape',
     'reserve',
     'recall',
     'admit',

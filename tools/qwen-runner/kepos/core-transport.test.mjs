@@ -12,6 +12,7 @@ const features = [
   'edit',
   'generate',
   'lineage',
+  'shape',
   'reserve',
   'recall',
   'admit',
