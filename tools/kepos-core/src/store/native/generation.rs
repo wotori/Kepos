@@ -2,6 +2,7 @@ mod agent;
 mod analysis;
 mod continuation;
 mod guest;
+mod injected;
 pub(super) mod memory;
 pub(super) mod project;
 mod resume;
@@ -102,7 +103,23 @@ fn root() -> String {
 
 // Shared across the router, specialist calls, repairs and draft chunks.
 // Never retain a provider client in a pending owner approval.
-type Pin = std::sync::Arc<std::sync::OnceLock<(String, Option<String>)>>;
+#[derive(Clone)]
+enum Pin {
+    Local(std::sync::Arc<std::sync::OnceLock<(String, Option<String>)>>),
+    Injected(super::relay::Peer),
+}
+
+impl Default for Pin {
+    fn default() -> Self {
+        Self::Local(Default::default())
+    }
+}
+
+impl Host {
+    fn pin(&self) -> Pin {
+        self.relay.clone().map(Pin::Injected).unwrap_or_default()
+    }
+}
 
 pub(super) struct Input {
     pin: Pin,
@@ -212,6 +229,10 @@ pub(super) fn infer_for(
     emit: &mut dyn FnMut(Value) -> bool,
     purpose: Purpose,
 ) -> Result<(), Failure> {
+    let pin = match &input.pin {
+        Pin::Injected(peer) => return injected::infer(peer.clone(), input, output, emit),
+        Pin::Local(pin) => pin,
+    };
     let model = &input.model;
     let snapshot = Manager::local()?.snapshot(None);
     if snapshot.admit(model, purpose, input.multiple) != Decision::Allow {
@@ -229,7 +250,7 @@ pub(super) fn infer_for(
     let session = Session::open_selected(model, vision)?;
     let identity = session.identity();
     let stamp = (identity.model.clone(), identity.digest.clone());
-    if input.pin.get_or_init(|| stamp.clone()) != &stamp {
+    if pin.get_or_init(|| stamp.clone()) != &stamp {
         return Err(local_http::Error::ModelChanged.into());
     }
     infer_session(input, output, emit, session)
@@ -548,7 +569,7 @@ impl Host {
         };
         let result = run(
             Input {
-                pin: Default::default(),
+                pin: self.pin(),
                 multiple: request.allow_multiple,
                 budget,
                 checkpoint: identity

@@ -134,13 +134,32 @@ impl Task<'_> {
         retry: &mut Option<Retry>,
     ) -> Result<(), Failure> {
         let scope = Scope::new(&output.chat_id, self.branch)?;
-        let clause = instruction::parse(self.question).ok_or(Error::Invalid)?;
+        let Some(clause) = instruction::parse(self.question) else {
+            return clarify(
+                output,
+                emit,
+                if self.host.relay.is_some() {
+                    "Укажите действие и имя файла без пути. Доступна только текущая ветка."
+                } else {
+                    "Укажите действие и имя файла. Файлы не изменены."
+                },
+            );
+        };
         let file = match &clause {
             Clause::Edit(f) | Clause::Create(f) | Clause::Run(f) => Some(f),
             _ => None,
         };
         let selected = self.selection.target.take();
         let name = file.map_or("", |f| f.name.as_str());
+        if self.host.relay.is_some()
+            && (name.contains('/') || selected.as_ref().is_some_and(|t| t.name.contains('/')))
+        {
+            return clarify(
+                output,
+                emit,
+                "Укажите имя файла без пути. Доступна только текущая ветка.",
+            );
+        }
         let target = match &selected {
             None => Target::None,
             Some(t)
@@ -317,7 +336,9 @@ impl Task<'_> {
             return clarify(
                 output,
                 emit,
-                if create {
+                if create && self.host.relay.is_some() {
+                    "Не удалось создать файл. Укажите свободное имя в этой ветке."
+                } else if create {
                     "Не удалось создать файл. Укажите свободное имя в ветке или в существующей папке внутри ~."
                 } else {
                     "Файл недоступен или изменился. Откройте актуальную версию в этой ветке."

@@ -134,7 +134,10 @@ kepos-pack: kepos-build
 	@python3 -B tools/kepos-core/package.py
 
 .PHONY: kepos-native-web
-.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack kepos-reader kepos-native
+.PHONY: kepos-cli kepos-cli-rust kepos-cli-pack kepos-reader kepos-native kepos-relay
+kepos-relay:
+	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-native --target-dir target
+
 kepos-reader:
 	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
 	@python3 -B tools/kepos-terminal --reader
@@ -204,7 +207,7 @@ kepos-web: kepos-build
 	@echo 'Kepos Web · http://127.0.0.1:4173/ · Ctrl+C для выхода'
 	@python3 -m http.server 4173 --bind 127.0.0.1 --directory tools/qwen-runner/web/dist/site
 
-kepos-test: kepos-build
+kepos-test: kepos-build kepos-relay
 	@npm --prefix tools/qwen-runner/web test
 	@node --test tools/qwen-runner/test.mjs tools/qwen-runner/kepos/*.test.mjs
 

@@ -253,6 +253,7 @@ impl Host {
                 )?;
             }
             let mut input = task.input();
+            input.pin = self.pin();
             input.multiple = multiple;
             run(
                 input,

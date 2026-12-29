@@ -151,6 +151,10 @@ impl Host {
             .is_none()
             .then(|| super::super::requests::Identity::new("/turn", &data))
             .transpose()?;
+        let mut data = data;
+        if self.relay.is_some() {
+            self.fill_path(&mut data)?;
+        }
         let (mut input, selection, request) = decode(data)?;
         let key = (input.id.clone(), input.branch.clone());
         let question = input.question.clone();
@@ -218,6 +222,11 @@ impl Host {
                 .collect::<Vec<_>>();
             recent.reverse();
             let route = |vote| {
+                // A branch-only device can never scan the host, even if a
+                // previous local conversation included a project path.
+                if self.relay.is_some() {
+                    return Review::Other;
+                }
                 project::route(
                     &home,
                     &question,

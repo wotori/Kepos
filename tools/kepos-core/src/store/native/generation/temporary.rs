@@ -132,7 +132,8 @@ impl Host {
         emit: &mut dyn FnMut(Value) -> bool,
         run: impl FnOnce(Input, &mut Output, &mut dyn FnMut(Value) -> bool) -> Result<(), Failure>,
     ) -> Result<Value, Failure> {
-        let (input, power) = prepare(data)?;
+        let (mut input, power) = prepare(data)?;
+        input.pin = self.pin();
         let _slot = self.acquire_slot()?;
         let meter = Meter::start();
         let mut output = Output::default();

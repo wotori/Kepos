@@ -163,7 +163,7 @@ impl Host {
         let meter = telemetry::Meter::start();
         run(
             Input {
-                pin: Default::default(),
+                pin: self.pin(),
                 multiple: false,
                 budget,
                 checkpoint: None,

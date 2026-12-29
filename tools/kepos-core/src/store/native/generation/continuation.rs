@@ -237,9 +237,9 @@ pub(super) fn run(
             {
                 return Err(Failure::Disconnected);
             }
-            if !emit(json!({"context":context})) {
-                return Err(Failure::Disconnected);
-            }
+        }
+        if !emit(json!({"context":context})) {
+            return Err(Failure::Disconnected);
         }
         let mut part = Output::default();
         let mut join = Join::default();

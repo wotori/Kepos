@@ -198,6 +198,9 @@ impl Driver<'_> {
         let mut out = Output::default();
         let mut characters = 0;
         let res = (self.task.run)(input, &mut out, &mut |event| {
+            if event.get("context").is_some() {
+                return emit(event);
+            }
             characters += event["text"].as_str().map_or(0, |t| t.chars().count());
             emit(json!({"characters":characters}))
         });

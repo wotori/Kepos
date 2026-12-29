@@ -53,7 +53,8 @@ enum Request {
         side: String,
         start: usize,
         quote: String,
-        question: String,
+        title: Option<String>,
+        question: Option<String>,
         #[serde(default)]
         variant: bool,
     },
@@ -187,9 +188,13 @@ impl Host {
                 side,
                 start,
                 quote,
+                title,
                 question,
                 variant,
             } => {
+                if question.is_some() == title.is_some() {
+                    return Err(Error::Invalid);
+                }
                 let target = uuid()?;
                 let operation = Operation::Fork {
                     id: target.clone(),
@@ -199,8 +204,8 @@ impl Host {
                         start,
                         quote,
                     },
-                    title: None,
-                    question: Some(question),
+                    title,
+                    question,
                     variant,
                 };
                 (

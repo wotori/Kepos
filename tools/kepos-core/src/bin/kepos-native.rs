@@ -1,6 +1,8 @@
 //! Stdio-only local host. The TUI owns its lifetime and terminates it on Esc.
 #![forbid(unsafe_code)]
 use std::process::ExitCode;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod native_relay;
 
 fn main() -> ExitCode {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -10,6 +12,7 @@ fn main() -> ExitCode {
         let result = match (args.next().as_deref(), args.next()) {
             (Some("stdio"), None) => transport::terminal(),
             (Some("bridge"), None) => transport::bridge(),
+            (Some("relay"), None) => native_relay::run(),
             _ => return ExitCode::FAILURE,
         };
         if result.is_ok() {

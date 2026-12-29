@@ -47,7 +47,7 @@ impl GuestModel {
         let id = model.clone();
         Ok(Self {
             model,
-            pin,
+            pin: Pin::Local(pin),
             slot: Box::new(move || try_slot(&profile)),
             selected: Box::new(move || {
                 if ready(&models, &id)? == initial {

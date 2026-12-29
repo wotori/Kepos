@@ -21,7 +21,11 @@ impl Host {
             "js" | "mjs" => "node",
             _ => return Ok(None),
         };
-        let path = place.path.join(place.leaf);
+        let path = if self.relay.is_some() {
+            PathBuf::from(&place.leaf)
+        } else {
+            place.path.join(place.leaf)
+        };
         let path = path
             .to_str()
             .filter(|s| !s.chars().any(char::is_control))

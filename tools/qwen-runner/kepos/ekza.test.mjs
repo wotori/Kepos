@@ -61,12 +61,14 @@ test('Ekza uses only the injected GPU and peer sessions, without guest or host c
   const reader=body.getReader()
   let prefix=''
   try{
-    while(!prefix.includes('\n')){
+    while(!prefix.split('\n').slice(0,-1).some(line=>JSON.parse(line).text)){
       const {value,done}=await reader.read()
       assert.equal(done,false)
       prefix+=value
     }
-    assert.equal(JSON.parse(prefix).text,'первый ')
+    const events=prefix.trim().split('\n').map(line=>JSON.parse(line))
+    assert.equal(events.find(event=>event.text).text,'первый ')
+    assert.equal(events.find(event=>event.context).context.capacity,8192)
     assert.equal((await (await post('/sessions')).json()).chats.length,0)
   }finally{resume.resolve();reader.releaseLock()}
   let tail=''

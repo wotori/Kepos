@@ -25,10 +25,16 @@ blocked storage and the Chinese mobile welcome screen.
 
 ## Owner file actions
 
-An Ekza host can select the Rust history, context and agent engine with
-`ekzaServer(dir, gpu, access, { rust: true })` after `make kepos-core`. Supply a
-positive integer `gpu.contextSize`. The host continues to use only the injected
-GPU. File actions require the separate `branchAgent: true` option.
+Build the Ekza adapter with `make kepos-build kepos-relay`. Import
+[`ekzaServer(dir, gpu, access)`](../kepos/ekza.mjs) from the personal launcher.
+Supply a positive integer `gpu.contextSize`. The launcher authenticates each
+request and passes one device to [the Rust owner](../../kepos-core/src/store/native/relay.rs)
+over private pipes. Only the injected GPU receives inference requests. A
+missing binary, an occupied profile or an unavailable device fails closed.
+New versions of the launcher must ship the matching `kepos-native` binary.
+The host cannot share a live profile with another owner. Stop the previous
+owner before switching launchers. File actions require the separate
+`branchAgent: true` option.
 Remote catalogs advertise `remoteCore: {version: 1, engine: "rust", treeShape: 1}`.
 An authorized branch agent may also receive `remoteCore.branch` with
 `editVariants` and `draftProfiles`. Remote clients ignore desktop tools and

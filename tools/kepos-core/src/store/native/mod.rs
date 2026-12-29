@@ -8,6 +8,7 @@ pub use generation::GuestModel;
 mod library;
 mod media;
 mod models;
+pub mod relay;
 mod requests;
 pub mod transport;
 mod workspace;
@@ -37,10 +38,12 @@ pub struct Host {
     files: workspace::Files,
     sets: generation::Sets,
     editor: generation::EditorConfig,
+    relay: Option<relay::Peer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
+    Forbidden,
     Store(Error),
     Model(local_http::Error),
     Busy,
@@ -53,6 +56,7 @@ pub enum Failure {
 impl Failure {
     pub fn status(self) -> u16 {
         match self {
+            Self::Forbidden => 403,
             Self::Store(Error::Invalid) => 400,
             Self::Store(Error::Unavailable) => 503,
             Self::Store(Error::Limit) => 413,
@@ -147,6 +151,10 @@ impl Host {
 
     fn acquire() -> Result<File, Failure> {
         let directory = Self::directory()?;
+        Self::acquire_in(&directory)
+    }
+
+    fn acquire_in(directory: &std::path::Path) -> Result<File, Failure> {
         let file = File::options()
             .read(true)
             .write(true)
@@ -184,6 +192,13 @@ impl Host {
 
     pub fn local() -> Result<Self, Error> {
         let dir = Self::directory()?;
+        Self::initialize(&dir, Reader::local)
+    }
+
+    fn initialize(
+        dir: &std::path::Path,
+        open: impl FnOnce() -> Result<Reader, Error>,
+    ) -> Result<Self, Error> {
         let file = dir.join("kepos.sqlite");
         if let Err(e) = File::options()
             .write(true)
@@ -194,7 +209,7 @@ impl Host {
         {
             return Err(Error::Unavailable);
         }
-        let reader = Reader::local()?;
+        let reader = open()?;
         Bootstrap::open(&reader.directory, reader.expected.clone())?.initialize()?;
         let host = Self::open(reader)?;
         requests::parts::recover(&host)?;
@@ -224,6 +239,7 @@ impl Host {
             files: workspace::Files::default(),
             sets: generation::Sets::default(),
             editor: generation::EditorConfig::default(),
+            relay: None,
         })
     }
 
@@ -304,6 +320,9 @@ impl Host {
                 Ok(self.reader.browse(request)?)
             }
             "/catalog" if data == json!({}) => {
+                if let Some(peer) = &self.relay {
+                    return peer.catalog();
+                }
                 let ready = catalog::discover()?;
                 let models = if self.terminal {
                     json!(ready)
@@ -346,7 +365,10 @@ impl Host {
             "/file-set" if !self.terminal && self.projects.is_some() => {
                 self.file_set(data, connected, generation::infer)
             }
-            "/memory" if data == json!({}) => self.model_memory(),
+            "/memory" if data == json!({}) => match &self.relay {
+                Some(peer) => peer.memory(),
+                None => self.model_memory(),
+            },
             "/release" | "/load" | "/start" if !self.terminal => {
                 self.control_model(frame, connected)
             }
@@ -371,6 +393,9 @@ impl Host {
                 } else {
                     None
                 };
+                if self.relay.is_some() {
+                    self.fill_path(&mut data)?;
+                }
                 let file = if self.terminal {
                     None
                 } else {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.159.2 — 2026-12-30
+
+- Route the Ekza integration through the Rust owner over private pipes. Only the authenticated launcher's injected GPU receives calls. Branch-only tools cannot open project roots, home paths, desktop settings or jobs. The launcher must ship the matching kepos-native binary and provide a bounded device context.
+- Confirmed continuation, duplicate suppression, disconnect cancellation, attachment isolation, file conflicts and fork boundaries with synthetic devices. No live relay or device registration changed.
+
 ## 0.159.1 — 2026-12-30
 
 - Use the Rust terminal bridge for all local Python sessions. A shared client verifies the owner greeting before sending any command and requires explicit refresh after owner loss. Remove the legacy terminal launcher. Exercise the Python client against the native web host and a temporary SQLite queue.

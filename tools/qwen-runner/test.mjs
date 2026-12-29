@@ -1276,7 +1276,12 @@ test('diagram documents are sandboxed, edits require the session and theme survi
       }
       const next=themes[(i+1)%themes.length]
       assert.deepEqual(await (await post('/theme',{theme:next})).json(),{theme:next})
-    }finally{app.server.close();app.server.closeAllConnections()}
+    }finally{
+      await new Promise(resolve=>{
+        app.server.close(resolve)
+        app.server.closeAllConnections()
+      })
+    }
   }
 })
 

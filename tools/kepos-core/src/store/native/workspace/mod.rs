@@ -179,6 +179,9 @@ impl Host {
     ) -> Result<Location, Error> {
         self.reader.check()?;
         if name.contains('/') {
+            if self.relay.is_some() {
+                return Err(Error::Invalid);
+            }
             let home = std::env::home_dir()
                 .filter(|p| p.is_absolute())
                 .ok_or(Error::Unavailable)?;
