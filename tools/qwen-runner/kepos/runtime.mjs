@@ -11,7 +11,7 @@ import {beginNative} from './core-history.mjs'
 import {agentSettings,minThinkingTokens,maxThinkingChars} from './strategy-settings.mjs'
 import {turnProtocol,validTurn} from './turn-protocol.mjs'
 import {fileReview} from './file-review.mjs'
-import {supportsGameProbe} from './smoke.mjs'
+import {hasSandbox,supportsGameProbe} from './smoke.mjs'
 import {turnLedger} from './turn-stream.mjs'
 import {budget} from './power.mjs'
 import {replySettings} from './prompt.mjs'
@@ -374,7 +374,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     guestStatus:()=>guest?.status()||{},revoke:()=>guest?.close(),
     catalog:async()=>{
       const ready=await discover()
-      const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe()}
+      const core=rust && {version:1,engine:'rust',context:true,tools:!!files,recovery:!!review,gameProbe:!!files&&supportsGameProbe(),conditionalRepair:!!files&&hasSandbox()}
       return {replyThinking:true,...(core?{core}:{}),...(files?{turnProtocol,agentAvailable:true,...(review?{ownerTasks:1}:{})}:{}),models:desktop?await models.options(ready):ready,canLaunch:!!desktop&&canLaunch(),guest:!!guest?.active}
     },
     snapshot:async()=>({...await memory.snapshot(),busy:occupied()||!!(await slot?.busy())})

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.106.0 — 2026-12-29
+
+- In local macOS Agent mode with `make kepos-rust`, try “Run demo.py and fix it only if it fails” on a program authorized in this branch. A successful launch leaves the original alone. Only a confirmed failure can start editing, and the repaired draft must pass a new check before saving. An unavailable or inconclusive check leaves the file unchanged.
+- Kepos Core 0.15.0 coordinates single-file actions and file listings through numbered proposals, host observations and a final receipt. The host checks file identity and version around each launch. Model output cannot report a successful check or approve a write.
+- The web composer previews conditional actions. The default server, remote sessions and terminal have no conditional repair capability. Verified on macOS with a real isolated Python process and a fixture model.
+
 ## 0.105.2 — 2026-12-29
 
 - Press **O** in `make kepos-cli-rust` to see the last saved web queue, **U** to refresh and **Enter** to open a saved answer on its original branch. The local terminal reads the same seven-day journal without launching a second scheduler or taking over jobs.

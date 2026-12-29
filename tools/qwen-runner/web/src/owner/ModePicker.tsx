@@ -8,17 +8,24 @@ type Props = {
   draft: string
   file?: string
   computer?: string
+  conditionalRepair?: boolean
   detach?: () => void
 }
 
 const label = 'Режим следующего сообщения'
 
-export function ModePicker({ mode, change, draft, file, computer, detach }: Props) {
+export function ModePicker({ mode, change, draft, file, computer, detach, conditionalRepair }: Props) {
   // Preview only. A path is never submitted as authority based on this hint.
   const intent = mode === 'agent' ? actionIntent(draft) : undefined
   const target = intent?.explicit ? intent.name : intent?.operation === 'create' ? undefined : file
   const destination = computer && target?.includes('/') ? 'Укажите имя без пути' : target || 'Папка ветки'
-  const scope = computer ? computer + ' · ' + destination : destination
+  const scope = computer
+    ? computer + ' · ' + destination
+    : intent?.condition === 'on_failure'
+      ? conditionalRepair
+        ? 'При сбое · ' + (target || 'Выберите файл')
+        : 'Условная правка недоступна'
+      : destination
   return (
     <div className="turn-picker" data-mode={mode}>
       <div className="turn-modes" role="group" aria-label={label}>

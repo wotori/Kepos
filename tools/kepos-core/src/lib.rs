@@ -40,3 +40,4 @@ pub mod reservation;
 pub mod schedule;
 pub mod screen;
 pub mod session;
+pub mod workflow;

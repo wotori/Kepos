@@ -9,6 +9,7 @@ const core: CoreCapabilities = {
   tools: true,
   recovery: true,
   gameProbe: true,
+  conditionalRepair: true,
 }
 
 async function openAgent(page: Page) {
@@ -42,17 +43,19 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).toContainText('Точечные правки и генерация по частям')
     await expect(panel).toContainText('состояние очереди')
     await expect(panel).toContainText('смену кадра после D и выход по Q')
+    await expect(panel).toContainText('Запусти demo.py, если будет ошибка')
     expect(requests).toBe(2)
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(label).toBeVisible()
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
     await page.setViewportSize({ width: 1340, height: 860 })
 
-    advertised = { ...core, gameProbe: false, recovery: false }
+    advertised = { ...core, gameProbe: false, recovery: false, conditionalRepair: false }
     await page.reload()
     await openAgent(page)
     await expect(label).toBeVisible()
     await expect(panel).not.toContainText('состояние очереди')
+    await expect(panel).not.toContainText('Запусти demo.py')
     await expect(panel).not.toContainText('выход по Q')
 
     for (const invalid of [{ version: 2 }, { engine: 'other' }, { tools: false }, { gameProbe: 'yes' }]) {
@@ -62,6 +65,37 @@ test('agent settings show only supported Core features from the current local ca
       await expect(label).toHaveCount(0)
       await expect(panel).not.toContainText('выход по Q')
     }
+  } finally {
+    app.stop()
+  }
+})
+
+test('composer previews a conditional repair only for a capable local host and never submits the draft', async ({
+  page,
+}) => {
+  const app = await start()
+  try {
+    let advertised: CoreCapabilities | undefined = core
+    await page.route('**/catalog', async (route) => {
+      const data = await (await route.fetch()).json()
+      await route.fulfill({ json: { ...data, core: advertised } })
+    })
+    await page.goto(app.url)
+    const picker = page.locator('.turn-picker')
+    const field = page.locator('#input')
+    const hint = picker.locator('.turn-scope')
+    const question = 'Запусти demo.py, если будет ошибка — исправь её'
+    await picker.getByRole('button', { name: 'Агент', exact: true }).click()
+    await field.fill(question)
+    await expect(hint).toHaveAttribute('title', 'При сбое · demo.py')
+    await field.fill('Исправь demo.py')
+    await expect(hint).toHaveAttribute('title', 'demo.py')
+    advertised = undefined
+    await page.reload()
+    await picker.getByRole('button', { name: 'Агент', exact: true }).click()
+    await field.fill(question)
+    await expect(hint).toContainText('Условная правка недоступна')
+    expect(app.calls).toHaveLength(0)
   } finally {
     app.stop()
   }

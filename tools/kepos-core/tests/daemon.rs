@@ -80,6 +80,71 @@ fn responses_flush_while_stdin_is_open_and_eof_drops_live_channels() {
 }
 
 #[test]
+fn conditional_work_shares_admission_and_cannot_infer_before_the_probe_or_after_receipt() {
+    let task = json!({"operation":"edit","decision":"edit","strategy":"repair","max_repairs":1,
+                      "run":true,"traceback":false,"retry":false,"target":"matched"});
+    let start = json!({"type":"begin_work","task":task,"condition":"on_failure"}).to_string();
+    let plan = json!({"type":"plan","task":task}).to_string();
+    let admit = |calls: u8| {
+        json!({"type":"admit","probe":{"calls":calls,"output":0,
+          "max_calls":3,"max_output":32,"requested":16,"power_limit":32}})
+        .to_string()
+    };
+    let bound =
+        r#"{"type":"observed_step","seq":1,"observation":{"kind":"bound","runnable":true}}"#;
+    let failed =
+        r#"{"type":"observed_step","seq":2,"observation":{"kind":"checked","result":"failed"}}"#;
+    let validated =
+        r#"{"type":"observed_step","seq":3,"observation":{"kind":"validated","valid":true}}"#;
+    let passed =
+        r#"{"type":"observed_step","seq":4,"observation":{"kind":"checked","result":"passed"}}"#;
+    let events = transcript(&[
+        (1, "open", &admit(0), "result"),
+        (1, "call", &start, "result"),
+        (1, "call", bound, "result"),
+        (1, "call", failed, "result"),
+        (1, "call", &admit(1), "result"),
+        (1, "call", validated, "result"),
+        (1, "call", passed, "result"),
+        (1, "call", &admit(2), "rejected"),
+    ]);
+    assert_eq!(events[2]["step"], "probe");
+    assert_eq!(events[3]["step"], "draft");
+    assert_eq!(events[4]["limit"], 16);
+    assert_eq!(events[5]["step"], "verify");
+    assert_eq!(
+        events[6],
+        json!({"type":"receipt","seq":5,"operation":"edit","check":"passed",
+                              "publish":true,"outcome":"completed"})
+    );
+    for denied in [
+        &admit(1)[..],
+        validated,
+        &plan,
+        r#"{"type":"begin_set","count":2,"max_repairs":1}"#,
+    ] {
+        transcript(&[
+            (1, "open", &admit(0), "result"),
+            (1, "call", &start, "result"),
+            (1, "call", bound, "result"),
+            (1, "call", denied, "rejected"),
+            (1, "call", failed, "rejected"),
+        ]);
+    }
+    transcript(&[
+        (1, "open", &admit(0), "result"),
+        (1, "call", &start, "result"),
+        (1, "call", bound, "result"),
+        (1, "call", failed, "result"),
+        (1, "call", &admit(0), "rejected"),
+    ]);
+    transcript(&[
+        (1, "open", &plan, "result"),
+        (1, "call", &start, "rejected"),
+    ]);
+}
+
+#[test]
 fn interleaved_roles_keep_independent_state_and_role_changes_reject_locally() {
     let generate = r#"{"type":"generate","purpose":"create","strategy":"once","max_repairs":0}"#;
     let submit = r#"{"type":"submit","raw":"{\"source\":\"sample\"}","truncated":false}"#;

@@ -406,6 +406,15 @@ export function workspace(dir, chats, home = homedir(), choose = chooseProgram) 
       source,
       version,
       interactive: ref?.interactive,
+      // The original program may change during an isolated launch. A
+      // successful read-only check must refer to the same authorized version.
+      assertCurrent(inTurn = false) {
+        if (fresh || !ref || managed.get(id + '/' + branch + '/' + name) !== ref) throw new FileError(stale)
+        const place = external
+          ? homeTarget({ id, branch }, name, false)
+          : { parent: folder({ id, branch }, false, inTurn), leaf: name }
+        if (read(place.parent, place.leaf, ref.identity).version !== version) throw new FileError(stale)
+      },
       validate(value) {
         validate(value)
         if (!value.trim()) throw new FileError('Пустой файл.')
@@ -634,7 +643,9 @@ export function branchWorkspace(dir, chats) {
     for (const name of [intent.name, data.activeFile?.name]) {
       if (name === undefined || name === '') continue
       if (typeof name !== 'string' || name.includes('/') || name.includes('\\'))
-        throw new FileError('Удалённый агент работает только в папке ветки. Укажите имя без пути, например demo.py.')
+        throw new FileError(
+          'Удалённый агент работает только в папке ветки. Укажите имя без пути, например demo.py.',
+        )
       checkName(name)
     }
   }

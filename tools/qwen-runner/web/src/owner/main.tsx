@@ -506,6 +506,7 @@ function Kepos({ credential }: { credential: string }) {
               </button>
             ) : canAct && !manual ? (
               <ModePicker
+                conditionalRepair={localFiles && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}
                 change={threads.setMode}
                 draft={draft}

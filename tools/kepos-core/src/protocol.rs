@@ -2,7 +2,7 @@
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
     admission, batch, control, generation, inference, jobs, lineage, policy, provider, recall,
-    reflection, reservation, schedule, screen, session,
+    reflection, reservation, schedule, screen, session, workflow,
 };
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +47,7 @@ pub enum Request {
     Schedule(schedule::Request),
     Reflection(reflection::Request),
     Context(ContextRequest),
+    Work(workflow::Request),
     Batch(batch::Request),
     Edit(session::Request),
     Generate(generation::Request),
@@ -68,6 +69,7 @@ pub enum Response {
     Admission(admission::Decision),
     Batch(batch::Response),
     Policy(policy::Plan),
+    Work(workflow::Response),
     Edit(session::Response),
     Generate(generation::Response),
 }
@@ -98,6 +100,7 @@ impl Engine {
                             "recall",
                             "admit",
                             "plan",
+                            "workflow",
                             "batch",
                             "compare_screen",
                             "recover",
@@ -143,7 +146,7 @@ impl Engine {
                 // Standalone parsers may use provider_start via the Rust API.
                 // The wire always starts with the bounded inference settings.
                 Request::Provider(_) => return None,
-                Request::Context(_) | Request::Batch(_) => {
+                Request::Context(_) | Request::Batch(_) | Request::Work(_) => {
                     Self::Context(control::Controller::default())
                 }
                 Request::Edit(session::Request::Ping {}) => {
@@ -158,6 +161,7 @@ impl Engine {
                 stream.handle(event).map(Response::Provider)
             }
             (Self::Context(controller), Request::Context(event)) => controller.handle(event),
+            (Self::Context(controller), Request::Work(event)) => controller.workflow(event),
             (Self::Context(controller), Request::Batch(event)) => controller.batch(event),
             (Self::Edit(editor), Request::Edit(event)) => {
                 Some(Response::Edit(editor.handle(event)))

@@ -145,6 +145,7 @@ export type CoreCapabilities = {
   tools: boolean
   recovery: boolean
   gameProbe: boolean
+  conditionalRepair?: boolean
 }
 type Catalog = {
   core?: CoreCapabilities
@@ -165,7 +166,8 @@ function supportsAgentCore(core?: CoreCapabilities) {
     core.context === true &&
     core.tools === true &&
     typeof core.recovery === 'boolean' &&
-    typeof core.gameProbe === 'boolean'
+    typeof core.gameProbe === 'boolean' &&
+    (core.conditionalRepair === undefined || typeof core.conditionalRepair === 'boolean')
   )
 }
 type Policy = { allowMultiple: boolean; power?: PowerMode }

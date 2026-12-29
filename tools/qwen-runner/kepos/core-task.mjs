@@ -2,6 +2,7 @@
 // and repairs, share it. Draft content belongs to a separate editing session.
 // Drop the controller before giving the host a candidate for publication.
 import { reserveNative } from './core-context.mjs'
+import { beginWork } from './core-workflow.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
 import { BudgetError } from './task-budget.mjs'
 
@@ -28,8 +29,9 @@ async function dispatch(request, intent, agent, decision, attached) {
     retry: intent.retry === true,
     target: attached ? 'matched' : 'none',
   }
-  const plan = await request({ type: 'plan', task })
-  if (decision === 'chat' && plan.type === 'declined') return
+  const work = await beginWork(request, task, intent.condition ?? 'always')
+  if (!work) return
+  const { plan, flow } = work
   const allowed = {
     create: 'generate',
     edit: agent.strategy === 'repair' ? 'edit' : 'generate',
@@ -39,7 +41,7 @@ async function dispatch(request, intent, agent, decision, attached) {
   // An executor is never allowed to upgrade permissions, bypass a check,
   // re-use a traceback as chat history or expand the user-selected strategy.
   if (
-    plan.type !== 'dispatch' ||
+    plan?.type !== 'dispatch' ||
     decision !== intent.operation ||
     plan.executor !== allowed[decision] ||
     plan.check !== task.run ||
@@ -51,7 +53,7 @@ async function dispatch(request, intent, agent, decision, attached) {
     plan.history_pairs > (task.traceback ? 0 : 3)
   )
     throw new CoreTransportError()
-  return plan
+  return { ...plan, flow }
 }
 
 export function withController(budget, use) {

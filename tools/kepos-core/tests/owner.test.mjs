@@ -1,19 +1,19 @@
 // Real owner HTTP, workspace, history and release Rust process. Only inference
-// is scripted. Both requests explicitly forbid running the generated program.
+// is scripted. The conditional case also uses the local macOS sandbox.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conversationServer } from '../../qwen-runner/talk.mjs'
-import { supportsGameProbe } from '../../qwen-runner/kepos/smoke.mjs'
+import { hasSandbox, supportsGameProbe } from '../../qwen-runner/kepos/smoke.mjs'
 
 const original = 'title = "private-title"\n' + 'x = 0\n'.repeat(90) + 'print("private-old")\n'
 const agent = { mode: 'agent', strategy: 'repair', maxRepairs: 1, checkSeconds: 1 }
 const rustStage = (event) => event.stage?.startsWith('Rust · ')
 
-async function owner(t, { rust = true, externalWrite = false } = {}) {
+async function owner(t, { rust = true, externalWrite = false, initial = original } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kepos-core-'))
   const path = join(dir, 'demo.py')
   const calls = [],
@@ -26,10 +26,13 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
     const input = JSON.parse(messages.at(-1).content)
     if (properties.source) {
       calls.push('whole')
-      return emit(JSON.stringify({ source: input.source ? 'print("private-full")' : original }))
+      return emit(JSON.stringify({ source: input.source ? 'print("private-full")' : initial }))
     }
     calls.push('step')
     observations.push(input)
+    if (initial !== original) {
+      return emit(JSON.stringify({ action: 'replace_exact', start: 0, end: 0, old: '1 / 0', new: '1 / 2' }))
+    }
     if (observations.length === 1)
       return emit(JSON.stringify({ action: 'read_range', start: 92, end: 92, old: '', new: '' }))
     if (externalWrite) writeFileSync(path, 'print("external")')
@@ -66,6 +69,7 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
           tools: true,
           recovery: true,
           gameProbe: supportsGameProbe(),
+          conditionalRepair: hasSandbox(),
         }
       : undefined,
   )
@@ -91,7 +95,7 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
     question: 'Создай программу в ~/demo.py без запуска',
   })
   assert.equal(created.events.some(rustStage), rust)
-  assert.equal(readFileSync(path, 'utf8'), original)
+  assert.equal(readFileSync(path, 'utf8'), initial)
   const {
     id,
     activeFile: { name, version },
@@ -105,6 +109,50 @@ async function owner(t, { rust = true, externalWrite = false } = {}) {
   }
   return { edit, path, calls, observations, post, turn }
 }
+
+test(
+  'real sandbox checks the original Python failure, verifies its repair and keeps a working file untouched',
+  { skip: !supportsGameProbe(), timeout: 30000 },
+  async (t) => {
+    const initial = 'title = "private-title"\n' + 'x = 0\n'.repeat(90) + 'print(1 / 0)\n'
+    const { edit, path, turn, post, calls, observations } = await owner(t, { initial })
+    const question = 'Запусти ~/demo.py, если будет ошибка — исправь её'
+    const task = { ...edit, question, selection: { ...edit.selection, checkSeconds: 3 } }
+    const { result } = await turn(task)
+    assert.deepEqual(result.execution, {
+      mode: 'agent',
+      operation: 'edit',
+      outcome: 'completed',
+      check: 'passed',
+    })
+    assert.equal(observations.length, 1)
+    assert.match(observations[0].diagnostic, /Строка 92\. ZeroDivisionError/)
+    assert.match(observations[0].window.text, /print\(1 \/ 0\)/)
+    assert.equal(readFileSync(path, 'utf8'), initial.replace('1 / 0', '1 / 2'))
+    const stat = statSync(path, { bigint: true })
+    const replay = await turn(task)
+    assert.equal(replay.result.turn, result.turn)
+    const { name, version } = result.activeFile
+    const second = await turn({
+      ...task,
+      requestId: randomUUID(),
+      selection: { ...task.selection, target: { name, version } },
+    })
+    assert.deepEqual(second.result.execution, {
+      mode: 'agent',
+      operation: 'run',
+      outcome: 'completed',
+      check: 'passed',
+    })
+    assert.deepEqual(calls, ['route', 'whole', 'route', 'step', 'route'])
+    const now = statSync(path, { bigint: true })
+    assert.equal(now.ino, stat.ino)
+    assert.equal(now.mtimeNs, stat.mtimeNs)
+    const view = await (await post('/read', { id: edit.id, branch: edit.branch })).json()
+    assert.equal(view.turns.length, 3)
+    assert.doesNotMatch(JSON.stringify(view), /private-title|ZeroDivisionError|1 \/ 0/)
+  },
+)
 
 test('owner repair reads a second window, publishes one private edit and replays its receipt', async (t) => {
   const { edit, path, calls, observations, post, turn } = await owner(t)

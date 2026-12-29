@@ -43,11 +43,11 @@ export async function rustEdit(ctx, task, validate) {
   const { signal, stage, ask, history, budget } = ctx
   return withCore(signal, async (request) => {
     const { source, traceback, maxRepairs, name, interactive } = task
-    const at = traceback?.frames.at(-1)?.line ?? 1
+    const at = traceback?.frames.at(-1)?.line ?? task.failureLine ?? 1
     let state = await request({ type: 'start', source, at, max_repairs: maxRepairs })
     let revision = 0,
       repairs = 0,
-      diagnostic,
+      diagnostic = task.diagnostic,
       kind = 'draft'
     for (;;) {
       budget.check()

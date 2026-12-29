@@ -60,7 +60,7 @@ if method:
 runpy.run_path("main.py", run_name="__main__")
 `
 
-function hasSandbox() {
+export function hasSandbox() {
   return process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec') && existsSync('/bin/ps')
 }
 
@@ -228,7 +228,13 @@ function check({ bin, lib, args, tty }, dir, signal, checkSeconds, interactive, 
           detail: 'Игра завершилась до конца проверки. Игровой цикл должен работать до команды выхода.',
         })
       if (code === 0) return resolve({ status: 'ok', detail: 'Проверка завершена с кодом 0.' })
-      resolve({ status: 'failed', detail: diagnostic(stderr, dir, killed ?? code) })
+      // Only a measured nonzero exit can authorize a conditional repair.
+      // Timeouts, signals and host resource limits never supply this evidence.
+      resolve({
+        status: 'failed',
+        detail: diagnostic(stderr, dir, killed ?? code),
+        ...(Number.isInteger(code) && code > 0 && !killed ? { exitCode: code } : {}),
+      })
     })
   })
 }

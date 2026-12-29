@@ -92,6 +92,14 @@ from the past seven days. Press **U** to refresh or **Enter** to open a saved
 answer on its original branch. Status can be stale if the web host stopped.
 Check **Настройки → Агент** for the **Kepos Core · Rust** indicator on the local server.
 Stop the previous web owner with Ctrl+C before switching web modes.
+
+On macOS, choose **Агент** in `make kepos-rust` and try **Run demo.py and fix
+it only if it fails**. Use a Python file created in this branch during the
+current session or explicitly attached for repair. Kepos checks the original
+in isolation. A confirmed failure allows a draft, which must pass a new check
+before saving. Success, timeout or missing isolation leaves the original intact.
+A launch check does not establish that the program behaves correctly.
+
 `make kepos` keeps the standard runtime. See the [standalone Rust module](tools/kepos-core)
 and [migration plan](docs/evolution/kepos-core.md). Run `make kepos-core-test`
 for protocol and host integration tests with fixture models. Run

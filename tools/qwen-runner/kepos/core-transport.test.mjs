@@ -16,6 +16,7 @@ const features = [
   'recall',
   'admit',
   'plan',
+  'workflow',
   'batch',
   'compare_screen',
   'recover',

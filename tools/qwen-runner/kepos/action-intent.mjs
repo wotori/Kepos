@@ -57,6 +57,7 @@ const replyForms = /** @type {const} */ ([
   ['overview', /^(?:расскажи|объясни)(?:те)?,? как (?:он|она|оно|это) работает$/iu],
 ])
 
+/** @param {string} question */
 function splitRequest(question) {
   const input = question.trim().replace(/\s+/gu, ' ')
   const clause =
@@ -74,6 +75,7 @@ function splitRequest(question) {
 
 // A path-like token that cannot be validated must not fall back to main.py.
 // Actual home containment, branch ownership and symlinks are checked by workspace.
+/** @param {string} text */
 function target(text) {
   if (/(?:^|\s)["'«\x60][^"'«»\x60\s]+\s[^"'«»\x60]*\.[a-z]+["'»\x60]/iu.test(text)) return
   let name = ''
@@ -84,7 +86,7 @@ function target(text) {
     const local = part.replace(/^(?:~\/|\/(?:Users|home)\/[\p{L}\p{N}_][\p{L}\p{N}_.-]*\/)/u, '')
     if (local === part && part.includes('/')) return
     const folders = local.split('/')
-    if (!supported.test(folders.pop()) || folders.length > 12) return
+    if (!supported.test(folders.pop() ?? '') || folders.length > 12) return
     if (folders.some((s) => !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,80}$/u.test(s))) return
     if (/^(?:library|appdata)$/i.test(folders[0])) return
     name = part
@@ -92,6 +94,115 @@ function target(text) {
   return name
 }
 
+// A probe may grant one conditional edit, never a general follow-up task.
+// Match the whole second clause, including a possible recheck of the same file.
+const probeVerb = /^(?:(?:проверь(?:те)?|проверить)(?: запуск)?|запусти(?:те|ть)?|run|test|check)(?=[ ,])/iu
+const condition =
+  /(?:^|[^\p{L}\p{N}_./-])(?:если|if|unless|when|при условии|в случае|только при|при (?:сбое|ошибке))(?![\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/iu
+const russianProbe = {
+  join: /,? (?:и|а),? |, /iu,
+  file: /^(?:файла?|скрипта?|программ[уы]) /iu,
+  attached:
+    /^(?:его|е[её]|это|(?:(?:этот|эту|текущий|текущую|этого|этой|текущего|текущей) )?(?:файла?|скрипта?|программ[ыу]|игр[ыу]|кода?))$/iu,
+  before: /^если (.+?)(?:, | [—–-] )(?:то )?(.+)$/iu,
+  after: /^(.+?),? (?:(?:только|лишь) )?если (.+)$/iu,
+  failure:
+    /^(?:(?:(?:он|она|оно|программа|скрипт|файл|игра) )?(?:падает|упад[её]т|не (?:работает|запускается|запустится|заработает))|(?:есть|будет|возникнет|появится) ошибка|(?:есть|будут|возникнут|появятся) ошибки|запуск завершится с ошибкой)$/iu,
+  repair: /^(?:исправь(?:те)?|исправить|почини(?:те|ть)?|поправь(?:те)?)(?: (?:его|е[её]|их|ошибк[уи]))?$/iu,
+  errors: / ошибк(?:и,? (?:(?:только|лишь) )?если они есть|у,? (?:(?:только|лишь) )?если она есть)$/iu,
+  recheck: /,? и (?:проверь(?:те)?(?: запуск)?|запусти(?:те)?)(?: ещ[её] раз| снова| повторно)?$/iu,
+}
+const englishProbe = {
+  join: /,? and,? |, /iu,
+  file: /^(?:the )?(?:file|script|program) /iu,
+  attached: /^(?:it|(?:(?:the|this|current) )?(?:file|script|program|game|code))$/iu,
+  before: /^if (.+?)(?:, | [—–-] )(?:then )?(.+)$/iu,
+  after: /^(.+?),? (?:only )?if (.+)$/iu,
+  failure:
+    /^(?:(?:it|the (?:program|script|game)) (?:fails|crashes|(?:does not|doesn['’]t) (?:run|start|work))|there (?:is an error|are errors))$/iu,
+  repair: /^fix(?: it| (?:the )?errors?)?$/iu,
+  errors: / errors,? (?:only )?if any$/iu,
+  recheck: /,? and (?:retest|(?:run|test|check)(?: it)? again)$/iu,
+}
+
+/**
+ * @param {string} input
+ * @param {string} verb
+ */
+function conditionalEdit(input, verb) {
+  const rules = /^[a-z]/i.test(verb) ? englishProbe : russianProbe
+  const rest = input.slice(verb.length).replace(/^,? (?:пожалуйста|please),? /iu, ' ')
+  const join = rules.join.exec(rest)
+  if (!join) return
+  const subject = rest.slice(0, join.index).trim()
+  const name = target(input)
+  if (name === undefined) return
+  if (name) {
+    // Only the probe itself may supply a path. Quotes can wrap a filename alone.
+    const file = subject.replace(rules.file, '')
+    if (
+      !/\.(?:py|m?js)$/i.test(name) ||
+      ![name, '"' + name + '"', "'" + name + "'", '«' + name + '»', '\x60' + name + '\x60'].includes(file)
+    )
+      return
+  } else if (subject ? !rules.attached.test(subject) : !/(?: запуск$|^запусти|^run$)/iu.test(verb)) return
+  const tail = rest.slice(join.index + join[0].length).replace(rules.recheck, '')
+  const before = rules.before.exec(tail)
+  if (before) {
+    if (!rules.failure.test(before[1]) || !rules.repair.test(before[2])) return
+  } else {
+    const after = rules.after.exec(tail)
+    if (!after || !rules.repair.test(after[1])) return
+    if (!rules.failure.test(after[2]) && !rules.errors.test(tail)) return
+  }
+  return /** @type {const} */ ({
+    operation: 'edit',
+    name,
+    explicit: !!name,
+    run: true,
+    condition: 'on_failure',
+  })
+}
+
+// A condition on the user's permission is not a feature specification.
+// Check the original clause before discarding "do not run" or the target.
+const guardedVerb =
+  /(?:^|[ ,;:])(?:исправь(?:те)?|исправить|исправим|почини(?:те|ть)?|поправь(?:те)?|поправить|запусти(?:те|ть)?|запускай(?:те)?|запускать|проверь(?:те)? запуск|fix|repair|run|launch|test)(?=$|[ ,;:!?.])/iu
+
+/**
+ * @param {string} request
+ * @param {RegExp} verb
+ * @param {string} name
+ */
+function guardedPermission(request, verb, name) {
+  const marker = condition.exec(request)
+  if (!marker) return false
+  if (guardedVerb.test(request)) return true
+  const first = request.slice(0, marker.index)
+  if (/(?:^| )(?:чтобы|so that),?$/iu.test(first)) return false
+  const predicate = request
+    .slice(marker.index + marker[0].length)
+    .trim()
+    .replace(/[.!?]+$/, '')
+  if (russianProbe.failure.test(predicate) || englishProbe.failure.test(predicate)) return true
+  if (
+    /^(?:(?:это )?(?:можно|нужно|возможно|безопасно|разрешено)|possible|safe|needed|necessary)$/iu.test(
+      predicate,
+    )
+  )
+    return true
+  const head = first
+    .replace(verb, '')
+    .replace(name, '')
+    .replace(/[,'"\x60«»]/gu, '')
+    .replace(/(?:^| )(?:только|лишь|only)$/iu, '')
+    .trim()
+  // “Измени demo.py, если …” addresses the file itself, whereas
+  // “Добавь паузу, если нажата клавиша P” describes program behaviour.
+  return !head || russianProbe.attached.test(head) || englishProbe.attached.test(head)
+}
+
+/** @param {string} question */
 function directRequest(question) {
   if (/\x60{3}|&&|\|/.test(question)) return
   const input = question.trim().replace(/\s+/g, ' ')
@@ -119,7 +230,7 @@ function directRequest(question) {
   if (!match) return
   const [operation, verb] = match
   const supplied = target(request)
-  if (supplied === undefined) return
+  if (supplied === undefined || guardedPermission(request, verb, supplied)) return
   const rest = text
     .replace(verb, '')
     .replace(/^[,\s]+(?:пожалуйста[,\s]+)?/iu, '')
@@ -144,6 +255,7 @@ function directRequest(question) {
   return { name, explicit: !!supplied, operation, run }
 }
 
+/** @param {string} text */
 function diagnosticInstruction(text) {
   // In a follow-up with an actual failure, colloquial feature requests such
   // as «и я бы добавил» (also a mistyped initial) are requests for a change.
@@ -159,9 +271,28 @@ function diagnosticInstruction(text) {
  * A diagnostic can narrow an edit to one script. It cannot grant a create,
  * recover an earlier failed creation, or authorize a standalone launch.
  * @param {string} question
+ * @returns {ReturnType<typeof conditionalEdit> | (NonNullable<ReturnType<typeof directRequest>> & {
+ *   condition?: never, reply?: 'launch'|'cause'|'overview', instruction?: string,
+ *   traceback?: NonNullable<ReturnType<typeof pythonTraceback>>['diagnostic']
+ * })}
  */
 export function actionIntent(question) {
   if (typeof question !== 'string' || question.length > 8000 || question.includes('\0')) return
+  if (condition.test(question)) {
+    const input = question
+      .trim()
+      .replace(/\s+/gu, ' ')
+      .replace(courtesy, '')
+      .replace(/^(?:сначала|first),? /iu, '')
+      .replace(courtesy, '')
+    const probe = input.match(probeVerb)?.[0]
+    if (probe) {
+      // Never let suffix stripping, traceback extraction or an ordinary edit
+      // reinterpret a rejected condition as unconditional permission.
+      if (/[\p{Cc}\u2028\u2029]/u.test(question)) return
+      return conditionalEdit(input.replace(/(?:,? (?:пожалуйста|please))?[.!?]*$/iu, ''), probe)
+    }
+  }
   const hasTrace = question.includes('Traceback (most recent call last):')
   const trace = hasTrace ? pythonTraceback(question) : undefined
   if (hasTrace && (!trace || target(trace.name) !== trace.name)) return
