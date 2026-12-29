@@ -1516,6 +1516,8 @@ test('compact titles capture the topic of a follow-up, preserve technical names 
   assert.equal(shortTitle('Чем отличается RS-232 от RS-485?'),'RS-232 и RS-485')
   assert.equal(shortTitle('Чем отличается от RS-232?','RS-485'),'RS-232 и RS-485')
   assert.equal(shortTitle('Что такое TCP/IP?'),'Основы TCP/IP')
+  assert.equal(shortTitle('Compare TCP','','How does UDP work?'),'TCP vs UDP')
+  assert.equal(shortTitle('Difference between HTTP and MQTT?'),'HTTP vs MQTT')
   assert.equal(cleanTitle(' «аналоги Modbus» '),'Аналоги Modbus')
   assert.equal(cleanTitle('RS-232 и RS-485'),'RS-232 и RS-485')
   for(const bad of ['','Modbus','Вот короткое название беседы','**Новая тема**','Две строки\nОбъяснение','<b>Плохое имя</b>'])

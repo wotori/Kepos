@@ -37,6 +37,7 @@ const sources = digest([
   '../kepos/markers.mjs',
   '../kepos/conversations.mjs',
   '../kepos/directions.mjs',
+  '../../kepos-core/src/library/rules.json',
   '../kepos/repository.mjs',
   '../kepos/projects.mjs',
   '../kepos/subtree.mjs',

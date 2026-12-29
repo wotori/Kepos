@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.111.0 — 2026-12-29
+
+- Kepos Core 0.21.0 builds sidebar titles, fork positions, insight counts, topic labels and suggested categories in Rust. The new `library` feature also works without SQLite. Rust and the web client use the same classification rules. English comparison prompts such as “Compare TCP” on a UDP fork now keep both protocol names.
+- In the local Rust launchers the writer compares a normalized document with the locked database and saves only changed collection rows. Unchanged long turns can stay in SQLite during editing. Documents still over 2 MiB after compaction and certain legacy values retain the sparse host encoder. The schema and portable tree format are unchanged.
+
 ## 0.110.0 — 2026-12-29
 
 - Local `make kepos-rust` and `make kepos-cli-rust` now initialize history through Kepos Core 0.20.0. Rust creates SQLite schema v1, the search index and task tables, imports legacy conversations and projects atomically and checks the result before marking migration complete. Node opens SQLite read-only and still decodes legacy documents and computes navigation summaries.

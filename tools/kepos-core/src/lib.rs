@@ -30,6 +30,8 @@ pub mod generation;
 pub mod handoff;
 pub mod inference;
 pub mod jobs;
+#[cfg(feature = "library")]
+pub mod library;
 pub mod lineage;
 pub mod policy;
 pub mod protocol;

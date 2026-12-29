@@ -83,6 +83,28 @@ function migrate(dir, db, store) {
   db.exec(`PRAGMA application_id=${application}; PRAGMA user_version=${version}`)
 }
 
+// Keep the sparse protocol for very large trees so that editing one note
+// never has to pass an unbounded document through the local JSONL pipe.
+// JSON.stringify escapes isolated UTF-16 code units, unlike a Unicode pair.
+const escapedSurrogate = /\\ud[89a-f][0-9a-f]{2}/i
+function needsCompatibility(data, chat) {
+  // Some pre-schema archives contain optional labels in the old, untyped
+  // shape. Keep using the original projection rather than losing a chat.
+  return (
+    Buffer.byteLength(data) > 2 * 1024 * 1024 ||
+    escapedSurrogate.test(data) ||
+    chat.turns.some((t) => typeof t.id !== 'string' || typeof t.branch !== 'string') ||
+    chat.branches.some((b) => !b.id || !b.parent || !b.at || typeof b.title !== 'string') ||
+    chat.notes.some((n) => n.insight != null && typeof n.insight !== 'boolean') ||
+    chat.topics?.some(
+      (t) =>
+        (t.tags != null && (!Array.isArray(t.tags) || t.tags.some((tag) => typeof tag !== 'string'))) ||
+        [t.title, t.category, t.type].some((s) => s != null && typeof s !== 'string'),
+    ) ||
+    (chat.directions && (!Array.isArray(chat.directions.goals) || !Array.isArray(chat.directions.areas)))
+  )
+}
+
 // The compatibility decoder preserves old IDs, estimated dates and JS-only
 // extension values. Rust receives one normalized document at a time. Never
 // read stale JSON on upgrade or rewrite the existing chat to refresh a label.
@@ -93,11 +115,12 @@ function populate(dir, db, fresh, apply) {
     for (const name of readdirSync(dir)) {
       if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue
       const { chat, modified } = legacyChat(dir, name)
+      const data = JSON.stringify(chat)
       apply({
         type: 'document',
-        data: JSON.stringify(chat),
+        data,
         updated: modified,
-        summary: JSON.stringify(indexChat(chat)),
+        summary: needsCompatibility(data, chat) ? JSON.stringify(indexChat(chat)) : undefined,
       })
     }
     return
@@ -105,7 +128,13 @@ function populate(dir, db, fresh, apply) {
   const missing = db.prepare("SELECT id FROM chats WHERE json_type(summary,'$.directions') IS NULL").all()
   if (!missing.length) return
   const { load } = records(db)
-  for (const { id } of missing) apply({ type: 'refresh', id, summary: JSON.stringify(indexChat(load(id))) })
+  for (const { id } of missing) {
+    const chat = load(id)
+    const summary = needsCompatibility(JSON.stringify(chat), chat)
+      ? JSON.stringify(indexChat(chat))
+      : undefined
+    apply({ type: 'refresh', id, summary })
+  }
 }
 
 function records(db) {
@@ -178,7 +207,24 @@ function records(db) {
   return {
     load,
     save,
-    encode,
+    document(chat, updated = Date.now()) {
+      const prior = originals.get(chat)?.turns
+      // Avoid shipping large, unchanged answers over stdio on every edit.
+      // Only a byte-identical row at the same ordinal can be elided. The
+      // writer holds the lock from before this snapshot until commit.
+      const turns = prior
+        ? chat.turns.map((turn, i) => {
+            const raw = prior[i]
+            return raw?.length > 4096 && !escapedSurrogate.test(raw) && raw === JSON.stringify(turn)
+              ? null
+              : turn
+          })
+        : chat.turns
+      const data = JSON.stringify({ ...chat, turns })
+      if (needsCompatibility(data, chat)) return { type: 'save', chat: encode(chat, updated) }
+      const insert = !originals.delete(chat)
+      return { type: 'document', data, updated, insert }
+    },
     remove(id) {
       drop.run(id)
     },
@@ -298,7 +344,7 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     // The pair is an invalidation hint, not a durable conversation version.
     const changes = db.prepare('SELECT total_changes() AS writes')
     const versionProbe = db.prepare('PRAGMA data_version')
-    const { encode, ...recordsApi } = store
+    const { document, ...recordsApi } = store
     const storage = {
       ...recordsApi,
       tasks,
@@ -331,7 +377,7 @@ export function sqliteRepository(dir, { rust = false } = {}) {
       },
       projects: { read: store.projects.read, write: (rows) => writer.change({ type: 'projects', rows }) },
       save(chat, updated) {
-        writer.change({ type: 'save', chat: encode(chat, updated) })
+        writer.change(document(chat, updated))
       },
       remove(id) {
         writer.change({ type: 'delete', id })

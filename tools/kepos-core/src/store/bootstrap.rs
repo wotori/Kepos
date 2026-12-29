@@ -33,10 +33,12 @@ pub enum Step {
     Document {
         data: String,
         updated: i64,
+        #[serde(default)]
         summary: String,
     },
     Refresh {
         id: String,
+        #[serde(default)]
         summary: String,
     },
 }
@@ -155,13 +157,32 @@ impl Import<'_> {
                 replace_projects(&self.tx, &rows)?;
                 self.projects = true;
             }
-            Step::Document { data, updated, summary } if self.projects => {
+            Step::Document {
+                data,
+                updated,
+                summary,
+            } if self.projects => {
+                let summary = if summary.is_empty() {
+                    super::document::summary(&data)?
+                } else {
+                    summary
+                };
                 let id = insert(&self.tx, &data, updated, &summary)?;
-                if !self.manifest.as_ref().is_some_and(|files| files.0.contains_key(&id)) {
+                if !self
+                    .manifest
+                    .as_ref()
+                    .is_some_and(|files| files.0.contains_key(&id))
+                {
                     return Err(Error::Invalid);
                 }
             }
             Step::Refresh { id, summary } if !self.is_new() => {
+                let summary = if summary.is_empty() {
+                    let data = super::records::load(&self.tx, &id)?;
+                    super::document::summary(&data.to_string())?
+                } else {
+                    summary
+                };
                 if self.tx.execute(
                     "UPDATE chats SET summary=?1 WHERE id=?2 AND json_type(summary,'$.directions') IS NULL
                      AND json_extract(?1,'$.row.id') IS ?2 AND json_type(?1,'$.directions')='object'

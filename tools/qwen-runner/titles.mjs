@@ -1,8 +1,6 @@
+import rules from '../kepos-core/src/library/rules.json' with { type: 'json' }
 // Immediate labels for the sidebar, including history opened with no model running.
-const filler=new Set(('а ну и или ещё еще как что это этот эта эти об этом про для на по за от до с со в во из у к о не же ли бы мне нам '+
-  'чем отличается отличаются разница между работает устроен устроена такое какие какой какая есть существуют нужны можно значит означает этого этому '+
-  'расскажи объясни покажи пожалуйста почему зачем где когда кто ты я давай подробнее него его неё её такие такого '+
-  'the a an and or how what which is it are there why does do can you tell me about of to in for with other work').split(' '))
+const filler=new Set(rules.filler)
 function keywords(text){
   const words=text.match(/[\p{L}\p{N}]+(?:[./_-][\p{L}\p{N}]+)*(?:\+\+|#)?/gu)||[]
   return words.filter(w=>w.length<=32&&!filler.has(w.toLowerCase()))

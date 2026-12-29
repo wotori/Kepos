@@ -1,20 +1,21 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.20.0"
+version = "0.21.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
 description = "Bounded conversation and agent decisions for local Kepos hosts"
 repository = "https://github.com/wotori/Kepos"
 # Node integration fixtures rely on the surrounding host repository.
-include = ["/src/**/*.rs", "/src/store/*.sql", "/tests/*.rs", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
+include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.rs", "/README.md", "/ART.md", "/Cargo.lock", "/Cargo.toml"]
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]
 
 [features]
-sqlite = ["dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip"]
+library = ["dep:regex", "dep:unicode-normalization"]
+sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
 
 [[bin]]
 name = "kepos-store"
@@ -29,6 +30,8 @@ required-features = ["sqlite"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+regex = { version = "1", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 rusqlite = { version = "0.37", optional = true, features = ["bundled", "limits"] }
 
 # Non-blocking, process-scoped advisory locks on Rust 1.88. The decision

@@ -151,7 +151,7 @@ fn native_bootstrap_rolls_back_a_changed_source_and_reopens_without_importing_tw
             .unwrap()
             .apply(Step::Document {
                 data: data.to_string(),
-                summary: json!({"row":{"id":id,"questions":1},"directions":{}}).to_string(),
+                summary: String::new(),
                 updated: 10,
             })
             .unwrap()
@@ -175,6 +175,42 @@ fn native_bootstrap_rolls_back_a_changed_source_and_reopens_without_importing_tw
         panic!("expected chat")
     };
     assert_eq!(chat, data);
+    let writer = Writer::open(&dir, identity()).unwrap();
+    let mut compact = data.clone();
+    compact["turns"][0] = serde_json::Value::Null;
+    compact["notes"] = json!([{"id":"n","at":"q","insight":true}]);
+    let save = |doc: &serde_json::Value, insert| {
+        writer.begin().unwrap().commit(
+            Some(Change::Document {
+                data: doc.to_string(),
+                insert,
+                updated: 12,
+            }),
+            None,
+        )
+    };
+    assert_eq!(save(&compact, true), Err(Error::Invalid));
+    save(&compact, false).unwrap();
+    compact["turns"] = json!([null, null]);
+    assert!(save(&compact, false).is_err());
+    let Snapshot::Index { entries, .. } = reader.snapshot(Query::Index {}).unwrap() else {
+        panic!("expected index")
+    };
+    assert_eq!(entries[0]["row"]["insights"], 1);
+    assert_eq!(entries[0]["row"]["label"], "First");
+    let Snapshot::Chat { chat, .. } = reader
+        .snapshot(Query::Load {
+            id: data["id"].as_str().unwrap().into(),
+            branch: None,
+        })
+        .unwrap()
+    else {
+        panic!("expected chat")
+    };
+    assert_eq!(chat["turns"], data["turns"]);
+    assert_eq!(chat["custom"], data["custom"]);
+    assert_eq!(chat["topics"], json!([]));
+    drop(writer);
     drop(reader);
     fs::remove_file(marker).unwrap();
     fs::remove_file(file).unwrap();

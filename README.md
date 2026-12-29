@@ -98,8 +98,9 @@ to existing topics. Model discovery and network access stay on the host.
 Each local Rust host runs the engine and a private [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite).
 A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlite) starts when
 you browse or search history. Rust initializes SQLite, imports legacy projects
-and chats in one transaction, and verifies the search index. Node opens the
-database read-only and supplies decoded documents and summaries. Rust saves each
+and chats in one transaction, verifies the search index and builds the library
+summary. Node opens the database read-only and decodes old files. Large or
+incompatible records can still use the host's sparse encoder. Rust saves each
 answer and its task receipt in one transaction. If a save is unconfirmed,
 check history before retrying. Building these modes requires a C compiler
 for bundled SQLite. The default library and art players do not require SQLite.

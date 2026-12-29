@@ -3,8 +3,8 @@
 //! the guard on a rejected change, EOF or host error rolls everything back.
 //! No request can choose a table, supply SQL, initialize a database or migrate it.
 //!
-//! The owner passes only changed collection rows. Raw JSON strings preserve
-//! extension fields and escaped UTF-16 values across a round trip through JS.
+//! A native document is projected and diffed inside the guard. The original
+//! sparse command remains available for large documents and legacy UTF-16.
 
 pub use super::journal::Job;
 use super::{Error, Identity, Reader, journal};
@@ -43,9 +43,20 @@ pub struct Project {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
-    Save { chat: Box<Chat> },
-    Delete { id: String },
-    Projects { rows: Vec<Project> },
+    Document {
+        data: String,
+        insert: bool,
+        updated: i64,
+    },
+    Save {
+        chat: Box<Chat>,
+    },
+    Delete {
+        id: String,
+    },
+    Projects {
+        rows: Vec<Project>,
+    },
 }
 
 pub struct Writer {
@@ -105,35 +116,17 @@ impl Pending<'_> {
 
     pub fn commit(self, change: Option<Change>, receipt: Option<Job>) -> Result<(), Error> {
         self.profile.check()?;
-        if let Some(job) = &receipt {
-            // A receipt can acknowledge only the last newly added turn in
-            // this same transaction. The journal also checks its branch.
-            let (Some(Change::Save { chat }), Job::Receipt { id, turn, .. }) = (&change, job)
-            else {
-                return Err(Error::Invalid);
-            };
-            let Some((pos, raw)) = chat.turns.changes.last() else {
-                return Err(Error::Invalid);
-            };
-            let next: usize =
-                self.tx
-                    .query_row("SELECT count(*) FROM turns WHERE chat=?", [id], |r| {
-                        r.get(0)
-                    })?;
-            if id != &chat.id
-                || *pos != next
-                || chat.turns.length != next + 1
-                || !self
-                    .tx
-                    .query_row("SELECT json_extract(?1,'$.id') IS ?2", (raw, turn), |r| {
-                        r.get::<_, bool>(0)
-                    })?
-            {
-                return Err(Error::Invalid);
-            }
-        }
         match change {
-            Some(Change::Save { chat }) => save(&self.tx, *chat)?,
+            Some(Change::Document {
+                data,
+                insert,
+                updated,
+            }) => {
+                let chat = super::document::prepare(&self.tx, &data, insert, updated)?;
+                self.save_chat(chat, receipt)?;
+            }
+            Some(Change::Save { chat }) => self.save_chat(*chat, receipt)?,
+            _ if receipt.is_some() => return Err(Error::Invalid),
             Some(Change::Delete { id }) => {
                 if self.tx.execute("DELETE FROM chats WHERE id=?", [&id])? != 1 {
                     return Err(Error::Missing);
@@ -156,10 +149,41 @@ impl Pending<'_> {
             }
             None => {}
         }
+        self.finish()
+    }
+
+    fn save_chat(&self, chat: Chat, receipt: Option<Job>) -> Result<(), Error> {
+        if let Some(job) = &receipt {
+            // A receipt can acknowledge only the last newly added turn in
+            // this same transaction. The journal also checks its branch.
+            let Job::Receipt { id, turn, .. } = job else {
+                return Err(Error::Invalid);
+            };
+            let Some((pos, raw)) = chat.turns.changes.last() else {
+                return Err(Error::Invalid);
+            };
+            let next: usize =
+                self.tx
+                    .query_row("SELECT count(*) FROM turns WHERE chat=?", [id], |r| {
+                        r.get(0)
+                    })?;
+            if id != &chat.id
+                || *pos != next
+                || chat.turns.length != next + 1
+                || !self
+                    .tx
+                    .query_row("SELECT json_extract(?1,'$.id') IS ?2", (raw, turn), |r| {
+                        r.get::<_, bool>(0)
+                    })?
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        save(&self.tx, chat)?;
         if let Some(job) = receipt {
             journal::apply(&self.tx, job)?;
         }
-        self.finish()
+        Ok(())
     }
 }
 
