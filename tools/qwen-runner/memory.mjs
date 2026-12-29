@@ -31,7 +31,7 @@ export function parseProcesses(table,listeners,uid,home){
   return result
 }
 
-async function processes(){
+export async function inspectProcesses(){
   if(process.platform!=='darwin')throw Error('processes')
   const [status,ports]=await Promise.all([
     run('/bin/ps',['-ax','-o','pid=,uid=,rss=,lstart=,comm='],options),
@@ -44,7 +44,7 @@ const unknown='Не удалось подтвердить безопасную �
 const stale='Список моделей изменился. Обновите его.'
 const probeState=error=>error.cause?.code==='ECONNREFUSED'?'offline':'unknown'
 
-export function memoryService({request=localRequest,inspect=processes,terminate=pid=>process.kill(pid,'SIGTERM'),wait=delay}={}){
+export function memoryService({request=localRequest,inspect=inspectProcesses,terminate=pid=>process.kill(pid,'SIGTERM'),wait=delay}={}){
   const probe=async path=>{
     try{return await request(path,null,1800)}
     catch(error){return {failed:probeState(error)}}

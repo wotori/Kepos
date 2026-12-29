@@ -8,6 +8,7 @@ import {history} from '../history.mjs'
 import {available,streamChat} from '../local.mjs'
 import {checkInferenceBinary,localInference} from './local-inference.mjs'
 import {checkCatalogBinary,discoverLocal} from './local-catalog.mjs'
+import {checkMemoryBinary,localMemory} from './local-memory.mjs'
 import {memoryService} from '../memory.mjs'
 import {dataDirectory} from './desktop.mjs'
 import {failureMessage} from './http.mjs'
@@ -22,7 +23,7 @@ import {libraryAPI,libraryRoute} from './library-api.mjs'
 import {checkHistoryBinary,createHistoryReader} from './core-store.mjs'
 import {checkWriterBinary} from './core-writer.mjs'
 
-export function terminalBridge(dir,{rust=false,generate=rust===true?localInference:streamChat,discover=rust===true?discoverLocal:available,memory=memoryService(),ownerCore}={}){
+export function terminalBridge(dir,{rust=false,generate=rust===true?localInference:streamChat,discover=rust===true?discoverLocal:available,memory=rust===true?localMemory():memoryService(),ownerCore}={}){
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory())throw Error('invalid storage')
   const chats=history(dir,{rust:rust===true})
@@ -74,7 +75,7 @@ async function serve(){
   const dir=join(dataDirectory(),'conversations')
   const ownerCore=rust?createOwnerCore(dir):null
   if(ownerCore){
-    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();await ownerCore.checkCore()}catch{
+    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();checkMemoryBinary();await ownerCore.checkCore()}catch{
       ownerCore.stop()
       write({body:{error:coreError}})
       process.exitCode=1

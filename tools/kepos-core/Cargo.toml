@@ -1,7 +1,7 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.45.0"
+version = "0.46.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
@@ -17,6 +17,11 @@ include = ["/src/**/*.rs", "/src/library/*.json", "/src/store/*.sql", "/tests/*.
 local-http = ["dep:reqwest", "dep:sha2"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
+
+[[bin]]
+name = "kepos-memory"
+path = "src/bin/kepos-memory.rs"
+required-features = ["local-http"]
 
 [[bin]]
 name = "kepos-catalog"

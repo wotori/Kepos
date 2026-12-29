@@ -90,6 +90,18 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
   }
   const occupied=()=>busy||!!guest?.busy
   const withModel=(signal,onBusy,use)=>slot?slot.run(signal,onBusy,use):use(signal)
+  async function memoryGate(model,purpose,allowMultiple){
+    if(memory.admission){
+      const decision=await memory.admission(model,purpose,allowMultiple)
+      if(decision==='allow')return
+      return {status:decision==='defer'?409:412}
+    }
+    const state=await memory.snapshot()
+    const target=residentId(model)
+    if(purpose==='automatic'&&!state.rows.some(r=>r.id===target))return {status:409}
+    if(purpose==='load'&&state.rows.some(r=>r.id==='llama'))return {status:412}
+    if(allowMultiple!==true&&needsConfirmation(state,target))return {status:412}
+  }
   const blocked=()=>({status:409,error:'Модель занята в другом окне Kepos.',slotBusy:true})
   const canLaunch=()=>isAbsolute(launcher)&&!!lstatSync(launcher,{throwIfNoEntry:false})?.isFile()
 
@@ -114,8 +126,9 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const signal=AbortSignal.any([disconnected,cancel.signal,AbortSignal.timeout(12000)])
     try{
       const job=rust&&reader?.title?await reader.title(data,signal):chats.titleRequest(data)
-      if(!job||!(await memory.snapshot()).rows.some(r=>r.id===residentId(job.model))||signal.aborted)return {}
+      if(!job||signal.aborted)return {}
       return await withModel(signal,()=>({}),async operation=>{
+        if(await memoryGate(job.model,'automatic')||operation.aborted)return {}
         let raw=''
         await generate(job.model,titleMessages(job),operation,chunk=>{
           raw+=chunk
@@ -140,9 +153,8 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const cancel=extracting=new AbortController()
     const signal=AbortSignal.any([shutdown.signal,disconnected,cancel.signal,AbortSignal.timeout(120000)])
     async function run(signal){
-      const state=await memory.snapshot()
-      if(auto&&!state.rows.some(row=>row.id===residentId(model)))return {status:409}
-      if(data.allowMultiple!==true&&needsConfirmation(state,residentId(model)))return {status:412}
+      const denied=await memoryGate(model,auto?'automatic':'use',data.allowMultiple)
+      if(denied)return denied
       signal.throwIfAborted()
       if(reflect&&rust&&!planned)job=await nativeReflection(job,signal)
       const progress=reflect&&report?reflectionProgress(job.pending,report):null
@@ -356,9 +368,8 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       const loading=route==='/load'||route==='/start'
       const switching=loading||typeof inference.model==='string'&&inference.model.startsWith('ollama:')
       if(switching){
-        const state=await memory.snapshot()
-        if(loading&&state.rows.some(row=>row.id==='llama'))return {status:412}
-        if(inference.allowMultiple!==true&&needsConfirmation(state,loading?'llama':inference.model))return {status:412}
+        const denied=await memoryGate(loading?'llama':inference.model,loading?'load':'use',inference.allowMultiple)
+        if(denied)return denied
       }
       if(disconnected.aborted||stopped)return {status:400}
       if(guard&&!guard())return {status:409,error:'Ветка изменилась. Проверьте историю.'}

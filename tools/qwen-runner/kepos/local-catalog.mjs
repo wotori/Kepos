@@ -1,50 +1,11 @@
 // Read-only catalog bridge. Only the owner's configured folders may reach
 // scanLocal. Terminal clients receive ready descriptors via discoverLocal.
-import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { isAbsolute, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { CoreTransportError } from './core-wire.mjs'
+import { check, key, localCommand } from './local-command.mjs'
 
-const binary = fileURLToPath(new URL('../../kepos-core/target/release/kepos-catalog', import.meta.url))
-const options = {
-  shell: false,
-  env: {},
-  windowsHide: true,
-  encoding: 'utf8',
-  timeout: 8000,
-  killSignal: 'SIGKILL',
-  maxBuffer: 4 * 1024 * 1024,
-}
-const check = (value) => {
-  if (!value) throw new CoreTransportError()
-}
-const key = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value)
-function parse(text) {
-  try {
-    return JSON.parse(text)
-  } catch {
-    throw new CoreTransportError()
-  }
-}
-
-export function checkCatalogBinary() {
-  const result = spawnSync(binary, ['probe'], options)
-  check(result.status === 0)
-  const greeting = parse(result.stdout)
-  check(greeting?.type === 'catalog' && greeting.v === 1)
-}
-
-function request(command) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(binary, ['stdio'], options, (error, text) => {
-      if (error) return reject(new CoreTransportError())
-      resolve(text)
-    })
-    child.stdin.on('error', () => reject(new CoreTransportError()))
-    child.stdin.end(JSON.stringify(command))
-  }).then(parse)
-}
+const { probe: checkCatalogBinary, request } = localCommand('catalog')
+export { checkCatalogBinary }
 
 export async function discoverLocal() {
   const reply = await request({ type: 'discover' })

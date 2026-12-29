@@ -20,7 +20,7 @@ pub struct Model {
     pub file: Option<String>,
 }
 
-fn key(raw: &str) -> String {
+pub(super) fn key(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))[..24].to_owned()
 }
 
@@ -31,7 +31,7 @@ fn shard(stem: &str) -> Option<(&str, &str)> {
     (digits(index) && digits(total)).then_some((name, index))
 }
 
-fn gguf_stem(name: &str) -> &str {
+pub(super) fn gguf_stem(name: &str) -> &str {
     let lower = name.to_ascii_lowercase();
     let Some(stem) = lower.strip_suffix(".gguf") else {
         return name;

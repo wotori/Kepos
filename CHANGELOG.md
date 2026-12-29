@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.136.0 — 2026-12-29
+
+- Move local model residency, second-model confirmation and background admission into Kepos Core 0.46.0. Use `make memory-rust` for a read-only report. Automatic titles check residency while holding the model slot.
+- Before unloading Ollama from the Rust owner UI, verify the selected revision against both the catalog and the live runner. Send one unload request and wait for disappearance. A lost response never triggers a retry.
+- Require a unique trusted llama.cpp listener and idle slots. The host checks the same process again before signaling it. Web clients cannot supply a PID. Keep existing launchers, OS inspection and CLI unload commands compatible.
+
 ## 0.135.0 — 2026-12-29
 
 - Move local model discovery into Kepos Core 0.45.0. The Rust web and terminal launchers share ready model IDs. The desktop owner can also scan configured GGUF directories and match the first shard to the existing launcher profile.

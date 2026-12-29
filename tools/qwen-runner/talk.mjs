@@ -17,6 +17,7 @@ import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
 import {checkInferenceBinary,localInference} from './kepos/local-inference.mjs'
 import {checkCatalogBinary,discoverLocal,scanLocal} from './kepos/local-catalog.mjs'
+import {checkMemoryBinary,localMemory} from './kepos/local-memory.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
@@ -43,11 +44,12 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
+export function conversationServer(dir,generate,launcher='',memory,invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const token=randomBytes(32).toString('hex')
   const native=primary===true&&!remote&&rust===true
+  if(memory===undefined)memory=native?localMemory():memoryService()
   const models=library(dir,launcher,native?{scan:scanLocal}:undefined)
   const desktop=discover===available&&!remote?.restricted
   if(native&&discover===available)discover=discoverLocal
@@ -327,7 +329,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   if(!remote&&!view)await tryReopen()
   let core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
-    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();await core.checkCore()}
+    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();checkCatalogBinary();checkMemoryBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')

@@ -11,6 +11,7 @@ use std::io::Read;
 use std::time::Duration;
 
 pub mod catalog;
+pub mod memory;
 
 #[cfg(test)]
 mod tests;
@@ -131,8 +132,12 @@ fn metadata(builder: RequestBuilder) -> Result<Value, Error> {
 }
 
 fn metadata_with_timeout(builder: RequestBuilder, timeout: Duration) -> Result<Value, Error> {
+    read_metadata(request(builder.timeout(timeout))?)
+}
+
+fn read_metadata(response: reqwest::blocking::Response) -> Result<Value, Error> {
     let mut bytes = Vec::new();
-    request(builder.timeout(timeout))?
+    response
         .take(MAX_METADATA + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Error::Interrupted)?;

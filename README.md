@@ -95,10 +95,16 @@ for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
 to existing topics. The [Rust catalog](tools/kepos-core/src/local_http/catalog.rs)
 lists local models and scans configured GGUF folders for the desktop owner.
-The host still launches and stops model processes. Before sending the prompt,
+The host still launches models and handles OS signals. Before sending the prompt,
 the core rechecks the llama.cpp model name or the Ollama tag's digest.
 An Ollama tag without a digest is unavailable in this mode.
 The standard and remote launchers keep their existing transport.
+
+Run `make memory-rust` to see resident models and reported memory use.
+In the Rust web UI, **Память** checks the selected revision and process
+before unloading. The terminal reads the same status. Automatic summaries
+skip an unloaded model. External applications can still use the model,
+so check other clients before confirming an unload.
 
 The local Rust host plans each reply from the current question's formatting
 flags, the chosen length and the CPU profile. The same rules apply to

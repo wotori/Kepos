@@ -4,14 +4,16 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::Instant;
 
-const TAGS: &str = r#"{"models":[{"name":"fixture","size":55,"digest":"local-1"}]}"#;
+pub(super) const TAGS: &str = r#"{"models":[{"name":"fixture","size":55,"digest":"local-1"}]}"#;
 const SHOW: &str = r#"{"capabilities":["vision","thinking"]}"#;
-const ID: &str = r#"{"data":[{"id":"local.gguf"}]}"#;
+pub(super) const ID: &str = r#"{"data":[{"id":"local.gguf"}]}"#;
 const PROPS: &str = r#"{"default_generation_settings":{"n_ctx":4096}}"#;
 
 // Real HTTP on an ephemeral loopback port. No environment variable or wire
 // input can substitute this origin into the production client.
-fn fixture(replies: Vec<(&'static str, &'static str)>) -> (u16, thread::JoinHandle<Vec<Value>>) {
+pub(super) fn fixture(
+    replies: Vec<(&'static str, &'static str)>,
+) -> (u16, thread::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
