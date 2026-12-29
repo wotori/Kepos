@@ -130,7 +130,8 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const reflect=route==='/reflect'
     const {model,auto}=data
     if(typeof model!=='string'||!model||model.length>170||(reflect?auto:typeof data.turn!=='string'))return {status:400}
-    let job=!reflect?chats.ideaRequest(data):rust?chats.prepareReflection(data):chats.reflectionRequest(data)
+    const planned=reflect&&rust&&reader?.reflection?await reader.reflection(data.id,disconnected):undefined
+    let job=planned??(!reflect?chats.ideaRequest(data):rust?chats.prepareReflection(data):chats.reflectionRequest(data))
     if(job.ideas||job.topics)return {status:200,body:job}
     if(stopped||occupied()||extracting||guest?.active||(auto&&naming))return {status:409}
     naming?.abort()
@@ -141,7 +142,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
       if(auto&&!state.rows.some(row=>row.id===residentId(model)))return {status:409}
       if(data.allowMultiple!==true&&needsConfirmation(state,residentId(model)))return {status:412}
       signal.throwIfAborted()
-      if(reflect&&rust)job=await nativeReflection(job,signal)
+      if(reflect&&rust&&!planned)job=await nativeReflection(job,signal)
       const progress=reflect&&report?reflectionProgress(job.pending,report):null
       let raw=''
       await generate(model,job.messages,signal,chunk=>{

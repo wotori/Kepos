@@ -1,5 +1,6 @@
 //! Validate an untrusted extraction against the exact excerpt shown to the model.
 //! Offsets and limits are UTF-16 code units, shared by web, mobile and exports.
+use super::{condensed, space};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -26,11 +27,7 @@ enum Row {
     Other(IgnoredAny),
 }
 
-fn space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
-
-fn unfence(raw: &str) -> &str {
+pub(super) fn unfence(raw: &str) -> &str {
     let mut body = raw.trim_matches(space);
     if let Some(inner) = body.strip_prefix("```") {
         body = if inner
@@ -73,11 +70,7 @@ pub fn parse(raw: &str, answer: &str) -> Result<Vec<Idea>, InvalidIdeas> {
         let Row::Candidate { text, quote } = row else {
             continue;
         };
-        let text = text
-            .split(space)
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let text = condensed(text);
         let quote = quote.trim_matches(space);
         if text.is_empty()
             || quote.is_empty()

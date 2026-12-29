@@ -110,7 +110,11 @@ other Rust applications without SQLite. Unchanged rows can stay in
 SQLite even when deleting an earlier question shifts their positions. The host
 still loads chats for display and encodes incompatible records. Idea extraction
 checks citations against one answer and updates only that turn. The
-[citation validator](tools/kepos-core/src/library/ideas.rs) also works without SQLite. Rust saves each
+[citation validator](tools/kepos-core/src/library/ideas.rs) and
+[topic planner](tools/kepos-core/src/library/topics.rs) also work without SQLite.
+In the local Rust web host, reflection sends only new questions, previous
+topic titles and numeric hints to the model. The writer verifies that the
+questions and topics are still current before updating the index. Rust saves each
 answer and its task receipt in one transaction. On compatible chats the Rust
 writer checks the visible path before file publication and appends the answer
 without a second read of earlier answers into Node. Run `make kepos-history-bench`

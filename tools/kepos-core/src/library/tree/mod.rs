@@ -33,6 +33,13 @@ pub fn path(chat: &Value, name: &str) -> Result<Vec<usize>, Error> {
 /// Resolve the complete ancestry and the recent prompt window in the
 /// caller's collection order. No question or answer text is required.
 pub fn selection(chat: &Value, name: &str) -> Result<Selection, Error> {
+    match lineage::select(topology(chat, name)?) {
+        selected @ Selection::Selected { .. } => Ok(selected),
+        Selection::InvalidTree {} => Err(Error::Invalid),
+    }
+}
+
+pub(super) fn topology(chat: &Value, name: &str) -> Result<Tree, Error> {
     let turns = chat["turns"].as_array().ok_or(Error::Invalid)?;
     let branches = chat["branches"].as_array().ok_or(Error::Invalid)?;
     let mut ids = HashMap::from([("root", 0)]);
@@ -59,14 +66,11 @@ pub fn selection(chat: &Value, name: &str) -> Result<Selection, Error> {
             variant: b["variant"] == true,
         });
     }
-    match lineage::select(Tree {
+    Ok(Tree {
         branch,
         forks,
         turns: owners,
-    }) {
-        selected @ Selection::Selected { .. } => Ok(selected),
-        Selection::InvalidTree {} => Err(Error::Invalid),
-    }
+    })
 }
 
 /// Validate the visible ancestry captured before inference against a fresh

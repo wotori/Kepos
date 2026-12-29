@@ -55,7 +55,7 @@ fn collection(db: &Connection, id: &str, table: &str, items: Vec<&RawValue>) -> 
 /// Compute the index from the rows as they will be committed, without
 /// fetching answer bodies, model diagnostics or any other turn extensions.
 pub(super) fn projection(db: &Connection, id: &str, metadata: &str) -> Result<Projection, Error> {
-    let mut index = Projection::new(metadata, id).map_err(|_| Error::Incompatible)?;
+    let mut index = labels(db, id, metadata)?;
     let mut turns = db.prepare_cached(
         "SELECT id,branch,question,position FROM turns WHERE chat=? ORDER BY position",
     )?;
@@ -75,6 +75,13 @@ pub(super) fn projection(db: &Connection, id: &str, metadata: &str) -> Result<Pr
         };
         index.turn(text(0)?, text(1)?, text(2)?);
     }
+    Ok(index)
+}
+
+/// Check support for legacy annotations before starting model work without
+/// reading the potentially large message table a second time.
+pub(super) fn labels(db: &Connection, id: &str, metadata: &str) -> Result<Projection, Error> {
+    let mut index = Projection::new(metadata, id).map_err(|_| Error::Incompatible)?;
     for table in ["branches", "notes", "topics"] {
         let mut stmt = db.prepare_cached(&format!(
             "SELECT data FROM {table} WHERE chat=? ORDER BY position"

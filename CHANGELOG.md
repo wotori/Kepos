@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.118.0 — 2026-12-29
+
+- Kepos Core 0.28.0 exposes incremental topic planning, classification and merging to Rust applications through `library::topics`. The library also validates manual goals and subjects using the shared catalog.
+- In the local Rust web host, the private SQLite reader prepares only new questions for the model. The writer checks the original questions, fork anchors and previous topics under lock, rejects incomplete or stale assignments and commits topics and navigation labels together. Follow-ups keep the original classification and source questions. A complete tree needs no further generation.
+- The ordinary host and offline web still support reflection independently. All modes preserve whole Unicode characters at the question excerpt boundary. No schema, export or default launcher change.
+
 ## 0.117.0 — 2026-12-29
 
 - Kepos Core 0.27.0 validates up to three model ideas against the visible answer excerpt and computes exact UTF-16 offsets. Other applications can reuse `library::ideas` without SQLite.

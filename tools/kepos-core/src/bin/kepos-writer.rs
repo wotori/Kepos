@@ -89,7 +89,7 @@ fn run() -> io::Result<()> {
                         Err(Error::Incompatible) => 1,
                         Err(Error::Missing) => 2,
                         Err(Error::Branch) => 3,
-                        Err(Error::Invalid | Error::Limit) => 4,
+                        Err(Error::Invalid | Error::Limit | Error::Stale) => 4,
                         Err(Error::Unavailable) => return Err(invalid()),
                     };
                     pending = Some(tx);
@@ -102,7 +102,11 @@ fn run() -> io::Result<()> {
                 (_, Command::Job { job }, None) => writer.job(job).map(|n| ("changed", n)),
                 _ => return Err(invalid()),
             };
-            let (status, value) = outcome.unwrap_or(("problem", 0));
+            let (status, value) = match outcome {
+                Ok(reply) => reply,
+                Err(Error::Stale) => ("problem", 1),
+                Err(_) => ("problem", 0),
+            };
             Ok(serde_json::to_vec(
                 &json!({"v":1,"seq":seq,"status":status,"value":value}),
             )?)

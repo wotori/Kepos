@@ -487,6 +487,22 @@ export function sqliteRepository(dir, { rust = false } = {}) {
     return {
       ...storage,
       ideaRequest: nativeIdeas(db, writer, read, store),
+      saveReflection(id, guard, raw) {
+        writer.transaction(read, () => {
+          if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(id)) throw Error('stale')
+          writer.change({ type: 'edit', id, updated: Date.now(), edit: { type: 'reflect', guard, raw } })
+        })
+        // The writer returns only a status. Always return persisted topics,
+        // never the unverified proposal or the private snapshot.
+        const topics = read(() =>
+          db
+            .prepare('SELECT data FROM topics WHERE chat=? ORDER BY position')
+            .all(id)
+            .map((row) => JSON.parse(row.data)),
+        )
+        if (!topics.length) throw Error('stale')
+        return { topics }
+      },
       transaction(write, fn) {
         return write ? writer.transaction(read, fn) : read(fn)
       },

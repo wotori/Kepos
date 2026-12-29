@@ -210,16 +210,11 @@ test(
       assert.equal(tui.launches.length, 1)
       assert.notEqual(web.launches[0].child.pid, tui.launches[0].child.pid)
       const commands = web.launches[0].commands
-      for (const type of [
-        'schedule',
-        'resolve',
-        'reserve',
-        'inference',
-        'provider_data',
-        'reflect',
-        'partition',
-      ])
+      for (const type of ['schedule', 'resolve', 'reserve', 'inference', 'provider_data'])
         assert.ok(commands.includes(type), type)
+      // Planning and publication now run inside the SQLite reader and writer.
+      assert.equal(commands.includes('reflect'), false)
+      assert.equal(commands.includes('partition'), false)
       for (const f of [web, tui]) {
         const seen = f.launches[0].commands
         assert.ok(seen.includes('acquire_slot'))

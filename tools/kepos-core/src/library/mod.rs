@@ -6,6 +6,7 @@ pub mod ideas;
 #[cfg(feature = "sqlite")]
 pub(crate) mod projection;
 mod title;
+pub mod topics;
 pub mod tree;
 pub use title::short_title;
 
@@ -128,15 +129,23 @@ fn directions(chat: &Chat) -> Value {
     json!({"goals":goals,"areas":areas})
 }
 
-fn clean(text: &str) -> Option<String> {
-    static HAS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]").unwrap());
-    static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{C}").unwrap());
-    let normalized: String = text.nfc().collect();
-    let condensed = normalized
-        .split(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+fn space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+}
+
+fn condensed(text: &str) -> String {
+    text.split(space)
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{C}").unwrap());
+
+fn clean(text: &str) -> Option<String> {
+    static HAS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]").unwrap());
+    let normalized: String = text.nfc().collect();
+    let condensed = condensed(&normalized);
     let s = condensed.trim_start_matches('#').trim_start_matches(' ');
     (s.encode_utf16().count() <= 40 && HAS_WORD.is_match(s) && !CONTROL.is_match(s))
         .then(|| s.to_owned())

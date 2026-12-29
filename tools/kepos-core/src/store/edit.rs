@@ -9,6 +9,18 @@ use serde_json::json;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    Reflect {
+        guard: String,
+        raw: String,
+    },
+    Directions {
+        branch: String,
+        goals: Vec<String>,
+        areas: Vec<String>,
+    },
+    ResetDirections {
+        branch: String,
+    },
     /// Only the bounded excerpt used for extraction may cross this channel.
     Ideas {
         turn: String,
@@ -78,6 +90,34 @@ pub(super) fn apply(db: &Connection, id: &str, updated: i64, edit: Edit) -> Resu
         .optional()?
         .ok_or(Error::Missing)?;
     match edit {
+        Edit::Reflect { guard, raw } => {
+            super::topics::publish(db, id, &guard, &raw)?;
+            // A legacy explicit empty array lives on the chat until the
+            // first successful partition creates real topic rows.
+            metadata = db.query_row("SELECT json_remove(?,'$.topics')", [&metadata], |r| {
+                r.get(0)
+            })?;
+        }
+        Edit::Directions {
+            branch,
+            goals,
+            areas,
+        } => {
+            visible(db, id, &branch, None)?;
+            let value =
+                crate::library::topics::directions(&goals, &areas).map_err(|_| Error::Invalid)?;
+            metadata = db.query_row(
+                "SELECT json_set(?,'$.directions',json(?))",
+                (&metadata, value.to_string()),
+                |r| r.get(0),
+            )?;
+        }
+        Edit::ResetDirections { branch } => {
+            visible(db, id, &branch, None)?;
+            metadata = db.query_row("SELECT json_remove(?,'$.directions')", [&metadata], |r| {
+                r.get(0)
+            })?;
+        }
         Edit::Ideas { turn, source, raw } => {
             use crate::library::ideas;
             if turn.is_empty() {

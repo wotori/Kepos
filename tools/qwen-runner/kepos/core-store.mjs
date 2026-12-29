@@ -8,6 +8,7 @@ import { createChannelHost } from './core-host.mjs'
 import { CoreTransportError } from './core-wire.mjs'
 import { conversationGraph, conversationView, sessionIndex } from './conversations.mjs'
 import { searchTerms } from './sqlite.mjs'
+import { reflectionMessages } from './reflection.mjs'
 
 const storeBinary = fileURLToPath(new URL('../../kepos-core/target/release/kepos-store', import.meta.url))
 const replyLimit = 64 * 1024 * 1024
@@ -118,6 +119,51 @@ export function createHistoryReader(dir, chats, launch = spawn) {
       host.stop()
     },
     ready: host.checkCore,
+    async reflection(id, signal) {
+      checkTarget(id)
+      return snapshot(
+        { type: 'reflection', id },
+        signal,
+        (value) => {
+          const { plan, guard } = value
+          ensure(value.type === 'reflection' && value.id === id && plan)
+          if (plan.type === 'cached') {
+            ensure(
+              guard === null &&
+                Array.isArray(plan.topics) &&
+                plan.topics.length > 0 &&
+                plan.topics.length <= 12,
+            )
+            return { topics: plan.topics }
+          }
+          const { questions, titles, hints, limit } = plan
+          ensure(plan.type === 'pending' && typeof guard === 'string' && guard.length > 0)
+          ensure(Array.isArray(questions) && questions.length > 0 && questions.length <= 200)
+          ensure(Number.isInteger(limit) && limit > 0 && limit <= 400 && limit * questions.length <= 8000)
+          ensure(questions.every((q) => typeof q === 'string' && q.length <= limit))
+          ensure(Array.isArray(titles) && titles.length <= 12 && titles.every((s) => typeof s === 'string'))
+          ensure(
+            Array.isArray(hints) &&
+              hints.length === questions.length &&
+              hints.every((n) => n === null || (Number.isInteger(n) && n > 0 && n <= titles.length)),
+          )
+          return {
+            pending: questions.length,
+            messages: reflectionMessages(
+              titles.map((title) => ({ title })),
+              questions.map((question) => ({ question })),
+              limit,
+              hints,
+            ),
+            apply(raw) {
+              signal?.throwIfAborted()
+              return chats.saveReflection(id, guard, raw)
+            },
+          }
+        },
+        () => undefined,
+      )
+    },
     async prompt(id, branch, recall, signal) {
       checkTarget(id, branch)
       return snapshot(

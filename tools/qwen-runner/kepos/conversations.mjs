@@ -220,7 +220,8 @@ export function conversations({load,save,saveEdit=undefined,prepareAppend=undefi
     if(route==='/directions'){
       if(data.value===null)delete chat.directions
       else chat.directions=validateDirections(data.value)
-      save(chat)
+      if(saveEdit)saveEdit(chat,chat.directions?{type:'directions',branch,...chat.directions}:{type:'reset_directions',branch},updated)
+      else save(chat)
       return {}
     }
     if(route==='/delete-turn'){

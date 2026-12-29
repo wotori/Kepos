@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { history } from '../../qwen-runner/history.mjs'
 import { modelRuntime } from '../../qwen-runner/kepos/runtime.mjs'
+import { createHistoryReader } from '../../qwen-runner/kepos/core-store.mjs'
 import { reflectionTokens } from '../../qwen-runner/kepos/reflection.mjs'
 
 const initial = [
@@ -21,7 +22,8 @@ const initial = [
 
 function fixture(t, rust) {
   const dir = mkdtempSync(join(tmpdir(), 'kepos-reflection-'))
-  const chats = history(dir)
+  const chats = history(dir, { rust })
+  const reader = rust ? createHistoryReader(dir, chats) : undefined
   const other = history(dir)
   const model = 'llama'
   const answer = 'private-answer'
@@ -35,7 +37,14 @@ function fixture(t, rust) {
   const calls = []
   let stream
   const runtime = modelRuntime({
-    chats: rust ? { ...chats, reflectionRequest: () => assert.fail('Unexpected legacy reflection') } : chats,
+    chats: rust
+      ? {
+          ...chats,
+          reflectionRequest: () => assert.fail('Unexpected legacy reflection'),
+          prepareReflection: () => assert.fail('Unexpected full history read'),
+        }
+      : chats,
+    reader,
     rust,
     models: { stop() {} },
     memory: { snapshot: async () => ({ rows: [] }) },
@@ -46,6 +55,7 @@ function fixture(t, rust) {
   })
   t.after(() => {
     runtime.stop()
+    reader?.stop()
     other.close()
     chats.close()
     rmSync(dir, { recursive: true, force: true })
@@ -169,3 +179,65 @@ for (const rust of [false, true]) {
     assert.equal(saved().at(-1).title, winner[0].title)
   })
 }
+
+test('while grouping, notes and manual labels survive and only the real owner can publish', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kepos-topic-writer-'))
+  const host = history(dir, { rust: true })
+  const reader = createHistoryReader(dir, host)
+  const other = history(dir)
+  t.after(() => {
+    reader.stop()
+    other.close()
+    host.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const model = 'fake'
+  const { id, turn } = other.begin({ model, question: 'x'.repeat(399) + '🌱' }).finish('private-answer')
+  other.begin({ id, model, question: 'RS-485' }).finish('other-answer')
+  const job = await reader.reflection(id, t.signal)
+  assert.deepEqual(job.messages, other.reflectionRequest({ id }).messages)
+  assert.ok(job.messages[1].content.isWellFormed())
+  const { Worker } = await import('node:worker_threads')
+  const commands = []
+  const send = Worker.prototype.postMessage
+  t.mock.method(Worker.prototype, 'postMessage', function (msg, ...rest) {
+    if (msg?.line) {
+      const { command } = JSON.parse(msg.line)
+      if (command.type === 'commit' && command.change) commands.push(command.change)
+    }
+    return send.call(this, msg, ...rest)
+  })
+  const raw = '[{"title":"  通信  ","questions":[2,1],"type":"сравнение","tags":[42,"# RS-485"]}]'
+  assert.throws(() => host.saveReflection(id, 'changed guard', raw), /stale/)
+  other.edit('/note', { id, side: 'answer', at: turn, quote: 'private', start: 0, text: 'private-note' })
+  host.edit('/directions', {
+    id,
+    value: { goals: ['Образование'], areas: [' электроника ', 'Электроника', '中文'] },
+  })
+  assert.equal(commands.at(-1).edit.type, 'directions')
+  const result = job.apply(raw)
+  assert.equal(commands.at(-1).edit.type, 'reflect')
+  assert.doesNotMatch(JSON.stringify(commands), /private-answer|private-note|other-answer/)
+  assert.equal(other.graph(id, true).turns[0].ideas[0].text, 'private-note')
+  assert.deepEqual(other.graph(id, true).topics, result.topics)
+  assert.deepEqual(other.sessions().chats[0].directions, {
+    goals: ['Образование'],
+    areas: ['Электроника', '中文'],
+    manual: true,
+  })
+  assert.deepEqual(other.sessions().chats[0].labels, {
+    categories: [],
+    types: ['Сравнение'],
+    tags: ['RS-485'],
+  })
+  host.edit('/directions', { id, value: null })
+  assert.equal(commands.at(-1).edit.type, 'reset_directions')
+  assert.equal(other.sessions().chats[0].directions.manual, undefined)
+  assert.deepEqual(await reader.reflection(id, t.signal), result)
+  assert.throws(() => job.apply(raw), /stale/)
+  other.begin({ id, model, question: 'Следующий' }).finish('ответ')
+  const delayed = await reader.reflection(id, t.signal)
+  other.edit('/delete', { id, confirm: true })
+  assert.throws(() => delayed.apply('[{"title":"Другой","questions":[1]}]'), /stale/)
+  assert.equal(host.list().length, 0)
+})

@@ -11,6 +11,7 @@ mod edit;
 mod journal;
 mod prompt;
 mod records;
+mod topics;
 pub mod writer;
 
 use crate::library::tree;
@@ -28,6 +29,7 @@ const APP: i64 = 0x4b45504f;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Error {
+    Stale,
     Missing,
     Branch,
     Invalid,
@@ -66,6 +68,9 @@ pub struct Identity {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
     Index {},
+    Reflection {
+        id: String,
+    },
     /// Fetch only the messages needed for a follow-up, in one snapshot.
     Prompt {
         id: String,
@@ -84,6 +89,11 @@ pub enum Query {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Snapshot {
+    Reflection {
+        id: String,
+        guard: Option<String>,
+        plan: crate::library::topics::Plan,
+    },
     /// A sparse, read-only view. Never pass it to a document write command.
     Prompt {
         chat: Value,
@@ -203,6 +213,7 @@ impl Reader {
         let tx = db.transaction()?;
         self.verify(&tx)?;
         let result = match query {
+            Query::Reflection { id } => topics::read(&tx, id)?,
             Query::Prompt { id, branch, recall } => prompt::read(&tx, id, branch, recall)?,
             Query::Index {} => {
                 let (entries, projects) = records::index(&tx)?;

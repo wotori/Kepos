@@ -209,7 +209,12 @@ export function prepareReflection(load, save, { id }) {
 }
 
 export function reflectionMessages(saved, pending, limit, hints) {
-  const question = (turn) => turn.question.replace(/\s+/g, ' ').slice(0, limit)
+  const question = (turn) => {
+    const text = turn.question.replace(/\s+/g, ' ')
+    const split =
+      text.length > limit && /[\uD800-\uDBFF]/.test(text[limit - 1]) && /[\uDC00-\uDFFF]/.test(text[limit])
+    return text.slice(0, split ? limit - 1 : limit)
+  }
   const content = saved.length
     ? JSON.stringify({
         topics: saved.map(({ title }, i) => ({ number: i + 1, title })),
