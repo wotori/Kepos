@@ -35,7 +35,7 @@ function thoughtStream(emit,signal){
 
 // The text executor has no workspace, tool router, agent strategy or history
 // writer in scope. Manual review supplies ordinary messages prepared upstream.
-async function generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reportContext}){
+async function generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reportContext,reserve}){
   const thinking=preview?thoughtStream(emit,signal):quietThinking?()=>{}:undefined
   let text=''
   const result=await generate(model,messages,signal,chunk=>{
@@ -43,7 +43,7 @@ async function generateText({generate,model,messages,signal,emit,power,preview,q
     text+=chunk
     if(text.length>64000)throw Error('context')
     emit({text:chunk})
-  },power.limit,{power,thinking,
+  },power.limit,{power,thinking,...(reserve?{reserve}:{}),
     context:reportContext?context=>{if(!signal.aborted)emit({context})}:undefined,
     report:meter=>{if(!signal.aborted)emit({meter})}})
   if(!text.trim()||signal.aborted)throw Error('aborted')
@@ -230,7 +230,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const deadline=Date.now()+300000
     const replyThinking=selection?.mode==='chat'?data.thinking:data.replyThinking
     const input={...data,replyThinking}
-    const {messages,maxTokens,finish,previous,destination}=temporary?temporaryJob(data):
+    const {messages,maxTokens,finish,previous,destination,reserve}=temporary?temporaryJob(data):
       rust?await beginNative(chats,input,signal):chats.begin(input)
     if(data.attachment!==undefined){
       try{await applyAttachment(data.attachment,messages,signal)}
@@ -250,7 +250,7 @@ export function modelRuntime({chats,files,models,attachments=false,memory,genera
     const emit=openStream()
     if(selection?.mode==='agent')
       return agentAnswer({data,selection,messages,signal,emit,power,preview,finish,previous,destination,deadline})
-    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reportContext:!temporary&&!!files})
+    const {text,energy}=await generateText({generate,model,messages,signal,emit,power,preview,quietThinking,reserve,reportContext:!temporary&&!!files})
     if(temporary){
       emit({id:'temporary',energy})
       return {streamed:true}

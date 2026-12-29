@@ -4,6 +4,7 @@ import './thinking.css'
 
 const idle = () => () => {}
 const count = new Intl.NumberFormat('ru-RU')
+const recallHint = 'В контекст вернулись отдельные вопросы из ранней части ветки без ответов модели.'
 
 function contextPercent({ capacity, input, output, estimated }: ContextUsage) {
   const ratio = (input + output) / capacity
@@ -40,6 +41,7 @@ function ContextDetails({ usage }: { usage: ContextUsage }) {
       </div>
       {estimated && <div>Приблизительно · нет полных счётчиков модели</div>}
       {omitted > 0 && <div>Пропущено ранних пар сообщений · {omitted}</div>}
+      {usage.recalled && <div>{recallHint}</div>}
     </div>
   )
 }
@@ -98,7 +100,7 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         if (event.currentTarget.open && live && pinned.current && view) view.scrollTop = view.scrollHeight
       }}
     >
-      <summary>
+      <summary aria-description={context?.recalled ? recallHint : undefined}>
         <svg
           width="13"
           height="13"
@@ -113,6 +115,11 @@ export function Thinking({ stream, trace }: { stream?: Answer; trace?: Trace }) 
         </svg>
         {label}
         {context && <ContextGauge usage={context} />}
+        {context?.recalled && (
+          <span className="context-recall" title={recallHint}>
+            Ранние вопросы · {context.recalled}
+          </span>
+        )}
         <svg
           width="12"
           height="12"

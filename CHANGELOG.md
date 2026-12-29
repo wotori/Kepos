@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.103.7 — 2026-12-29
+
+- Saved plain-text chats on both local Rust clients can recall up to four earlier questions from the current branch. Selection uses available input space, checks the provider count again and keeps the previous reply limit. No second generation or history rewrite is required.
+- The web context meter shows how many questions were recalled. This extract excludes past answers and is disabled for agent tasks, file requests, attachments and temporary conversations.
+- `make kepos-core-package` prepares and checks a portable Rust source archive. JavaScript integration fixtures stay in the host repository.
+- `make kepos-core-bench` compares prompt preparation with synthetic data, including native process overhead.
+
 ## 0.103.6 — 2026-12-29
 
 - Local Agent settings show Kepos Core when the active server advertises the Rust engine. Queue recovery and terminal input checks are listed according to host capabilities. Remote sessions and older servers keep the existing panel.

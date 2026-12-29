@@ -1,6 +1,7 @@
 // The repository captures a consistent snapshot synchronously. No subprocess
 // runs in a database transaction. Only topology crosses the stdio boundary.
 import { formatContext } from '../tree/document.mjs'
+import { recallWindow } from './core-recall.mjs'
 import { withCore, CoreTransportError } from './core-transport.mjs'
 
 function topology(chat, branch) {
@@ -46,5 +47,12 @@ export async function beginNative(chats, data, signal) {
     { role: 'system', content: system },
     ...formatContext(chat, branch, question, retained, quotes),
   ]
-  return { ...job, messages }
+  // Only saved text conversations have a history extract. Never augment
+  // the input to an action, file review, attachment or structured call.
+  const canRecall =
+    turns.length > 1 &&
+    data.selection?.mode !== 'agent' &&
+    data.file === undefined &&
+    data.attachment === undefined
+  return { ...job, messages, ...(canRecall ? { reserve: recallWindow(turns, question, start) } : {}) }
 }

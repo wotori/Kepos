@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { estimatePrompt, reserveContext } from '../../qwen-runner/kepos/context-meter.mjs'
 import { reserveNative } from '../../qwen-runner/kepos/core-context.mjs'
+import { recallWindow } from '../../qwen-runner/kepos/core-recall.mjs'
 import { checkCore, CoreTransportError, withCore } from '../../qwen-runner/kepos/core-transport.mjs'
 import { streamChat } from '../../qwen-runner/local.mjs'
 
@@ -213,5 +214,26 @@ for (const model of ['ollama:local', 'llama']) {
     assert.deepEqual(context[0], { capacity, input, output: 0, limit, omitted: 1, estimated: true })
     assert.deepEqual(context.at(-1), { capacity, input: 111, output: 7, limit, omitted: 1, estimated: false })
     assert.deepEqual(messages, [system, ...large, ...recent, latest])
+
+    // Reuse the same provider with a plain chat and enough room for an
+    // extract. Only token counting may run again, never inference.
+    const older = { question: 'Откуда берётся прилив?', answer: large[1].content }
+    const plain = [system, { role: 'user', content: older.question }, large[1], ...recent, task]
+    const select = recallWindow([older, { question: recent[0].content }], task.content, 0)
+    const before = tokenized.length
+    context.length = 0
+    await streamChat(model, plain, signal, () => {}, 256, meter, undefined, select)
+    assert.equal(sent.length, 2)
+    const selected = sent[1].messages
+    assert.equal(selected.length, 4)
+    assert.ok(selected[1].content.includes(older.question))
+    assert.equal(selected[1].role, 'user')
+    assert.deepEqual(selected.slice(2), [recent[1], task])
+    assert.equal(llama ? sent[1].max_tokens : sent[1].options.num_predict, 256)
+    assert.equal(tokenized.length - before, llama ? 3 : 0)
+    if (llama) assert.equal(tokenized.at(-1), serialize(selected))
+    assert.equal(context.at(-1).recalled, 1)
+    assert.equal(context[0].omitted, 1)
+    assert.equal(context[0].input, llama ? input : estimatePrompt(selected))
   })
 }

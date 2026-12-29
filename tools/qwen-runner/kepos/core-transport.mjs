@@ -138,6 +138,7 @@ export function createCoreTransport(launch = spawn, timeoutMs = 5000, startupMs 
       'generate',
       'lineage',
       'reserve',
+      'recall',
       'admit',
       'plan',
       'batch',

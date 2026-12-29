@@ -4,7 +4,7 @@
 //! No request carries file names, model output or permission tokens.
 
 use crate::protocol::{ContextRequest, Response};
-use crate::{admission, batch, lineage, policy, reservation};
+use crate::{admission, batch, lineage, policy, recall, reservation};
 
 #[derive(Default)]
 pub struct Controller {
@@ -35,6 +35,7 @@ impl Controller {
         }
         let response = match event {
             ContextRequest::Reserve { probe } => Response::Context(reservation::reserve(probe)),
+            ContextRequest::Recall { probe } => Response::Recall(recall::select(probe)),
             ContextRequest::Lineage { tree } => Response::Lineage(lineage::select(tree)),
             ContextRequest::Admit { probe } => {
                 if let Some(last) = self.last

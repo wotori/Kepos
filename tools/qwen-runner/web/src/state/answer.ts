@@ -7,6 +7,8 @@ export type ContextUsage = {
   output: number
   limit: number
   omitted: number
+  /** Subset of omitted pairs whose question alone was retained. */
+  recalled?: number
   estimated: boolean
 }
 

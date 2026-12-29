@@ -95,6 +95,9 @@
   padding-inline-start: 4px;
   font-variant-numeric: tabular-nums;
 }
+.context-recall {
+  white-space: nowrap;
+}
 .context-track {
   display: block;
   width: 44px;

@@ -33,6 +33,10 @@ for the current tab or terminal session.
 
 ## Kepos Core on Rust
 
+Run `make kepos-core-package` for a standalone source archive under
+`tools/kepos-core/target/package/`. Building the core alone requires Rust 1.88+
+and Cargo. The archive includes the manifest, dependency lockfile and Rust tests.
+
 Run `make kepos-rust` for the local web UI or `make kepos-cli-rust` for the
 local terminal. Both use Rust for branch history and reply token reservation.
 The web agent also uses Rust for file generation, bounded exact edits and job recovery.

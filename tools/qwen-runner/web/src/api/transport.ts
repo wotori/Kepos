@@ -188,8 +188,20 @@ export async function readAnswer(
       [ctx.input, ctx.output, ctx.capacity, ctx.limit, ctx.omitted].every(
         (n) => Number.isSafeInteger(n) && n >= 0,
       )
-    )
-      progress?.context?.(ctx)
+    ) {
+      // Bad optional metadata must not hide a valid context meter.
+      const { input, output, capacity, limit, omitted, estimated, recalled } = ctx
+      const usage: ContextUsage = { input, output, capacity, limit, omitted, estimated }
+      if (
+        expected &&
+        event.type === 'context' &&
+        Number.isSafeInteger(recalled) &&
+        recalled >= 1 &&
+        recalled <= Math.min(4, omitted)
+      )
+        usage.recalled = recalled
+      progress?.context?.(usage)
+    }
     if (typeof event.plan === 'string') progress?.plan(event.plan)
     if (Number.isSafeInteger(event.characters) && event.characters >= 0)
       progress?.characters(event.characters)

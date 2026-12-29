@@ -6,7 +6,9 @@ help:
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-rust    Локальный Kepos с точечными правками агента через Rust' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
+	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
+	  '  make kepos-core-bench   Сравнить подготовку контекста JS и Rust без модели' \
 	  '  make kepos-lite    Linux · открыть Kepos для ноутбука с малым объёмом ОЗУ' \
 	  '  make kepos-lite-setup  Linux · установить llama-server, по желанию MODEL=1b или MODEL=26b' \
 	  '  make kepos-cli     Терминал Kepos · локально или SERVER=адрес из kepos-remote' \
@@ -54,9 +56,15 @@ help:
 kepos chat:
 	@./Kepos.command
 
-.PHONY: kepos-core kepos-rust kepos-core-test
+.PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench
 kepos-core:
 	@cd tools/kepos-core && cargo build --locked --release --target-dir target
+
+kepos-core-package:
+	@cd tools/kepos-core && cargo package --locked --target-dir target
+
+kepos-core-bench: kepos-core
+	@node tools/qwen-runner/kepos/core-benchmark.mjs
 
 kepos-rust: kepos-core
 	@./Kepos.command --rust

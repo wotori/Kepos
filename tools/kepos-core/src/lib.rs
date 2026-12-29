@@ -31,6 +31,7 @@ pub mod jobs;
 pub mod lineage;
 pub mod policy;
 pub mod protocol;
+pub mod recall;
 pub mod reservation;
 pub mod screen;
 pub mod session;

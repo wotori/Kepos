@@ -1,7 +1,8 @@
 //! Public embedding API. Select one executor on the first task event.
 //! A request cannot switch the purpose of an active or completed task.
 use crate::{
-    admission, batch, control, generation, jobs, lineage, policy, reservation, screen, session,
+    admission, batch, control, generation, jobs, lineage, policy, recall, reservation, screen,
+    session,
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,7 @@ pub enum Description {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextRequest {
     Reserve { probe: reservation::Probe },
+    Recall { probe: recall::Probe },
     Lineage { tree: lineage::Tree },
     Admit { probe: admission::Probe },
     Plan { task: policy::Task },
@@ -53,6 +55,7 @@ pub enum Response {
     Probe(screen::Observation),
     Jobs(jobs::Response),
     Context(reservation::Decision),
+    Recall(recall::Selection),
     Lineage(lineage::Selection),
     Admission(admission::Decision),
     Batch(batch::Response),
@@ -83,6 +86,7 @@ impl Engine {
                             "generate",
                             "lineage",
                             "reserve",
+                            "recall",
                             "admit",
                             "plan",
                             "batch",

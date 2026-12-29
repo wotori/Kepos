@@ -7,7 +7,7 @@ export const estimatePrompt = (messages) =>
 const valid = (n) => Number.isSafeInteger(n) && n >= 0
 
 /** Per inference, including structured calls. Only numbers leave the adapter. */
-export function contextMeter(report, capacity, input, limit, omitted) {
+export function contextMeter(report, capacity, input, limit, omitted, recalled) {
   if (!valid(capacity) || !capacity) throw Error('context')
   let bytes = 0
   let next = 0
@@ -18,6 +18,7 @@ export function contextMeter(report, capacity, input, limit, omitted) {
       output: valid(generated) ? generated : Math.ceil(bytes / 3),
       limit,
       omitted,
+      ...(recalled ? { recalled } : {}),
       estimated: !valid(prompt) || !valid(generated),
     }
     report?.(point)

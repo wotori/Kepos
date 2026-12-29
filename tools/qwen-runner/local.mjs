@@ -99,7 +99,7 @@ export async function streamChat(id,messages,signal,emit,maxTokens=defaultChatTo
   }
   signal.throwIfAborted()
   const enabled=isOllama?body.think:body.chat_template_kwargs.enable_thinking
-  const context=contextMeter(meter?.context,capacity,window.input,window.limit,window.omitted)
+  const context=contextMeter(meter?.context,capacity,window.input,window.limit,window.omitted,window.recalled)
   const run=()=>completion(url,body,signal,emit,isOllama,enabled?thinking:undefined,context)
   if(!meter)return run()
   let generation
