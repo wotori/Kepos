@@ -7,7 +7,7 @@ help:
 	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
-	  '  make kepos-rust    Полный сервер Node.js с ядром Rust. Дальше достаточно make kepos' \
+	  '  make kepos-rust    То же ядро Rust, что у make kepos' \
 	  '  make kepos-legacy  Открыть локальный Kepos без Rust (терминал — make kepos-cli-legacy)' \
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
@@ -68,12 +68,12 @@ help:
 	  'В Kepos нажмите «Настройки» для выбора папок GGUF.' \
 	  'Завершить локальный чат в этом терминале — Ctrl+C. Подробности в README.ru.md.'
 
-kepos chat:
+kepos chat kepos-rust kepos-native-web:
 	@./Kepos.command
 
 .PHONY: kepos-legacy kepos-switch-test
 kepos-legacy:
-	@./tools/qwen-runner/Start.command --talk
+	@./tools/qwen-runner/Start.command --legacy-talk
 
 kepos-switch-test: kepos-core kepos-build
 	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/queue-link.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
@@ -116,9 +116,6 @@ kepos-edit-bench: kepos-core
 kepos-history-bench: kepos-core
 	@node tools/qwen-runner/kepos/history-benchmark.mjs
 
-kepos-rust: kepos-core
-	@./Kepos.command --rust
-
 kepos-core-test: kepos-core kepos-build
 	@cd tools/kepos-core && cargo test --locked --features web-host
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
@@ -137,39 +134,28 @@ kepos-pack: kepos-build
 	@python3 -B tools/kepos-core/package.py
 
 .PHONY: kepos-native-web
-kepos-native-web: kepos-build
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host
-
 .PHONY: kepos-cli kepos-cli-rust kepos-cli-legacy kepos-cli-pack kepos-reader kepos-native
-kepos-native:
-	@cd tools/kepos-core && cargo build --frozen --release --features sqlite,local-http --bin kepos-native --target-dir target
-	@python3 -B tools/kepos-terminal --native
-
 kepos-reader:
 	@cd tools/kepos-core && cargo build --frozen --release --features sqlite --bin kepos-store --target-dir target
 	@python3 -B tools/kepos-terminal --reader
 
-kepos-cli kepos-cli-rust kepos-cli-legacy: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
-kepos-cli:
+kepos-cli kepos-cli-rust kepos-cli-legacy kepos-native: export KEPOS_SERVER := $(if $(SERVER),$(SERVER),$(KEPOS_SERVER))
+kepos-cli kepos-native kepos-cli-rust:
 	@bash tools/qwen-runner/start-local.sh terminal
 
 kepos-cli-legacy:
-	@python3 -B tools/kepos-terminal
-
-kepos-cli-rust: kepos-core
-	@python3 -B tools/kepos-terminal --rust
+	@python3 -B tools/kepos-terminal --legacy
 
 kepos-cli-pack:
 	@python3 tools/kepos-terminal/pack.py
 
-kepos-remote:
+kepos-remote kepos-remote-rust:
 	@./Kepos.command --remote
 
-kepos-quick:
+kepos-quick kepos-quick-rust:
 	@./Kepos.command --quick
 
-kepos-public:
+kepos-public kepos-public-rust:
 	@./Kepos.command --public
 
 .PHONY: kepos-remote-test
@@ -180,25 +166,11 @@ kepos-remote-test: kepos-core kepos-build
 	  tools/qwen-runner/kepos/ekza*.test.mjs tools/qwen-runner/kepos/attachments.test.mjs
 
 .PHONY: kepos-remote-rust kepos-quick-rust kepos-public-rust
-kepos-remote-rust: kepos-build
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host --remote
-
-kepos-quick-rust kepos-public-rust: kepos-build
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host --$(patsubst kepos-%-rust,%,$@)
-
 kepos-public-setup kepos-public-check:
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host --$(patsubst kepos-%,%,$@)
+	@./Kepos.command --$(patsubst kepos-%,%,$@)
 
-guest: kepos-build
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host --guest
-
-math: kepos-build
-	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-web-host --target-dir target
-	@tools/kepos-core/target/release/kepos-web-host --math
+guest math:
+	@./Kepos.command --$@
 
 plasma:
 	@./Qwen-Plasma.command

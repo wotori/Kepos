@@ -57,7 +57,9 @@ retries an access denial or a failed certificate check automatically.
 
 For the public browser client, see [Kepos Web setup](../../README.md#kepos-web) and the [loopback API routes](web/README.md#public-site). The instructions below cover the local owner server.
 
-**Kepos** is the local conversation app. It requires Node.js 22.12+ and npm.
+**Kepos** runs on Rust. Source builds require Rust 1.88+, Cargo, a C compiler,
+Node.js 22.12+ and npm. The [archive](../../README.md#portable-local-build)
+includes the compiled host and browser assets.
 The first launch prepares a locked React and TypeScript build. Later starts
 reuse the local assets. See [web development and architecture](web/README.md)
 for the test commands, storage contract and performance measurements.

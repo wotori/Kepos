@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.159.0 — 2026-12-30
+
+- Start the Rust host directly for local web, terminal, Lite, Tailscale, guest and Cloudflare sessions. Fresh source builds fetch locked crates. Subsequent builds stay offline and fail visibly if incomplete. Prebuilt clients launch without Node.js or Cargo.
+- Reuse the local diagram renderer in an isolated frame when available. Keep code visible when the renderer is absent. Verified Markdown, Mermaid and formulas in a browser with installed assets.
+
 ## 0.158.3 — 2026-12-30
 
 - Add single-use LAN invitations to the Rust desktop owner. Share one pinned model for 30 minutes on a private IPv4 subnet. Guest history stays in RAM with no owner routes, job access or file tools. The portable build includes a separate guest UI.

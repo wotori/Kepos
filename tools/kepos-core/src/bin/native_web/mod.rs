@@ -3,6 +3,7 @@
 mod assets;
 mod bookmark;
 mod cloud;
+mod diagram;
 mod guest;
 mod personal;
 mod response;
@@ -41,6 +42,7 @@ struct Server {
     session: String,
     remote: Option<personal::Access>,
     sharing: Option<Arc<guest::Sharing>>,
+    diagrams: tokio::sync::OnceCell<diagram::Renderer>,
 }
 
 fn session() -> io::Result<String> {
@@ -208,6 +210,7 @@ pub(super) fn run() -> Result<(), &'static str> {
         session,
         remote: None,
         sharing,
+        diagrams: Default::default(),
     };
     listener
         .set_nonblocking(true)
@@ -313,6 +316,19 @@ impl Server {
             return problem(400);
         };
         if parts.method == Method::GET {
+            if url == "/diagram" || url.starts_with("/mermaid/") {
+                let diagrams = self
+                    .diagrams
+                    .get_or_init(|| async {
+                        tokio::task::spawn_blocking(diagram::Renderer::installed)
+                            .await
+                            .unwrap_or_default()
+                    })
+                    .await;
+                return diagrams
+                    .response(url, &self.origin)
+                    .unwrap_or_else(|| problem(404));
+            }
             return match self.assets.get(url) {
                 Some((mime, bytes)) => answer(200, mime, Body::one(bytes)),
                 None => problem(404),

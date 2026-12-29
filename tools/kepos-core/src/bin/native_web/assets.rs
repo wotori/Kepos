@@ -7,7 +7,7 @@ pub(super) struct Assets {
     files: HashMap<String, (&'static str, Bytes)>,
 }
 
-fn read(path: &Path) -> io::Result<Bytes> {
+pub(super) fn read(path: &Path) -> io::Result<Bytes> {
     let info = path.symlink_metadata()?;
     if !info.is_file() || info.len() > 16 * 1024 * 1024 {
         return Err(io::ErrorKind::InvalidData.into());
@@ -90,6 +90,10 @@ impl Assets {
         if guest {
             return Ok(Self { page, files });
         }
+        files.insert(
+            "/diagram.js".into(),
+            ("text/javascript", read(&dir.join("../frame/diagram.js"))?),
+        );
         let math = [
             "/opt/homebrew/lib/node_modules/katex/dist/katex.min.js",
             "/usr/local/lib/node_modules/katex/dist/katex.min.js",

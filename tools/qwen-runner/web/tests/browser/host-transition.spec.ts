@@ -42,6 +42,37 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('native markdown keeps diagrams in opaque frames and shows source if no renderer is installed', async ({ page }) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      const saved = await page.request.post(url.origin + '/tree/import', {
+        headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
+        data: {
+          action: 'saveTemporary',
+          turns: [{ model: 'fixture', question: 'Диаграмма',
+            answer: 'Ответ начало\n\n$$x^2$$\n\n```mermaid\nflowchart LR\nA-->B\n```' }],
+        },
+      })
+      const frame = await page.request.get(url.origin + '/diagram')
+      const installed = /data-entry="[^"]+"/.test(await frame.text())
+      const math = (await (await page.request.get(url.origin + '/katex.js')).body()).length > 0
+      await openBranch(page, url, (await saved.json()).id, 'root')
+      if (math) await expect(page.locator('.answer math')).toHaveCount(1)
+      if (installed) {
+        await expect(page.frameLocator('iframe.diagram').locator('svg')).toBeVisible()
+        const svg = page.frameLocator('iframe.diagram').locator('svg')
+        expect(await svg.evaluate(() => window.origin)).toBe('null')
+      } else {
+        await expect(page.locator('.answer details[open]')).toContainText('flowchart LR')
+      }
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('standalone owner offers dictation and keeps the photo after a vision error', async ({ page }) => {
   test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
   const home = mkdtempSync('/tmp/kp-')

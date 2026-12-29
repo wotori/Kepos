@@ -240,8 +240,7 @@ function Kepos({ credential }: { credential: string }) {
   const visuals = useMemo(
     () => ({
       plot: (expression: string) => setPanel({ mode: 'slope', expression }),
-      diagram: (source: string) =>
-        nativeHost ? <pre>{source}</pre> : <Diagram source={source} key={theme} />,
+      diagram: (source: string) => <Diagram source={source} key={theme} />,
     }),
     [theme],
   )

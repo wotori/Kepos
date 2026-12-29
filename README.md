@@ -13,7 +13,7 @@ to work on code locally.
 
 ## Run locally
 
-On macOS or Linux, install Node.js 22.13+ with npm, Make and Zsh. Have a
+On macOS or Linux, install Rust 1.88+, Cargo, a C compiler, Make, Bash and Node.js 22.13+ with npm for the web build. The [archive](#portable-local-build) includes the host and UI. Have a
 local model ready in Ollama or llama.cpp. From a new checkout run
 
 ```sh
@@ -90,21 +90,18 @@ and keeps execution disabled. For a Python traceback, include the change you
 want outside the log. Only the entry script can be selected. The owner checks
 the file and permissions independently. See the [embedding API](tools/kepos-core/README.md#выбор-действия-до-обращения-к-модели).
 
-**Which server runs?** `make kepos-rust` runs the full Node.js host with Rust modules.
-`make kepos-native-web` runs the standalone Rust server with a smaller feature set.
+**Which server runs?** `make kepos`, `make chat`, `Kepos.command`,
+`make kepos-rust` and `make kepos-native-web` all start the same Rust server.
 Press Enter in its terminal for a new tab or paste an old bookmark and press Enter.
 Running the same command again with `KEPOS_LINK='…'` opens that branch through the
 running owner. The link can point at an earlier port. Only the owner adds the
 session key. `make math` opens the math view on the same local Rust host.
 Use `make kepos` for daily work during the [transition to one server](docs/evolution/kepos-core.md#как-закончить-переход).
 
-**Local startup.** Run `make kepos-core` once to build the Rust modules in this checkout.
-With Cargo on PATH and the release `kepos-writer` present, `make kepos`,
-`Kepos.command`, `make chat` and `make kepos-cli` select Rust and check the build
-offline. The first build requires Rust 1.88+, a C compiler and the locked crates.
-After a dependency update, rerun `make kepos-core` if the offline check fails.
-A fresh checkout or an art-only build still works without Rust. Lite and remote
-connections keep their previous behavior.
+**Local startup.** The first launch builds the selected binary from the locked
+dependencies. Later Cargo checks run offline. After a dependency update, run
+`make kepos-core` if a crate is missing. Once built, both web and terminal
+can start without Cargo or Node.js. Build errors stop the launcher.
 
 **Switch back.** Finish or cancel running jobs and stop the local server with
 Ctrl+C. Run `make kepos-legacy` or `make kepos-cli-legacy` for the previous engine.
@@ -158,22 +155,16 @@ Each import creates a separate conversation. Both formats share full questions,
 answers and fork quotes. Version 2 also supports idea excerpts, topics and view
 settings. Review the text before sharing. Private notes and model settings stay local.
 
-Each local Rust host runs the engine and a private [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite).
-A separate [reader](tools/kepos-core/README.md#чтение-истории-sqlite) starts when
-you browse, search or continue a saved conversation. For follow-ups the
-reader resolves the branch and fetches up to 12 recent pairs plus relevant
-fork quotes. Ordinary chat can also consider short earlier questions.
-Rust initializes SQLite, imports legacy projects
-and chats in one transaction, verifies the search index and builds the library
-summary. Node opens the database read-only and decodes individual legacy
-chats only when Rust reports an incompatible representation. The Rust writer
-handles renames, project labels, forks, notes, insights and pruning. The
+A single Rust owner manages the [SQLite writer](tools/kepos-core/README.md#запись-истории-sqlite)
+and [reader](tools/kepos-core/README.md#чтение-истории-sqlite), imports legacy projects
+and conversations, checks the search index and saves updates. Ordinary chat
+can include compact excerpts from earlier messages on the selected path.
+The
 [tree operations](tools/kepos-core/src/library/tree/mod.rs) also work in
 other Rust applications without SQLite. Unchanged rows can stay in
 SQLite even when deleting an earlier question shifts their positions.
 The [view module](tools/kepos-core/src/library/view.rs) selects visible
-messages and notes for a branch and builds compact and detailed maps. Node
-checks the result and handles incompatible records. The Rust web host
+messages and notes for a branch and builds compact and detailed maps. The Rust web host
 rechecks the first exchange before accepting a background title so a
 manual rename wins. Idea extraction
 checks citations against one answer and updates only that turn. The
@@ -184,7 +175,7 @@ topic titles and numeric hints to the model. The writer verifies that the
 questions and topics are still current before updating the index. Rust saves each
 answer and its task receipt in one transaction. On compatible chats the Rust
 writer checks the visible path before file publication and appends the answer
-without a second read of earlier answers into Node. Run `make kepos-history-bench`
+in the same transaction. Run `make kepos-history-bench`
 to compare preparation and save times on synthetic chat histories without
 starting a model. If a save is unconfirmed,
 check history before retrying. Building these modes requires a C compiler
@@ -199,7 +190,7 @@ account. **общий сервер · Rust** in the terminal means the web host 
 the list of available models, handles generation and serves history. The
 [Rust client](tools/kepos-core/src/owner.rs) also sends search, notes, forks,
 projects and job queries to that host. In this mode the terminal starts no
-second Node process or SQLite workers. **Enter** streams a live
+separate database owner. **Enter** streams a live
 reply. **Esc** or disconnecting cancels unfinished work. A lost acknowledgement
 leaves the draft in the terminal. Refresh history with **U** before retrying.
 Without a compatible owner the terminal can still run on its own.
@@ -292,7 +283,7 @@ On macOS or Linux, start Ollama with an installed text model or run llama.cpp on
 make kepos-native-web
 ```
 
-This opt-in command builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
+This alias for `make kepos` builds React and opens an authorized tab at `127.0.0.1:8788`. Press Enter in that terminal for another tab. The URL alone does not grant access. To run the built host again without Node.js, run `tools/kepos-core/target/release/kepos-web-host` from the repository root.
 
 Start `make kepos-native` in a second terminal with the same user profile. The clients share the SQLite library and one generation slot. To see edits from the other client, reopen the chat or press `u` in the terminal. The web client supports temporary chat, projects, tree transfers, deletion, reflection, idea extraction, model management, background tasks, project inspection and single or multi-file review. Local dictation uses Whisper. Ollama vision models accept photos and selected PDF pages with Poppler. Remote and guest modes remain separate.
 
@@ -324,14 +315,14 @@ unset KEPOS_SERVER
 make kepos-native
 ```
 
-Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The target builds offline. On a new machine run `make kepos-core` once with network access to fetch the locked dependencies. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
+Requires Python 3.9+ with curses, Cargo and Rust 1.88+. The first build fetches the locked crates. Subsequent builds work offline. Press `m` to choose a model, `n` for a new conversation and `i` to type. Press `?` for help. The [native host](tools/kepos-core/README.md#автономный-терминал) shares the local SQLite library, including branches, notes, labels and projects. It initializes the profile on first use. Check model discovery without generating a reply with `python3 -B tools/kepos-terminal --native --check`.
 
 When running independently this mode streams foreground replies only. The core records elapsed time, available sensor readings and provider token counts. It connects to a running `make kepos-native-web` on startup. Launch GGUF models and manage files in the browser.
 
 **Read offline.** Run `make kepos-reader` on a Mac or Linux machine with an existing Kepos SQLite history. Press `/` to search, `t` for filters, `b` for the tree, `z` for saved notes, `d` for full-screen reading and `u` to refresh. This mode needs Python 3.9+ with curses and the local Rust reader. It never connects to a server, loads a model, creates a database or submits changes. Unset `KEPOS_SERVER` first. The build is offline, so on a fresh checkout run `make kepos-core` once to fetch and build the dependencies. After that, `python3 -B tools/kepos-terminal --reader --check` reports the number of conversations.
 
 Run `make kepos-cli` from the checkout on the model host. A Python 3.9+ curses UI
-connects to the local Rust owner when available or uses a private Node.js 22.13+ child process.
+connects to the local Rust owner when available or starts a private Rust process.
 No browser or additional listener is needed. Use `python3 tools/kepos-terminal --check`
 to check access without generating a response.
 
@@ -499,7 +490,7 @@ The tab retains the latest 64 sets of details across navigation until reload. Ch
 
 ## Kepos on a Linux desktop
 
-Run `make kepos` from the checkout in a graphical session with Zsh, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Repeat `make kepos` or press Enter in the original terminal to open another tab on the same server. Use Ctrl+C in the original terminal before switching launch profiles or updating the running version. The owner session key stays out of terminal output.
+Run `make kepos` from the checkout in a graphical session with Bash, Rust 1.88+, Cargo, a C compiler, Node.js 22.13+, npm and `xdg-open`. The first build needs the npm packages. Kepos opens a private tab on `127.0.0.1:8788`. Repeat `make kepos` or press Enter in the original terminal to open another tab on the same server. Use Ctrl+C in the original terminal before switching launch profiles or updating the running version. The owner session key stays out of terminal output.
 
 Start your local model server on loopback, or put a text GGUF in `~/.local/share/kepos/models/` and select it in Kepos. The built-in launcher looks for a recent `llama-server` in `~/.local/bin`, `/usr/local/bin` and `/usr/bin`. An independently started server on port 8080 manages its own memory and threads.
 

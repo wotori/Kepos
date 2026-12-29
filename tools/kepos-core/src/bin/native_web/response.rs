@@ -50,7 +50,7 @@ pub(super) fn answer(status: u16, mime: &str, body: Body) -> Response<Body> {
         .header("Cache-Control","no-store")
         .header("Referrer-Policy","no-referrer")
         .header("X-Content-Type-Options","nosniff")
-        .header("Content-Security-Policy","default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        .header("Content-Security-Policy","default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         .body(body).expect("fixed response headers")
 }
 pub(super) fn problem(status: u16) -> Response<Body> {
