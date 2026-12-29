@@ -31,6 +31,9 @@ pub enum Description {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextRequest {
+    ReserveTool {
+        probe: reservation::Probe,
+    },
     ResolveIntent {
         probe: intent::Probe,
     },
@@ -75,6 +78,7 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Response {
+    Reduction(Reduction),
     Meta(Description),
     Skills(serde_json::Value),
     Inference(inference::Response),
@@ -94,6 +98,12 @@ pub enum Response {
     Work(workflow::Response),
     Edit(session::Response),
     Generate(generation::Response),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Reduction {
+    ReduceView {},
 }
 
 #[derive(Default)]
@@ -129,6 +139,7 @@ impl Engine {
                             "workflow",
                             "review_workflow",
                             "intent",
+                            "adaptive_context",
                             "skills",
                             "batch",
                             "compare_screen",

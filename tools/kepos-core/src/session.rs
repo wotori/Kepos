@@ -12,6 +12,13 @@ pub(crate) const MAX_STEPS: u8 = 11; // The owner also budgets the initial route
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping {},
+    /// Host-only view adjustment before inference. It is not a model skill.
+    CompactEdit {
+        revision: u8,
+        steps: u8,
+        repairs: u8,
+        level: u8,
+    },
     Start {
         source: String,
         at: usize,
@@ -48,6 +55,15 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Pong,
+    ReducedEdit {
+        revision: u8,
+        steps: u8,
+        repairs: u8,
+        level: u8,
+        window: Window,
+        /// Historical line of each successful edit, ordered by revision.
+        changes: Vec<usize>,
+    },
     Observe {
         revision: u8,
         repairs: u8,
@@ -71,6 +87,9 @@ struct Draft {
     original: String,
     source: String,
     window: Window,
+    anchor: usize,
+    reductions: u8,
+    changes: Vec<usize>,
     revision: u8,
     steps: u8,
     repairs: u8,
@@ -114,16 +133,45 @@ impl Draft {
             self.awaiting_check = false;
             if at > 0 {
                 self.window = focus(&self.source, at).map_err(|err| err.code())?;
+                self.anchor = at.min(self.window.lines);
             }
+            self.reductions = 0;
             return Ok(self.observe(Some("check_failed")));
         }
         if self.awaiting_check {
             return Err("check_required");
         }
+        if let Request::CompactEdit {
+            revision,
+            steps,
+            repairs,
+            level,
+        } = step
+        {
+            if revision != self.revision
+                || steps != self.steps
+                || repairs != self.repairs
+                || level != self.reductions + 1
+                || level > crate::context::MAX_REDUCTIONS
+            {
+                return Err("stale_view");
+            }
+            self.window = crate::context::reduce(&self.window, self.anchor, level);
+            self.reductions = level;
+            return Ok(Response::ReducedEdit {
+                revision,
+                steps,
+                repairs,
+                level,
+                window: self.window.clone(),
+                changes: self.changes.clone(),
+            });
+        }
         if self.steps >= MAX_STEPS {
             return Err("step_limit");
         }
         self.steps += 1;
+        self.reductions = 0;
         // Normalize before comparing. Switching between the embedding API and
         // the model-facing schema cannot reset the no-progress guard.
         let step = match step {
@@ -150,19 +198,23 @@ impl Draft {
                 revision,
                 start,
                 end,
-            } if *revision == self.revision => Some(range(&self.source, *start, *end)),
+            } if *revision == self.revision => {
+                Some(range(&self.source, *start, *end).map(|view| (*start, view)))
+            }
             Request::FindText {
                 revision,
                 needle,
                 start,
-            } if *revision == self.revision => {
-                Some(search::find_text(&self.source, needle, *start))
-            }
+            } if *revision == self.revision => Some(
+                search::find_line(&self.source, needle, *start)
+                    .and_then(|line| focus(&self.source, line).map(|view| (line, view))),
+            ),
             _ => None,
         };
         if let Some(result) = view {
             return match result {
-                Ok(window) => {
+                Ok((anchor, window)) => {
+                    self.anchor = anchor;
                     self.window = window;
                     self.last_unproductive = Some(step);
                     Ok(self.observe(None))
@@ -192,6 +244,8 @@ impl Draft {
                 let prefix = self.window.text.split_once(old).ok_or("not_found")?.0;
                 let at = self.window.start + prefix.bytes().filter(|&b| b == b'\n').count();
                 self.window = focus(&candidate, at).map_err(|err| err.code())?;
+                self.anchor = at.min(self.window.lines);
+                self.changes.push(at);
                 self.source = candidate;
                 self.revision += 1;
                 self.last_unproductive = None;
@@ -249,8 +303,12 @@ impl Session {
                 at,
                 max_repairs,
             } if max_repairs <= 5 => {
+                let window = focus(&source, at).map_err(|err| err.code())?;
                 let draft = Draft {
-                    window: focus(&source, at).map_err(|err| err.code())?,
+                    anchor: at.clamp(1, window.lines),
+                    window,
+                    reductions: 0,
+                    changes: Vec::new(),
                     original: source.clone(),
                     source,
                     revision: 0,

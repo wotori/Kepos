@@ -46,6 +46,7 @@ export function verifyFeatures(reply, sessions = false) {
     'workflow',
     'review_workflow',
     'intent',
+    'adaptive_context',
     'skills',
     'batch',
     'compare_screen',

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.124.0 — 2026-12-29
+
+- In `make kepos-rust`, the file agent can narrow a code view around a search hit or error line when the model has little room left. Interrupted generation can send a shorter checkpoint while the host keeps the full draft. Progress is visible in Russian and Simplified Chinese.
+- Kepos Core 0.34.0 adds the `adaptive_context` capability. Rebuild the experimental host and core together. Preflight adjustments use the current model's token counter or estimate and consume no extra generation calls. Existing file, retry and time limits still apply.
+- A simulated 1,024-token provider covers search, repair, continuation and stopping before a write when even the smallest view cannot fit. Hardware throughput has not been measured in this test.
+
 ## 0.123.0 — 2026-12-29
 
 - After a failed file creation, ask “Try again without running” or “Повтори без запуска” in the same branch. An earlier no-run request continues to apply on a plain retry. The live retry stays with its original conversation and branch.

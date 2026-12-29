@@ -1,0 +1,87 @@
+// Called only by the provider's preflight counter. An adjustment may
+// remove context from a view, never replace the task, diagnostic or source.
+import { CoreTransportError } from '../core-transport.mjs'
+
+const ensure = (ok) => {
+  if (!ok) throw new CoreTransportError()
+}
+const lines = (text) => text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+const prefix = (full, short) =>
+  typeof short === 'string' && (!short || full === short || full.startsWith(short + '\n'))
+
+export function compactEdit(request, inputs, steps, repairs, report) {
+  const { revision } = inputs
+  let before = inputs.window
+  let content = JSON.stringify(inputs)
+  if (before.start === before.end && !before.outline) return
+  return async (level) => {
+    const state = await request({ type: 'compact_edit', revision, steps, repairs, level })
+    const { window, changes } = state
+    ensure(
+      state.type === 'reduced_edit' &&
+        state.revision === revision &&
+        state.steps === steps &&
+        state.repairs === repairs &&
+        state.level === level &&
+        Array.isArray(changes) &&
+        changes.length === revision &&
+        changes.every((at) => Number.isSafeInteger(at) && at >= 1 && at <= 16384),
+    )
+    ensure(
+      window &&
+        Number.isSafeInteger(window.start) &&
+        Number.isSafeInteger(window.end) &&
+        window.lines === before.lines &&
+        window.start >= before.start &&
+        window.end <= before.end &&
+        window.start <= window.end &&
+        prefix(before.outline, window.outline),
+    )
+    const text = lines(before.text)
+      .slice(window.start - before.start, window.end - before.start + 1)
+      .join('')
+    ensure(text && window.text === text)
+    if (before.start === window.start && before.end === window.end && before.outline === window.outline)
+      return content
+    report(window)
+    before = window
+    const reduced = {
+      ...inputs,
+      window: { start: window.start, end: window.end, lines: window.lines, text, outline: window.outline },
+    }
+    // A summary of past edits can be larger than the lines it replaced.
+    const summary = revision && JSON.stringify({ ...reduced, changedAtByRevision: changes })
+    content = summary && summary.length < content.length ? summary : JSON.stringify(reduced)
+    return content
+  }
+}
+
+export function compactDraft(request, input, state, report) {
+  const { attempt, part } = state
+  let before = state.checkpoint
+  if (!before || (!before.outline && lines(before.tail).length <= 1)) return
+  return async (level) => {
+    const reply = await request({ type: 'compact_draft', attempt, part, level })
+    const next = reply.checkpoint
+    ensure(
+      reply.type === 'reduced_draft' &&
+        reply.attempt === attempt &&
+        reply.part === part &&
+        reply.level === level &&
+        next &&
+        next.completedLines === before.completedLines &&
+        next.remainingCharacters === before.remainingCharacters &&
+        prefix(before.outline, next.outline) &&
+        typeof next.tail === 'string' &&
+        (next.tail === before.tail || before.tail.endsWith('\n' + next.tail)),
+    )
+    // The last meaningful line and its following blank lines carry indentation.
+    const suffix = lines(before.tail)
+    const last = suffix.findLastIndex((line) => line.trim())
+    ensure(next.tail.endsWith(suffix.slice(Math.max(0, last)).join('')))
+    const { completedLines, remainingCharacters, outline, tail } = next
+    if (before.tail !== tail || before.outline !== outline) report()
+    before = next
+    return JSON.stringify({ ...input, checkpoint: { completedLines, outline, tail, remainingCharacters } })
+  }
+}

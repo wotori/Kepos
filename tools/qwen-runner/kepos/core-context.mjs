@@ -14,25 +14,57 @@ function removablePairs(prompt) {
   return pairs
 }
 
-export async function reserveNative(messages, capacity, requested, count = estimatePrompt, signal, exchange) {
+export async function reserveNative(
+  messages,
+  capacity,
+  requested,
+  count = estimatePrompt,
+  signal,
+  exchange,
+  compact,
+) {
   signal?.throwIfAborted()
   if (!valid(capacity) || !valid(requested) || !requested) throw Error('context')
   const prompt = [...messages]
   const pairs = removablePairs(prompt)
   if (pairs > 65535) throw Error('context')
   async function select(request) {
-    for (let omitted = 0; omitted <= pairs; omitted++) {
+    let omitted = 0,
+      level = 0,
+      input
+    for (;;) {
       signal?.throwIfAborted()
-      const input = await count(prompt)
+      input ??= await count(prompt)
       signal?.throwIfAborted()
       if (!valid(input)) throw Error('context')
+      const adjustable = compact && level < 3 && omitted === pairs
       const decision = await request({
-        type: 'reserve',
+        type: adjustable ? 'reserve_tool' : 'reserve',
         probe: { input, capacity, requested, remaining_pairs: pairs - omitted },
       })
+      signal?.throwIfAborted()
       if (decision.type === 'too_long') throw Error('context')
       if (decision.type === 'drop_pair' && omitted < pairs) {
         prompt.splice(1, 2)
+        input = undefined
+        omitted++
+        continue
+      }
+      if (decision.type === 'reduce_view' && adjustable) {
+        // The current operation owns this callback. No provider or model
+        // text can request a smaller view or replace the system message.
+        if (prompt.length !== 2 || prompt[0].role !== 'system' || prompt[1].role !== 'user')
+          throw new CoreTransportError()
+        let content
+        do {
+          content = await compact(++level)
+          signal?.throwIfAborted()
+          if (typeof content !== 'string' || !content) throw new CoreTransportError()
+        } while (content === prompt[1].content && level < 3)
+        if (content !== prompt[1].content) {
+          prompt[1] = { ...prompt[1], content }
+          input = undefined
+        }
         continue
       }
       const { limit } = decision
@@ -40,7 +72,6 @@ export async function reserveNative(messages, capacity, requested, count = estim
         throw new CoreTransportError()
       return { messages: prompt, input, limit, omitted }
     }
-    throw new CoreTransportError()
   }
   return exchange ? select(exchange) : withCore(signal, select)
 }

@@ -2,6 +2,7 @@
 // prompts, inference and verdicts. A file-set member can only return a draft.
 import { withCore, CoreTransportError } from '../core-transport.mjs'
 import { continuationPrompt } from './handoff.mjs'
+import { compactDraft } from './compact.mjs'
 
 export class GenerationError extends Error {}
 
@@ -74,6 +75,7 @@ export async function rustGenerate(ctx, task, makePrompt, validate) {
         { source: { type: 'string' } },
         undefined,
         kind,
+        compactDraft(request, input, state, () => stage('Rust · Сжимаю сводку файла · ' + task.name)),
       )
       state = await request({ type: 'submit', raw, truncated })
       if (state.type === 'draft' || state.type === 'failed') continue

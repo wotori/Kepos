@@ -89,7 +89,7 @@ function decode(raw, properties) {
 const tools = localTools({ program, listFiles })
 
 function generator(budget, emit, power = {}, native = false) {
-  return async (prompt, properties, limit = power.limit ?? 4096, kind = 'route') => {
+  return async (prompt, properties, limit = power.limit ?? 4096, kind = 'route', compact) => {
     let raw = ''
     const progress = properties.source || properties.action ? draftProgress(emit) : undefined
     const response = await budget.generate(
@@ -102,6 +102,7 @@ function generator(budget, emit, power = {}, native = false) {
       limit,
       record(properties),
       kind,
+      compact,
     )
     progress?.()
     if (native && properties.source) return { raw, truncated: response.finishReason === 'length' }

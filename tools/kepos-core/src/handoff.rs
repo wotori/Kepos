@@ -16,6 +16,37 @@ pub struct Checkpoint {
     pub remaining_characters: usize,
 }
 
+impl Checkpoint {
+    /// Keep a suffix of complete lines including the last nonblank line.
+    /// The full assembled prefix and its remaining budget never change.
+    pub(crate) fn reduce(&mut self, level: u8) {
+        let (limit, labels) = match level {
+            1 => (900, 4),
+            2 => (320, 1),
+            _ => (0, 0),
+        };
+        let mut start = self.tail.len();
+        let mut used = 0;
+        let mut meaningful = false;
+        for line in self.tail.split_inclusive('\n').rev() {
+            let width = line.encode_utf16().count();
+            if meaningful && used + width > limit {
+                break;
+            }
+            meaningful |= !line.trim().is_empty();
+            start -= line.len();
+            used += width;
+        }
+        self.tail.drain(..start);
+        self.outline = self
+            .outline
+            .split('\n')
+            .take(labels)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+}
+
 /// The caller must independently verify a length stop. A closed source
 /// string belongs to the normal result parser, including any extra fields.
 pub fn complete_lines(raw: &str) -> Option<String> {

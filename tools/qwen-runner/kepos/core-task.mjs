@@ -50,8 +50,8 @@ export function withController(budget, use) {
   return withCore(budget.signal, async (request) => {
     const scoped = budget.withAdmission(
       (probe) => admit(request, probe),
-      (messages, capacity, requested, count, signal) =>
-        reserveNative(messages, capacity, requested, count, signal ?? budget.signal, request),
+      (messages, capacity, requested, count, signal, compact) =>
+        reserveNative(messages, capacity, requested, count, signal ?? budget.signal, request, compact),
     )
     return use(scoped, request)
   })

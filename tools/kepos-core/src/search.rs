@@ -10,6 +10,10 @@ pub(crate) const QUERY_UNITS: usize = 256;
 /// Zero is an alias for the first line. The window can include preceding context,
 /// but never truncates the matching line, even when it contains non-BMP text.
 pub fn find_text(source: &str, needle: &str, start: usize) -> Result<Window, EditError> {
+    focus(source, find_line(source, needle, start)?)
+}
+
+pub(crate) fn find_line(source: &str, needle: &str, start: usize) -> Result<usize, EditError> {
     if needle.is_empty()
         || needle.encode_utf16().take(QUERY_UNITS + 1).count() > QUERY_UNITS
         || needle.contains(['\r', '\n', '\0'])
@@ -25,7 +29,7 @@ pub fn find_text(source: &str, needle: &str, start: usize) -> Result<Window, Edi
     let relative = lines
         .position(|line| line.contains(needle))
         .ok_or(EditError::NotFound)?;
-    focus(source, offset + relative + 1)
+    Ok(offset + relative + 1)
 }
 
 #[cfg(test)]

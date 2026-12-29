@@ -34,6 +34,11 @@ pub enum Verdict {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    CompactDraft {
+        attempt: u8,
+        part: u8,
+        level: u8,
+    },
     Generate {
         purpose: Purpose,
         strategy: Strategy,
@@ -51,6 +56,12 @@ pub enum Request {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    ReducedDraft {
+        attempt: u8,
+        part: u8,
+        level: u8,
+        checkpoint: Checkpoint,
+    },
     Draft {
         attempt: u8,
         part: u8,
@@ -76,6 +87,7 @@ struct Output {
 }
 
 struct Attempt {
+    reductions: u8,
     purpose: Purpose,
     max_repairs: u8,
     max_parts: u8,
@@ -93,6 +105,7 @@ impl Attempt {
         }
         self.calls += 1;
         self.part += 1;
+        self.reductions = 0;
         Ok(Response::Draft {
             attempt: self.attempt,
             part: self.part,
@@ -164,6 +177,27 @@ impl Attempt {
 
     fn handle(&mut self, req: Request) -> Result<Response, &'static str> {
         match req {
+            Request::CompactDraft {
+                attempt,
+                part,
+                level,
+            } if !self.verifying
+                && !self.prefix.is_empty()
+                && self.attempt == attempt
+                && self.part == part
+                && level == self.reductions + 1
+                && level <= crate::context::MAX_REDUCTIONS =>
+            {
+                self.reductions = level;
+                let mut checkpoint = checkpoint(&self.prefix);
+                checkpoint.reduce(level);
+                Ok(Response::ReducedDraft {
+                    attempt,
+                    part,
+                    level,
+                    checkpoint,
+                })
+            }
             Request::Submit { raw, truncated } if !self.verifying => self.submit(raw, truncated),
             Request::Inspected { verdict } if self.verifying => match verdict {
                 Verdict::Failed => self.retry(false),
@@ -217,6 +251,7 @@ impl Generation {
             return Err("invalid_limits");
         }
         let mut attempt = Attempt {
+            reductions: 0,
             purpose,
             max_repairs,
             max_parts: if strategy == Strategy::Once {

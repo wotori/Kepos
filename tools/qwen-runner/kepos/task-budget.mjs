@@ -110,7 +110,7 @@ export function taskBudget({
    * @param {CallKind} kind
    * @returns {Promise<Generation>}
    */
-  async function invoke(admit, reserve, messages, onChunk, limit, schema, kind = 'draft') {
+  async function invoke(admit, reserve, messages, onChunk, limit, schema, kind = 'draft', compact) {
     check()
     if (running) throw new BudgetError('Предыдущий вызов модели ещё не завершён.')
     if (totals.calls >= maxCalls) throw new BudgetError('Исчерпан общий лимит вызовов модели для задания.')
@@ -137,7 +137,12 @@ export function taskBudget({
         if (!valid(allowed) || !allowed || allowed > ceiling || (power.limit ?? 4096) !== powerLimit)
           throw new BudgetError('Получен недопустимый лимит вызова модели.')
       }
-      return await run(messages, onChunk, allowed, schema, kind, reserve)
+      const fit =
+        reserve && compact
+          ? (rows, capacity, requested, count, signal) =>
+              reserve(rows, capacity, requested, count, signal, compact)
+          : reserve
+      return await run(messages, onChunk, allowed, schema, kind, fit)
     } finally {
       running = false
     }

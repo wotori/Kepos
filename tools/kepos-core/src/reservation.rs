@@ -25,6 +25,33 @@ pub enum Decision {
     TooLong {},
 }
 
+/// Only for an editor observation or a continuation checkpoint that can
+/// shrink without dropping the actual task. The host recounts each new
+/// view. Once no smaller view is available, use ordinary reservation.
+pub fn reserve_tool(probe: Probe) -> Option<Decision> {
+    let decision = reserve(probe);
+    if probe.remaining_pairs != 0
+        || probe.capacity == 0
+        || probe.requested == 0
+        || [probe.capacity, probe.requested, probe.input]
+            .into_iter()
+            .any(|n| n > MAX_SAFE_INTEGER)
+    {
+        return Some(decision);
+    }
+    // Keep room for a structured tool call. Do not trade away a useful
+    // window merely to fill the model's entire output allowance.
+    let goal = probe
+        .requested
+        .min(384)
+        .min((probe.capacity / 3).max(MIN_REPLY));
+    match decision {
+        Decision::TooLong {} => None,
+        Decision::Fit { limit } if limit < goal => None,
+        other => Some(other),
+    }
+}
+
 /// Reserve at most half the context before evicting history. The final
 /// reply can use all free space up to the requested maximum.
 pub fn reserve(probe: Probe) -> Decision {

@@ -80,7 +80,9 @@ impl Controller {
             && (!infer
                 || !matches!(
                     event,
-                    ContextRequest::Reserve { .. } | ContextRequest::Admit { .. }
+                    ContextRequest::Reserve { .. }
+                        | ContextRequest::ReserveTool { .. }
+                        | ContextRequest::Admit { .. }
                 ))
         {
             self.closed = true;
@@ -100,6 +102,10 @@ impl Controller {
                 self.closed = true;
                 return None;
             }
+            ContextRequest::ReserveTool { probe } => match reservation::reserve_tool(probe) {
+                Some(decision) => Response::Context(decision),
+                None => Response::Reduction(crate::protocol::Reduction::ReduceView {}),
+            },
             ContextRequest::Reserve { probe } => Response::Context(reservation::reserve(probe)),
             ContextRequest::Recall { probe } => Response::Recall(recall::select(probe)),
             ContextRequest::Lineage { tree } => Response::Lineage(lineage::select(tree)),

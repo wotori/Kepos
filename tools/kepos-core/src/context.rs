@@ -5,6 +5,7 @@ use crate::edit::{EditError, read_range};
 const FOCUS_LINES: usize = 80;
 const FOCUS_UNITS: usize = 4_096;
 const OUTLINE_UNITS: usize = 900;
+pub(crate) const MAX_REDUCTIONS: u8 = 3;
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct Window {
@@ -15,6 +16,43 @@ pub struct Window {
     pub lines: usize,
     pub text: String,
     pub outline: String,
+}
+
+/// Contract an already visible slice around its anchor. Never reveal
+/// new text or partial lines. The third reduction keeps only the anchor.
+pub(crate) fn reduce(window: &Window, anchor: usize, level: u8) -> Window {
+    let span = window.end - window.start + 1;
+    let keep = if level == MAX_REDUCTIONS {
+        1
+    } else {
+        span.div_ceil(2)
+    };
+    let start = anchor
+        .saturating_sub(keep / 2)
+        .clamp(window.start, window.end + 1 - keep);
+    let text = window
+        .text
+        .split_inclusive('\n')
+        .skip(start - window.start)
+        .take(keep)
+        .collect();
+    let outline = if level == 1 && span > 1 {
+        window
+            .outline
+            .split('\n')
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        String::new()
+    };
+    Window {
+        start,
+        end: start + keep - 1,
+        lines: window.lines,
+        text,
+        outline,
+    }
 }
 
 /// Show the requested lines verbatim, applying the editor's range limits.
