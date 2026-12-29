@@ -1,3 +1,3 @@
 """Kepos Arcade and its compatible devos API."""
 
-__version__ = "0.133.0"
+__version__ = "0.134.0"

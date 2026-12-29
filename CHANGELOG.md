@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.134.0 — 2026-12-29
+
+- Send local Ollama and llama.cpp requests through Kepos Core 0.44.0 in `make kepos-rust` and `make kepos-cli-rust`. The standard and remote launchers keep their existing transport.
+- Add an optional `local-http` Cargo feature and a single-use `kepos-infer` process. It checks the provider, counts llama.cpp tokens, handles images for vision-capable Ollama models, sends structured or ordinary requests and streams the reply. Cancellation closes the process without replaying the request.
+- Exercise both HTTP dialects against loopback fixtures, including model changes, unavailable vision, redirects, broken streams and cancellation. Check a saved conversation and a two-function edit with local Gemma 4 26B.
+
 ## 0.133.0 — 2026-12-29
 
 - Move local reply planning into Kepos Core 0.43.0. Web, terminal, temporary and queued requests use the same Rust policy for style, custom token limits, CPU caps and reasoning preferences. The provider can still reduce the limit to fit its context.

@@ -93,7 +93,10 @@ local terminal. Both use Rust for branch history, [reply settings](tools/kepos-c
 streaming responses from Ollama and llama.cpp. The web host also uses Rust
 for file generation, bounded exact edits, queue scheduling and job recovery.
 Incremental reflection follows the fork point when assigning new questions
-to existing topics. Model discovery and network access stay on the host.
+to existing topics. The host manages discovery and model selection. In the two
+local Rust launchers, [Kepos Core](tools/kepos-core/README.md#поток-локальной-модели)
+also sends each generation request directly to local Ollama or llama.cpp.
+The standard and remote launchers keep their existing transport.
 
 The local Rust host plans each reply from the current question's formatting
 flags, the chosen length and the CPU profile. The same rules apply to

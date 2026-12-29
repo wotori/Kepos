@@ -15,6 +15,7 @@ import {pathToFileURL} from 'node:url'
 import {library} from './library.mjs'
 import {dataDirectory} from './kepos/desktop.mjs'
 import {available,streamChat} from './local.mjs'
+import {checkInferenceBinary,localInference} from './kepos/local-inference.mjs'
 
 import {listenForReopen,reopen} from './kepos/reopen.mjs'
 import {modelMenu} from './kepos/queue-link.mjs'
@@ -41,12 +42,13 @@ import {cloudflareAccess,prepareCloudflare,runCloudflare} from './kepos/cloudfla
 import {ProjectError} from './kepos/projects.mjs'
 import {themePreference} from './kepos/preferences.mjs'
 
-export function conversationServer(dir,generate=streamChat,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
+export function conversationServer(dir,generate,launcher='',memory=memoryService(),invite=inviteGuest,discover=available,remote=null,home=homedir(),primary=true,rust=false,ownerCore) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   if(!lstatSync(dir).isDirectory()) throw Error('invalid storage')
   const models=library(dir,launcher)
   const token=randomBytes(32).toString('hex')
   const native=primary===true&&!remote&&rust===true
+  if(generate===undefined)generate=native?localInference:streamChat
   const diagram=diagramAssets()
   const theme=themePreference(dir),assets=webAssets('owner',theme)
   const address=()=>remote?.origin??'http://127.0.0.1:'+server.address().port
@@ -54,7 +56,7 @@ export function conversationServer(dir,generate=streamChat,launcher='',memory=me
   const voice=remote?null:localVoice()
   const chats=history(dir,{rust:native})
   const branchAgent=remote?.restricted===true&&remote.branchAgent===true
-  const attachments=generate===streamChat||remote?.attachments===true
+  const attachments=generate===streamChat||generate===localInference||remote?.attachments===true
   let core,reader,runtime,files,actions
   try{
     files=remote?null:workspace(dir,chats,home)
@@ -322,7 +324,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   if(!remote&&!view)await tryReopen()
   let core=rust?createOwnerCore(join(base,'conversations')):null
   if(core){
-    try{checkHistoryBinary();checkWriterBinary();await core.checkCore()}
+    try{checkHistoryBinary();checkWriterBinary();checkInferenceBinary();await core.checkCore()}
     catch{
       core.stop()
       console.error('Ядро Rust не ответило. Выполните make kepos-core и повторите запуск.')
@@ -336,7 +338,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   }
   let app
   try{
-    app=conversationServer(join(base,'conversations'),streamChat,
+    app=conversationServer(join(base,'conversations'),undefined,
       process.env.QWEN_START_COMMAND||join(base,'start.command'),undefined,undefined,undefined,remote,homedir(),!view,rust,core)
   }catch(error){
     core?.stop()

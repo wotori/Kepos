@@ -75,7 +75,7 @@ kepos-art-card: kepos-art-core
 
 .PHONY: kepos-core kepos-rust kepos-core-test kepos-core-package kepos-core-bench kepos-core-skills
 kepos-core:
-	@cd tools/kepos-core && cargo build --locked --release --features sqlite --target-dir target
+	@cd tools/kepos-core && cargo build --locked --release --features sqlite,local-http --target-dir target
 
 .PHONY: kepos-art-core
 kepos-art-core:
@@ -103,7 +103,7 @@ kepos-rust: kepos-core
 	@./Kepos.command --rust
 
 kepos-core-test: kepos-core kepos-build
-	@cd tools/kepos-core && cargo test --locked --features sqlite
+	@cd tools/kepos-core && cargo test --locked --features sqlite,local-http
 	@node --test tools/kepos-core/tests/*.test.mjs tools/qwen-runner/kepos/core-transport.test.mjs
 
 .PHONY: kepos-lite kepos-lite-setup

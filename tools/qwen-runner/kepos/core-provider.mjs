@@ -9,7 +9,7 @@ const counter = (value) => value === null || (Number.isSafeInteger(value) && val
 
 // The Rust decision must stay inside the selected constraints even if an old
 // binary implements a different policy. A mismatch never starts inference.
-function validatePlan(plan, settings) {
+export function validatePlan(plan, settings) {
   const { limit, preview, supported, structured, threads, provider } = settings
   const allowed = preview && !structured && limit >= minThinkingTokens
   if (
@@ -55,6 +55,30 @@ function validateReply({ type, events, outcome }, preview) {
   throw new CoreTransportError()
 }
 
+// Both transports use the same event validation, meter and output callbacks.
+export function applyProviderEvents(reply, { signal, emit, context }, preview) {
+  signal.throwIfAborted()
+  validateReply(reply, !!preview)
+  for (const event of reply.events) {
+    signal.throwIfAborted()
+    if (event.kind === 'hidden') context.addBytes(event.bytes)
+    else {
+      context.add(event.text)
+      if (event.kind === 'text') emit(event.text)
+      else preview(event.text)
+    }
+  }
+  signal.throwIfAborted()
+  if (reply.outcome?.status === 'error') throw Error(reply.outcome.code)
+  return reply.outcome
+}
+
+export function providerResult(result, context) {
+  const prompt = result.prompt ?? undefined
+  const tokens = result.tokens ?? undefined
+  return { finishReason: result.reason, usage: context.finish(prompt, tokens), tokens }
+}
+
 // Forward raw NDJSON / SSE incrementally. Never split a UTF-8 scalar or
 // accumulate an entire HTTP response on the host. A decoder can carry up to
 // three previous bytes into a new part. Each IPC request waits for its reply.
@@ -68,20 +92,7 @@ async function readStream(response, request, { signal, emit, context }, preview)
   const decoder = new TextDecoder('utf-8', { fatal: true })
   async function send(command) {
     const reply = await request(command)
-    signal.throwIfAborted()
-    validateReply(reply, !!preview)
-    for (const event of reply.events) {
-      signal.throwIfAborted()
-      if (event.kind === 'hidden') context.addBytes(event.bytes)
-      else {
-        context.add(event.text)
-        if (event.kind === 'text') emit(event.text)
-        else preview(event.text)
-      }
-    }
-    signal.throwIfAborted()
-    if (reply.outcome?.status === 'error') throw Error(reply.outcome.code)
-    return reply.outcome
+    return applyProviderEvents(reply, { signal, emit, context }, preview)
   }
   try {
     for (;;) {
@@ -147,7 +158,5 @@ export async function nativeProvider(call) {
     throw error
   }
   signal.throwIfAborted()
-  const prompt = result.prompt ?? undefined
-  const tokens = result.tokens ?? undefined
-  return { finishReason: result.reason, usage: context.finish(prompt, tokens), tokens }
+  return providerResult(result, context)
 }

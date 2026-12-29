@@ -37,6 +37,8 @@ pub mod jobs;
 #[cfg(feature = "library")]
 pub mod library;
 pub mod lineage;
+#[cfg(feature = "local-http")]
+pub mod local_http;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod owner;
 pub mod policy;

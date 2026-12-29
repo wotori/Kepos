@@ -42,6 +42,21 @@ function fixture(t) {
   })
   return { dir, ownerCore, launches }
 }
+test('default Rust terminal refuses a cloud selector without falling back to host HTTP', async (t) => {
+  const f = fixture(t)
+  const http = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected host HTTP'))
+  const bridge = terminalBridge(f.dir, { rust: true, ownerCore: f.ownerCore, memory })
+  try {
+    await assert.rejects(
+      bridge.request('/send', { model: 'ollama:cloud-fixture', question: 'test' }, t.signal, () => {}),
+      { message: 'not_installed' },
+    )
+    assert.equal(http.mock.callCount(), 0)
+  } finally {
+    bridge.close()
+  }
+})
+
 function fakeProvider(t, complete) {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const path = new URL(url).pathname
@@ -172,7 +187,12 @@ test(
     })
     await Promise.all([web.ownerCore.checkCore(), tui.ownerCore.checkCore()])
     const { post, close } = await owner(web)
-    const bridge = terminalBridge(tui.dir, { rust: true, ownerCore: tui.ownerCore, memory })
+    const bridge = terminalBridge(tui.dir, {
+      rust: true,
+      ownerCore: tui.ownerCore,
+      memory,
+      generate: streamChat,
+    })
     try {
       const group = randomUUID()
       async function queue(question) {
@@ -260,7 +280,7 @@ test(
         cancel: () => cancelled.resolve(),
       })
     })
-    const bridge = terminalBridge(f.dir, { rust: true, ownerCore: f.ownerCore, memory })
+    const bridge = terminalBridge(f.dir, { rust: true, ownerCore: f.ownerCore, memory, generate: streamChat })
     try {
       await assert.rejects(
         bridge.request('/send', { model, question: 'Не повторять' }, t.signal, (e) => {
