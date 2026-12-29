@@ -1,4 +1,3 @@
-import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import type { Actions } from './Editor'
 import type { Target } from '../api/owner'
@@ -11,7 +10,6 @@ type Props = Target & {
 
 export function PruneButton({ id, branch, prune, disabled, after }: Props) {
   if (!branch || branch === 'root') return null
-  if (nativeHost) return null
   const label = tr('Срезать ветку')
   return (
     <button

@@ -1,4 +1,3 @@
-import { nativeHost } from '../api/native'
 import { tr, useLanguage } from '../i18n'
 import { Usage, LiveUsage } from '../components/Energy'
 import { memo, useRef, useState } from 'react'
@@ -139,7 +138,7 @@ function Message({
           <button className="minor" disabled={turn.id === 'unsaved'} onClick={() => actions.fork(anchor())}>
             {tr('⑂ Ветка')}
           </button>
-          {!nativeHost && user && turn.id !== 'pending' && turn.id !== 'unsaved' && (
+          {user && turn.id !== 'pending' && turn.id !== 'unsaved' && (
             <button
               type="button"
               className="minor delete-turn"

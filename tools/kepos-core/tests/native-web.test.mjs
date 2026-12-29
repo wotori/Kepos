@@ -176,8 +176,12 @@ test(
     const [rejected] = await result
     assert.equal(rejected.statusCode, 403)
     rejected.resume()
-    for (const path of ['/delete', '/queue-chat', '/file', '/unload', '/sessions?override'])
+    for (const path of ['/queue-chat', '/file', '/unload', '/sessions?override'])
       assert.equal((await post(path)).status, 403)
+    for (const path of ['/delete', '/delete-turn', '/tree/import', '/tree/export']) {
+      assert.equal((await post(path, {}, { 'X-Session': '' })).status, 403)
+      assert.equal((await post(path, {})).status, 400)
+    }
     assert.equal((await post('/turn', {})).status, 400)
     const root = join(home, 'git', 'demo')
     mkdirSync(root, { recursive: true })
@@ -228,6 +232,20 @@ test(
       400,
     )
     const target = { id, branch: 'root' }
+    const portable = await (await post('/tree/export', { id })).json()
+    assert.equal(portable.format, 'kepos.tree/v1')
+    assert.equal(portable.notes, undefined)
+    const clone = await (await post('/tree/import', portable)).json()
+    assert.ok(clone.id && clone.id !== id)
+    const copy = await (await post('/read', clone)).json()
+    assert.notEqual(copy.turns[0].id, turn)
+    assert.equal(copy.turns[0].model, '')
+    for (const fields of [{ note: null }, { cut: null }, { turn }, { confirm: false }, { branch: 'other' }])
+      assert.equal((await post('/delete', { ...clone, confirm: true, ...fields })).status, 400)
+    assert.equal((await post('/read', clone)).status, 200)
+    assert.equal((await post('/delete', { ...target, confirm: true })).status, 409)
+    assert.deepEqual(await (await post('/delete', { ...clone, confirm: true })).json(), { deleted: true })
+    assert.equal((await post('/read', clone)).status, 409)
     assert.equal(
       (
         await post('/send', {

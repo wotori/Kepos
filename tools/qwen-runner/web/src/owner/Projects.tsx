@@ -1,4 +1,3 @@
-import { nativeHost } from '../api/native'
 import { tr } from '../i18n'
 import { chatDate, newestFirst } from './chronology'
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
@@ -244,7 +243,6 @@ export function ProjectList({
               </button>
               <button
                 disabled={busy}
-                hidden={nativeHost}
                 aria-label={tr('Настройки проекта «') + p.name + '»'}
                 title={tr('Настройки проекта «') + p.name + '»'}
                 onClick={() => manage(p)}

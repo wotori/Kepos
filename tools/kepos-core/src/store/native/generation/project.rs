@@ -60,6 +60,14 @@ struct State {
 #[derive(Clone, Default)]
 pub(in crate::store::native) struct Projects(Arc<Mutex<State>>);
 
+impl Projects {
+    pub(in crate::store::native) fn forget(&self, id: &str) {
+        if let Ok(mut state) = self.0.lock() {
+            state.roots.retain(|(chat, _), _| chat != id);
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Selection {

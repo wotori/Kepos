@@ -66,8 +66,7 @@ const Tree = memo(function Tree({
       items = children.get(branch)
     const expanded = !collapsed.has(branch)
     const menu =
-      (nativeHost || depth === 0 ? tr('Настройки беседы ·') + ' ' : tr('Переименовать или удалить ·') + ' ') +
-      title
+      (depth === 0 ? tr('Настройки беседы ·') + ' ' : tr('Переименовать или удалить ·') + ' ') + title
     return (
       <div key={branch}>
         <div className={'tree' + (active === branch ? ' active' : '')}>
@@ -283,7 +282,7 @@ export const History = memo(function History({
           {bookmark}
         </div>
       )}
-      {!nativeHost && !chats.length && (
+      {!chats.length && (
         <button
           className="minor"
           id="importTree"

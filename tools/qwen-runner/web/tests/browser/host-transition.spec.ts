@@ -42,6 +42,45 @@ async function openBranch(page: Page, url: URL, id: string, branch: string) {
   expect(new URL(page.url()).hash).toBe('')
 }
 
+test('standalone library imports a portable tree and removes only the confirmed exchange', async ({
+  page,
+}) => {
+  test.skip(process.env.KEPOS_TEST_RUST !== '1', 'Requires the release Rust binaries')
+  const home = mkdtempSync('/tmp/kp-')
+  try {
+    await standalone(home, async (url) => {
+      const response = await page.request.post(url.origin + '/tree/import', {
+        headers: { 'X-Session': url.hash.slice(1), Origin: url.origin },
+        data: {
+          format: 'kepos.tree/v1',
+          title: 'Проверка',
+          branches: [],
+          turns: ['начало', 'лишнее', 'итог'].map((text, i) => ({
+            id: 't' + i,
+            question: text,
+            answer: 'Ответ ' + text,
+            branch: 'root',
+          })),
+        },
+      })
+      expect(response.status()).toBe(200)
+      const { id, branch } = await response.json()
+      await openBranch(page, url, id, branch)
+      await expect(page.locator('article.user')).toHaveCount(3)
+      await page.fill('#input', 'Мой черновик')
+      await page.locator('.delete-turn').nth(1).click()
+      await expect(page.locator('#snippet')).toHaveText('лишнее')
+      await page.click('#apply')
+      await expect(page.locator('article.answer')).toHaveCount(2)
+      await expect(page.locator('#input')).toHaveValue('Мой черновик')
+      await page.reload()
+      await expect(page.locator('article.answer .content')).toHaveText(['Ответ начало', 'Ответ итог'])
+    })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('hybrid → standalone Rust → crash → Rust → hybrid keeps the fork and confirmed work', async ({
   page,
 }) => {

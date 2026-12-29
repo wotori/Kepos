@@ -767,6 +767,89 @@ fn checks_path_before_inference_and_again_after_a_concurrent_write() {
 }
 
 #[test]
+fn web_library_guards_scope_and_fork_snapshot_before_deleting() {
+    fixture(|terminal| {
+        let mut host = Host::open(terminal.profile()).unwrap();
+        host.terminal = false;
+        let host = &host;
+        let base = first(host);
+        let (id, at) = (&base["id"], &base["turn"]);
+        let root = json!({"id":id,"branch":"root","confirm":true});
+        assert!(call(terminal, "/delete", root.clone()).is_err());
+        for field in ["cut", "note", "turn", "unknown"] {
+            let mut bad = root.clone();
+            bad[field] = Value::Null;
+            assert!(call(host, "/delete", bad).is_err());
+        }
+        let p = call(
+            host,
+            "/projects",
+            json!({"action":"create","name":"Работа"}),
+        )
+        .unwrap()["project"]["id"]
+            .clone();
+        call(host, "/projects", json!({"action":"move","id":p,"chat":id})).unwrap();
+        let renamed = call(
+            host,
+            "/projects",
+            json!({"action":"rename","name":"Мой  проект","id":p}),
+        )
+        .unwrap();
+        assert_eq!(renamed["project"]["name"], "Мой проект");
+        call(host, "/projects", json!({"action":"remove","id":p})).unwrap();
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["projects"],
+            json!([])
+        );
+        let fork=call(host,"/branch",json!({"id":id,"branch":"root","at":at,"side":"answer","start":0,"quote":"答案","question":"Что это?"})).unwrap();
+        let branch = &fork["branch"];
+        let request=serde_json::from_value(json!({"id":id,"branch":branch,"model":"ollama:fixture","question":"Почему?","path":[at]})).unwrap();
+        let row = host
+            .send(request, &mut |_| true, |_, out, e| out.receive(reply(), e))
+            .unwrap();
+        let turn = &row["turn"];
+        let cut = json!({"id":id,"branch":branch,"cut":{"branches":[branch],"questions":1,"snapshot":[{"id":turn,"notes":0}]},"confirm":true});
+        let note=call(host,"/note",json!({"id":id,"branch":branch,"at":turn,"side":"answer","start":0,"quote":"答案","text":"Личное","marker":"note","insight":true})).unwrap();
+        assert_eq!(call(host, "/delete", cut.clone()), Err(Error::Stale.into()));
+        let mut del =
+            json!({"id":id,"branch":"root","turn":at,"notes":[],"last":false,"confirm":true});
+        assert_eq!(
+            call(host, "/delete-turn", del.clone()),
+            Err(Error::Stale.into())
+        );
+        let exported = call(
+            host,
+            "/tree/export",
+            json!({"id":id,"view":{"layout":"lines","structure":"original"}}),
+        )
+        .unwrap();
+        assert!(!exported.to_string().contains("Личное"));
+        let imported = host.import_tree(exported.to_string().as_bytes()).unwrap();
+        let copy = call(host, "/read", imported.clone()).unwrap();
+        assert_ne!(copy["id"], *id);
+        assert_ne!(copy["branches"][0]["id"], *branch);
+        assert_eq!(copy["branches"][0]["at"], copy["turns"][0]["id"]);
+        call(
+            host,
+            "/delete",
+            json!({"id":id,"branch":branch,"note":note["notes"][0]["id"],"confirm":true}),
+        )
+        .unwrap();
+        let kept = call(host, "/delete", cut).unwrap();
+        assert_eq!(kept["branch"], "root");
+        assert_eq!(kept["turns"][0]["id"], *at);
+        assert_eq!(kept["branches"], json!([]));
+        del["last"] = json!(true);
+        assert_eq!(
+            call(host, "/delete-turn", del).unwrap(),
+            json!({"deleted":true})
+        );
+        assert!(call(host, "/read", json!({"id":id,"branch":"root"})).is_err());
+        assert!(call(host, "/read", imported).is_ok());
+    })
+}
+
+#[test]
 fn library_edits_use_existing_rules_and_return_a_visible_branch() {
     fixture(|host| {
         let saved = first(host);

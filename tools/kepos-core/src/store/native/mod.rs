@@ -4,6 +4,7 @@
 mod background;
 mod edits;
 mod generation;
+mod library;
 mod requests;
 pub mod transport;
 
@@ -222,6 +223,8 @@ impl Host {
             return Err(Error::Invalid.into());
         }
         match route.as_str() {
+            "/tree/export" if !self.terminal => self.export_tree(data),
+            "/delete" | "/delete-turn" if !self.terminal => self.remove(&route, data),
             "/receipt" => Ok(requests::status(self, &data)?),
             "/jobs" if self.terminal && data == json!({"action":"list"}) => {
                 Ok(background::monitor::list(self)?)

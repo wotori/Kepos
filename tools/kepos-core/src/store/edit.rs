@@ -243,6 +243,7 @@ fn apply_tree(
     let result =
         tree::apply(original.clone(), branch, operation, updated).map_err(|e| match e {
             tree::Error::Branch | tree::Error::Anchor => Error::Branch,
+            tree::Error::Stale | tree::Error::Anchored => Error::Stale,
             tree::Error::Limit => Error::Limit,
             _ => Error::Invalid,
         })?;

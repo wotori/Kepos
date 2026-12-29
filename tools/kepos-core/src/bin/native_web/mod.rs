@@ -200,6 +200,10 @@ impl Server {
                 | "/search"
                 | "/graph"
                 | "/projects"
+                | "/tree/import"
+                | "/tree/export"
+                | "/delete"
+                | "/delete-turn"
                 | "/directions"
                 | "/branch"
                 | "/note"
@@ -211,12 +215,35 @@ impl Server {
         ) {
             return problem(403);
         }
+        let importing = url == "/tree/import";
+        let limit = if importing {
+            kepos_core::library::transfer::MAX_BYTES
+        } else {
+            LIMIT
+        };
         let bytes =
-            match timeout(Duration::from_secs(10), Limited::new(body, LIMIT).collect()).await {
+            match timeout(Duration::from_secs(10), Limited::new(body, limit).collect()).await {
                 Ok(Ok(bytes)) => bytes.to_bytes(),
                 Ok(Err(_)) => return problem(413),
                 Err(_) => return problem(408),
             };
+        if importing {
+            // Preserve the wire bytes so the tree decoder can reject duplicate keys.
+            let service = self.service.clone();
+            return match tokio::task::spawn_blocking(move || {
+                service.web().map_err(Failure::Store)?.import_tree(&bytes)
+            })
+            .await
+            {
+                Ok(Ok(value)) => answer(
+                    200,
+                    "application/json",
+                    Body::one(Bytes::from(value.to_string())),
+                ),
+                Ok(Err(err)) => problem(err.status()),
+                Err(_) => problem(503),
+            };
+        }
         let Ok(Value::Object(data)) = serde_json::from_slice(&bytes) else {
             return problem(400);
         };

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.152.0 — 2026-12-29
+
+- The standalone Rust web host now imports and exports trees, manages project labels and handles deletion of notes, exchanges, branches and entire conversations.
+- Branch removal checks the preview again in the write transaction. Malformed note requests cannot fall through to conversation deletion. Browser tests verify that other exchanges survive reload.
+
 ## 0.151.0 — 2026-12-29
 
 - Standalone chat now exposes per-answer context, calls, output and generation time settings. Queued questions retain the selection at submission. The server applies the tighter of the task, reply and power limits.

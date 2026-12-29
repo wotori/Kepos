@@ -1,4 +1,4 @@
-//! Only the non-destructive library edits exposed by native clients. Never
+//! Library edits exposed by native clients. Never
 //! deserialize a wire request directly into a writer command.
 use super::{Host, now, uuid};
 use crate::{
@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 enum Filing {
     Create { name: String },
     Move { chat: String, id: String },
+    Rename { id: String, name: String },
+    Remove { id: String },
 }
 
 #[derive(Deserialize)]
@@ -97,10 +99,10 @@ impl Host {
                 )?;
                 Ok(json!({}))
             }
-            Filing::Create { name } => {
-                let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-                let project = Project { id: uuid()?, name };
-                project.validate()?;
+            other => {
+                if self.terminal && !matches!(other, Filing::Create { .. }) {
+                    return Err(Error::Invalid);
+                }
                 // Read the registry only after taking the write lock. Never
                 // replace a damaged catalog with the empty display fallback.
                 let mut sessions = self.reader.browse(browse::Request::Sessions {})?;
@@ -108,6 +110,26 @@ impl Host {
                     return Err(Error::Incompatible);
                 }
                 let mut rows: Vec<Project> = serde_json::from_value(sessions["projects"].take())?;
+                let (id, name, position) = match other {
+                    Filing::Create { name } => (uuid()?, name, 0),
+                    Filing::Rename { id, name } => {
+                        let pos = rows.iter().position(|p| p.id == id).ok_or(Error::Stale)?;
+                        rows.remove(pos);
+                        (id, name, pos)
+                    }
+                    Filing::Remove { id } => {
+                        let pos = rows.iter().position(|p| p.id == id).ok_or(Error::Stale)?;
+                        rows.remove(pos);
+                        guard.commit(Some(Change::Projects { rows }), None)?;
+                        return Ok(json!({}));
+                    }
+                    Filing::Move { .. } => unreachable!(),
+                };
+                let project = Project {
+                    id,
+                    name: name.split_whitespace().collect::<Vec<_>>().join(" "),
+                };
+                project.validate()?;
                 if rows
                     .iter()
                     .any(|r| r.name.to_lowercase() == project.name.to_lowercase())
@@ -115,7 +137,7 @@ impl Host {
                     return Err(Error::Invalid);
                 }
                 let result = json!({"project":{"id":project.id,"name":project.name}});
-                rows.insert(0, project);
+                rows.insert(position, project);
                 guard.commit(Some(Change::Projects { rows }), None)?;
                 Ok(result)
             }

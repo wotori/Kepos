@@ -155,7 +155,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
           setRunning={setReflecting}
         />
       )}
-      {!nativeHost && edit.transfer && (
+      {edit.transfer && (
         <button
           id="transfer"
           className="minor"
@@ -186,7 +186,7 @@ export function Editor({ edit, close }: { edit: Edit; close: () => void }) {
         {error || (busy && edit.waiting ? tr('Отправлю после окончания ответа…') : '')}
       </p>
       <div className="actions">
-        {!nativeHost && edit.remove && (
+        {edit.remove && (
           <button id="remove" disabled={busy} onClick={edit.remove}>
             {tr('Удалить')}
           </button>
