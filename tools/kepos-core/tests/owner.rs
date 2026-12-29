@@ -1,183 +1,147 @@
-//! Public socket client without an HTTP server, SQLite or Node.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
-use kepos_core::owner::{Client, Request, Route};
-use serde_json::{Value, json};
-use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
-use std::thread;
+//! Exercise the real terminal bridge in an isolated profile.
+#![cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
 
-const KEY: &str = "abcdef00-1111-2222-3333-444444444444";
-struct Profile(PathBuf);
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{ErrorKind, Read, Write},
+    os::unix::{
+        fs::{DirBuilderExt, PermissionsExt, symlink},
+        net::{UnixListener, UnixStream},
+    },
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+struct Profile {
+    home: tempfile::TempDir,
+    root: PathBuf,
+}
 impl Profile {
-    fn new(name: &str) -> Self {
-        let base = PathBuf::from(format!("/tmp/kepos-native-{}-{name}", std::process::id()));
-        for path in [&base, &base.join("conversations"), &base.join("launcher")] {
-            fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+    fn new() -> Self {
+        // Keep paths short enough for macOS Unix sockets.
+        let home = tempfile::tempdir_in("/tmp").unwrap();
+        let root = home.path().join("Library/Application Support/QwenRunner");
+        for name in ["conversations", "launcher"] {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(root.join(name))
+                .unwrap();
         }
-        Self(base)
+        Self { home, root }
     }
     fn socket(&self) -> PathBuf {
-        self.0.join("launcher/owner.sock")
+        self.root.join("launcher/native.sock")
     }
-}
-impl Drop for Profile {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-fn receive(listener: &UnixListener, expected: &str, reply: &str) {
-    let (mut stream, _) = listener.accept().unwrap();
-    let mut text = String::new();
-    stream.read_to_string(&mut text).unwrap();
-    assert_eq!(text, expected);
-    stream.write_all(reply.as_bytes()).unwrap();
-}
-fn probe(listener: &UnixListener) {
-    receive(listener, "chat ?", r#"{"version":1,"live":1,"library":1}"#);
-}
-#[test]
-fn rejects_broad_permissions_and_a_replaced_socket_before_sending() {
-    let home = Profile::new("stamp");
-    assert!(Client::discover(&home.0).unwrap().is_none());
-    let listener = UnixListener::bind(home.socket()).unwrap();
-    let dir = home.0.join("launcher");
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(
-        Client::discover(&home.0).unwrap_err().kind(),
-        ErrorKind::PermissionDenied
-    );
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    let task = thread::spawn(move || probe(&listener));
-    let client = Client::discover(&home.0).unwrap().unwrap();
-    task.join().unwrap();
-    fs::rename(home.socket(), home.0.join("old.sock")).unwrap();
-    let replacement = UnixListener::bind(home.socket()).unwrap();
-    replacement.set_nonblocking(true).unwrap();
-    let q = Request {
-        route: Route::Sessions,
-        data: json!({}),
-    };
-    assert_eq!(
-        client.call(&q, |_| Ok(())).unwrap_err().kind(),
-        ErrorKind::NotConnected
-    );
-    assert_eq!(
-        replacement.accept().unwrap_err().kind(),
-        ErrorKind::WouldBlock
-    );
-}
 
-#[test]
-fn older_launcher_receives_only_discovery() {
-    let home = Profile::new("old");
-    let listener = UnixListener::bind(home.socket()).unwrap();
-    let task = thread::spawn(move || {
-        for reply in [
-            "",
-            r#"{"version":1}"#,
-            r#"{"version":1,"live":1}"#,
-            r#"{"version":1,"live":true,"library":1}"#,
-            r#"{"version":2,"live":1,"library":1}"#,
-            r#"{"status":503}"#,
-        ] {
-            receive(&listener, "chat ?", reply);
+    fn bridge(&self) -> Child {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_kepos-native"))
+            .arg("bridge")
+            .env_clear()
+            .env("HOME", self.home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"{\"route\":\"/sessions\",\"data\":{}}\n");
+        child
+    }
+    fn check_unopened(&self) {
+        for entry in fs::read_dir(self.root.join("conversations")).unwrap() {
+            assert_eq!(entry.unwrap().file_name(), ".owner.lock");
         }
-    });
-    for _ in 0..3 {
-        assert!(Client::discover(&home.0).unwrap().is_none());
     }
-    for _ in 0..3 {
-        assert_eq!(
-            Client::discover(&home.0).unwrap_err().kind(),
-            ErrorKind::InvalidData
-        );
-    }
-    task.join().unwrap();
 }
 
-#[test]
-fn embeds_history_and_streams_only_complete_receipts() {
-    let home = Profile::new("stream");
-    let listener = UnixListener::bind(home.socket()).unwrap();
-    let task = thread::spawn(move || {
-        probe(&listener);
-        let (mut book, _) = listener.accept().unwrap();
-        let mut req = String::new();
-        book.read_to_string(&mut req).unwrap();
-        let query: Value = serde_json::from_str(req.strip_prefix("book ").unwrap()).unwrap();
-        assert_eq!(query, json!({"route":"/sessions","data":{}}));
-        book.write_all(br#"{"chats":[]}"#).unwrap();
-        drop(book);
-        let delta = json!({"seq":1,"requestId":KEY,"text":"中文 🌱"}).to_string() + "\n";
-        let end =
-            json!({"seq":2,"requestId":KEY,"receipt":{"id":KEY,"turn":KEY}}).to_string() + "\n";
-        for reply in [
-            delta.clone() + &end,
-            delta.clone(),
-            delta.clone() + &end + &end,
-            delta.clone() + &delta,
-            delta + &end.replace(KEY, "invalid"),
-        ] {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&stream).read_line(&mut line).unwrap();
-            assert!(line.starts_with("live "));
-            for part in reply.as_bytes().chunks(3) {
-                if stream.write_all(part).is_err() {
-                    break;
-                }
+fn accept(listener: &UnixListener) -> UnixStream {
+    listener.set_nonblocking(true).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        match listener.accept() {
+            Ok((peer, _)) => {
+                peer.set_nonblocking(false).unwrap();
+                return peer;
             }
+            Err(e) if e.kind() == ErrorKind::WouldBlock && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            Err(e) => panic!("missing connection: {e}"),
         }
-    });
-    let owner = Client::discover(&home.0).unwrap().unwrap();
-    let rows = owner
-        .call(
-            &Request {
-                route: Route::Sessions,
-                data: json!({}),
-            },
-            |_| panic!(),
-        )
-        .unwrap();
-    assert_eq!(rows, json!({"chats":[]}));
-    let msg = Request {
-        route: Route::Live,
-        data: json!({"id":"","requestId":KEY}),
-    };
-    let mut answer = String::new();
-    let saved = owner
-        .call(&msg, |text| {
-            answer.push_str(text);
-            Ok(())
+    }
+}
+#[test]
+fn unknown_greeting_or_replaced_socket_never_receives_a_request() {
+    for replace in [false, true] {
+        let profile = Profile::new();
+        let listener = UnixListener::bind(profile.socket()).unwrap();
+        let child = profile.bridge();
+        let mut peer = accept(&listener);
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let _replacement = replace.then(|| {
+            fs::rename(profile.socket(), profile.root.join("old.sock")).unwrap();
+            UnixListener::bind(profile.socket()).unwrap()
+        });
+        peer.write_all(if replace {
+            b"kepos-native 1\n"
+        } else {
+            b"kepos-native 0\n"
         })
         .unwrap();
-    assert_eq!(answer, "中文 🌱");
-    assert_eq!(saved, json!({"id":KEY,"turn":KEY}));
-    for _ in 0..4 {
-        assert!(owner.call(&msg, |_| Ok(())).is_err());
+        let mut data = Vec::new();
+        peer.read_to_end(&mut data).unwrap();
+        assert!(data.is_empty());
+        let output = child.wait_with_output().unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        profile.check_unopened();
     }
-    task.join().unwrap();
 }
 
 #[test]
-fn closed_routes_and_request_budget_apply_before_submission() {
-    for route in ["/turn", "/files", "/delete", "/send", "/load", "/memory"] {
-        assert!(serde_json::from_value::<Request>(json!({"route":route,"data":{}})).is_err());
+fn rejects_broad_permissions_and_symlinks_before_connecting() {
+    let profile = Profile::new();
+    let dir = profile.root.join("launcher");
+    let listener = UnixListener::bind(profile.socket()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for link in [false, true] {
+        if link {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+            let moved = profile.root.join("renamed");
+            fs::rename(&dir, &moved).unwrap();
+            symlink(moved, &dir).unwrap();
+        } else {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let output = profile.bridge().wait_with_output().unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+        profile.check_unopened();
     }
-    let home = Profile::new("size");
-    let listener = UnixListener::bind(home.socket()).unwrap();
-    let task = thread::spawn(move || probe(&listener));
-    let client = Client::discover(&home.0).unwrap().unwrap();
-    task.join().unwrap();
-    let oversized = Request {
-        route: Route::Note,
-        data: json!({"text":"大".repeat(22000)}),
-    };
+}
+
+#[test]
+fn live_old_owner_blocks_a_second_writer_without_receiving_data() {
+    let profile = Profile::new();
+    let listener = UnixListener::bind(profile.root.join("launcher/owner.sock")).unwrap();
+    let output = profile.bridge().wait_with_output().unwrap();
+    assert!(output.status.success());
+    let lines: Vec<Value> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap();
     assert_eq!(
-        client.call(&oversized, |_| panic!()).unwrap()["status"],
-        413
+        lines,
+        [
+            json!({"owner":0,"transport":"native"}),
+            json!({"body":{"status":423}})
+        ]
     );
+    assert_eq!(accept(&listener).read(&mut [0]).unwrap(), 0);
+    profile.check_unopened();
 }

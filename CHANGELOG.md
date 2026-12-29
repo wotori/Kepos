@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.160.3 — 2026-12-30
+
+- Retire the obsolete terminal and lease commands. Check the native bridge against a changed socket, an invalid handshake, an insecure directory and a live pre-migration owner.
+- Build standalone SDK helpers only when explicitly selected with `sdk-tools`. Kepos Core 0.57.0 uses the in-process library for the regular hosts.
+
 ## 0.160.2 — 2026-12-30
 
 - Let owner chat use CPU thread settings independently of answer length with explicit opt-in. Preserve existing token limits by default and restore them when switching power profiles.
