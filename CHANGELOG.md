@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.148.2 — 2026-12-29
+
+- Documented which Kepos commands still run Node.js and the [exit criteria for a single Rust server](docs/evolution/kepos-core.md#как-закончить-переход). Startup behavior is unchanged.
+
 ## 0.148.1 — 2026-12-29
 
 - Fixed a local server crash when the energy meter reported a live sample during agent tool selection. Live readings now reach the active tab. Calls without a subscriber still collect the final energy estimate.

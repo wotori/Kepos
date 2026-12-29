@@ -7,7 +7,7 @@ help:
 	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
-	  '  make kepos-rust    Собрать Rust и открыть Kepos. Дальше достаточно make kepos' \
+	  '  make kepos-rust    Полный сервер Node.js с ядром Rust. Дальше достаточно make kepos' \
 	  '  make kepos-legacy  Открыть локальный Kepos без Rust (терминал — make kepos-cli-legacy)' \
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
@@ -22,7 +22,7 @@ help:
 	  '  make kepos-cli-rust  Локальный терминал · ядро Rust, O для просмотра очереди' \
 	  '  make kepos-reader  История, поиск и карта без Node, сети и запуска модели' \
 	  '  make kepos-native  Локальный чат и история на Rust без Node.js' \
-	  '  make kepos-native-web  Общий хост Rust для браузера и терминала' \
+	  '  make kepos-native-web  Сервер Rust для браузера и терминала · без правки файлов и удалённого входа' \
 	  '  make kepos-cli-pack  Собрать build/kepos.pyz для другого ноутбука' \
 	  '  make kepos-remote  Личный Kepos через Tailscale до Ctrl+C' \
 	  '  make kepos-remote-rust  Личный Kepos через Tailscale с ядром Rust' \

@@ -90,7 +90,11 @@ and keeps execution disabled. For a Python traceback, include the change you
 want outside the log. Only the entry script can be selected. The owner checks
 the file and permissions independently. See the [embedding API](tools/kepos-core/README.md#выбор-действия-до-обращения-к-модели).
 
-**Local startup.** Run `make kepos-core` once to build the full host in this checkout.
+**Which server runs?** `make kepos-rust` runs the full Node.js host with Rust modules.
+`make kepos-native-web` runs the standalone Rust server with a smaller feature set.
+Use `make kepos` for daily work during the [transition to one server](docs/evolution/kepos-core.md#как-закончить-переход).
+
+**Local startup.** Run `make kepos-core` once to build the Rust modules in this checkout.
 With Cargo on PATH and the release `kepos-writer` present, `make kepos`,
 `Kepos.command`, `make chat` and `make kepos-cli` select Rust and check the build
 offline. The first build requires Rust 1.88+, a C compiler and the locked crates.
