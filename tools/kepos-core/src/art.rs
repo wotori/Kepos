@@ -25,11 +25,7 @@ impl Card {
     pub(crate) fn valid(&self) -> bool {
         self.duration_secs == DURATION_SECS
             && (self.accent as usize) <= SHELVES.len()
-            && (SHELVES.iter().any(|(name, _)| self.topic == *name)
-                || matches!(
-                    self.topic.as_str(),
-                    "Математика" | "Открытие" | "За горизонтом"
-                ))
+            && live::subject(&self.topic).as_ref() == Some(&self.topic)
             && [&self.title, &self.source, &self.body].iter().all(|s| {
                 !s.trim().is_empty()
                     && s.chars().count() <= 175

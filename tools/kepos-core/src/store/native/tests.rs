@@ -1197,3 +1197,69 @@ fn art_box_is_private_searchable_and_independent_of_chats() {
         );
     });
 }
+
+#[test]
+#[cfg(feature = "web-host")]
+fn art_history_resumes_topics_without_favoriting_or_creating_chats() {
+    fixture(|host| {
+        let history = |data| call(host, "/art/history", data);
+        let mut req: crate::art::live::Request = serde_json::from_value(json!({
+            "seed":42,"model":"","index":99,"recent":["лишнее"],"topic":" Суворов "
+        }))
+        .unwrap();
+        host.topic_context(&mut req).unwrap();
+        assert_eq!(req.index, 0);
+        let prompt = req.prompt().unwrap();
+        let first = prompt.user.clone();
+        let card = req
+            .finish(
+                prompt,
+                &json!({"title":"Первая карточка","body":"Это пример первого текста для теста."})
+                    .to_string(),
+            )
+            .unwrap();
+        assert_eq!(card.topic, "Суворов");
+        let show = json!({"action":"show","card":card});
+        assert_eq!(history(show.clone()).unwrap()["added"], true);
+        let mut another = show.clone();
+        another["card"]["title"] = "Другая карточка".into();
+        assert_eq!(history(another.clone()).unwrap()["added"], false);
+        another["card"]["body"] = "Это второй пример карточки для теста.".into();
+        assert_eq!(history(another.clone()).unwrap()["index"], 1);
+        another["card"]["topic"] = "Математика".into();
+        assert_eq!(history(another).unwrap()["index"], 0);
+        req.topic = Some("суворов".into());
+        host.topic_context(&mut req).unwrap();
+        assert_eq!(req.index, 2);
+        assert_eq!(req.previous.len(), 2);
+        assert_eq!(req.recent.len(), 2);
+        assert_ne!(req.prompt().unwrap().user, first);
+        let replay = history(json!({"action":"read","topic":"СУВОРОВ","index":0})).unwrap();
+        assert_eq!(replay["count"], 2);
+        assert_eq!(replay["card"], show["card"]);
+        assert_eq!(
+            history(json!({"action":"topics"})).unwrap()["topics"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(history(json!({"action":"read","topic":"Суворов","index":2})).is_err());
+        let mut web = Host::attach(host.profile()).unwrap();
+        web.terminal = false;
+        assert!(call(&web, "/art/history", json!({"action":"topics"})).is_err());
+        assert_eq!(
+            call(&web, "/art/favorites", json!({"action":"list"})).unwrap()["items"],
+            json!([])
+        );
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+        call(host, "/art/save", json!(card)).unwrap();
+        assert_eq!(
+            call(&web, "/art/favorites", json!({"action":"list"})).unwrap()["items"][0]["card"],
+            json!(card)
+        );
+    });
+}

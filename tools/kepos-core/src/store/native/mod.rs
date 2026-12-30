@@ -3,6 +3,8 @@
 //! hosts' model slot, never a SQLite transaction, while awaiting inference.
 #[cfg(feature = "web-host")]
 mod art_box;
+#[cfg(feature = "web-host")]
+mod art_history;
 mod background;
 mod edits;
 mod generation;
@@ -303,6 +305,8 @@ impl Host {
             "/art" if self.terminal && self.relay.is_none() => self.art_card(data),
             #[cfg(feature = "web-host")]
             "/art/save" if self.terminal && self.relay.is_none() => self.save_art(data),
+            #[cfg(feature = "web-host")]
+            "/art/history" if self.terminal && self.relay.is_none() => self.art_history(data),
             #[cfg(feature = "web-host")]
             "/art/favorites" if !self.terminal && self.relay.is_none() => self.art_favorites(data),
             "/voice/status" if !self.terminal && data == json!({}) => {

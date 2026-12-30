@@ -551,6 +551,26 @@ test('gallery runs locally without saving turns or switching the resident model'
   assert.deepEqual(calls[0].schema.required, ['title', 'body'])
   assert.deepEqual(calls[0].messages.map(m => m.role), ['system','user'])
   assert.match(calls[0].messages[1].content, /Прошлая карточка/)
+  const topic = 'Деревья'
+  const focused = await ask({ topic })
+  assert.equal(focused.card.topic, topic)
+  assert.doesNotMatch(calls.at(-1).messages[1].content, /Прошлая карточка/)
+  const history = async data => {
+    term.child.stdin.write(JSON.stringify({ route: '/art/history', data }) + '\n')
+    return (await term.next()).body
+  }
+  assert.deepEqual((await history({ action: 'topics' })).topics, [])
+  assert.equal((await history({ action: 'show', card: focused.card })).added, true)
+  const read = await history({ action: 'read', topic, index: 0 })
+  assert.deepEqual(read.card, focused.card)
+  assert.equal(read.count, 1)
+  assert.equal(calls.length, 2)
+  assert.equal((await ask({ topic })).status, 502)
+  const prompt = JSON.parse(calls.at(-1).messages[1].content)
+  assert.equal(prompt.тема, topic)
+  assert.deepEqual(prompt.исключить, [focused.card.title])
+  assert.deepEqual(prompt['недавние факты'], [focused.card.body])
+  assert.notEqual(prompt.ракурс, JSON.parse(calls[1].messages[1].content).ракурс)
   assert.deepEqual((await owner.post('/sessions', {}))[0].chats, [])
   assert.deepEqual(owner.releases, [])
   term.child.stdin.end()

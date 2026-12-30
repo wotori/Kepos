@@ -10,6 +10,8 @@ help:
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-art     Сад идей · [] темы · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
+	  '  make kepos-art-topic   Исследовать тему · TOPIC="Суворов" или ввод с клавиатуры' \
+	  '  make kepos-art-replay  Архив тем · повтор без модели' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
@@ -76,14 +78,17 @@ kepos-browser-fixture:
 kepos-switch-test: kepos-core kepos-build kepos-browser-fixture
 	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/native-web.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
 
-.PHONY: kepos-art kepos-art-live kepos-art-gpu kepos-art-card
-kepos-art kepos-art-live kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
+ART_TERMINALS := kepos-art kepos-art-live kepos-art-topic kepos-art-replay
+.PHONY: $(ART_TERMINALS) kepos-art-gpu kepos-art-card
+$(ART_TERMINALS) kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
-kepos-art kepos-art-live: export ART_THEME := $(ART_THEME)
-kepos-art-live: export ART_MODEL := $(MODEL)
-kepos-art kepos-art-live:
+$(ART_TERMINALS): export ART_THEME := $(ART_THEME)
+kepos-art-live kepos-art-topic: export ART_MODEL := $(MODEL)
+kepos-art-topic kepos-art-replay: export ART_SUBJECT := $(value TOPIC)
+$(ART_TERMINALS):
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-core --bin kepos-native --target-dir target
-	@python3 dev_console.py --art $(if $(filter kepos-art-live,$@),--art-live) $${ART_SEED:+--art-seed "$$ART_SEED"} $${ART_THEME:+--theme "$$ART_THEME"}
+	@python3 dev_console.py --art $(if $(filter-out kepos-art,$@),$(patsubst kepos-%,--%,$@)) \
+	  $${ART_SEED:+--art-seed "$$ART_SEED"} $${ART_THEME:+--theme "$$ART_THEME"}
 
 kepos-art-gpu:
 	@cargo run --release --locked -p plasma-reactor -- --art $${ART_SEED:+--art-seed "$$ART_SEED"}

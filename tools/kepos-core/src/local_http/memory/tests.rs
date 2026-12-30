@@ -16,6 +16,22 @@ fn process() -> Process {
 }
 
 #[test]
+fn remembers_only_supported_resident_windows_without_changing_the_wire_format() {
+    let mut rows = vec![];
+    Manager::ollama_rows(
+        &[
+            json!({"name":"example","context_length":32768}),
+            json!({"name":"too-large","context_length":131072}),
+            json!({"name":"missing"}),
+        ],
+        &mut rows,
+    );
+    assert_eq!(rows[0].resident_window, Some(32768));
+    assert!(rows[1..].iter().all(|row| row.resident_window.is_none()));
+    assert!(json!(rows[0]).get("resident_window").is_none());
+}
+
+#[test]
 fn memory_and_admission_use_legacy_keys_and_never_awaken_an_auto_target() {
     let (a, lla) = fixture(vec![
         (

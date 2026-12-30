@@ -59,6 +59,9 @@ pub struct Row {
     pub engine: Engine,
     pub bytes: Option<u64>,
     pub weights: Option<u64>,
+    /// Reuse an existing Ollama allocation for opportunistic work only.
+    #[serde(skip)]
+    pub resident_window: Option<u64>,
     pub reason: Option<Refusal>,
 }
 
@@ -244,6 +247,7 @@ impl Manager {
                 engine: Engine::Llama,
                 bytes: size(listener.and_then(|p| p.rss)),
                 weights: size(model["meta"]["size"].as_u64()),
+                resident_window: None,
                 reason,
             });
         }
@@ -262,6 +266,7 @@ impl Manager {
                 },
                 bytes: size(p.rss),
                 weights: None,
+                resident_window: None,
                 reason: Some(Refusal::Unverified),
             })
         }
@@ -283,6 +288,9 @@ impl Manager {
                 engine: Engine::Ollama,
                 bytes: size(entry["size"].as_u64()),
                 weights: None,
+                resident_window: entry["context_length"]
+                    .as_u64()
+                    .filter(|n| matches!(*n, 4096 | 8192 | 16384 | 32768)),
                 reason: (!local).then_some(Refusal::Unverified),
             })
         }

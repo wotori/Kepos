@@ -50,6 +50,8 @@ stay in their original language.
 | Local web | `make kepos` | Saved chats, projects, trees and the file agent |
 | Terminal | `make kepos-cli` | Text chat and branch navigation in Python 3.9+ |
 | Art | `make kepos-art` | An offline reading loop in the terminal |
+| Topic | `make kepos-art-topic` | Enter a subject for a continuous local exploration |
+| Replay | `make kepos-art-replay` | Browse saved topics and replay their cards without a model |
 | GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
 | [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |
 
@@ -57,13 +59,26 @@ stay in their original language.
 
 ![Kepos Art on Metal, with a passage about Epicurus and a plasma field](docs/screenshots/kepos-art.png)
 
+Run `make kepos-art-topic TOPIC="Суворов" ART_THEME=oled` to explore a
+subject in Russian. Omit `TOPIC` for an interactive prompt. Starting the same
+topic again uses recent cards to guide new ones. `make kepos-art-replay`
+lists local topics and loops over their saved text in order without inference.
+The [topic archive](tools/kepos-core/ART.md) is separate from chats and stars.
+Model-generated claims may contain errors and paraphrased repeats.
+
+Use **← →** to switch subjects and **↑ ↓** to browse the current one.
+**Tab** toggles autoplay between subjects (↔) or within one subject (↕).
+Returning to a recent subject restores your reading position in this session.
+The offline gallery stays offline, and replay browses only saved topics.
+
 For fresh discoveries, run `make kepos-art-live` in another terminal on the
 model host. Each round shuffles six familiar subjects and includes two
 excursions, one into a less familiar discipline and one chosen by the model.
 The host prepares one card ahead and falls back to the built-in collection.
 It prefers a resident model or can load the first available one. Pin a choice
 with `MODEL=ollama:gemma4:26b`. Generated cards are marked as unverified.
-Only the current theme and recent gallery titles go into the prompt.
+Shuffle uses recent titles. Focused exploration also uses up to three
+previous cards from the same topic.
 
 In either terminal gallery, press `[` or `]` to cycle palettes. For a black
 background from launch, use `make kepos-art-live ART_THEME=oled`.

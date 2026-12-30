@@ -26,7 +26,7 @@ class DevosParser(argparse.ArgumentParser):
         arguments = list(sys.argv[1:] if args is None else args)
         if "--art" in arguments:
             # Validate before parsing directory paths, preset files or commands.
-            allowed = {"--art", "--art-live", "--art-seed", "--duration", "--theme", "--background",
+            allowed = {"--art", "--art-live", "--art-topic", "--art-replay", "--art-seed", "--duration", "--theme", "--background",
                        "--fps", "--no-config", "--help", "--version"}
             for token in arguments:
                 name = token.partition("=")[0]
@@ -39,6 +39,8 @@ class DevosParser(argparse.ArgumentParser):
             self.error("--art-seed requires --art")
         if parsed.art_live and not parsed.art:
             self.error("--art-live requires --art")
+        if (parsed.art_topic or parsed.art_replay) and not parsed.art:
+            self.error("--art-topic and --art-replay require --art")
         parsed._explicit = frozenset(self._option_string_actions[token.split("=", 1)[0]].dest
                                      for token in arguments if token.split("=", 1)[0] in self._option_string_actions)
         return parsed
@@ -110,8 +112,11 @@ def parser():
                         help="offline fullscreen ASCII art, Russian facts and verse from Kepos Core. Space pauses, arrows browse, Esc/Q exits")
     result.add_argument("--art-seed", type=art_seed, metavar="U32",
                         help="replay an art sequence with the same seed (default: random)")
-    result.add_argument("--art-live", action="store_true",
-                        help="ask a local model for discoveries between offline scenes")
+    art_modes = result.add_mutually_exclusive_group()
+    art_modes.add_argument("--art-live", action="store_true",
+                           help="ask a local model for discoveries between offline scenes")
+    art_modes.add_argument("--art-topic", action="store_true", help="explore one topic and keep shown cards")
+    art_modes.add_argument("--art-replay", action="store_true", help="replay a topic without a model")
     result.add_argument("--list-modes", action="store_true", help="list scenes without opening the terminal UI")
     result.add_argument("--list-presets", action="store_true", help="list safe preference presets without a terminal")
     result.add_argument("--integrate", nargs=4, metavar=("BASE", "LEFT", "RIGHT", "DEST"),
@@ -331,12 +336,15 @@ def main(argv=None):
         command.exit(1, "Run directly in an interactive terminal: kepos-arcade (or python3 -m devos)\n")
     if not os.environ.get("TERM") or os.environ.get("TERM") == "dumb":
         os.environ["TERM"] = "xterm-256color"
-    if args.art:
-        from .art import run
-    else:
-        from .app import run
-
     try:
+        if args.art:
+            from .art import run, choose_subject
+            if args.art_topic or args.art_replay:
+                args.subject = choose_subject(args.art_replay)
+                if not args.subject:
+                    return
+        else:
+            from .app import run
         curses.wrapper(lambda screen: run(screen, args))
     except KeyboardInterrupt:
         pass

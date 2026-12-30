@@ -193,12 +193,18 @@ fn reflection_task(
 }
 
 impl Host {
-    /// One local, preemptible, history-free request. Never switch out a
+    /// One local, preemptible request. Never switch out a
     /// resident model to fill the gallery. No arbitrary prompt or HTTP route.
     #[cfg(feature = "web-host")]
     pub(in crate::store::native) fn art_card(&self, data: Value) -> Result<Value, Failure> {
         use crate::art::live;
-        let req: live::Request = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        let mut req: live::Request = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        let system = if req.topic.is_some() {
+            self.topic_context(&mut req)?;
+            live::TOPIC_SYSTEM
+        } else {
+            live::SYSTEM
+        };
         let prompt = req.prompt().ok_or(Error::Invalid)?;
         let slot = self.analysis.try_start(self)?;
         let memory = Manager::local()?.snapshot(None);
@@ -221,12 +227,19 @@ impl Host {
             automatic: true,
             progress: None,
             limit: 256,
-            system: live::SYSTEM.into(),
+            system: system.into(),
             prompt: prompt.user.clone(),
             schema: Some(live::schema()),
         }
         .input();
-        input.budget.max_seconds = Some(45);
+        // A competing local client may have loaded a different context size.
+        // Don't make Ollama reload a resident model for each gallery card.
+        input.budget.context_tokens = memory
+            .rows
+            .iter()
+            .find(|row| row.id == input.model)
+            .and_then(|row| row.resident_window);
+        input.budget.max_seconds = Some(if req.topic.is_some() { 120 } else { 45 });
         let mut out = Output::default();
         infer_for(
             input,

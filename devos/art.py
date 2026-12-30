@@ -74,16 +74,74 @@ def decode_card(raw, live=False):
         raise RuntimeError("Неверная карточка Kepos Core. Обновите сборку через make kepos-art.") from exc
 
 
+def _native(route, data):
+    frame = json.dumps(dict(route=route, data=data), ensure_ascii=False)
+    result = subprocess.run(
+        [str(CORE.with_name("kepos-native")), "stdio"], check=True, timeout=4,
+        input=frame.encode() + b"\n", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    receipt = json.loads(result.stdout)["body"]
+    if not isinstance(receipt, dict):
+        raise ValueError()
+    return receipt
+
+
+def _archive(action, **data):
+    try:
+        result = _native("/art/history", dict(action=action, **data))
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as exc:
+        raise RuntimeError("Архив тем недоступен. Проверьте запуск Kepos.") from exc
+    status = result.get("status")
+    if status:
+        if status == 400:
+            raise RuntimeError("Обновите и перезапустите сервер Kepos для работы с темами.")
+        if status == 409 and action == "read":
+            raise RuntimeError("В архиве нет такой темы. Откройте список через make kepos-art-replay.")
+        raise RuntimeError("Не удалось открыть архив тем. Попробуйте ещё раз.")
+    return result
+
+
+def choose_subject(replay):
+    """Use normal terminal input before curses takes over, including IME and paste."""
+    topic = os.environ.get("ART_SUBJECT", "").strip()
+    try:
+        if not topic and not replay:
+            topic = input("KEPOS  /  Тема исследования › ").strip()
+        if not topic and replay:
+            offset = 0
+            while True:
+                page = _archive("topics", offset=offset)
+                topics = page["topics"]
+                if not topics:
+                    print("Архив пока пуст. Начните тему через make kepos-art-topic.")
+                    return None
+                print("KEPOS  /  Архив тем")
+                for n, row in enumerate(topics, 1):
+                    name = row["topic"]
+                    if not name.isprintable():
+                        raise RuntimeError("Недопустимое название в архиве.")
+                    print(f"{n:>3}   {name}  ·  {row['count']}")
+                choice = input("Номер темы" + (" · + дальше" if page["more"] else "") +
+                               (" · - назад" if offset else "") + " · Enter выход › ").strip()
+                if not choice:
+                    return None
+                if choice == "+" and page["more"]:
+                    offset += len(topics)
+                elif choice == "-" and offset:
+                    offset = max(0, offset - 30)
+                elif choice.isdecimal() and len(choice) <= 2 and 1 <= int(choice) <= len(topics):
+                    topic = topics[int(choice) - 1]["topic"]
+                    break
+    except EOFError:
+        return None
+    if len(topic) > 80 or not topic.isprintable():
+        raise ValueError("Укажите тему длиной до 80 символов в одну строку.")
+    return " ".join(topic.split())
+
+
 def save_favorite(card, live=None):
     """Only an explicit star may send the displayed card to the local library."""
-    frame = json.dumps(dict(route="/art/save", data=vars(card)), ensure_ascii=False)
     try:
-        result = subprocess.run(
-            [str(CORE.with_name("kepos-native")), "stdio"], check=True, timeout=4,
-            input=frame.encode() + b"\n", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        receipt = json.loads(result.stdout)["body"]
-        if not isinstance(receipt, dict):
-            raise ValueError()
+        receipt = _native("/art/save", vars(card))
         if receipt.get("saved") is True:
             return None
         # Without a running web owner the prefetch process holds the profile
@@ -101,8 +159,9 @@ def save_favorite(card, live=None):
 class LiveDeck:
     """Keep a single future card ready without waiting on the rendering thread."""
 
-    def __init__(self, seed, model):
+    def __init__(self, seed, model, topic=None):
         self.seed, self.model = seed, model
+        self.topic = topic
         self.index = 0
         self.attempt = 0
         self.job = self.ready = None
@@ -116,6 +175,8 @@ class LiveDeck:
         if self.job is None:
             data = dict(seed=self.seed, index=self.index, attempt=self.attempt,
                         model=self.model, recent=self.recent)
+            if self.topic:
+                data.update(topic=self.topic, recent=[])
             frame = json.dumps(dict(route="/art", data=data), ensure_ascii=False).encode()
             try:
                 if len(frame) > 4095:
@@ -131,7 +192,10 @@ class LiveDeck:
             except (OSError, ValueError):
                 self.close()
         elif self.job.poll() is None:
-            if now - self.started < 55:
+            elapsed = now - self.started
+            if elapsed < (130 if self.topic else 55):
+                if self.topic:
+                    self.label = f"LIVE · генерация · {int(elapsed)} с"
                 return
             self.close()
         else:
@@ -150,11 +214,17 @@ class LiveDeck:
                 self.label = {409: "LIVE · модель занята", 412: "LIVE · другая модель",
                               424: "LIVE · нет модели", 400: "LIVE · обновите сервер"}.get(
                                   status, "LIVE · новая попытка")
-                self.attempt = (self.attempt + 1) & 0xffffffff
-                self.retry = now + (5 if status == 502 and self.attempt % 3 else 20)
+                # Waiting for the chat to release the model does not use up
+                # a perspective. Only retry a rejected answer at a new angle.
+                if status == 502:
+                    self.attempt = (self.attempt + 1) & 0xffffffff
+                self.retry = now + (5 if status == 502 and self.attempt % 3 else
+                                    4 if self.topic and status == 409 else 20)
                 return
             else:
                 self.label = "LIVE · готово"
+                if self.topic:
+                    return
                 self.attempt = 0
                 self.recent = (self.recent + [self.ready.title])[-16:]
                 self.index = (self.index + 1) & 0xffffffff
@@ -177,12 +247,25 @@ class LiveDeck:
 class Gallery:
     """One active clock for the artwork, typewriter and automatic transitions."""
 
-    def __init__(self, seed=None, model=None):
+    def __init__(self, seed=None, model=None, topic=None, replay=False):
         self.seed = secrets.randbits(32) if seed is None else seed
+        self.topic = topic
+        self.replay_count = 0
+        self.vertical = bool(topic)
+        self.waiting = bool(topic and not replay)
         self.index = 0
-        self.card = load_card(self.seed, self.index)
-        self.live = LiveDeck(self.seed, model) if model is not None else None
-        self.history = {0: self.card} if self.live else {}
+        self.live = None
+        if replay:
+            first = _archive("read", topic=topic, index=0)
+            self.replay_count = first["count"]
+            self.card = decode_card(json.dumps(first["card"], ensure_ascii=False).encode())
+        elif topic:
+            self.card = None
+            self.live = LiveDeck(self.seed, model or "", topic)
+        else:
+            self.card = load_card(self.seed, self.index)
+            self.live = LiveDeck(self.seed, model) if model is not None else None
+        self.history = {0: self.card} if self.live and self.card else {}
         self.latest = 0
         self.elapsed = 0.0
         self.paused = self.revealed = False
@@ -191,7 +274,59 @@ class Gallery:
         self.saved = {}
         self.save_error = None
 
-    def move(self, step):
+    @property
+    def stepping(self):
+        """A manual Down on pause may request one card, never prefetch."""
+        return self.paused and self.waiting and self.card is not None
+
+    def poll(self, now):
+        if not self.live or (self.paused and not self.stepping):
+            return
+        self.live.poll(now)
+        if self.waiting and self.live.ready:
+            self.move(1)
+
+    def _topic_step(self, step):
+        if self.replay_count:
+            index = (self.index + step) % self.replay_count
+            if index != self.index:
+                row = _archive("read", topic=self.topic, index=index)
+                self.card = decode_card(json.dumps(row["card"], ensure_ascii=False).encode())
+                self.index = index
+        elif step < 0 or self.index < self.latest:
+            order = list(self.history)
+            if self.index not in self.history:
+                return
+            pos = order.index(self.index) + step
+            if not 0 <= pos < len(order):
+                return
+            index = order[pos]
+            self.index, self.card = index, self.history[index]
+        else:
+            self.waiting = True
+            card = self.live.take()
+            if not card:
+                return
+            result = _archive("show", card=vars(card))
+            if not result["added"]:
+                self.live.attempt = (self.live.attempt + 1) & 0xffffffff
+                self.live.label = "LIVE · пропускаю повтор"
+                self.live.retry = time.monotonic() + min(self.live.attempt, 20)
+                return
+            self.live.attempt = 0
+            self.index = self.latest = result["index"]
+            self.card = self.history[self.index] = card
+            if len(self.history) > 128:
+                del self.history[next(iter(self.history))]
+        self.waiting = False
+        self.save_error = None
+        self.elapsed = 0.0
+        self.revealed = self.paused
+
+    def move(self, step, avoid=None):
+        if self.topic:
+            self._topic_step(step)
+            return
         index = max(0, self.index + step) & 0xffffffff
         if index != self.index:
             card = self.history.get(index)
@@ -199,6 +334,14 @@ class Gallery:
                 card = self.live.take()
                 self.latest = index
             self.card = card or load_card(self.seed, index)
+            if self.live and index not in self.history and self.card.topic == avoid:
+                # A shuffled round or a fallback can open with the subject
+                # we just left. Keep that generated card for the next visit.
+                if card:
+                    self.live.ready = card
+                self.card = load_card(self.seed, index)
+                if self.card.topic == avoid:
+                    self.card = load_card(self.seed, (index + 1) & 0xffffffff)
             if self.live and index not in self.history:
                 self.history[index] = self.card
                 if len(self.history) > 128:
@@ -209,12 +352,17 @@ class Gallery:
             # Browsing during a pause should immediately reveal the whole poem.
             self.revealed = self.paused
 
-    def advance(self, seconds):
-        if self.paused:
+    def advance(self, seconds, navigate=None):
+        if self.paused or self.waiting:
             return
         steps, rest = divmod(self.elapsed + seconds, self.card.durationSecs)
         if steps:
-            self.move(int(steps))
+            if navigate:
+                navigate()
+            else:
+                self.move(1 if self.live and self.topic else int(steps))
+            if self.waiting:
+                return
         self.elapsed = rest
 
     def key(self, code):
@@ -222,10 +370,12 @@ class Gallery:
             return False
         if code == ord(" "):
             self.paused = not self.paused
+            if self.paused and self.card:
+                self.waiting = False
         elif code in (ord("["), ord("]")):
             step = 1 if code == ord("]") else -1
             self.theme = ART_THEMES[(ART_THEMES.index(self.theme) + step) % len(ART_THEMES)]
-        elif code in SAVE_KEYS:
+        elif code in SAVE_KEYS and self.card:
             self.save_error = save_favorite(self.card, self.live)
             if not self.save_error:
                 self.saved[self.card] = True
@@ -233,6 +383,145 @@ class Gallery:
                     del self.saved[next(iter(self.saved))]
         elif code in (curses.KEY_LEFT, curses.KEY_RIGHT):
             self.move(-1 if code == curses.KEY_LEFT else 1)
+        return True
+
+
+class ArtNavigator:
+    """Horizontal visits and their vertical reading positions share one active clock.
+
+    Only the visible gallery may prefetch. Offline navigation uses the Core
+    rotation stride. Replay never starts a model, even when changing topics.
+    """
+
+    def __init__(self, gallery):
+        self.active = gallery
+        self.main = None if gallery.topic else gallery
+        self.column = -1 if gallery.topic else 0
+        self.columns = {-1: gallery} if gallery.topic else {}
+        self.archive = None
+
+    def _select(self, target):
+        old = self.active
+        if target is old:
+            return
+        if old.live:
+            old.live.close()
+        target.theme, target.background = old.theme, old.background
+        target.vertical, target.paused, target.saved = old.vertical, old.paused, old.saved
+        if target.card:
+            target.waiting = False
+        target.elapsed = 0.0
+        target.revealed = True
+        self.active = target
+
+    def _replay_topic(self, step):
+        if self.archive is None:
+            self.archive = [self.active.topic]
+            offset = 0
+            while True:
+                page = _archive("topics", offset=offset)
+                self.archive.extend(row["topic"] for row in page["topics"]
+                                    if row["topic"].lower() != self.active.topic.lower())
+                if not page["more"]:
+                    break
+                offset += len(page["topics"])
+        if len(self.archive) == 1:
+            self.active.move(step)
+            return
+        self.column = (self.column + 1 + step) % len(self.archive) - 1
+        if self.column not in self.columns:
+            self.columns[self.column] = Gallery(self.active.seed, topic=self.archive[self.column + 1], replay=True)
+        self._select(self.columns[self.column])
+
+    def horizontal(self, step):
+        if self.active.replay_count:
+            self._replay_topic(step)
+            return
+        column = self.column + step
+        if column < 0:
+            if column in self.columns:
+                self.column = column
+                self._select(self.columns[column])
+            return
+        if self.main is None:
+            self.main = Gallery(self.active.seed, self.active.live.model)
+            if self.active.topic == self.main.card.topic:
+                self.main.card = self.main.history[0] = load_card(self.active.seed, 1)
+        self.column = column
+        if column not in self.columns:
+            avoid = self.active.card.topic if self.active.card else self.active.topic
+            self.main.move(column - self.main.index, avoid)
+        self._select(self.columns.get(column, self.main))
+        if self.active.vertical:
+            self._focus()
+        # Retain paused reading positions only near the current visit.
+        for key in list(self.columns):
+            if key >= 0 and abs(key - column) > 128:
+                del self.columns[key]
+
+    def _focus(self, previous=False):
+        if self.active is not self.main or not self.main.live:
+            return
+        origin = self.main
+        # Discovery shelves name a route, not a subject. Follow the actual
+        # discovery rather than asking the model to explain "За горизонтом".
+        topic = origin.card.topic
+        if topic in ("Открытие", "За горизонтом"):
+            topic = origin.card.title
+            earlier = []
+        else:
+            earlier = [card for i, card in sorted(origin.history.items())
+                       if i < origin.index and card.topic == topic]
+        if previous and not earlier:
+            return
+        lane = Gallery(origin.seed, origin.live.model, topic)
+        lane.waiting = False
+        lane.history.update(enumerate(earlier, -len(earlier) - 1))
+        lane.card = lane.history[-1] = origin.card
+        lane.index = lane.latest = -1
+        self.columns[self.column] = lane
+        self._select(lane)
+
+    def vertical(self, step):
+        if self.main and not self.main.live:
+            # Keep each visit's depth without advancing another topic.
+            if self.active.index + step * len(STYLES) < 0:
+                return
+            if self.active is self.main:
+                lane = Gallery(self.main.seed)
+                lane.index, lane.card = self.main.index, self.main.card
+                self.columns[self.column] = lane
+                self._select(lane)
+            self.active.move(step * len(STYLES))
+            return
+        self._focus(previous=step < 0)
+        if self.active is self.main:
+            return
+        self.active.move(step)
+
+    def tick(self, seconds):
+        self.active.advance(seconds, lambda: self.vertical(1) if self.active.vertical else self.horizontal(1))
+
+    def poll(self, now):
+        # A manually opened topic need not prefetch another fact when
+        # the timer will take the user to another subject.
+        view = self.active
+        if not view.topic or view.vertical or view.waiting or (view.live and view.live.job):
+            view.poll(now)
+
+    def key(self, code):
+        if code == 9:
+            self.active.vertical = not self.active.vertical
+            if self.active.vertical:
+                self._focus()
+            elif self.active.card:
+                self.active.waiting = False
+        elif code in (curses.KEY_UP, curses.KEY_DOWN):
+            self.vertical(-1 if code == curses.KEY_UP else 1)
+        elif code in (curses.KEY_LEFT, curses.KEY_RIGHT):
+            self.horizontal(-1 if code == curses.KEY_LEFT else 1)
+        else:
+            return self.active.key(code)
         return True
 
 
@@ -244,7 +533,8 @@ def _lines(text, width):
 
 def _copy(gallery, width, height):
     card = gallery.card
-    topic = "{:03d}   /   {}".format(gallery.index + 1, card.topic.upper())
+    number = f"{gallery.index + 1:03d}" if gallery.index >= 0 else "↳"
+    topic = f"{number}   /   {card.topic.upper()}"
     header = [(line, "main", False) for line in _lines(topic, width)]
     header += [(line, "text", True) for line in _lines(card.title, width)]
     source = _lines("— " + card.source, width)
@@ -265,7 +555,7 @@ def draw(canvas, gallery, theme=None):
     """Compose side by side or stack the figure above narrow columns of text."""
     screen = canvas.screen
     rows, cols = screen.getmaxyx()
-    visual, palette = STYLES[gallery.card.accent]
+    visual, palette = STYLES[gallery.card.accent if gallery.card else 0]
     theme = theme or gallery.theme
     canvas.configure(palette if theme == "auto" else theme,
                      "black" if theme == "oled" else gallery.background)
@@ -274,6 +564,14 @@ def draw(canvas, gallery, theme=None):
     height = max(0, footer - 1)
     width = max(1, min(144, cols - 1 - 2 * max(1, cols // 24)))
     left = (cols - width) // 2
+    if not gallery.card:
+        label = "ПАУЗА" if gallery.paused else gallery.live.label
+        canvas.put(rows // 2 - 1, left, gallery.topic, "main", True, width)
+        canvas.put(rows // 2 + 1, left, label, "text", limit=width)
+        axis = "↕" if gallery.vertical else "↔"
+        canvas.put(footer, left, f"Tab {axis}   → темы   [] {theme.upper()}   Space пауза   Esc выход", "muted", limit=width)
+        screen.refresh()
+        return
     wide = width >= 72
     measure = min(52, max(40, width // 2) if wide else width)
     lines = _copy(gallery, measure, height)
@@ -310,16 +608,21 @@ def draw(canvas, gallery, theme=None):
             canvas.put(y + row, x, line, tone, bold, measure)
 
     label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ART")
-    if gallery.live and not gallery.paused:
+    if gallery.live and (not gallery.paused or gallery.stepping):
         label = "KEPOS  /  " + gallery.live.label
+    if gallery.replay_count:
+        label = ("ПАУЗА" if gallery.paused else "ПОВТОР") + f"  {gallery.index + 1}/{gallery.replay_count}"
     saved = gallery.card in gallery.saved
     star = gallery.save_error or ("★ В коробке" if saved else "S ☆ Сохранить")
     theme_label = "[] " + theme.upper()
-    keys = f"{theme_label}    ← →  листать    Space  пауза    Esc  выход"
+    axis = "↕" if gallery.vertical else "↔"
+    keys = f"{theme_label}   ←→ темы   ↑↓ карточки   Tab авто {axis}   Space пауза   Esc выход"
     if width < len(label) + len(star) + len(keys) + 8:
-        keys = f"{theme_label}   ← →  Space  Esc"
-    if width < len(star) + len(keys) + 3:
-        keys = theme_label
+        keys = f"{theme_label}   Tab {axis}   ←→ ↑↓  Space Esc"
+    if width < len(label) + len(star) + len(keys) + 6:
+        keys = f"Tab {axis}  {theme_label}"
+    if width < len(label) + len(star) + len(keys) + 6:
+        label = label.removeprefix("KEPOS  /  ")
     if width < len(label) + len(star) + len(keys) + 6:
         label = ""
     if label:
@@ -347,20 +650,24 @@ def _read_key(screen):
     screen.timeout(0)
     if screen.getch() not in (ord("["), ord("O")):
         return key
-    return {ord("D"): curses.KEY_LEFT, ord("C"): curses.KEY_RIGHT}.get(screen.getch(), -1)
+    return {ord("D"): curses.KEY_LEFT, ord("C"): curses.KEY_RIGHT,
+            ord("A"): curses.KEY_UP, ord("B"): curses.KEY_DOWN}.get(screen.getch(), -1)
 
 
 def run(screen, args):
     """Own only the gallery keys. No dashboard runtime or config is opened."""
-    gallery = Gallery(args.art_seed, os.environ.get("ART_MODEL", "") if args.art_live else None)
+    model = os.environ.get("ART_MODEL", "") if args.art_live or args.art_topic else None
+    gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay)
+    navigator = ArtNavigator(gallery)
     try:
-        _play(screen, args, gallery)
+        _play(screen, args, navigator)
     finally:
-        if gallery.live:
-            gallery.live.close()
+        if navigator.active.live:
+            navigator.active.live.close()
 
 
-def _play(screen, args, gallery):
+def _play(screen, args, navigator):
+    gallery = navigator.active
     gallery.theme = args.theme or "auto"
     gallery.background = args.background
     canvas = Canvas(screen, background=args.background)
@@ -371,11 +678,11 @@ def _play(screen, args, gallery):
     fps = args.fps if "fps" in args._explicit else 18
     start = previous = time.monotonic()
     while True:
-        if gallery.live and not gallery.paused:
-            gallery.live.poll(previous)
+        gallery = navigator.active
+        navigator.poll(previous)
         draw(canvas, gallery)
-        # A paused gallery blocks on keyboard/resize instead of polling.
-        delay = None if gallery.paused else 1 / fps
+        # Only a one-card step needs polling during a pause.
+        delay = None if gallery.paused and not gallery.stepping else .2 if gallery.waiting else 1 / fps
         if args.duration is not None:
             left = args.duration - (previous - start)
             delay = min(left, delay if delay is not None else 3600)
@@ -389,7 +696,8 @@ def _play(screen, args, gallery):
             gallery.key(key)
             previous = time.monotonic()
             continue
-        gallery.advance(now - previous)
-        if not gallery.key(key):
+        if key == -1:
+            navigator.tick(now - previous)
+        if not navigator.key(key):
             return
         previous = now

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.167.0 — 2026-12-30
+
+- Switch terminal subjects with ← →, explore one subject with ↑ ↓, and toggle the autoplay axis with Tab. Recent visits retain their reading position during the session.
+- Explore one subject with `make kepos-art-topic` and replay its local timeline with `make kepos-art-replay`. Reuse recent context across restarts, reject repeated titles and text, and keep the archive separate from favorites and conversations.
+
 ## 0.166.0 — 2026-12-30
 
 - Switch terminal Art palettes with `[` and `]`, including a black OLED theme. Press `S` or `*` to save a card and its source in a separate, searchable collection. Discussing a card prepares an editable draft. Only sending it creates a conversation.

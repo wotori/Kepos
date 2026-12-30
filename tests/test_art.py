@@ -14,10 +14,202 @@ from tests.test_rendering import Screen
 
 
 CARD = art.Card("Поэзия", "Письмо", "Первая строка…\nВторая строка.", "Поэт · 1900", 3, 20)
-KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261)
+KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258)
 
 
 class ArtTests(unittest.TestCase):
+    @patch("devos.art.curses", KEYS)
+    def test_arrow_axes_restore_depth_and_tab_only_switches_autoplay(self):
+        def sample(seed, index):
+            return art.Card(**dict(vars(CARD), topic=str(index % 6), title=str(index)))
+        with patch("devos.art.load_card", side_effect=sample), patch("devos.art.LiveDeck") as live:
+            nav = art.ArtNavigator(art.Gallery(42))
+            nav.key(KEYS.KEY_DOWN)
+            self.assertEqual((nav.active.card.topic, nav.active.card.title), ("0", "6"))
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertEqual(nav.active.card.topic, "1")
+            nav.key(KEYS.KEY_LEFT)
+            self.assertEqual(nav.active.card.title, "6")
+            nav.key(KEYS.KEY_UP)
+            self.assertEqual(nav.active.card.title, "0")
+            nav.key(9)
+            self.assertEqual(nav.active.card.title, "0")
+            nav.tick(20)
+            self.assertEqual(nav.active.card.title, "6")
+            nav.key(9)
+            nav.tick(20)
+            self.assertEqual(nav.active.card.topic, "1")
+            live.assert_not_called()
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_live_depth_stays_in_subject_and_returns_to_original_card(self, _load):
+        nav = art.ArtNavigator(art.Gallery(42, "model"))
+        nav.key(9)
+        self.assertEqual(nav.active.live.topic, CARD.topic)
+        self.assertEqual(nav.active.card, CARD)
+        fact = art.Card(**dict(vars(CARD), title="Стихотворный размер"))
+        nav.active.live.ready = fact
+        with patch("devos.art._archive", return_value={"added": True, "index": 41}) as archive:
+            nav.key(KEYS.KEY_DOWN)
+            self.assertEqual(nav.active.card, fact)
+            nav.key(KEYS.KEY_UP)
+            self.assertEqual(nav.active.card, CARD)
+            nav.key(KEYS.KEY_DOWN)
+            nav.main.live.ready = art.Card(**dict(vars(CARD), topic="Культура"))
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertEqual(nav.active.card.topic, "Культура")
+            nav.key(KEYS.KEY_LEFT)
+            self.assertEqual(nav.active.card, fact)
+            archive.assert_called_once()
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_down_on_pause_requests_one_card_without_resuming(self, _load):
+        nav = art.ArtNavigator(art.Gallery(42, "model"))
+        nav.key(ord(" "))
+        nav.key(KEYS.KEY_DOWN)
+        view = nav.active
+        self.assertTrue(view.stepping)
+        with patch.object(view.live, "poll") as poll, \
+                patch("devos.art._archive", return_value={"added": True, "index": 0}):
+            view.live.ready = art.Card(**dict(vars(CARD), title="Сонет"))
+            nav.poll(1)
+            nav.tick(60)
+            nav.poll(62)
+            poll.assert_called_once()
+            self.assertTrue(view.paused and view.revealed)
+            self.assertEqual(view.card.title, "Сонет")
+            self.assertFalse(view.stepping)
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_up_recalls_prior_round_and_discoveries_follow_the_title(self, _load):
+        nav = art.ArtNavigator(art.Gallery(42, "model"))
+        nav.key(KEYS.KEY_UP)
+        self.assertIs(nav.active, nav.main)
+        for topic in ["Музыка", CARD.topic]:
+            nav.main.live.ready = art.Card(**dict(vars(CARD), topic=topic, title=topic))
+            nav.key(KEYS.KEY_RIGHT)
+        nav.key(KEYS.KEY_UP)
+        self.assertEqual(nav.active.card, CARD)
+        nav.key(KEYS.KEY_DOWN)
+        self.assertEqual(nav.active.card.title, CARD.topic)
+        nav.main.live.ready = art.Card(**dict(vars(CARD), topic="Открытие", title="Морские течения"))
+        nav.key(KEYS.KEY_RIGHT)
+        nav.key(KEYS.KEY_DOWN)
+        self.assertEqual(nav.active.live.topic, "Морские течения")
+        nav.key(KEYS.KEY_LEFT)
+        nav.key(KEYS.KEY_RIGHT)
+        self.assertFalse(nav.active.waiting)
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.LiveDeck", side_effect=AssertionError("model in replay"))
+    def test_replay_horizontal_changes_archive_and_vertical_changes_card(self, _live):
+        def archive(action, **data):
+            if action == "topics":
+                return {"topics": [{"topic": "Тема A"}, {"topic": "Тема B"}], "more": False}
+            return {"card": dict(vars(CARD), topic=data["topic"], title=str(data["index"])), "count": 3}
+        with patch("devos.art._archive", side_effect=archive):
+            nav = art.ArtNavigator(art.Gallery(42, topic="Тема A", replay=True))
+            nav.key(KEYS.KEY_DOWN)
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertEqual(nav.active.topic, "Тема B")
+            nav.key(9)
+            nav.tick(20)
+            self.assertEqual(nav.active.topic, "Тема A")
+            self.assertEqual(nav.active.card.title, "1")
+
+    def test_topic_and_replay_are_explicit_and_mutually_exclusive(self):
+        parser = cli.parser()
+        for flag in ("--art-topic", "--art-replay"):
+            self.assertTrue(parser.parse_args(["--art", flag]).art)
+            for other in ([], ["--art", "--art-live"]):
+                with contextlib.redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    parser.parse_args([flag, *other])
+        with patch.dict("os.environ", {"ART_SUBJECT": ""}), patch("builtins.input", return_value="  Суворов "):
+            self.assertEqual(art.choose_subject(False), "Суворов")
+        page = {"topics": [{"topic": "Суворов", "count": 2}], "more": False}
+        with patch.dict("os.environ", {"ART_SUBJECT": ""}), patch("builtins.input", return_value="1"), \
+                patch("devos.art._archive", return_value=page), contextlib.redirect_stdout(StringIO()):
+            self.assertEqual(art.choose_subject(True), "Суворов")
+
+    @patch("devos.art.load_card", side_effect=AssertionError("unrelated card"))
+    @patch("devos.art._archive")
+    def test_topic_history_only_records_new_visible_cards(self, archive, _offline):
+        gallery = art.Gallery(42, "", "Суворов")
+        gallery.advance(120)
+        self.assertIsNone(gallery.card)
+        art.draw(Canvas(Screen(20, 72), color=False), gallery)
+        archive.assert_not_called()
+        archive.side_effect = [{"added": True, "index": 4}, {"added": False, "index": 5},
+                               {"added": True, "index": 5}]
+        gallery.live.ready = CARD
+        gallery.poll(0)
+        self.assertEqual(gallery.index, 4)
+        self.assertEqual(gallery.card, CARD)
+        gallery.live.ready = CARD
+        gallery.advance(20)
+        self.assertTrue(gallery.waiting)
+        self.assertEqual(gallery.card, CARD)
+        self.assertEqual(gallery.live.attempt, 1)
+        other = art.Card(**dict(vars(CARD), title="Вторая карточка"))
+        gallery.live.ready = other
+        gallery.poll(2)
+        self.assertEqual(gallery.card, other)
+        self.assertEqual(gallery.index, 5)
+        gallery.move(-1)
+        self.assertEqual(gallery.card, CARD)
+        gallery.move(1)
+        self.assertEqual(gallery.card, other)
+        self.assertEqual(archive.call_count, 3)
+        gallery.advance(60)
+        self.assertTrue(gallery.waiting)
+        self.assertEqual(gallery.card, other)
+
+    @patch("devos.art.LiveDeck", side_effect=AssertionError("replay started a model"))
+    @patch("devos.art._archive")
+    def test_replay_loops_over_original_snapshot_with_no_inference(self, archive, _live):
+        def replay(action, topic, index):
+            self.assertEqual((action, topic), ("read", "Суворов"))
+            return {"card": dict(vars(CARD), title=f"Факт {index}"), "count": 2 if index == 0 else 3}
+        archive.side_effect = replay
+        gallery = art.Gallery(42, topic="Суворов", replay=True)
+        gallery.move(-1)
+        self.assertEqual(gallery.card.title, "Факт 1")
+        gallery.advance(20)
+        self.assertEqual(gallery.card.title, "Факт 0")
+        gallery.key(ord(" "))
+        gallery.move(1)
+        self.assertTrue(gallery.revealed)
+        self.assertEqual(gallery.card.title, "Факт 1")
+
+    @patch("devos.art.subprocess.Popen")
+    def test_waiting_for_chat_does_not_skip_the_introductory_prompt(self, spawn):
+        deck = art.LiveDeck(42, "", "Суворов")
+        job = spawn.return_value
+        job.poll.return_value = 0
+        job.__enter__.return_value = job
+        for i, status in enumerate([409, 502]):
+            job.stdout = BytesIO(json.dumps({"body": {"status": status}}).encode())
+            deck.poll(10 * i)
+            deck.poll(10 * i + 1)
+            self.assertEqual(deck.attempt, i)
+
+    @patch("devos.art.subprocess.Popen")
+    def test_long_topic_wait_keeps_one_job_and_shows_elapsed_seconds(self, spawn):
+        deck = art.LiveDeck(42, "", "Суворов")
+        job = spawn.return_value
+        job.poll.return_value = None
+        job.__enter__.return_value = job
+        deck.poll(1)
+        deck.poll(64)
+        self.assertIn("63 с", deck.label)
+        self.assertEqual(json.loads(job.stdin.write.call_args.args[0])["data"]["topic"], "Суворов")
+        spawn.assert_called_once()
+        job.kill.assert_not_called()
+        deck.close()
+
     @patch("devos.art.curses", KEYS)
     @patch("devos.art.load_card", return_value=CARD)
     def test_oled_cycle_leaves_paused_card_and_restores_background(self, load):
@@ -176,7 +368,9 @@ class ArtTests(unittest.TestCase):
     def test_escape_and_both_cursor_key_modes(self):
         for sequence, expected in [([27, -1], 27), ([KEYS.KEY_LEFT], KEYS.KEY_LEFT),
                                    ([27, ord("["), ord("C")], KEYS.KEY_RIGHT),
-                                   ([27, ord("O"), ord("D")], KEYS.KEY_LEFT)]:
+                                   ([27, ord("O"), ord("D")], KEYS.KEY_LEFT),
+                                   ([27, ord("["), ord("A")], KEYS.KEY_UP),
+                                   ([27, ord("O"), ord("B")], KEYS.KEY_DOWN)]:
             screen = SimpleNamespace(timeout=lambda ms: None, getch=iter(sequence).__next__)
             self.assertEqual(art._read_key(screen), expected)
 

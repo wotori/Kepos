@@ -27,6 +27,7 @@ enum Request {
 impl Host {
     pub(super) fn initialize_art(&self) -> Result<(), Error> {
         let guard = self.writer.begin()?;
+        super::art_history::initialize(guard.journal())?;
         guard.journal().execute_batch(
             "CREATE TABLE IF NOT EXISTS art_favorites(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, fingerprint BLOB UNIQUE NOT NULL,
@@ -77,7 +78,7 @@ impl Host {
                 before,
                 topic,
                 query,
-            } if topic.len() <= 100 && query.chars().count() <= 160 => {
+            } if topic.chars().count() <= 80 && query.chars().count() <= 160 => {
                 let mut db = self.reader.connect(false)?;
                 let tx = db.transaction()?;
                 self.reader.verify(&tx)?;
