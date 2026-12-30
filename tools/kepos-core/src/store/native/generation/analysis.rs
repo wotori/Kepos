@@ -212,12 +212,14 @@ impl Host {
             if req.model.len() > 512 || !req.recent.is_empty() {
                 return Err(Error::Invalid.into());
             }
+            let history = self.dialogue_memory(&req, &dialogue)?;
             let turn = dialogue
-                .turn(
+                .turn_with_memory(
                     req.topic.as_deref().ok_or(Error::Invalid)?,
                     req.index,
                     req.attempt,
                     req.seed,
+                    &history,
                 )
                 .ok_or(Error::Invalid)?;
             (
@@ -364,7 +366,22 @@ impl Host {
             .trim();
         let mut result = match reading {
             Reading::Dialogue(d, turn) => {
+                let context = turn.context.clone();
                 let card = d.finish(turn, raw).ok_or(local_http::Error::Generation)?;
+                if d.archive_id.is_some() {
+                    self.append_dialogue(
+                        &req,
+                        &d,
+                        crate::store::native::art_dialogues::Completed {
+                            card: &card,
+                            context,
+                            model: &task.model,
+                            elapsed_ms: start.elapsed().as_millis() as u64,
+                            fallback,
+                        },
+                        &active,
+                    )?;
+                }
                 json!({"card":card})
             }
             Reading::Fact(prompt) => {

@@ -76,6 +76,13 @@ full text and the animated figure. **Ветка** opens a question editor for a
 branch from the last saved reply in the current chat. Reopen **Поток** after
 discussion to resume the same card in this tab.
 
+In **Поток → Диалог**, each completed reply is saved to a dedicated local
+[dialogue archive](tools/kepos-core/ART.md#история-диалогов). Turn off
+**Сохранять диалог** before starting to skip storage. **История диалогов**
+opens a searchable library. Reopen on pause or export all turns as Markdown
+or JSON. Check private character goals and listener messages before sharing.
+Terminal dialogue playback stays in memory.
+
 ### Terminal
 
 ![Kepos Art on Metal, with a passage about Epicurus and a plasma field](docs/screenshots/kepos-art.png)

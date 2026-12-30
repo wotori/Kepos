@@ -4,6 +4,8 @@
 #[cfg(feature = "web-host")]
 mod art_box;
 #[cfg(feature = "web-host")]
+mod art_dialogues;
+#[cfg(feature = "web-host")]
 mod art_history;
 mod background;
 mod edits;
@@ -61,6 +63,8 @@ pub enum Failure {
     EmptyBudget,
     NoSpeech,
     Disconnected,
+    #[cfg(feature = "web-host")]
+    DialogueChanged,
 }
 impl Failure {
     pub fn status(self) -> u16 {
@@ -79,6 +83,8 @@ impl Failure {
             Self::Model(local_http::Error::NotInstalled | local_http::Error::ModelChanged) => 424,
             Self::Model(_) => 502,
             Self::Disconnected => 504,
+            #[cfg(feature = "web-host")]
+            Self::DialogueChanged => 410,
         }
     }
 }
@@ -317,6 +323,8 @@ impl Host {
             "/art/history" if self.terminal && self.relay.is_none() => self.art_history(data),
             #[cfg(feature = "web-host")]
             "/art/favorites" if !self.terminal && self.relay.is_none() => self.art_favorites(data),
+            #[cfg(feature = "web-host")]
+            "/art/dialogues" if !self.terminal && self.relay.is_none() => self.art_dialogues(data),
             "/voice/status" if !self.terminal && data == json!({}) => {
                 Ok(json!({"available":media::available()}))
             }

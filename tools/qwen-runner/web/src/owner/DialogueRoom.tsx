@@ -11,6 +11,7 @@ import { tr } from '../i18n'
 import type { DialogueScene } from '../api/owner'
 import type { Threads } from '../state/threads'
 import type { Actions } from './Editor'
+import { DialogueDownloads } from './DialogueLibrary'
 import { DialogueReactor } from './DialogueReactor'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
 import type { Program, ArtBookmark } from './useArtStream'
@@ -28,6 +29,7 @@ type Props = {
   started: (mark: ArtBookmark) => void
   resume?: ArtBookmark
   fork: Actions['fork']
+  library: (mark: ArtBookmark) => void
   start: StartDialogue
 }
 
@@ -148,26 +150,39 @@ export function DialogueRoom({
   resume,
   start,
   started,
+  library,
   fork,
 }: Props) {
+  const [exporting, share] = useState(false)
   const [editing, edit] = useState(false)
   const [draft, write] = useState(resume?.draft ?? '')
   const [expanded, expand] = useState<number>()
-  const room = useDialogue(threads.api, model, topic, scene, editing, !!program.thinking, resume)
-  const { seen, saved, paused, cue, activity, failure } = room
-  const { canFork, chatTitle, discuss, branch } = useCardActions(threads, fork, room.report, room.pause, () =>
-    started({
-      program,
-      reading,
-      session: room.session,
-      seen,
-      saved,
-      topic,
-      position: seen.length - 1,
-      draft,
-      pendingCue: cue,
-    }),
+  const room = useDialogue(
+    threads.api,
+    model,
+    topic,
+    scene,
+    editing,
+    !!program.thinking,
+    program.archiveId,
+    resume,
   )
+  const { seen, saved, paused, cue, activity, failure } = room
+  const bookmark = (): ArtBookmark => ({
+    program,
+    reading,
+    session: room.session,
+    seen,
+    saved,
+    topic,
+    position: seen.length - 1,
+    draft,
+    pendingCue: cue,
+  })
+  const { canFork, chatTitle, discuss, branch } = useCardActions(threads, fork, room.report, room.pause, () =>
+    started(bookmark()),
+  )
+  const anchor = useRef<{ top: number; height: number } | undefined>(undefined)
   const log = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const scrollPosition = useRef(0)
@@ -185,20 +200,27 @@ export function DialogueRoom({
     }
   }, [editing])
   useLayoutEffect(() => {
+    if (!room.loading && anchor.current && log.current) {
+      log.current.scrollTop = anchor.current.top + log.current.scrollHeight - anchor.current.height
+      anchor.current = undefined
+    }
+  }, [room.loading])
+  useLayoutEffect(() => {
     if (follow.current) toEnd()
   }, [last, cue, editing, reading, expanded, !!activity, failure])
   useLayoutEffect(() => {
-    if (!editing && expanded === undefined) return
+    if (!editing && expanded === undefined && !exporting) return
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing) {
         event.preventDefault()
         if (editing) edit(false)
+        else if (exporting) share(false)
         else expand(undefined)
       }
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [editing, expanded])
+  }, [editing, expanded, exporting])
 
   function shortcut(event: KeyboardEvent) {
     if (
@@ -223,6 +245,7 @@ export function DialogueRoom({
         topic={topic}
         initial={scene}
         initialThinking={room.thinking}
+        initialStore={!!program.archiveId}
         model={model}
         start={start}
         cancel={() => edit(false)}
@@ -242,8 +265,26 @@ export function DialogueRoom({
         <div className="dialogue-topic">{topic}</div>
         <div className="dialogue-meta">
           <span>{model}</span> <span>·</span>{' '}
-          <button onClick={() => edit(true)}>{tr('Настроить сцену')}</button>
+          <button
+            onClick={() => {
+              share(false)
+              edit(true)
+            }}
+          >
+            {tr('Настроить сцену')}
+          </button>
+          <button onClick={() => library(bookmark())}>{tr('История диалогов')}</button>
+          {program.archiveId && last && !room.stale && (
+            <button aria-expanded={exporting} onClick={() => share(!exporting)}>
+              {tr('Экспорт')} <span aria-hidden>⌄</span>
+            </button>
+          )}
         </div>
+        {program.archiveId && exporting && (
+          <div className="dialogue-export">
+            <DialogueDownloads api={threads.api} id={program.archiveId} topic={topic} />
+          </div>
+        )}
       </div>
       <div className="dialogue-stage" style={{ '--count': scene.participants.length } as CSSProperties}>
         {[0, 1].map((side) => (
@@ -279,7 +320,22 @@ export function DialogueRoom({
               setAway(!follow.current)
             }}
           >
-            {scene.setting && <p className="dialogue-setting">{scene.setting}</p>}
+            {room.earlier && (
+              <button
+                className="dialogue-earlier"
+                disabled={room.loading}
+                onClick={() => {
+                  const node = log.current
+                  if (!node || !room.earlier) return
+                  follow.current = false
+                  anchor.current = { top: node.scrollTop, height: node.scrollHeight }
+                  room.earlier()
+                }}
+              >
+                {room.loading ? tr('Загрузка…') : tr('Загрузить предыдущие реплики')}
+              </button>
+            )}
+            {!room.earlier && scene.setting && <p className="dialogue-setting">{scene.setting}</p>}
             {seen.map(({ card, cue, number }) => (
               <Fragment key={number}>
                 {cue && (
@@ -333,43 +389,54 @@ export function DialogueRoom({
           )}
           {room.notice && <div role="alert">{room.notice}</div>}
           <div className="dialogue-controls">
-            <div role="status" style={{ color: activity ? palette[activity.speaker] : undefined }}>
-              {failure || status}
-            </div>
-            <button
-              className="art-think"
-              aria-pressed={room.thinking}
-              onClick={room.toggleThinking}
-              title={tr('Запросить размышления для следующих реплик. Генерация может занять больше времени.')}
-            >
-              {tr('Размышления')} {room.thinking ? '●' : '○'}
-            </button>
-            {failure && <button onClick={room.again}>{tr('Повторить')}</button>}
-            {(!failure || !paused) && (
-              <button aria-label={pauseLabel} title={pauseLabel} onClick={room.toggle}>
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-                  <path d={paused ? 'M4 1L15 8L4 15Z' : 'M3 2H6V14H3ZM10 2H13V14H10Z'} />
-                </svg>
-              </button>
-            )}
-            {!failure && (
-              <button
-                aria-label={tr('Следующая реплика')}
-                title={tr('Следующая реплика')}
-                disabled={!!activity || room.stepping}
-                onClick={room.step}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-                  <path d="M2 2L11 8L2 14ZM12 2H14V14H12Z" />
-                </svg>
-              </button>
+            {room.stale ? (
+              <>
+                <div role="alert">{failure}</div>
+                <button onClick={() => library(bookmark())}>{tr('История диалогов')}</button>
+              </>
+            ) : (
+              <>
+                <div role="status" style={{ color: activity ? palette[activity.speaker] : undefined }}>
+                  {failure || status}
+                </div>
+                <button
+                  className="art-think"
+                  aria-pressed={room.thinking}
+                  onClick={room.toggleThinking}
+                  title={tr(
+                    'Запросить размышления для следующих реплик. Генерация может занять больше времени.',
+                  )}
+                >
+                  {tr('Размышления')} {room.thinking ? '●' : '○'}
+                </button>
+                {failure && <button onClick={room.again}>{tr('Повторить')}</button>}
+                {(!failure || !paused) && (
+                  <button aria-label={pauseLabel} title={pauseLabel} onClick={room.toggle}>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+                      <path d={paused ? 'M4 1L15 8L4 15Z' : 'M3 2H6V14H3ZM10 2H13V14H10Z'} />
+                    </svg>
+                  </button>
+                )}
+                {!failure && (
+                  <button
+                    aria-label={tr('Следующая реплика')}
+                    title={tr('Следующая реплика')}
+                    disabled={!!activity || room.stepping}
+                    onClick={room.step}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+                      <path d="M2 2L11 8L2 14ZM12 2H14V14H12Z" />
+                    </svg>
+                  </button>
+                )}
+              </>
             )}
           </div>
           <form
             className="dialogue-input"
             onSubmit={(event) => {
               event.preventDefault()
-              if (!draft.trim() || cue) return
+              if (!draft.trim() || cue || room.stale || room.loading) return
               room.inject(draft)
               write('')
               toEnd()
@@ -386,7 +453,27 @@ export function DialogueRoom({
                 if (!cue) room.pause()
               }}
             />
-            <button aria-label={tr('Вмешаться')} title={tr('Вмешаться')} disabled={!draft.trim() || !!cue}>
+            <span
+              className="dialogue-saved"
+              title={
+                program.archiveId
+                  ? tr('Диалог сохраняется отдельно от чатов.')
+                  : tr('Этот диалог не сохранится.')
+              }
+            >
+              {room.stale
+                ? ''
+                : program.archiveId
+                  ? last
+                    ? '✓ ' + tr('Сохранено')
+                    : null
+                  : tr('Без сохранения')}
+            </span>
+            <button
+              aria-label={tr('Вмешаться')}
+              title={tr('Вмешаться')}
+              disabled={!draft.trim() || !!cue || room.stale || room.loading}
+            >
               ↑
             </button>
           </form>

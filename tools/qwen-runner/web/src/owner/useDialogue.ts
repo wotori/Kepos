@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { DialogueScene, OwnerApi } from '../api/owner'
+import type { DialogueScene, DialogueTurn, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
 import { tr } from '../i18n'
+import { readDialogue } from './dialogueArchive'
 import { seed, useCardStars, type ArtBookmark, type Slide } from './useArtStream'
 
 export type Trace = {
@@ -14,6 +15,16 @@ export type Trace = {
 type Activity = { speaker: number; trace: Trace }
 type Mode = 'play' | 'pause' | 'step'
 
+export function dialogueSlides(turns: DialogueTurn[]): Slide[] {
+  return turns.map(({ number, card, cue }) => ({
+    number,
+    card,
+    cue: cue ?? undefined,
+    index: number - 1,
+    stride: 1,
+  }))
+}
+
 // One live turn at a time. Never pre-generate a reply behind the transcript.
 // Only validated lines enter the next request. Partial output belongs to the
 // current speaker and is discarded on cancellation or leaving this room.
@@ -24,6 +35,7 @@ export function useDialogue(
   scene: DialogueScene,
   editing: boolean,
   initialThinking: boolean,
+  archiveId: string | undefined,
   resume?: ArtBookmark,
 ) {
   const [session] = useState(() => resume?.session ?? seed())
@@ -36,10 +48,12 @@ export function useDialogue(
   const [thinking, enable] = useState(!resume && initialThinking)
   const [activity, show] = useState<Activity>()
   const [traces, keep] = useState<Record<number, Trace>>({})
+  const [stale, invalidate] = useState(false)
+  const [before, page] = useState<number>()
   const [failure, fail] = useState('')
   const [attempt, retry] = useState(0)
   const [due, schedule] = useState(0)
-  const running = !editing && !hidden && mode !== 'pause' && !failure
+  const running = !editing && !hidden && mode !== 'pause' && !before && !stale && !failure
   const index = seen.at(-1)?.number ?? 0
 
   useEffect(() => {
@@ -47,6 +61,24 @@ export function useDialogue(
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
+
+  useEffect(() => {
+    if (!archiveId || !before) return
+    const controller = new AbortController()
+    readDialogue(api, archiveId, controller.signal, before)
+      .then((record) => {
+        if (controller.signal.aborted) return
+        if (record.turns.at(-1)?.number !== before - 1) throw Error(tr('Не удалось получить все данные.'))
+        append((current) => [...dialogueSlides(record.turns), ...current])
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) report(describe(error))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) page(undefined)
+      })
+    return () => controller.abort()
+  }, [api, archiveId, before])
 
   // When a foreground chat preempts the dialogue, give it time to finish.
   // Manual single steps always stop after the requested turn.
@@ -78,7 +110,7 @@ export function useDialogue(
             recent: [],
             attempt: attempt + offset,
             thinking: thinking || undefined,
-            dialogue: { scene, cue, lines: seen.slice(-4).map((s) => s.card.body) },
+            dialogue: { archiveId, scene, cue, lines: seen.slice(-4).map((s) => s.card.body) },
           },
           signal,
           (event) => {
@@ -105,7 +137,10 @@ export function useDialogue(
             },
           }))
         show(undefined)
-        append([...seen.slice(-127), { card: result.card, cue, index, number: index + 1, stride: 1 }])
+        append([
+          ...seen.slice(seen.length >= 128 ? 1 : 0),
+          { card: result.card, cue, index, number: index + 1, stride: 1 },
+        ])
         setCue(undefined)
         schedule(performance.now() + 4000)
         retry(0)
@@ -113,7 +148,11 @@ export function useDialogue(
       } catch (error) {
         if (signal.aborted) return
         show(undefined)
-        if (error instanceof RequestError && [409, 502].includes(error.status)) {
+        if (error instanceof RequestError && error.status === 410) {
+          invalidate(true)
+          setMode('pause')
+          fail(tr('Диалог изменён или удалён. Откройте историю диалогов.'))
+        } else if (error instanceof RequestError && [409, 502].includes(error.status)) {
           if (!offset) {
             timer = window.setTimeout(() => void run(1), 1500)
             return
@@ -132,9 +171,10 @@ export function useDialogue(
       clearTimeout(timer)
       show(undefined)
     }
-  }, [api, session, model, topic, scene, seen, index, cue, running, mode, thinking, due, attempt])
+  }, [api, session, model, topic, scene, seen, index, cue, running, mode, thinking, due, attempt, archiveId])
 
   function start(mode: Mode) {
+    if (stale || before) return
     if (failure) retry((n) => n + 2)
     fail('')
     schedule(0)
@@ -145,6 +185,16 @@ export function useDialogue(
   }
   return {
     session,
+    stale,
+    loading: !!before,
+    earlier:
+      archiveId && seen[0]?.number > 1
+        ? () => {
+            pause()
+            report('')
+            page(seen[0].number)
+          }
+        : undefined,
     seen,
     cue,
     activity: running ? activity : undefined,
@@ -167,7 +217,7 @@ export function useDialogue(
       show(undefined)
     },
     inject(text: string) {
-      if (!text.trim() || cue) return
+      if (!text.trim() || cue || stale || before) return
       setCue(text.trim())
       start('play')
     },

@@ -270,13 +270,42 @@ export type DialogueScene = {
   participants: { name: string; role: string; goal?: string }[]
 }
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
+export type DialogueSummary = {
+  id: string
+  seq: number
+  topic: string
+  names: string[]
+  created: number
+  updated: number
+  count: number
+  model: string
+}
+export type DialogueTurn = {
+  context: { recent: number[]; recalled: number[] }
+  number: number
+  card: ArtCard
+  cue?: string | null
+  model: string
+  at: number
+  elapsedMs: number
+  thinking: boolean
+  fallback: boolean
+  attempt: number
+  policy: string
+}
+export type DialogueRecord = Pick<DialogueSummary, 'id' | 'topic' | 'created' | 'updated' | 'count'> & {
+  scene: DialogueScene
+  seed: number
+  turns: DialogueTurn[]
+  more: boolean
+}
 type ArtGeneration = {
   seed: number
   index: number
   model: string
   recent: string[]
   trail?: ArtTrail
-  dialogue?: { lines: string[]; cue?: string; scene?: DialogueScene }
+  dialogue?: { lines: string[]; cue?: string; scene?: DialogueScene; archiveId?: string }
   thinking?: boolean
   topic?: string
   attempt: number
@@ -294,6 +323,14 @@ export type DialogueEvent =
   { stage: 'generating'; speaker: number } | { stage: 'fallback' } | { thinking: string; truncated: boolean }
 export type DialogueResult = Omit<ArtResult, 'stride' | 'trail'>
 export type Routes = {
+  '/art/dialogues': [
+    (
+      | { action: 'list'; before?: number; query?: string }
+      | { action: 'read'; id: string; before?: number }
+      | { action: 'remove'; id: string; confirm: true }
+    ),
+    { items: DialogueSummary[]; more: boolean } | DialogueRecord | { removed: true },
+  ]
   '/art/stream': [
     (
       | { action: 'card'; seed: number; index: number }
@@ -401,6 +438,7 @@ export function ownerApi(token: string, remote = false) {
     {
       400: 'Проверьте данные и обновите историю.',
       403: reopen,
+      410: tr('История изменилась в другой вкладке. Откройте её заново.'),
       409: nativeHost
         ? tr('Модель занята или ветка изменилась. Откройте беседу заново.')
         : 'Модель занята в другой вкладке или в гостевом чате.',

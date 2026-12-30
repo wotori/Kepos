@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.178.0 — 2026-12-30
+
+- Web dialogues now save each completed line in a separate SQLite archive by default. Search by topic, name or text, reopen on pause, continue with the selected model, or delete a transcript. Turn off saving before starting a scene to keep it in the tab.
+- The current speaker receives their own goal, recent exchanges with listener cues and up to three relevant older turns from the last 24. A prompt revision and source turn numbers make context selection inspectable.
+- Export a whole dialogue as Markdown or versioned JSON. Files include roles, goals, interventions and generation metadata. Review these before sharing. Provider thinking previews stay ephemeral. Terminal dialogues remain session-only.
+
 ## 0.177.0 — 2026-12-30
 
 - Follow a dialogue in a live, scrollable chat. Each participant has a distinct orbital portrait that moves while the local model prepares their reply. On narrow screens the portraits sit above the conversation.

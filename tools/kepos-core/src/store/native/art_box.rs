@@ -72,6 +72,7 @@ impl Host {
     pub(super) fn initialize_art(&self) -> Result<(), Error> {
         let guard = self.writer.begin()?;
         super::art_history::initialize(guard.journal())?;
+        super::art_dialogues::initialize(guard.journal())?;
         guard.journal().execute_batch(
             "CREATE TABLE IF NOT EXISTS art_favorites(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, fingerprint BLOB UNIQUE NOT NULL,

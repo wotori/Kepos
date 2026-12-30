@@ -6,19 +6,31 @@ import './dialogue-studio.css'
 
 export const palette = ['#93e7bd', '#96ccff', '#ffc072', '#efabb7', '#cab2ff', '#84dfed']
 
-export type StartDialogue = (topic: string, scene: DialogueScene, thinking: boolean) => void
+export type StartDialogue = (topic: string, scene: DialogueScene, thinking: boolean, store: boolean) => void
 
 type Props = {
   model: string
   topic: string
   initial?: DialogueScene
+  library?: () => void
+  initialStore?: boolean
   initialThinking?: boolean
   start: StartDialogue
   cancel?: () => void
 }
 
-export function DialogueStudio({ model, topic, initial, initialThinking = false, start, cancel }: Props) {
+export function DialogueStudio({
+  model,
+  topic,
+  initial,
+  initialThinking = false,
+  initialStore = true,
+  library,
+  start,
+  cancel,
+}: Props) {
   const [scene, setScene] = useState(initial ?? original)
+  const [store, setStore] = useState(initialStore)
   const [thinking, enable] = useState(initialThinking)
   const [subject, setSubject] = useState(topic)
   const [error, report] = useState('')
@@ -61,9 +73,26 @@ export function DialogueStudio({ model, topic, initial, initialThinking = false,
       ref={form}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!issue && !loading && subject.trim()) start(subject.trim(), data, thinking)
+        if (!issue && !loading && subject.trim()) start(subject.trim(), data, thinking, store)
       }}
     >
+      <div className="scene-storage">
+        {library && (
+          <button type="button" className="scene-history" onClick={library}>
+            <span aria-hidden>↶</span>
+            {tr('История диалогов')}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-pressed={store}
+          onClick={() => setStore(!store)}
+          title={store ? tr('Диалог сохраняется отдельно от чатов.') : tr('Этот диалог не сохранится.')}
+        >
+          <span aria-hidden>{store ? '●' : '○'}</span>
+          {tr('Сохранять диалог')}
+        </button>
+      </div>
       <div className="scene-panes">
         <div className="scene-deck">
           <div className="scene-presets">

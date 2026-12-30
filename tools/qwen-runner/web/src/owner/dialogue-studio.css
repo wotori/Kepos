@@ -249,3 +249,36 @@
     font-size: 23px;
   }
 }
+.scene-storage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 6px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#artStream .scene-storage button {
+  font-size: 12px;
+  padding: 4px 8px;
+  min-height: 36px;
+}
+#artStream .scene-history {
+  border-color: var(--line);
+}
+#artStream .scene-history span {
+  font-size: 17px;
+}
+#artStream .scene-storage button[aria-pressed='true'] {
+  color: var(--accent);
+}
+@media (max-width: 475px) {
+  .scene-storage {
+    margin: 8px 0 0;
+    gap: 2px;
+  }
+  #artStream .scene-storage button {
+    font-size: 11px;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+}

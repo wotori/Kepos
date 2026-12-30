@@ -1,6 +1,10 @@
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { tr } from '../i18n'
+import type { DialogueRecord } from '../api/owner'
+import { newRequestId } from '../api/native'
+import { DialogueLibrary } from './DialogueLibrary'
+import { dialogueSlides } from './useDialogue'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
 import type { Threads } from '../state/threads'
 import { Modal } from '../components/Modal'
@@ -22,6 +26,8 @@ type Props = {
 
 export default function ArtStream(props: Props) {
   const [program, select] = useState<Program>(props.resume?.program ?? { live: false })
+  const [library, browse] = useState(false)
+  const [mark, remember] = useState(props.resume)
   const [subject, edit] = useState(props.resume?.program.topic ?? '')
   const [reading, read] = useState(() => props.resume?.reading ?? matchMedia('(max-width: 740px)').matches)
   const [textOnly, setTextOnly] = useState(!!props.resume?.program.dialogue && props.resume.reading)
@@ -32,9 +38,51 @@ export default function ArtStream(props: Props) {
       document.title = previous
     }
   }, [])
-  const start: StartDialogue = (topic, scene, thinking) => {
+  useLayoutEffect(() => {
+    if (!library) return
+    const back = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault()
+        browse(false)
+      }
+    }
+    document.addEventListener('keydown', back)
+    return () => document.removeEventListener('keydown', back)
+  }, [library])
+  const start: StartDialogue = (topic, scene, thinking, store) => {
     edit(topic)
-    select({ live: true, dialogue: true, topic, scene, thinking, restart: (program.restart ?? 0) + 1 })
+    remember(undefined)
+    select({
+      live: true,
+      dialogue: true,
+      archiveId: store ? newRequestId() : undefined,
+      topic,
+      scene,
+      thinking,
+      restart: (program.restart ?? 0) + 1,
+    })
+  }
+  function open(record: DialogueRecord) {
+    const { id, scene, topic, seed, turns } = record
+    const next = { live: true, dialogue: true, archiveId: id, topic, scene }
+    const seen = dialogueSlides(turns)
+    remember({
+      program: next,
+      reading: textOnly,
+      session: seed,
+      topic,
+      position: seen.length - 1,
+      seen,
+      saved: new Set(),
+    })
+    edit(topic)
+    select(next)
+    browse(false)
+  }
+  function switchMode(next: Program) {
+    remember(undefined)
+    browse(false)
+    select(next)
   }
   return createPortal(
     <Modal
@@ -44,13 +92,13 @@ export default function ArtStream(props: Props) {
       tools={
         <div className="art-options">
           <div className="art-modes">
-            <button aria-pressed={!program.live} onClick={() => select({ live: false })}>
+            <button aria-pressed={!program.live} onClick={() => switchMode({ live: false })}>
               {tr('Коллекция')}
             </button>
             <button
               aria-pressed={program.live && !program.dialogue}
               title={props.model}
-              onClick={() => select({ live: true })}
+              onClick={() => switchMode({ live: true })}
             >
               {tr('Модель')}
             </button>
@@ -58,7 +106,8 @@ export default function ArtStream(props: Props) {
               aria-pressed={!!program.dialogue}
               title={props.model}
               onClick={() => {
-                if (!program.dialogue) select({ live: true, dialogue: true })
+                if (!program.dialogue) switchMode({ live: true, dialogue: true })
+                else if (library) browse(false)
               }}
             >
               {tr('Диалог')}
@@ -94,27 +143,48 @@ export default function ArtStream(props: Props) {
           <button>{tr('Начать')}</button>
         </form>
       )}
-      {program.dialogue && !program.topic ? (
-        <DialogueStudio topic={subject} model={props.model} start={start} />
+      {program.dialogue && !program.topic && (
+        <div style={{ display: library ? 'none' : 'contents' }}>
+          <DialogueStudio topic={subject} model={props.model} start={start} library={() => browse(true)} />
+        </div>
+      )}
+      {library ? (
+        <DialogueLibrary
+          api={props.threads.api}
+          back={() => browse(false)}
+          open={open}
+          onRemoved={(id) => {
+            if (program.archiveId === id) {
+              remember(undefined)
+              select({ live: true, dialogue: true })
+            }
+          }}
+        />
       ) : program.dialogue && program.scene && program.topic ? (
         <DialogueRoom
           key={JSON.stringify(program)}
           {...props}
           start={start}
+          library={(bookmark) => {
+            remember(bookmark)
+            browse(true)
+          }}
           topic={program.topic}
           scene={program.scene}
           program={program}
           reading={textOnly}
-          resume={program === props.resume?.program ? props.resume : undefined}
+          resume={program === mark?.program ? mark : undefined}
         />
       ) : (
-        <Player
-          key={JSON.stringify(program)}
-          {...props}
-          program={program}
-          reading={reading}
-          resume={program === props.resume?.program ? props.resume : undefined}
-        />
+        !program.dialogue && (
+          <Player
+            key={JSON.stringify(program)}
+            {...props}
+            program={program}
+            reading={reading}
+            resume={program === mark?.program ? mark : undefined}
+          />
+        )
       )}
     </Modal>,
     document.body,

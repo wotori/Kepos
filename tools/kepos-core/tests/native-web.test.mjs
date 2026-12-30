@@ -694,6 +694,157 @@ test('gallery dialogue progress streams only opted-in preview and one validated 
   await cancelled.promise
 })
 
+test('dialogue archive paginates by activity and by immutable turn number', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  let number = 0
+  const owner = await browser(home, async (_, messages, signal, emit) => {
+    emit(JSON.stringify({ reply: 'Посмотрим на задачу ' + ++number + '.' }))
+  })
+  t.after(async () => { await owner.stop(); rmSync(home, { recursive: true, force: true }) })
+  owner.resident()
+  const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes/train.json')))
+  const archive = async data => (await owner.post('/art/dialogues', data))[0]
+  const append = async (archiveId, lines = []) => (await owner.post('/art/stream', {
+    action: 'generate', request: {
+      seed: 3, topic: 'Путь', model: '', index: lines.length, recent: [],
+      dialogue: { archiveId, scene, lines: lines.slice(-4) },
+    },
+  }))[0].card.body
+  const id = randomUUID()
+  const lines = [await append(id)]
+  for (let i = 0; i < 40; i++) await append(randomUUID())
+  const newest = await archive({action:'list'})
+  assert.equal(newest.items.length, 40)
+  assert.equal(newest.more, true)
+  const last = await archive({action:'list', before:newest.items.at(-1).seq})
+  assert.deepEqual(last.items.map(row => row.id), [id])
+  assert.equal(last.more, false)
+  while (lines.length < 129) lines.push(await append(id, lines))
+  assert.equal((await archive({action:'list'})).items[0].id, id)
+  const head = await archive({action:'read', id})
+  assert.equal(head.turns.length, 128)
+  assert.equal(head.count, 129)
+  assert.equal(head.more, true)
+  lines.push(await append(id, lines))
+  const earlier = await archive({action:'read',id,before:head.turns[0].number})
+  assert.equal(earlier.more, false)
+  assert.deepEqual(earlier.turns.map(t => t.number), [1])
+  assert.deepEqual([...earlier.turns, ...head.turns].map(t => t.card.body), lines.slice(0, -1))
+})
+
+test('dialogue archive resumes one exact scene and forgets removed text even during inference', {timeout: 90000}, async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const calls = []
+  const waiting = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  async function generate(_, messages, signal, emit, limit, metrics, schema) {
+    const user = JSON.parse(messages.at(-1).content)
+    calls.push(user)
+    if (!schema) {
+      metrics.thinking('черновой фрагмент модели')
+      return { finishReason: 'length' }
+    }
+    if (user.слушатель === 'Задержка') {
+      waiting.resolve()
+      await release.promise
+    }
+    emit(user.слушатель === 'Ошибка' ? 'некорректный JSON' : JSON.stringify({ reply: 'Сверим чертёж ' + calls.length + '.' }))
+  }
+  let owner = await browser(home, generate)
+  t.after(async () => {
+    release.resolve()
+    await owner.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  owner.resident()
+  const id = randomUUID()
+  const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes/courtyard.json')))
+  const dialogue = { lines: [], scene, archiveId: id }
+  const request = { seed: 56, index: 0, model: '', recent: [], topic: 'Мастерская', dialogue }
+  const play = (extra, progress = false) => owner.post('/art/stream', {
+    action: 'generate', progress, request: { ...request, ...extra },
+  })
+  const archive = async data => (await owner.post('/art/dialogues', data))[0]
+  const read = before => archive({ action: 'read', id, before })
+  const list = query => archive({ action: 'list', query })
+  const { origin } = new URL(owner.url)
+  const blocked = await fetch(origin + '/art/dialogues', {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'list' }),
+  })
+  assert.equal(blocked.status, 403)
+  await blocked.body.cancel()
+  await assert.rejects(archive({ action: 'list', before: -1 }), /400/)
+  await assert.rejects(read(0), /400/)
+  await assert.rejects(play({ dialogue: { ...dialogue, archiveId: 'bad' } }), /400/)
+  await assert.rejects(play({ dialogue: { ...dialogue, scene: undefined } }), /400/)
+  await assert.rejects(play({ dialogue: { ...dialogue, history: ['inject'] } }), /400/)
+  await assert.rejects(read(), /410/)
+  assert.equal(calls.length, 0)
+  await play({ dialogue: { ...dialogue, archiveId: undefined } })
+  await assert.rejects(play({ dialogue: { ...dialogue, cue: 'Ошибка' } }), /502/)
+  assert.deepEqual(await list(), { items: [], more: false })
+  const cue = 'Сэкономим краску?'
+  const first = (await play({ thinking: true, attempt: 2, dialogue: { ...dialogue, cue } }, true)).at(-1)
+  assert.equal(first.fallback, true)
+  const head = await read()
+  assert.deepEqual(head.scene, scene)
+  assert.equal(head.seed, 56)
+  assert.equal(head.created, head.updated)
+  const { elapsedMs } = head.turns[0]
+  assert.ok(Number.isInteger(elapsedMs) && elapsedMs >= 0)
+  assert.deepEqual(head.turns, [{
+    number: 1, card: first.card, cue, at: head.created, elapsedMs, model: 'ollama:fixture',
+    thinking: true, fallback: true, attempt: 2, policy: 'scene-v2', context: { recent: [], recalled: [] },
+  }])
+  const lines = [first.card.body]
+  const count = calls.length
+  await assert.rejects(play({}), /410/)
+  for (const extra of [
+    { topic: 'Лес' }, { seed: 99 }, { dialogue: { ...dialogue, lines: ['Подмена.'] } },
+    { dialogue: { ...dialogue, lines, scene: { ...scene, setting: 'Парк' } } },
+  ]) await assert.rejects(play({ index: 1, dialogue: { ...dialogue, lines }, ...extra }), /410/)
+  assert.equal(calls.length, count)
+  await owner.stop()
+  owner = await browser(home, generate)
+  owner.resident()
+  assert.deepEqual(await read(), head)
+  for (let index = 1; index <= 5; index++) {
+    const [next] = await play({ index, dialogue: { ...dialogue, lines: lines.slice(-4) } })
+    lines.push(next.card.body)
+    assert.equal(next.card.title, scene.participants[index % 3].name)
+  }
+  assert.equal(calls.at(-1).раньше[0].слушатель, cue)
+  assert.doesNotMatch(JSON.stringify(calls), /черновой фрагмент модели/)
+  assert.deepEqual((await read(4)).turns.map(t => t.number), [1, 2, 3])
+  assert.equal((await read()).count, 6)
+  assert.deepEqual((await read()).turns[5].context, { recent: [2,3,4,5], recalled:[1] })
+  const [summary] = (await list()).items
+  assert.equal(summary.count, 6)
+  assert.deepEqual(summary.names, scene.participants.map(p => p.name))
+  assert.equal(summary.model, 'ollama:fixture')
+  assert.ok(summary.updated >= head.updated)
+  for (const query of ['МАСТЕРСКАЯ','тимур','КРАСКУ','чертёж'])
+    assert.deepEqual((await list(query)).items, [summary])
+  assert.deepEqual((await list('черновой фрагмент')).items, [])
+  assert.deepEqual((await archive({ action: 'list', before: summary.seq })).items, [])
+  await assert.rejects(archive({ action: 'remove', id, confirm: false }), /400/)
+  const db = new DatabaseSync(join(home, 'Library/Application Support/QwenRunner/conversations/kepos.sqlite'), { readOnly: true })
+  t.after(() => db.close())
+  const stored = JSON.stringify(db.prepare('SELECT * FROM art_dialogue_turns').all())
+  assert.doesNotMatch(stored, /черновой фрагмент|некорректный JSON|system|prompt|preview/)
+  const pending = play({ index: 6, dialogue: { ...dialogue, lines: lines.slice(-4), cue: 'Задержка' } }, true)
+  await waiting.promise
+  assert.deepEqual(await archive({ action: 'remove', id, confirm: true }), { removed: true })
+  release.resolve()
+  assert.equal((await pending).at(-1).status, 410)
+  await assert.rejects(read(), /410/)
+  await assert.rejects(play({}), /410/)
+  assert.equal(db.prepare('SELECT count(*) n FROM art_dialogue_turns').get().n, 0)
+  assert.deepEqual(await list(), { items: [], more: false })
+  assert.deepEqual((await owner.post('/sessions', {}))[0].chats, [])
+})
+
 test('gallery runs locally without saving turns or switching the resident model', async t => {
   const home = mkdtempSync('/tmp/kp-')
   const calls = []
@@ -713,6 +864,10 @@ test('gallery runs locally without saving turns or switching the resident model'
     return (await term.next()).body
   }
   assert.equal((await ask({ model: 'ollama:local' })).status, 412)
+  const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes/train.json')))
+  assert.equal((await ask({ index: 0, recent: [], topic: 'Поезд', dialogue: {
+    lines: [], scene, archiveId: randomUUID(),
+  } })).status, 400)
   assert.equal((await ask({ prompt: 'custom' })).status, 400)
   const result = await ask({})
   assert.equal(result.card.title, 'Годичные кольца')

@@ -432,6 +432,7 @@ impl Server {
                 | "/voice"
                 | "/jobs"
                 | "/sessions"
+                | "/art/dialogues"
                 | "/art/favorites"
                 | "/art/stream"
                 | "/memory"

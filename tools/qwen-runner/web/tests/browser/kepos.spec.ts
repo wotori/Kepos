@@ -5732,6 +5732,121 @@ test('Art dialogue on a phone exchanges only scene data with the terminal, never
   expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
 })
 
+test('Art dialogue archive restores the cast and listener after reload, exports and removes the transcript', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  const box = page.locator('#artStream')
+  const dialogue = box.getByText('Диалог', { exact: true })
+  const history = box.getByRole('button', { name: 'История диалогов' })
+  const library = box.getByRole('region', { name: 'История диалогов' })
+  const log = box.getByRole('log', { name: 'Ход беседы' })
+  const speakers = log.locator('.dialogue-by b')
+  const pause = box.getByRole('button', { name: 'Пауза', exact: true })
+  const topic = 'Судьба мастерской'
+  const cue = 'Куда перенести станки?'
+  const role = 'Архитектор'
+  const goal = 'Устроить библиотеку'
+  await page.click('#openArtStream')
+  await dialogue.click()
+  await box.getByText('Соседи', { exact: true }).click()
+  await expect(box.getByRole('button', { name: 'Сохранять диалог' })).toHaveAttribute('aria-pressed', 'true')
+  await box.getByLabel('Своя тема').fill(topic)
+  const third = box.locator('fieldset').nth(2)
+  await third.getByLabel('Роль и характер').fill(role)
+  await third.getByLabel('Личная цель').fill(goal)
+  await box.getByRole('button', { name: /Размышления/ }).click()
+  await box.locator('.scene-run').click()
+  await expect(speakers).toHaveText(['Зоя'])
+  await pause.click()
+  await box.getByLabel('Ваша реплика').fill(cue)
+  await box.getByRole('button', { name: 'Вмешаться' }).click()
+  await expect(speakers).toHaveText(['Зоя', 'Тимур'])
+  await pause.click()
+  await box.getByRole('button', { name: 'Закрыть', exact: true }).click()
+  await expect(box).toHaveCount(0)
+  await page.reload()
+  await page.click('#openArtStream')
+  await dialogue.click()
+  await history.click()
+  const entry = library.getByRole('article').filter({ hasText: topic })
+  await expect(entry).toContainText('Реплик · 2')
+  await entry.getByText(topic, { exact: true }).click()
+  await expect(speakers).toHaveText(['Зоя', 'Тимур'])
+  await expect(log.locator('.dialogue-cue')).toContainText(cue)
+  await expect(box.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
+  expect(app.calls).toHaveLength(2)
+  await box.getByLabel('Следующая реплика').click()
+  await expect(speakers).toHaveText(['Зоя', 'Тимур', 'Нина'])
+  expect(JSON.parse(app.calls[2].request)).toMatchObject({
+    говоришь: 'Нина',
+    цель: goal,
+    слушатель: null,
+    разговор: [{ кто: 'Зоя' }, { кто: 'Тимур', слушатель: cue }],
+  })
+
+  async function download(format: string) {
+    const file = page.waitForEvent('download')
+    await box.getByRole('button', { name: 'Скачать ' + format }).click()
+    const text = readFileSync(await (await file).path(), 'utf8')
+    expect(text).not.toMatch(/Тестовый фрагмент модели|preview|archiveId/)
+    return text
+  }
+  await box.getByRole('button', { name: 'Экспорт' }).click()
+  const doc = JSON.parse(await download('JSON'))
+  expect(doc).toMatchObject({
+    format: 'kepos.dialogue',
+    version: 1,
+    topic,
+    count: 3,
+    turns: [
+      { number: 1, thinking: true, model: 'ollama:fixture', policy: expect.stringMatching(/^scene-v\d+$/) },
+      { number: 2, cue, card: { title: 'Тимур' } },
+      { number: 3, card: { title: 'Нина' } },
+    ],
+  })
+  expect(doc.scene.participants[2]).toEqual({ name: 'Нина', role, goal })
+  await history.click()
+  await expect(entry).toContainText('Реплик · 3')
+  const markdown = await download('Markdown')
+  for (const value of [topic, role, goal, cue, doc.turns[2].card.body, doc.turns[2].policy])
+    expect(markdown).toContain(value)
+  const remove = entry.getByRole('button', { name: 'Удалить', exact: true })
+  await remove.click()
+  await entry.getByRole('button', { name: 'Отмена' }).click()
+  await remove.click()
+  await entry.getByRole('button', { name: 'Удалить навсегда' }).click()
+  await expect(library.getByRole('status')).toHaveText('Диалогов пока нет.')
+  expect(app.calls).toHaveLength(3)
+  expect(app.count()).toBe(0)
+})
+
+test('Art dialogue with saving disabled generates a reply without creating an archive or a chat', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  const save = box.getByRole('button', { name: 'Сохранять диалог' })
+  await save.click()
+  await expect(save).toHaveAttribute('aria-pressed', 'false')
+  await box.getByLabel('Своя тема').fill('Лес')
+  const request = page.waitForRequest(
+    (req) => req.url().endsWith('/art/stream') && req.postDataJSON().action === 'generate',
+  )
+  await box.locator('.scene-run').click()
+  await expect(box.getByRole('log').getByRole('article')).toHaveCount(1)
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  expect((await request).postDataJSON().request.dialogue).not.toHaveProperty('archiveId')
+  await box.getByRole('button', { name: 'История диалогов' }).click()
+  await expect(box.getByText('Диалогов пока нет.')).toBeVisible()
+  expect(app.calls).toHaveLength(1)
+  expect(app.count()).toBe(0)
+})
+
 test('Art stream rotates after twenty visible seconds and stops on pause', async ({ app, page }) => {
   await enter(page, app.url)
   await page.clock.install()

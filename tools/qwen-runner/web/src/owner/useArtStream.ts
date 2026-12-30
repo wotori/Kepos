@@ -16,6 +16,7 @@ export type Program = {
   live: boolean
   topic?: string
   dialogue?: boolean
+  archiveId?: string
   scene?: DialogueScene
   thinking?: boolean
   restart?: number
