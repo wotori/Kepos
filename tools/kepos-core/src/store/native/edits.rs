@@ -106,7 +106,9 @@ impl Host {
                 }
                 // Read the registry only after taking the write lock. Never
                 // replace a damaged catalog with the empty display fallback.
-                let mut sessions = self.reader.browse(browse::Request::Sessions {})?;
+                let mut sessions = self.reader.browse(browse::Request::Sessions {
+                    include_archive: false,
+                })?;
                 if sessions["projectError"] == true {
                     return Err(Error::Incompatible);
                 }

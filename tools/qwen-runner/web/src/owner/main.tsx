@@ -161,6 +161,7 @@ function Kepos({ credential }: { credential: string }) {
   const {
     chat,
     chats,
+    archive,
     projects,
     power,
     replyLength,
@@ -336,6 +337,7 @@ function Kepos({ credential }: { credential: string }) {
         onClick={hide}
       />
       <History
+        archive={nativeHost ? archive : undefined}
         artModel={hub.selection}
         visitTurn={links.visit}
         bookmark={

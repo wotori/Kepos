@@ -339,6 +339,7 @@ impl Host {
                     Ok(())
                 })
             }
+            "/archive" if !self.terminal => self.archive(data),
             "/delete" | "/delete-turn" if !self.terminal => self.remove(&route, data),
             "/receipt" => Ok(requests::status(self, &data)?),
             "/jobs" if self.terminal && data == json!({"action":"list"}) => {

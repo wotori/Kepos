@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.172.0 — 2026-12-30
+
+- Right-click a conversation tree in the 2D or 3D garden or open the selected tree's **•••** menu. Preview a chat, cut a selected fork or confirm permanent deletion of the whole conversation without leaving the garden.
+- Archive and restore entire trees on the personal Rust host. Archived chats keep their branches, notes, labels and dates but stay out of the default history, garden and message search. Archive membership is reversible, with no expiry or separate access controls.
+- The personal web client checks the reviewed tree's update time and archive state before deletion. Removing a conversation from the working database does not erase exported files, pre-migration snapshots or backups.
+
 ## 0.171.0 — 2026-12-30
 
 - Read one card at a time in the personal web stream. Phones start with full text on black. Swipe horizontally, switch the figure with Aa, star a card or discuss it in a new draft. A saved chat also offers a branch from its latest reply. Reopening the stream after discussion returns to the paused card in the same tab.

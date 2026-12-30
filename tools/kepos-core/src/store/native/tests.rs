@@ -945,6 +945,89 @@ fn temporary_reply_is_ephemeral_even_when_continued_until_explicit_save() {
 }
 
 #[test]
+fn garden_archive_is_reversible_and_permanent_delete_checks_the_reviewed_tree() {
+    fixture(|terminal| {
+        let mut host = Host::open(terminal.profile()).unwrap();
+        host.terminal = false;
+        let base = first(&host);
+        let id = &base["id"];
+        let root = json!({"id":id,"branch":"root"});
+        let before = call(&host, "/read", root.clone()).unwrap();
+        let list =
+            || call(&host, "/sessions", json!({"includeArchive":true})).unwrap()["chats"].clone();
+        let search = || call(terminal, "/search", json!({"query":"Тест"})).unwrap()["hits"].clone();
+        let revision = list()[0]["revision"].clone();
+        let archive = json!({"id":id,"revision":revision,"archived":true});
+        let restore = json!({"id":id,"revision":revision,"archived":false});
+        assert_eq!(search().as_array().unwrap().len(), 1);
+        assert!(call(terminal, "/archive", archive.clone()).is_err());
+        assert!(
+            call(
+                &host,
+                "/archive",
+                json!({"id":id,"revision":-1,"archived":true})
+            )
+            .is_err()
+        );
+        assert!(
+            call(
+                &host,
+                "/archive",
+                json!({"id":id,"revision":revision,"archived":true,"branch":"root"})
+            )
+            .is_err()
+        );
+        call(&host, "/archive", archive.clone()).unwrap();
+        assert!(call(&host, "/archive", archive.clone()).is_err());
+        assert_eq!(list()[0]["archived"], true);
+        assert_eq!(
+            call(terminal, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+        assert_eq!(search(), json!([]));
+        let mut other = Host::open(terminal.profile()).unwrap();
+        other.terminal = false;
+        let mut delete = json!({"id":id,"branch":"root","confirm":true,"expected":{"revision":revision,"archived":true}});
+        call(&other, "/archive", restore).unwrap();
+        assert_eq!(
+            call(&host, "/delete", delete.clone()),
+            Err(Error::Stale.into())
+        );
+        assert_eq!(call(&host, "/read", root.clone()).unwrap(), before);
+        assert_eq!(search().as_array().unwrap().len(), 1);
+        call(&host, "/archive", archive).unwrap();
+        delete["confirm"] = false.into();
+        assert!(call(&host, "/delete", delete.clone()).is_err());
+        delete["confirm"] = true.into();
+        call(&host, "/delete", delete).unwrap();
+        assert_eq!(list(), json!([]));
+        assert!(call(&host, "/read", root).is_err());
+        let guard = host.writer.begin().unwrap();
+        for table in [
+            "chats",
+            "turns",
+            "notes",
+            "branches",
+            "topics",
+            "context_extracts",
+            "owner_receipts",
+            "owner_jobs",
+            "owner_runs",
+        ] {
+            assert!(
+                !guard
+                    .journal()
+                    .prepare(&format!("SELECT 1 FROM {table}"))
+                    .unwrap()
+                    .exists([])
+                    .unwrap(),
+                "{table}"
+            );
+        }
+    })
+}
+
+#[test]
 fn web_library_guards_scope_and_fork_snapshot_before_deleting() {
     fixture(|terminal| {
         let mut host = Host::open(terminal.profile()).unwrap();

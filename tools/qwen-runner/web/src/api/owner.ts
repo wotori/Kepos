@@ -69,6 +69,8 @@ export type ProjectChange =
   | { action: 'move'; id: string; chat: string }
 export type Directions = { goals: string[]; areas: string[] }
 export type Summary = {
+  archived?: boolean
+  revision?: number
   insights?: number
   directions?: Directions & { manual?: boolean }
   project?: string
@@ -320,6 +322,7 @@ export type Routes = {
   '/search': [{ query: string }, { hits: SearchHit[] }]
   '/catalog': [undefined, Catalog]
   '/sessions': [undefined, { chats: Summary[]; projects: Project[]; projectError?: boolean }]
+  '/archive': [{ id: string; archived: boolean; revision: number }, { archived: boolean }]
   '/directions': [{ id: string; value: Directions | null }, {}]
   '/projects': [ProjectChange, { project?: Project }]
   '/tree/import': [TreeDocument | { action: 'saveTemporary'; turns: TemporaryTurn[] }, Target]
@@ -338,7 +341,15 @@ export type Routes = {
       ),
     Conversation,
   ]
-  '/delete': [Target & { confirm: true; note?: string; cut?: BranchCut }, Conversation | { deleted: true }]
+  '/delete': [
+    Target & {
+      confirm: true
+      note?: string
+      cut?: BranchCut
+      expected?: { revision: number; archived: boolean }
+    },
+    Conversation | { deleted: true },
+  ]
   '/delete-turn': [
     Target & { confirm: true; turn: string; notes: string[]; last: boolean },
     Conversation | { deleted: true },
@@ -410,7 +421,8 @@ export function ownerApi(token: string, remote = false) {
       ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0], signal?: AbortSignal]
     ): Promise<Routes[K][1]> {
       const version = path === '/catalog' ? ++listing : undefined
-      const result = await (await request(path, token, args[0], args[1])).json()
+      const body = nativeHost && path === '/sessions' ? { includeArchive: true } : args[0]
+      const result = await (await request(path, token, body, args[1])).json()
       if (result.error) throw Error(result.error)
       if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
       if (path === '/graph' && !local && !remoteShape) delete result.treeShape

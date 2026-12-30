@@ -132,6 +132,7 @@ pub fn permits(route: &str) -> bool {
             | "/tree/import"
             | "/tree/export"
             | "/delete"
+            | "/archive"
             | "/delete-turn"
             | "/directions"
             | "/branch"

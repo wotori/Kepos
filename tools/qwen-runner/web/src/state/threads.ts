@@ -55,6 +55,7 @@ export type Pending = Turn & {
 }
 export type ThreadState = {
   chats: Summary[]
+  archive: Summary[]
   projects: Project[]
   chat: Conversation
   draft: string
@@ -203,6 +204,7 @@ export function thinkingLimit(replyLength: ReplyLength, power: PowerMode, budget
 export class Threads {
   private state: ThreadState = {
     chats: [],
+    archive: [],
     projects: [],
     chat: empty(),
     draft: '',
@@ -491,10 +493,13 @@ export class Threads {
   refresh = async () => {
     const version = ++this.listing
     try {
-      const { chats, projects = [], projectError } = await this.api.call('/sessions')
+      const { chats: all, projects = [], projectError } = await this.api.call('/sessions')
       if (version !== this.listing) return
+      const archive = all.filter((row) => row.archived)
+      const chats = archive.length ? all.filter((row) => !row.archived) : all
       const keys = new Set<string>()
-      for (const chat of chats) {
+      // Archived branches retain their parked drafts and map positions.
+      for (const chat of all) {
         keys.add(chat.id + '/root')
         for (const branch of chat.branches) keys.add(chat.id + '/' + branch.id)
       }
@@ -503,7 +508,10 @@ export class Threads {
       for (const draft of this.inactive.keys()) if (!keys.has(draft)) this.discardBranch(draft)
       for (const [id, entry] of this.traces) if (!keys.has(entry.source)) this.traces.delete(id)
       const active = this.state.chat
-      if (!this.jobs.length && active.id && !keys.has(key(active))) {
+      if (!this.jobs.length && active.id && archive.some((row) => row.id === active.id)) {
+        this.fresh()
+        this.notice(tr('Беседа в архиве. Восстановить её можно в саду.'))
+      } else if (!this.jobs.length && active.id && !keys.has(key(active))) {
         this.fresh()
         this.discardBranch(key(active))
         this.notice(tr('Эта беседа или ветка удалена.'))
@@ -514,6 +522,7 @@ export class Threads {
         : projects.find((p) => p.id === current.project)?.id
       this.update({
         chats,
+        archive,
         projects,
         chat: current.project === project ? current : { ...current, project },
       })
@@ -533,13 +542,27 @@ export class Threads {
       this.update({ chat: { ...this.state.chat, branches: data.branches, title: data.title } })
     await this.refresh()
   }
-  async remove(target: Target, cut?: BranchCut) {
+  async setArchived(row: Summary, archived: boolean) {
+    if (this.jobs.length) throw Error(tr('Дождитесь завершения ответа.'))
+    if (row.revision === undefined) throw Error(tr('Обновите список бесед.'))
+    try {
+      await this.api.call('/archive', { id: row.id, revision: row.revision, archived })
+      this.writes++
+    } finally {
+      await this.refresh()
+    }
+  }
+  async remove(target: Target, cut?: BranchCut, reviewed?: Summary) {
     if (this.jobs.length) throw Error(tr('Дождитесь завершения ответа.'))
     if (cut && (!target.branch || target.branch === 'root')) throw Error(tr('Выберите ветку.'))
-    const result = await this.api.call('/delete', { ...target, confirm: true, cut })
+    const expected =
+      reviewed?.revision === undefined
+        ? undefined
+        : { revision: reviewed.revision, archived: !!reviewed.archived }
+    const result = await this.api.call('/delete', { ...target, confirm: true, cut, expected })
     this.writes++
     fileTurn(target, null)
-    const prior = this.state.chats.find((row) => row.id === target.id)
+    const prior = reviewed ?? this.state.chats.find((row) => row.id === target.id)
     for (const { id } of prior?.branches ?? []) {
       if ('deleted' in result || !result.branches.some((branch) => branch.id === id))
         fileTurn({ id: target.id, branch: id }, null)

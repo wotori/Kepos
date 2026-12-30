@@ -442,6 +442,7 @@ impl Server {
                 | "/tree/import"
                 | "/tree/export"
                 | "/delete"
+                | "/archive"
                 | "/delete-turn"
                 | "/directions"
                 | "/branch"

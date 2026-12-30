@@ -155,6 +155,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
     visitTurn: (target: Target & { turn: string }) => void
     threads: Threads
     chats: Summary[]
+    archive?: Summary[]
     hide: () => void
     projects: Project[]
     lock?: () => void
@@ -164,6 +165,7 @@ type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   }
 export const History = memo(function History({
   chats,
+  archive,
   threads,
   bookmark,
   artModel = '',
@@ -307,6 +309,9 @@ export const History = memo(function History({
       {garden && (
         <Suspense fallback={null}>
           <Garden
+            archive={archive}
+            setArchived={(row, archived) => threads.setArchived(row, archived)}
+            deleteChat={tree.actions.deleteChat}
             projects={projects}
             library={library}
             refresh={threads.refresh}

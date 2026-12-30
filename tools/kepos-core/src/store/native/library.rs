@@ -44,8 +44,35 @@ struct Removal {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    revision: i64,
+    archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archive {
+    id: String,
+    archived: bool,
+    revision: i64,
+}
+
+fn idle(db: &rusqlite::Connection, id: &str) -> Result<(), Failure> {
+    if db.query_row("SELECT EXISTS(SELECT 1 FROM owner_jobs
+        WHERE chat=?1 AND coalesce(json_extract(data,'$.state'),'') NOT IN ('completed','cancelled','failed'))
+        OR EXISTS(SELECT 1 FROM owner_receipts WHERE chat=?1 AND turn IS NULL)",[id],|r|r.get::<_,bool>(0))? {
+        return Err(Failure::Busy)
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Action {
+    Reviewed {
+        expected: Review,
+    },
     Note {
         note: String,
     },
@@ -158,6 +185,33 @@ impl Host {
         Ok(document)
     }
 
+    /// Change only the owner's filing flag, preserving chronology and all
+    /// branches. Reject stale actions instead of toggling a second time.
+    pub(super) fn archive(&self, data: Value) -> Result<Value, Failure> {
+        let Archive {
+            id,
+            archived,
+            revision,
+        } = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        if id.is_empty() {
+            return Err(Error::Invalid.into());
+        }
+        let _slot = self.acquire_slot()?;
+        let guard = self.writer.begin()?;
+        let db = guard.journal();
+        idle(db, &id)?;
+        if db.execute(
+            "UPDATE chats SET metadata=CASE WHEN ?3 THEN json_set(metadata,'$.archived',json('true'))
+             ELSE json_remove(metadata,'$.archived') END
+             WHERE id=?1 AND updated=?2 AND (json_extract(metadata,'$.archived') IS 1) != ?3",
+            (&id, revision, archived),
+        )? != 1 {
+            return Err(Error::Stale.into());
+        }
+        guard.finish()?;
+        Ok(json!({"archived":archived}))
+    }
+
     pub(super) fn remove(&self, route: &str, data: Value) -> Result<Value, Failure> {
         let Removal {
             id,
@@ -176,14 +230,22 @@ impl Host {
         let _slot = structural.then(|| self.acquire_slot()).transpose()?;
         let guard = self.writer.begin()?;
         let db = guard.journal();
-        if structural && db.query_row("SELECT EXISTS(SELECT 1 FROM owner_jobs
-            WHERE chat=?1 AND coalesce(json_extract(data,'$.state'),'') NOT IN ('completed','cancelled','failed'))
-            OR EXISTS(SELECT 1 FROM owner_receipts WHERE chat=?1 AND turn IS NULL)",[&id],|r|r.get::<_,bool>(0))? {
-            return Err(Failure::Busy)
+        if structural {
+            idle(db, &id)?;
+        }
+        if let Action::Reviewed { expected } = &action
+            && !db
+                .prepare(
+                    "SELECT 1 FROM chats WHERE id=?1 AND updated=?2
+                AND (json_extract(metadata,'$.archived') IS 1)=?3",
+                )?
+                .exists((&id, expected.revision, expected.archived))?
+        {
+            return Err(Error::Stale.into());
         }
         let deleted = matches!(action, Action::Turn { last: true, .. } | Action::Chat {});
         let (target, operation) = match action {
-            Action::Chat {} if branch == "root" => {
+            Action::Chat {} | Action::Reviewed { .. } if branch == "root" => {
                 guard.commit(Some(Change::Delete { id: id.clone() }), None)?;
                 self.files.forget(&id);
                 self.sets.forget(&id);

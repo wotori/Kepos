@@ -55,6 +55,12 @@ stay in their original language.
 | GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
 | [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |
 
+## Reviewing the garden
+
+Right-click a tree in **Сад** (2D or 3D), or select it and tap **•••**. On the personal Rust host, **В архив** hides a whole conversation from the main garden, history and message search. In **Архив**, preview any branch and choose **Вернуть в сад** to restore the tree. There is no expiry. An owner with a direct link can still read archived conversations.
+
+Select a fork and choose **Срезать ветку** to prune just that subtree. **Удалить всё дерево** asks for confirmation before permanently removing the conversation, including all branches and notes, from the working database. Files, exports, pre-migration JSON and backups remain separate.
+
 ## Kepos Art
 
 Run `make` and open **Поток** next to **Сад** in your personal web sidebar.

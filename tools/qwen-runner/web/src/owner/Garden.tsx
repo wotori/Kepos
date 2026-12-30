@@ -1,8 +1,20 @@
 import { tr } from '../i18n'
-import { LibraryFilter, type Library } from './LibraryFilter'
+import { LibraryFilter, useLibraryFilter, type Library } from './LibraryFilter'
+import { describe } from '../api/transport'
+import { GardenMenu, type MenuAnchor } from './GardenMenu'
 import { PruneButton } from './PruneButton'
 import type { Actions } from './Editor'
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { OwnerApi, Project, Summary, Target } from '../api/owner'
 import { Modal } from '../components/Modal'
@@ -22,6 +34,9 @@ const GardenWalk = lazy(() => import('./walk/GardenWalk'))
 type Props = {
   refresh: () => Promise<void>
   prune: Actions['prune']
+  deleteChat: Actions['deleteChat']
+  archive?: Summary[]
+  setArchived: (chat: Summary, archived: boolean) => Promise<void>
   api: OwnerApi
   projects: Project[]
   chats: Summary[]
@@ -126,18 +141,44 @@ function Grove({
   )
 }
 
-export default function Garden({
+export default function Garden(props: Props) {
+  const [archived, browse] = useState(false)
+  const archive = props.archive ?? []
+  const library = useLibraryFilter(archive)
+  return (
+    <GardenView
+      key={String(archived)}
+      {...props}
+      chats={archived ? archive : props.chats}
+      library={archived ? library : props.library}
+      archived={archived}
+      switchView={() => browse(!archived)}
+    />
+  )
+}
+
+function GardenView({
   api,
   refresh,
   prune,
+  deleteChat,
+  archive,
+  archived,
+  switchView,
+  setArchived,
   projects,
   chats,
   library,
   current,
-  busy,
+  busy: working,
   close,
   visit,
-}: Props) {
+}: Props & { archived: boolean; switchView: () => void }) {
+  const [menu, setMenu] = useState<MenuAnchor>()
+  const dismiss = useCallback(() => setMenu(undefined), [])
+  const [filing, setFiling] = useState(false)
+  const [error, fail] = useState('')
+  const busy = working || filing
   const [walking, walk] = useState(false)
   const { wind, enabled, toggle } = useGardenWind(walking)
   const viewport = useRef<HTMLDivElement>(null)
@@ -200,6 +241,36 @@ export default function Garden({
   const { columns, rows, spacing, rise } = arrangement(results.length, size.width, size.height, zoom)
   const fit = zoom === 'fit'
   const level = fit ? 0 : zoom
+  function showMenu(event: React.MouseEvent, { chat, branch: target }: Plant) {
+    event.preventDefault()
+    const trigger = event.currentTarget as HTMLElement | SVGElement
+    const bounds = trigger.getBoundingClientRect()
+    const point = event.type === 'contextmenu' && (event.clientX || event.clientY)
+    const branchId = active?.id === chat.id ? branch : target
+    window.clearTimeout(timer.current)
+    pick({ id: chat.id, branch: branchId })
+    if (preview) showPreview(chat.id)
+    setMenu({
+      chat,
+      branch: branchId,
+      trigger,
+      x: point ? event.clientX : bounds.left + bounds.width / 2,
+      y: point ? event.clientY : bounds.top + bounds.height / 2,
+    })
+  }
+  async function file(chat: Summary) {
+    if (busy) return
+    fail('')
+    setFiling(true)
+    try {
+      await setArchived(chat, !archived)
+      if (preview === chat.id) hidePreview()
+    } catch (reason) {
+      fail(describe(reason))
+    } finally {
+      setFiling(false)
+    }
+  }
   function chooseTree({ chat, branch: target }: Plant) {
     pick({ id: chat.id, branch: chat.id === active.id ? branch : target })
     window.clearTimeout(timer.current)
@@ -208,6 +279,7 @@ export default function Garden({
     else timer.current = window.setTimeout(() => showPreview(chat.id), 250)
   }
   function openTree({ chat, branch: target }: Plant) {
+    if (archived) return chooseTree({ chat, branch: target })
     if (!busy || current.id === chat.id)
       visit({ id: chat.id, branch: active.id === chat.id ? branch : target })
   }
@@ -228,13 +300,14 @@ export default function Garden({
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    if (!space) viewport.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [columns, rise, pattern, active?.id, space])
+    if (!space && !menu)
+      viewport.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [columns, rise, pattern, active?.id, space, menu])
 
   return createPortal(
     <Modal
       id="garden"
-      title={tr('Сад')}
+      title={archived ? tr('Архив') : tr('Сад')}
       close={close}
       tools={
         <>
@@ -248,6 +321,11 @@ export default function Garden({
               {' ' + tr('· ответвлений')} {results.reduce((n, { chat }) => n + chat.branches.length, 0)}
             </span>
           </span>
+          {archive && (
+            <button className="garden-archive" disabled={filing} onClick={switchView}>
+              {archived ? tr('К саду') : tr('Архив') + ' · ' + archive.length}
+            </button>
+          )}
           <input
             type="search"
             placeholder={tr('Найти беседу или ветку')}
@@ -263,6 +341,14 @@ export default function Garden({
         </>
       }
     >
+      {error && (
+        <div role="alert" className="garden-error">
+          {error}
+          <button onClick={() => fail('')} aria-label={tr('Закрыть')}>
+            ✕
+          </button>
+        </div>
+      )}
       {chats.length > 0 && (
         <div className="garden-structure">
           <button
@@ -348,27 +434,29 @@ export default function Garden({
           <button aria-pressed={space} onClick={() => setSpace(true)}>
             {tr('3D · по дням')}
           </button>
-          <button
-            type="button"
-            className="garden-walk-start"
-            disabled={!active}
-            aria-label={tr('Прогулка')}
-            title={tr('Прогулка по саду на весь экран')}
-            onClick={() => walk(true)}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              stroke="currentColor"
-              fill="none"
-              strokeWidth="1.3"
-              aria-hidden="true"
+          {!archived && (
+            <button
+              type="button"
+              className="garden-walk-start"
+              disabled={!active}
+              aria-label={tr('Прогулка')}
+              title={tr('Прогулка по саду на весь экран')}
+              onClick={() => walk(true)}
             >
-              <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
-            </svg>
-            {tr('Прогулка')}
-          </button>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="1.3"
+                aria-hidden="true"
+              >
+                <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
+              </svg>
+              {tr('Прогулка')}
+            </button>
+          )}
         </div>
         {space ? (
           <>
@@ -410,8 +498,8 @@ export default function Garden({
         ) : (
           <>
             <span className="garden-legend">
-              {tr('Клик — просмотр')}
-              <span>{' ' + tr('· двойной клик — открыть беседу')}</span>
+              {archived ? tr('Беседы остаются здесь до восстановления или удаления.') : tr('Клик — просмотр')}
+              {!archived && <span>{' ' + tr('· правый клик — действия')}</span>}
             </span>
             <button className="garden-fit" aria-pressed={fit} onClick={() => scale(fit ? 0 : 'fit')}>
               {tr('Весь сад')}
@@ -460,7 +548,9 @@ export default function Garden({
             <p>
               {chats.length
                 ? tr('Нет совпадений.')
-                : tr('После первого ответа здесь вырастет дерево беседы.')}
+                : archived
+                  ? tr('Архив пуст.')
+                  : tr('После первого ответа здесь вырастет дерево беседы.')}
             </p>
           )}
           {space && active && size.width > 0 && (
@@ -473,6 +563,7 @@ export default function Garden({
               active={active.id}
               select={chooseTree}
               open={openTree}
+              menu={showMenu}
             />
           )}
           {!space &&
@@ -505,6 +596,8 @@ export default function Garden({
                         }
                         style={{ width: spacing, transform: 'translateY(' + sway * rise * 0.13 + 'px)' }}
                         onClick={() => chooseTree(plant)}
+                        aria-haspopup="menu"
+                        onContextMenu={(event) => showMenu(event, plant)}
                         onDoubleClick={() => openTree(plant)}
                       >
                         {visible && (
@@ -572,16 +665,18 @@ export default function Garden({
                   ' ' +
                   active.branches.length}
             </p>
-            <button
-              className="tree-directions"
-              disabled={busy}
-              aria-label={tr('Изменить направления')}
-              title={directionTitle(active)}
-              onClick={() => edit(active)}
-            >
-              <span>{directionTitle(active)}</span>
-              {tr('Изменить')}
-            </button>
+            {!archived && (
+              <button
+                className="tree-directions"
+                disabled={busy}
+                aria-label={tr('Изменить направления')}
+                title={directionTitle(active)}
+                onClick={() => edit(active)}
+              >
+                <span>{directionTitle(active)}</span>
+                {tr('Изменить')}
+              </button>
+            )}
           </div>
           {!!active.branches.length && (
             <select
@@ -602,11 +697,46 @@ export default function Garden({
               ))}
             </select>
           )}
-          <PruneButton id={active.id} branch={branch} prune={prune} disabled={busy} after={pick} />
-          <button className="primary" disabled={blocked} onClick={() => visit({ id: active.id, branch })}>
-            {branch === 'root' ? tr('Открыть беседу') : tr('Открыть ветку')} ↗
+          {!archived && (
+            <PruneButton id={active.id} branch={branch} prune={prune} disabled={busy} after={pick} />
+          )}
+          <button
+            className="garden-more"
+            aria-haspopup="menu"
+            aria-label={tr('Действия с деревом')}
+            onClick={(event) => showMenu(event, { chat: active, branch })}
+          >
+            •••
           </button>
+          {archived ? (
+            <button className="primary" disabled={busy} onClick={() => file(active)}>
+              {tr('Вернуть в сад')}
+            </button>
+          ) : (
+            <button className="primary" disabled={blocked} onClick={() => visit({ id: active.id, branch })}>
+              {branch === 'root' ? tr('Открыть беседу') : tr('Открыть ветку')} ↗
+            </button>
+          )}
         </div>
+      )}
+      {menu && (
+        <GardenMenu
+          anchor={menu}
+          close={dismiss}
+          busy={busy}
+          preview={() => {
+            pick({ id: menu.chat.id, branch: menu.branch })
+            showPreview(menu.chat.id)
+          }}
+          open={
+            archived || (busy && current.id !== menu.chat.id)
+              ? undefined
+              : () => visit({ id: menu.chat.id, branch: menu.branch })
+          }
+          archive={archive && menu.chat.revision !== undefined ? () => void file(menu.chat) : undefined}
+          prune={archived ? undefined : () => prune({ id: menu.chat.id, branch: menu.branch }, pick)}
+          remove={() => deleteChat(menu.chat)}
+        />
       )}
       {walking && active && (
         <Suspense fallback={null}>

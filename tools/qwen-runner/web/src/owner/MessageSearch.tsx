@@ -86,9 +86,7 @@ export function MessageSearch({
             onChange={(e) => setQuery(e.target.value)}
           />
           <p role="status">
-            {query.trim()
-              ? status
-              : tr('Поиск по всей истории на этом компьютере. Заметки остаются за пределами поиска.')}
+            {query.trim() ? status : tr('Поиск по вопросам и ответам. Заметки и архив не участвуют.')}
           </p>
           {hits.map((hit) => {
             const chat = byId.get(hit.id)

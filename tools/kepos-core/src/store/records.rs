@@ -31,8 +31,9 @@ const SEARCH: &str = "
            CASE WHEN instr(highlight(messages,0,char(1),char(2)),char(1))>0
                 THEN 'question' ELSE 'answer' END AS side,
            substr(snippet(messages,-1,'','','…',12),1,360) AS snippet
-    FROM messages JOIN turns t ON t.rowid=messages.rowid
-    WHERE messages MATCH ?1 ORDER BY rank LIMIT 100";
+    FROM messages JOIN turns t ON t.rowid=messages.rowid JOIN chats c ON c.id=t.chat
+    WHERE messages MATCH ?1 AND json_extract(c.metadata,'$.archived') IS NOT 1
+    ORDER BY rank LIMIT 100";
 
 /// Charge the raw UTF-8 bytes across every query in a response before copying
 /// or parsing the selected text. Do not truncate a large turn at a frame edge.
@@ -159,12 +160,43 @@ fn read(db: &Connection, id: &str, mode: Read, budget: &mut Budget) -> Result<Va
 /// Read the cached navigation projections and project catalog together.
 /// The index never fetches turns or private conversation metadata.
 pub(super) fn index(db: &Connection) -> Result<(Vec<Value>, Vec<Value>), Error> {
+    load_index(
+        db,
+        "SELECT summary FROM chats ORDER BY updated DESC, rowid DESC",
+        false,
+    )
+}
+
+/// Archive membership belongs to the owner, never to the portable tree.
+/// Navigation, unlike the raw storage index, hides archived chats by default.
+pub(super) fn navigation(
+    db: &Connection,
+    include_archive: bool,
+) -> Result<(Vec<Value>, Vec<Value>), Error> {
+    let sql = if include_archive {
+        "SELECT summary, updated, json_extract(metadata,'$.archived') IS 1 FROM chats ORDER BY updated DESC, rowid DESC"
+    } else {
+        "SELECT summary FROM chats WHERE json_extract(metadata,'$.archived') IS NOT 1 ORDER BY updated DESC, rowid DESC"
+    };
+    load_index(db, sql, include_archive)
+}
+
+fn load_index(db: &Connection, sql: &str, review: bool) -> Result<(Vec<Value>, Vec<Value>), Error> {
     let mut budget = Budget(MAX_BYTES);
     let mut chats = Vec::new();
-    let mut all = db.prepare("SELECT summary FROM chats ORDER BY updated DESC, rowid DESC")?;
+    let mut all = db.prepare(sql)?;
     let mut rows = all.query([])?;
     while let Some(row) = rows.next()? {
-        chats.push(parse(db, budget.text(row, 0)?)?);
+        let mut entry = parse(db, budget.text(row, 0)?)?;
+        if review {
+            let summary = entry
+                .get_mut("row")
+                .and_then(Value::as_object_mut)
+                .ok_or(Error::Incompatible)?;
+            summary.insert("revision".into(), row.get::<_, i64>(1)?.into());
+            summary.insert("archived".into(), row.get::<_, bool>(2)?.into());
+        }
+        chats.push(entry);
     }
 
     // Older owner builds can show conversations even with a damaged

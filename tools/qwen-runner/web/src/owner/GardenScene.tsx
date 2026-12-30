@@ -18,6 +18,7 @@ type Props = {
   active: string
   select: (plant: Plant) => void
   open: (plant: Plant) => void
+  menu: (event: React.MouseEvent, plant: Plant) => void
 }
 
 function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind: WindClock) {
@@ -165,7 +166,17 @@ function attach(svg: SVGSVGElement, scene: ReturnType<typeof gardenSpace>, wind:
   return { camera, unwatch }
 }
 
-export default function GardenScene({ wind, days, aspect, reflected, camera, active, select, open }: Props) {
+export default function GardenScene({
+  wind,
+  days,
+  aspect,
+  reflected,
+  camera,
+  active,
+  select,
+  open,
+  menu,
+}: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
   const scene = useMemo(() => gardenSpace(days, aspect, reflected), [days, aspect, reflected])
@@ -216,6 +227,10 @@ export default function GardenScene({ wind, days, aspect, reflected, camera, act
               role="button"
               tabIndex={0}
               className="space-tree"
+              aria-haspopup="menu"
+              onContextMenu={(e) => {
+                if (down.current || e.button !== 2) menu(e, plant)
+              }}
               data-insight={!!chat.insights || undefined}
               aria-label={chat.label + insightLabel(chat.insights)}
               aria-pressed={active === chat.id}

@@ -14,7 +14,10 @@ use std::sync::LazyLock;
 #[serde(tag = "route", content = "data", deny_unknown_fields)]
 pub enum Request {
     #[serde(rename = "/sessions")]
-    Sessions {},
+    Sessions {
+        #[serde(default, rename = "includeArchive")]
+        include_archive: bool,
+    },
     #[serde(rename = "/search")]
     Search { query: String },
     #[serde(rename = "/read")]
@@ -96,8 +99,8 @@ fn sessions(entries: Vec<Value>, mut projects: Vec<Value>) -> Result<Snapshot, E
 
 pub(super) fn read(db: &Connection, request: Request) -> Result<Snapshot, Error> {
     match request {
-        Request::Sessions {} => {
-            let (entries, projects) = records::index(db)?;
+        Request::Sessions { include_archive } => {
+            let (entries, projects) = records::navigation(db, include_archive)?;
             sessions(entries, projects)
         }
         Request::Read { id, branch } => {

@@ -2,7 +2,7 @@ import { tr } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
 import { markerOf } from '../../../client/markers.mjs'
-import type { Anchor, Marker, Note, Project, Target, Turn } from '../api/owner'
+import type { Anchor, Marker, Note, Project, Target, Turn, Summary } from '../api/owner'
 import type { Threads } from '../state/threads'
 import { actionIntent } from '../../../client/action-intent.mjs'
 import { describe } from '../api/transport'
@@ -349,10 +349,38 @@ export function useActions(
           : undefined,
       })
     }
+    function deleteChat(chat: Summary) {
+      show({
+        title: tr('Удалить всю беседу?'),
+        quote: chat.label,
+        caption:
+          tr('Вопросов') +
+          ' ' +
+          chat.questions +
+          ' ' +
+          tr('· Ответвлений') +
+          ' ' +
+          chat.branches.length +
+          '. ' +
+          tr('Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.') +
+          ' ' +
+          tr('Старые JSON, выгрузки, файлы и резервные копии сохранятся.'),
+        label: tr('Удалить навсегда'),
+        submit: async () => {
+          try {
+            await threads.remove({ id: chat.id, branch: 'root' }, undefined, chat)
+          } catch (error) {
+            await threads.refresh()
+            throw error
+          }
+        },
+      })
+    }
     function manage(target: Target, title: string, transfer: () => void) {
       const root = target.branch === 'root'
       const { projects, chats } = threads.snapshot()
-      const folder = chats.find((c) => c.id === target.id)?.project
+      const chat = chats.find((c) => c.id === target.id)
+      const folder = chat?.project
       show({
         title: root ? tr('Настройки беседы') : tr('Название ветки'),
         transfer: root ? transfer : undefined,
@@ -379,13 +407,7 @@ export function useActions(
         submit: (value) => threads.rename(target, value),
         remove: () => {
           if (!root) return prune(target)
-          show({
-            title: tr('Удалить всю беседу?'),
-            quote: title,
-            caption: tr('Беседа, все сообщения, ветки и заметки будут удалены. Отменить нельзя.'),
-            label: tr('Удалить навсегда'),
-            submit: () => threads.remove(target),
-          })
+          if (chat) deleteChat(chat)
         },
       })
     }
@@ -539,6 +561,7 @@ export function useActions(
       onTransfer,
       program: onTransfer && last ? programPicker(threads, last, onTransfer) : undefined,
       manage,
+      deleteChat,
       project,
       prune,
       removeTurn,
