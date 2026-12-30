@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.168.0 — 2026-12-30
+
+- Press Enter in Kepos Art to pause, ask about the current card and branch in the terminal chat. Space reveals the full text. Return with q and resume the same discussion during the gallery session. Only sending a question adds the quoted card to chat history.
+
 ## 0.167.0 — 2026-12-30
 
 - Switch terminal subjects with ← →, explore one subject with ↑ ↓, and toggle the autoplay axis with Tab. Recent visits retain their reading position during the session.

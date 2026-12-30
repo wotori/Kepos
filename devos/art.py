@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import textwrap
 import time
 
@@ -15,7 +16,8 @@ from .terminal import Canvas, curses
 from .visuals import render_animation
 
 
-CORE = (Path(__file__).resolve().parents[1] / "tools" / "kepos-core" / "target" /
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+CORE = (TOOLS / "kepos-core" / "target" /
         "release" / ("kepos-core.exe" if os.name == "nt" else "kepos-core"))
 ART_THEMES = ("auto", "oled", *PALETTES)
 SAVE_KEYS = (ord("s"), ord("S"), ord("*"))
@@ -38,6 +40,39 @@ class Card:
     source: str
     accent: int
     durationSecs: int
+
+
+@dataclass
+class Discussion:
+    """Session bookmark. Only the ordinary terminal chat can persist a turn."""
+    card: Card
+    model: str = ""
+    chat: str = ""
+    branch: str = "root"
+    draft: str = ""
+
+
+def discuss(screen, discussion):
+    """Hand the current curses window to the local TUI, without a nested wrapper."""
+    sys.path.insert(0, str(TOOLS / "kepos-terminal"))
+    try:
+        from kepos_tui import app, i18n
+        from kepos_tui.client import Local
+    finally:
+        sys.path.pop(0)
+    language = os.environ.get("KEPOS_LANG", "")
+    if language in (*i18n.LANGUAGES, "zh"):
+        i18n.select(language)
+    client = Local()
+    try:
+        screen.attrset(0)
+        screen.bkgd(" ", 0)
+        screen.clear()
+        app.run(screen, client, discussion)
+    finally:
+        client.close()
+        curses.nl()
+        screen.clear()
 
 
 def load_card(seed, index):
@@ -273,6 +308,7 @@ class Gallery:
         self.background = "terminal"
         self.saved = {}
         self.save_error = None
+        self.discussions = {}
 
     @property
     def stepping(self):
@@ -371,6 +407,7 @@ class Gallery:
         if code == ord(" "):
             self.paused = not self.paused
             if self.paused and self.card:
+                self.revealed = True
                 self.waiting = False
         elif code in (ord("["), ord("]")):
             step = 1 if code == ord("]") else -1
@@ -408,6 +445,7 @@ class ArtNavigator:
             old.live.close()
         target.theme, target.background = old.theme, old.background
         target.vertical, target.paused, target.saved = old.vertical, old.paused, old.saved
+        target.discussions = old.discussions
         if target.card:
             target.waiting = False
         target.elapsed = 0.0
@@ -501,6 +539,27 @@ class ArtNavigator:
 
     def tick(self, seconds):
         self.active.advance(seconds, lambda: self.vertical(1) if self.active.vertical else self.horizontal(1))
+
+    def ask(self, screen):
+        view = self.active
+        if not view.card:
+            return
+        view.paused = view.revealed = True
+        view.waiting = False
+        if view.live:
+            # A standalone prefetch owns the profile until its process exits.
+            view.live.close()
+        bookmark = view.discussions.pop(view.card, None)
+        if bookmark is None:
+            bookmark = Discussion(view.card, view.live.model if view.live else "")
+        try:
+            discuss(screen, bookmark)
+        except ImportError:
+            view.save_error = "Чат недоступен · нужен kepos-terminal"
+        if bookmark.chat or bookmark.draft:
+            view.discussions[view.card] = bookmark
+            if len(view.discussions) > 128:
+                del view.discussions[next(iter(view.discussions))]
 
     def poll(self, now):
         # A manually opened topic need not prefetch another fact when
@@ -616,15 +675,21 @@ def draw(canvas, gallery, theme=None):
     star = gallery.save_error or ("★ В коробке" if saved else "S ☆ Сохранить")
     theme_label = "[] " + theme.upper()
     axis = "↕" if gallery.vertical else "↔"
-    keys = f"{theme_label}   ←→ темы   ↑↓ карточки   Tab авто {axis}   Space пауза   Esc выход"
+    bookmark = gallery.discussions.get(gallery.card)
+    ask = "Enter спросить"
+    if bookmark:
+        ask = "Enter к беседе" if bookmark.chat else "Enter черновик"
+    keys = f"{ask}   {theme_label}   ←→ темы   ↑↓ карточки   Tab авто {axis}   Space пауза   Esc выход"
     if width < len(label) + len(star) + len(keys) + 8:
-        keys = f"{theme_label}   Tab {axis}   ←→ ↑↓  Space Esc"
+        keys = f"{ask}  {theme_label}  Tab {axis}  ←→ ↑↓  Space Esc"
     if width < len(label) + len(star) + len(keys) + 6:
-        keys = f"Tab {axis}  {theme_label}"
+        keys = f"{ask}  Tab {axis}  {theme_label}"
     if width < len(label) + len(star) + len(keys) + 6:
         label = label.removeprefix("KEPOS  /  ")
     if width < len(label) + len(star) + len(keys) + 6:
         label = ""
+    if width < len(star) + len(keys) + 3:
+        keys = ask
     if label:
         canvas.put(footer, left, label, "main" if gallery.paused else "muted")
     if width >= len(star) + len(keys) + 3:
@@ -691,6 +756,13 @@ def _play(screen, args, navigator):
         now = time.monotonic()
         if args.duration is not None and now - start >= args.duration:
             return
+        if key in (10, 13, curses.KEY_ENTER) and gallery.card:
+            navigator.ask(screen)
+            # The chat reuses curses colour pairs and controls the cursor.
+            canvas = Canvas(screen, background=args.background)
+            canvas.cursor()
+            previous = time.monotonic()
+            continue
         # A star belongs to the last painted frame, even at a rotation boundary.
         if key in SAVE_KEYS:
             gallery.key(key)

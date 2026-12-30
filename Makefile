@@ -8,7 +8,7 @@ help:
 	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
 	  '  make          Открыть локальный Kepos и личный вход через Tailscale' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
-	  '  make kepos-art     Сад идей · [] темы · S сохранить · ART_THEME=oled' \
+	  '  make kepos-art     Сад идей · Enter спросить · [] темы · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
 	  '  make kepos-art-topic   Исследовать тему · TOPIC="Суворов" или ввод с клавиатуры' \
 	  '  make kepos-art-replay  Архив тем · повтор без модели' \

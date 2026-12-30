@@ -39,7 +39,7 @@ def command(key):
 
 
 class App:
-    def __init__(self, client):
+    def __init__(self, client, discussion=None):
         self.client = client
         self.read_only = getattr(client, "read_only", False) is True
         self.battery = battery.Battery()
@@ -69,6 +69,17 @@ class App:
         self.unconfirmed = {}
         self.base, self.starts, self.lines = [], [], []
         self.base_highlights = self.highlights = {}
+        self.discussion = discussion
+        if discussion:
+            self.model = discussion.model
+            self.focus = "chat"
+            if discussion.chat:
+                self.view = dict(EMPTY, id=discussion.chat, branch=discussion.branch)
+            else:
+                self.view = dict(EMPTY, title=discussion.card.title, card=discussion.card)
+            self.drafts[self.draft_key()] = discussion.draft
+            if not discussion.chat:
+                self.compose()
 
     def work(self, title, action, done):
         """Serialise writes. On interruption the draft survives, never auto-retry."""
@@ -160,7 +171,17 @@ class App:
                 self.thinking = False
             if self.model not in [key for key, _, _ in self.models]:
                 self.model = self.models[0][0] if self.models else ""
-            if self.view.get("id") and self.row():
+            if self.discussion and self.view.get("id") == self.discussion.chat and not self.row():
+                # The conversation may have been removed from another client.
+                # Never attach its pending follow-up to a fresh root.
+                self.discussion.chat, self.discussion.branch = "", "root"
+                card = self.discussion.card
+                self.set_view(dict(EMPTY, title=card.title, card=card))
+                self.message = tr("Беседа удалена. Enter откроет новый вопрос по карточке.")
+            elif self.view.get("card"):
+                if self.edit:
+                    self.edit = self.composer_label(), self.send
+            elif self.view.get("id") and self.row():
                 self.open(self.view["id"], self.view["branch"], self.selected_id())
             elif not self.chats:
                 self.set_view(EMPTY)
@@ -229,6 +250,8 @@ class App:
         return {"id": self.view["id"], "branch": self.view["branch"]} if self.view.get("id") else {}
 
     def draft_key(self):
+        if self.view.get("card"):
+            return None, "card"
         return self.view.get("id"), self.view["branch"]
 
     def draft(self):
@@ -236,6 +259,8 @@ class App:
 
     def set_view(self, view, turn=None):
         self.view, self.focus = view, "chat"
+        if self.discussion and self.discussion.chat == view.get("id"):
+            self.discussion.branch = view["branch"]
         self.selection = None
         self.width, self.target, self.follow = 0, turn, not turn
         self.pinned = turn
@@ -352,6 +377,11 @@ class App:
         return tr("j/k Вопросы  b Карта  s Выделить  a Заметка  f Форк  Enter Написать")
 
     def hint(self):
+        if self.discussion and not self.selection:
+            if self.edit and self.edit[1] == self.send:
+                return tr("Esc затем q К карточке   Esc затем m Модель   Ctrl+J Перенос")
+            if not self.edit:
+                return tr("q К карточке  Enter Написать  b Карта  f Ветка  m Модель  ? Справка")
         if self.edit:
             return tr("F1 Справка  ←→ Курсор  Home/End  Ctrl+U Очистить")
         if self.read_only:
@@ -374,17 +404,35 @@ class App:
         self.allow_empty = allow_empty
         self.text, self.cursor = default, len(default)
 
+    def composer_label(self):
+        return self.model_label() + "  ·  " + tr(LENGTHS[self.length])
+
     def compose(self):
-        self.prompt(self.model_label() + "  ·  " + tr(LENGTHS[self.length]), self.send, self.draft())
+        self.prompt(self.composer_label(), self.send, self.draft())
 
     def owner_message(self, question):
         return dict(id=self.view.get("id") or "", branch=self.view["branch"], question=question,
                     model=self.model, replyLength=self.length, thinking=self.can_think and self.thinking,
                     path=[turn["id"] for turn in self.view["turns"]])
 
+    def prepare_question(self, text):
+        """Keep drafts editable. Quote the visible source only on the first turn."""
+        self.drafts[self.draft_key()] = text
+        card = self.view.get("card")
+        if card:
+            quote = "\n".join("> " + line for line in card.body.splitlines())
+            text = f"{text}\n\n> {card.topic} · {card.title}\n{quote}\n> — {card.source}"
+        if len(text.encode("utf-16-le")) > 16000:
+            self.compose()
+            self.message = tr("Лимит вопроса вместе с цитатой · 8 000 символов")
+            return None
+        return text
+
     def enqueue(self, question):
         key = self.draft_key()
-        self.drafts[key] = question
+        question = self.prepare_question(question)
+        if question is None:
+            return
         if not self.model:
             self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
@@ -405,7 +453,9 @@ class App:
         self.request("/queue-chat", dict(data, requestId=request_id), accepted, tr("Передаю вопрос в очередь"))
 
     def send(self, question):
-        self.drafts[self.draft_key()] = question
+        question = self.prepare_question(question)
+        if question is None:
+            return
         if not self.model:
             self.message = tr("На сервере нет доступных моделей. Проверьте Ollama или llama.cpp и нажмите u.")
             return
@@ -427,7 +477,11 @@ class App:
             if receipt.get("energy"):
                 turn["energy"] = receipt["energy"]
             self.pending = None
-            self.set_view(dict(self.view, id=receipt["id"], turns=self.view["turns"] + [turn]))
+            origin = self.view
+            if origin.get("card"):
+                self.discussion.chat = receipt["id"]
+                origin = EMPTY
+            self.set_view(dict(origin, id=receipt["id"], turns=origin["turns"] + [turn]))
             self.request("/sessions", {}, self.update_list)
 
         status = tr("Отвечает общий сервер") if can_live(self.client) else tr("Модель отвечает")
@@ -724,7 +778,12 @@ class App:
                                live=can_live(self.client), reader=self.read_only)
             return
         if self.busy:
-            if key == ESC:
+            if self.edit and self.view.get("card"):
+                # The question is editable while the catalog loads. Never
+                # queue a send before we can show the selected model.
+                if key not in ("\r", curses.KEY_ENTER, "\x14", curses.KEY_F6):
+                    self.edit_key(key)
+            elif key == ESC:
                 self.busy[1].set()
                 self.client.close()
             elif self.pending and command(key) == "x":
@@ -842,11 +901,11 @@ def paste(screen, app):
     return True
 
 
-def run(screen, client):
+def run(screen, client, discussion=None):
     curses.nonl()
     curses.set_escdelay(40)
     colors = display.palette()
-    app = App(client)
+    app = App(client, discussion)
     app.refresh()
     sys.stdout.write("\x1b[?2004h")
     sys.stdout.flush()
@@ -875,5 +934,9 @@ def run(screen, client):
     finally:
         if app.busy:
             app.busy[1].set()
+        if discussion:
+            discussion.model = app.model
+            key = (discussion.chat, discussion.branch) if discussion.chat else (None, "card")
+            discussion.draft = app.drafts.get(key, "")
         sys.stdout.write("\x1b[?2004l")
         sys.stdout.flush()

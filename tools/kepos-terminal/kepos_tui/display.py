@@ -183,7 +183,16 @@ def conversation(app, put, h, x, width, compact):
             if not app.lines:
                 put(first_line, x, tr("В этой ветке пока нет сообщений."), MUTE, width)
             return None
-        if not app.lines:
+        if not app.lines and app.view.get("card"):
+            card = app.view["card"]
+            lines = list(wrap(card.body, width - 2))
+            put(first_line, x, fit(tr("Из галереи  /  {}", card.topic), width), ACCENT)
+            for i, line in enumerate(lines[:max(0, app.page - 2)]):
+                put(first_line + 1 + i, x, "│", MUTE)
+                put(first_line + 1 + i, x + 2, line, BASE, width - 2)
+            if app.page > 1:
+                put(first_line + min(len(lines)+1, app.page-1), x, fit("— " + card.source, width), MUTE)
+        elif not app.lines:
             for i, (line, style) in enumerate([
                 (tr("Начните с вопроса"), TITLE), (tr("Enter  Написать     m  Модель"), ACCENT),
                 (tr("?  Справка    Tab  История    /  Поиск"), MUTE)

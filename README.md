@@ -71,6 +71,13 @@ Use **← →** to switch subjects and **↑ ↓** to browse the current one.
 Returning to a recent subject restores your reading position in this session.
 The offline gallery stays offline, and replay browses only saved topics.
 
+**Enter** pauses on the visible card and opens a question in the local
+terminal chat. The first message includes the card and its source when you
+send it. Use **f** to fork and **b** to see the tree. Press **q** outside
+the editor to return to the paused gallery, then **Space** to resume.
+During this session, Enter on the same card reopens the discussion.
+After exiting the gallery, find the conversation in your regular history.
+
 For fresh discoveries, run `make kepos-art-live` in another terminal on the
 model host. Each round shuffles six familiar subjects and includes two
 excursions, one into a less familiar discipline and one chosen by the model.

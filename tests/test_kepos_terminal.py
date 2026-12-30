@@ -369,6 +369,91 @@ class TransportTests(unittest.TestCase):
 
 
 class ChatTests(unittest.TestCase):
+    def gallery(self):
+        from devos.art import Card, Discussion
+        card = Card("Поэзия", "Письмо", "Первая строка\nВторая строка", "Сборник", 3, 20)
+        self.ui = app.App(self, Discussion(card, "ollama:sample"))
+        return self.ui
+
+    def test_card_creates_no_empty_chat_and_is_quoted_only_once(self):
+        ui = self.gallery()
+        self.name = "Test"
+        drawn = []
+        display.workspace(ui, lambda y, x, text, *a: drawn.append(text), 22, 100)
+        self.assertIn("Первая строка", "".join(drawn))
+        ui.insert("Что это значит?")
+        ui.handle(app.ESC)
+        self.assertFalse(self.calls)
+        self.assertNotIn("id", ui.view)
+        ui.handle("\r")
+        ui.handle("\r")
+        self.drain()
+        first = self.calls[0][1]
+        self.assertNotIn("id", first)
+        self.assertEqual(first["question"], "Что это значит?\n\n> Поэзия · Письмо\n> Первая строка\n> Вторая строка\n> — Сборник")
+        self.assertEqual(ui.discussion.chat, "chat")
+        self.assertNotIn("card", ui.view)
+        ui.set_view(dict(ui.view, branch="fork"))
+        ui.send("А ещё?")
+        self.drain()
+        self.assertEqual(self.calls[2][1]["question"], "А ещё?")
+        self.assertEqual(ui.discussion.branch, "fork")
+        ui.set_view(dict(app.EMPTY, id="unrelated"))
+        self.assertEqual(ui.discussion.branch, "fork")
+
+    def test_card_retry_keeps_question_clean_and_does_not_leak_to_new_chat(self):
+        ui = self.gallery()
+        self.complete = False
+        ui.insert("Почему?")
+        ui.handle("\r")
+        self.drain()
+        self.assertEqual(ui.draft(), "Почему?")
+        self.assertFalse(ui.discussion.chat)
+        ui.handle("\r")
+        ui.handle("\r")
+        self.drain()
+        self.assertEqual(self.calls[0], self.calls[1])
+        ui.handle("n")
+        self.assertEqual(ui.text, "")
+        ui.insert("Новый вопрос")
+        ui.handle("\r")
+        self.drain()
+        self.assertEqual(self.calls[-1][1]["question"], "Новый вопрос")
+
+    def test_question_budget_includes_card_and_preserves_input(self):
+        ui = self.gallery()
+        question = "🌱" * 3999
+        ui.insert(question)
+        ui.handle("\r")
+        self.assertFalse(self.calls)
+        self.assertEqual(ui.text, question)
+        self.assertIsNotNone(ui.edit)
+
+    def test_removed_discussion_does_not_send_an_old_followup_to_a_new_chat(self):
+        state = self.gallery().discussion
+        state.chat, state.draft = "removed", "Продолжай"
+        ui = self.ui = app.App(self, state)
+        with patch.object(self, "request", side_effect=[
+                {"chats": [], "projects": []}, {"models": []}, {"rows": []}]):
+            ui.refresh()
+            self.drain()
+        self.assertFalse(state.chat)
+        self.assertEqual(ui.view["card"], state.card)
+        self.assertEqual(ui.draft(), "")
+        self.assertIsNone(ui.edit)
+
+    def test_card_queue_uses_same_quote_and_model_as_live_send(self):
+        ui = self.gallery()
+        ui.request = Mock()
+        ui.enqueue("Как?")
+        queued = ui.request.call_args.args[1]
+        ui.send("Как?")
+        direct = ui.request.call_args.args[1]
+        self.assertEqual(queued["question"], direct["question"])
+        self.assertIn("Письмо", queued["question"])
+        self.assertEqual(queued["model"], direct["model"])
+        self.assertEqual(ui.draft(), "Как?")
+
     def test_offline_navigation_has_no_hidden_writes_models_or_composer(self):
         self.read_only = True
         self.name = "Reader"

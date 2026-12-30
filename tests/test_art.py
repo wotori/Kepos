@@ -14,10 +14,50 @@ from tests.test_rendering import Screen
 
 
 CARD = art.Card("Поэзия", "Письмо", "Первая строка…\nВторая строка.", "Поэт · 1900", 3, 20)
-KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258)
+KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258, KEY_ENTER=343)
 
 
 class ArtTests(unittest.TestCase):
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.discuss")
+    def test_enter_opens_visible_card_paused_and_returns_to_its_branch(self, discuss):
+        other = art.Card(**dict(vars(CARD), title="Сонет", topic="Культура"))
+        with patch("devos.art.load_card", side_effect=[CARD, other, other]):
+            nav = art.ArtNavigator(art.Gallery(42, "ollama:sample"))
+            gallery = nav.active
+            gallery.elapsed = 19.9
+            gallery.live.ready = other
+            with patch.object(gallery.live, "close") as close:
+                nav.ask(None)
+                close.assert_called_once()
+            bookmark = discuss.call_args.args[1]
+            self.assertEqual((bookmark.card, bookmark.model), (CARD, "ollama:sample"))
+            self.assertFalse(gallery.discussions)
+            self.assertTrue(gallery.paused and gallery.revealed)
+            nav.tick(500)
+            self.assertEqual((gallery.card, gallery.elapsed), (CARD, 19.9))
+            self.assertIs(gallery.live.ready, other)
+            discuss.side_effect = lambda _, state: setattr(state, "chat", "saved")
+            nav.ask(None)
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertNotIn(nav.active.card, gallery.discussions)
+            nav.key(KEYS.KEY_LEFT)
+            self.assertEqual(nav.active.discussions[CARD].chat, "saved")
+            canvas = Canvas(Screen(24, 80), color=False)
+            art.draw(canvas, gallery)
+            self.assertIn("Enter к беседе", canvas.screen.text())
+
+    @patch("devos.art.discuss")
+    def test_question_does_not_consume_a_waiting_topic_card(self, discuss):
+        nav = art.ArtNavigator(art.Gallery(42, "", "Тема"))
+        nav.ask(None)
+        discuss.assert_not_called()
+        nav.active.card = CARD
+        nav.ask(None)
+        self.assertFalse(nav.active.waiting)
+        self.assertFalse(nav.active.stepping)
+        self.assertEqual(discuss.call_args.args[1].card, CARD)
+
     @patch("devos.art.curses", KEYS)
     def test_arrow_axes_restore_depth_and_tab_only_switches_autoplay(self):
         def sample(seed, index):
@@ -407,6 +447,10 @@ class ArtTests(unittest.TestCase):
         art.draw(canvas, gallery)
         self.assertIn("Первая", screen.text())
         self.assertNotIn("Вторая", screen.text())
+        gallery.key(ord(" "))
+        art.draw(canvas, gallery)
+        self.assertIn("Вторая", screen.text())
+        gallery.key(ord(" "))
         self.assertEqual(canvas.background, "terminal")
         gallery.advance(10)
         for rows, cols in [(1, 1), (8, 14), (26, 32), (16, 48), (24, 80), (44, 144)]:
