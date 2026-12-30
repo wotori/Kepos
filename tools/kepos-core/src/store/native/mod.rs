@@ -314,17 +314,15 @@ impl Host {
                 None,
             ),
             #[cfg(feature = "web-host")]
-            "/art/stream" if !self.terminal && self.relay.is_none() => {
-                self.art_stream(data, &connected, &mut emit)
-            }
+            "/art/stream" if !self.terminal => self.art_stream(data, &connected, &mut emit),
             #[cfg(feature = "web-host")]
             "/art/save" if self.terminal && self.relay.is_none() => self.save_art(data),
             #[cfg(feature = "web-host")]
             "/art/history" if self.terminal && self.relay.is_none() => self.art_history(data),
             #[cfg(feature = "web-host")]
-            "/art/favorites" if !self.terminal && self.relay.is_none() => self.art_favorites(data),
+            "/art/favorites" if !self.terminal => self.art_favorites(data),
             #[cfg(feature = "web-host")]
-            "/art/dialogues" if !self.terminal && self.relay.is_none() => self.art_dialogues(data),
+            "/art/dialogues" if !self.terminal => self.art_dialogues(data),
             "/voice/status" if !self.terminal && data == json!({}) => {
                 Ok(json!({"available":media::available()}))
             }

@@ -187,10 +187,10 @@ type Catalog = {
   projectReview?: number
   agentScope?: 'branch'
   ownerTasks?: number
+  artStream?: boolean
 }
 
-// Remote hosts advertise only tree coordinates and the branch agent's
-// prompt choices. Never project desktop capabilities from a relay response.
+// Project only the branch agent's prompt choices from a relay response.
 function branchProfiles(config: { editVariants?: string[]; draftProfiles?: boolean } | undefined) {
   if (!config || !Array.isArray(config.editVariants) || config.draftProfiles !== true) return
   const core: CoreCapabilities = {
@@ -487,6 +487,7 @@ export function ownerApi(token: string, remote = false) {
           delete result.projectReview
           const remoteCore = result.remoteCore
           const native = remoteCore?.version === 1 && remoteCore.engine === 'rust'
+          result.artStream = ekza && native && remoteCore.art === 1
           remoteShape = native && remoteCore.treeShape === 1
           if (native && branch && turnProtocol) result.core = branchProfiles(remoteCore.branch)
           result.agentAvailable = agentAvailable

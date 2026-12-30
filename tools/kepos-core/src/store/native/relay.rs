@@ -20,6 +20,8 @@ pub struct Device {
     pub context_size: u64,
     pub attachments: bool,
     pub branch_agent: bool,
+    #[serde(default)]
+    pub art_stream: bool,
 }
 
 /// Metadata and prepared inference only. No shell, path or transport secrets.
@@ -50,6 +52,9 @@ impl Peer {
         let name = &self.device.model;
         let mut menu = json!({"models":[{"id":format!("ollama:{name}"),"name":format!("Ekza GPU · {name}")}],
             "replyThinking":true,"remoteCore":{"version":1,"engine":"rust","treeShape":1}});
+        if cfg!(feature = "web-host") && self.device.art_stream {
+            menu["remoteCore"]["art"] = json!(1);
+        }
         if self.device.attachments {
             menu["attachments"] = json!({"version":1,"pdf":media::pdf()});
         }
@@ -138,32 +143,37 @@ impl Service {
         connected: impl Fn() -> bool,
     ) -> Result<Value, Failure> {
         let branch = self.device.branch_agent;
-        if !(matches!(
-            route,
-            "/sessions"
-                | "/catalog"
-                | "/read"
-                | "/memory"
-                | "/search"
-                | "/graph"
-                | "/projects"
-                | "/directions"
-                | "/branch"
-                | "/note"
-                | "/rename"
-                | "/delete"
-                | "/delete-turn"
-                | "/title"
-                | "/ideas"
-                | "/reflect"
-                | "/send"
-                | "/continue"
-                | "/temporary"
-                | "/tree/import"
-                | "/tree/export"
-                | "/receipt"
-                | "/session"
-        ) || branch && route == "/turn")
+        let art = cfg!(feature = "web-host")
+            && self.device.art_stream
+            && matches!(route, "/art/stream" | "/art/dialogues" | "/art/favorites");
+        if !(art
+            || matches!(
+                route,
+                "/sessions"
+                    | "/catalog"
+                    | "/read"
+                    | "/memory"
+                    | "/search"
+                    | "/graph"
+                    | "/projects"
+                    | "/directions"
+                    | "/branch"
+                    | "/note"
+                    | "/rename"
+                    | "/delete"
+                    | "/delete-turn"
+                    | "/title"
+                    | "/ideas"
+                    | "/reflect"
+                    | "/send"
+                    | "/continue"
+                    | "/temporary"
+                    | "/tree/import"
+                    | "/tree/export"
+                    | "/receipt"
+                    | "/session"
+            )
+            || branch && route == "/turn")
         {
             return Err(Failure::Forbidden);
         }

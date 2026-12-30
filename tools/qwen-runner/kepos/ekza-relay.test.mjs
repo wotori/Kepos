@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { ekzaServer } from './ekza.mjs'
 
 const origin = 'http://127.0.0.1'
-async function start(t, generate, dir) {
+async function start(t, generate, dir, art = false) {
   if (!dir) {
     dir = mkdtempSync(join(tmpdir(), 'ekza-relay-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -21,7 +21,15 @@ async function start(t, generate, dir) {
     pair: () => ({ status: 403 }),
     authenticated: (req) => req.headers['x-session'] === 'test',
   }
-  const gpu = { model: 'bound', contextSize: 4096, check: async () => {}, loaded: async () => null, generate }
+  const gpu = {
+    structured: art,
+    artStream: art,
+    model: 'bound',
+    contextSize: 4096,
+    check: async () => {},
+    loaded: async () => null,
+    generate,
+  }
   const app = ekzaServer(dir, gpu, access)
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
@@ -110,4 +118,66 @@ test('client disconnect cancels only its own GPU callback and never retries a wr
   assert.equal((await post('/send', req)).status, 409)
   assert.deepEqual((await (await post('/sessions')).json()).chats, [])
   assert.equal(calls, 1)
+})
+
+test('personal stream requires opt-in and does not open terminal routes', async (t) => {
+  const { post } = await start(t, async () => assert.fail())
+  assert.equal((await (await post('/catalog')).json()).remoteCore.art, undefined)
+  for (const route of ['/art/stream', '/art/favorites', '/art/dialogues'])
+    assert.equal((await post(route)).status, 403)
+})
+
+test('personal stream pins the GPU, saves favorites and streams an archived dialogue', async (t) => {
+  let calls = 0
+  const reply = 'Можно ли услышать, как растёт лес?'
+  const { post } = await start(
+    t,
+    async (_, { schema, onText }) => {
+      calls++
+      assert.ok(schema.properties.reply)
+      onText(JSON.stringify({ reply }))
+      return { reason: 'stop', tokens: 10 }
+    },
+    undefined,
+    true,
+  )
+  assert.equal((await (await post('/catalog')).json()).remoteCore.art, 1)
+  for (const route of ['/art/history', '/art/save']) assert.equal((await post(route)).status, 403)
+  const { card } = await (await post('/art/stream', { action: 'card', seed: 1, index: 0 })).json()
+  assert.ok(card.body)
+  assert.equal((await post('/art/stream', { action: 'save', card })).status, 200)
+  const favorites = await (await post('/art/favorites', { action: 'list' })).json()
+  assert.equal(favorites.items[0].card.body, card.body)
+  const archiveId = randomUUID()
+  const generate = (model) =>
+    post('/art/stream', {
+      action: 'generate',
+      progress: true,
+      request: {
+        model,
+        seed: 42,
+        index: 0,
+        attempt: 0,
+        topic: 'Лес',
+        recent: [],
+        dialogue: {
+          lines: [],
+          archiveId,
+          scene: {
+            participants: [
+              { name: 'Ада', role: 'Изучает жизнь растений' },
+              { name: 'Лев', role: 'Записывает звуки леса' },
+            ],
+          },
+        },
+      },
+    })
+  assert.equal((await generate('ollama:foreign')).status, 403)
+  assert.equal(calls, 0)
+  const events = await frames(await generate('ollama:bound'))
+  assert.equal(events[0].stage, 'generating')
+  assert.equal(events.at(-1).card.body, reply)
+  assert.equal(calls, 1)
+  const saved = await (await post('/art/dialogues', { action: 'list' })).json()
+  assert.equal(saved.items[0].id, archiveId)
 })

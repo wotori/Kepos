@@ -241,20 +241,34 @@ impl Host {
             )
         };
         let slot = self.analysis.try_start(self)?;
-        let memory = Manager::local()?.snapshot(None);
-        let model = if req.model.is_empty() {
-            match memory.rows.first() {
-                Some(row) => row.id.clone(),
-                None => {
-                    local_http::catalog::discover()?
-                        .into_iter()
-                        .next()
-                        .ok_or(local_http::Error::NotInstalled)?
-                        .id
-                }
+        let (model, window) = if let Some(peer) = &self.relay {
+            let bound = format!("ollama:{}", peer.device.model);
+            if !req.model.is_empty() && req.model != bound {
+                return Err(Failure::Forbidden);
             }
+            (bound, Some(peer.device.context_size))
         } else {
-            req.model.clone()
+            let memory = Manager::local()?.snapshot(None);
+            let model = if req.model.is_empty() {
+                match memory.rows.first() {
+                    Some(row) => row.id.clone(),
+                    None => {
+                        local_http::catalog::discover()?
+                            .into_iter()
+                            .next()
+                            .ok_or(local_http::Error::NotInstalled)?
+                            .id
+                    }
+                }
+            } else {
+                req.model.clone()
+            };
+            let window = memory
+                .rows
+                .iter()
+                .find(|row| row.id == model)
+                .and_then(|row| row.resident_window);
+            (model, window)
         };
         let task = Task {
             model,
@@ -267,12 +281,7 @@ impl Host {
         };
         // One slot, model identity and deadline, including an optional
         // short answer if the provider spent its entire budget thinking.
-        let pin = Pin::default();
-        let window = memory
-            .rows
-            .iter()
-            .find(|row| row.id == task.model)
-            .and_then(|row| row.resident_window);
+        let pin = self.pin();
         let start = std::time::Instant::now();
         let active = || !slot.cancelled() && connected();
         let mut preview = String::new();

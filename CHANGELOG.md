@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.181.0 — 2026-12-30
+
+- Open Flow and favorites beside Garden after selecting a compatible personal computer on Ekza. The selected computer generates cards and dialogue turns and keeps its own favorites and dialogue history. Guests and older launchers do not gain access.
+- Personal launchers must opt in to structured generation and the three owner stream routes. Generation stays pinned to the selected device, including when a client omits the model.
+
 ## 0.180.0 — 2026-12-30
 
 - Start a blank web dialogue with two, three or four participants. Set a topic, names, roles and optional goals. Switching presets or reducing the cast keeps a separate draft while the editor is open. Only visible roles enter the scene file and conversation.

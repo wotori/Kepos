@@ -28,6 +28,7 @@ export function useModels(
     agent: boolean
     projectReview: boolean
     tasks: boolean
+    artStream: boolean
     core?: CoreCapabilities
     attachments?: { pdf: boolean }
   }>()
@@ -82,6 +83,7 @@ export function useModels(
         core: catalog.core,
         attachments: catalog.attachments?.version === 1 ? catalog.attachments : undefined,
         protocol: catalog.turnProtocol === 1,
+        artStream: catalog.artStream === true,
         tasks: catalog.ownerTasks === 1,
         agent: catalog.turnProtocol === 1 && catalog.agentAvailable === true,
         projectReview: catalog.projectReview === 1,

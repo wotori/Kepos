@@ -31,6 +31,7 @@ export function ekzaServer(dir, gpu, access, { branchAgent = false } = {}) {
     contextSize: gpu.contextSize,
     attachments: gpu.attachments === true,
     branchAgent,
+    artStream: gpu.artStream === true && gpu.structured === true,
   }
   const assets = webAssets('owner', () => 'oled')
   const diagram = diagramAssets()

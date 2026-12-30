@@ -150,6 +150,7 @@ const ArtStream = lazy(() => import('./ArtStream'))
 const Garden = lazy(() => import('./Garden'))
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
+    artAvailable?: boolean
     artModel?: string
     bookmark?: React.ReactNode
     visitTurn: (target: Target & { turn: string }) => void
@@ -168,6 +169,7 @@ export const History = memo(function History({
   archive,
   threads,
   bookmark,
+  artAvailable = false,
   artModel = '',
   visitTurn,
   id,
@@ -259,7 +261,7 @@ export const History = memo(function History({
           </svg>
           {tr('Сад')}
         </button>
-        {nativeHost && (
+        {artAvailable && (
           <button id="openArtStream" aria-haspopup="dialog" onClick={() => setStream(true)}>
             <svg
               width="17"
@@ -275,7 +277,7 @@ export const History = memo(function History({
             {tr('Поток')}
           </button>
         )}
-        {nativeHost && (
+        {artAvailable && (
           <button
             id="openArtBox"
             aria-haspopup="dialog"

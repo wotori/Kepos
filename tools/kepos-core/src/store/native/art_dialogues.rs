@@ -147,7 +147,6 @@ impl Host {
             .and_then(live::subject)
             .ok_or(Error::Invalid)?;
         if self.terminal
-            || self.relay.is_some()
             || !uuid_key(id)
             || scene.names().is_none()
             || d.lines.len() != req.index.min(4) as usize
