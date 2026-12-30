@@ -1151,3 +1151,49 @@ fn terminal_cannot_invoke_tools_or_mutate_jobs() {
         );
     })
 }
+
+#[test]
+#[cfg(feature = "web-host")]
+fn art_box_is_private_searchable_and_independent_of_chats() {
+    fixture(|host| {
+        let save = |index| call(host, "/art/save", json!(crate::art::card(42, index))).unwrap();
+        let mut web = Host::attach(host.profile()).unwrap();
+        web.terminal = false;
+        let list = |data| call(&web, "/art/favorites", data);
+        assert!(call(&web, "/art/save", json!(crate::art::card(42, 1))).is_err());
+        assert_eq!(save(0)["duplicate"], false);
+        assert_eq!(save(0)["duplicate"], true);
+        save(1);
+        let mut invalid = json!(crate::art::card(42, 2));
+        invalid["body"] = "\u{1b}bad".into();
+        assert!(call(host, "/art/save", invalid).is_err());
+        let all = list(json!({"action":"list"})).unwrap();
+        assert_eq!(all["items"].as_array().unwrap().len(), 2);
+        let hit = list(json!({"action":"list","query":"эПИКУР","topic":"Философия"})).unwrap();
+        assert_eq!(hit["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hit["items"][0]["card"], json!(crate::art::card(42, 0)));
+        let id = &hit["items"][0]["id"];
+        assert!(list(json!({"action":"remove","id":id,"confirm":false})).is_err());
+        list(json!({"action":"remove","id":id,"confirm":true})).unwrap();
+        assert_eq!(
+            list(json!({"action":"list"})).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        for n in 0..43 {
+            let mut card = crate::art::card(42, 0);
+            card.title = format!("Тема {n}");
+            call(host, "/art/save", json!(card)).unwrap();
+        }
+        let page = list(json!({"action":"list"})).unwrap();
+        assert_eq!(page["more"], true);
+        let next = list(json!({"action":"list","before":page["items"][39]["id"]})).unwrap();
+        assert_eq!(next["items"].as_array().unwrap().len(), 4);
+        assert_eq!(
+            call(host, "/sessions", json!({})).unwrap()["chats"],
+            json!([])
+        );
+    });
+}

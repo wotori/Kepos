@@ -257,7 +257,19 @@ export type SendRequest = Target &
         replyThinking?: boolean
       }
   )
+export type ArtFavorite = {
+  id: number
+  saved: number
+  card: { topic: string; title: string; body: string; source: string }
+}
 export type Routes = {
+  '/art/favorites': [
+    (
+      | { action: 'list'; topic: string; query: string; before?: number }
+      | { action: 'remove'; id: number; confirm: true }
+    ),
+    { items: ArtFavorite[]; topics: string[]; more: boolean } | { removed: true },
+  ]
   '/receipt': [
     { requestId: string },
     { state: 'missing' | 'unconfirmed' } | { state: 'saved'; result: Receipt & { branch: string } },

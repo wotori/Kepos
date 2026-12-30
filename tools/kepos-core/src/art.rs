@@ -9,8 +9,8 @@ pub mod live;
 
 pub const DURATION_SECS: u32 = 20;
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Card {
     pub topic: String,
     pub title: String,
@@ -18,6 +18,26 @@ pub struct Card {
     pub source: String,
     pub accent: u8,
     pub duration_secs: u32,
+}
+
+#[cfg(feature = "web-host")]
+impl Card {
+    pub(crate) fn valid(&self) -> bool {
+        self.duration_secs == DURATION_SECS
+            && (self.accent as usize) <= SHELVES.len()
+            && (SHELVES.iter().any(|(name, _)| self.topic == *name)
+                || matches!(
+                    self.topic.as_str(),
+                    "Математика" | "Открытие" | "За горизонтом"
+                ))
+            && [&self.title, &self.source, &self.body].iter().all(|s| {
+                !s.trim().is_empty()
+                    && s.chars().count() <= 175
+                    && !s.chars().any(|c| c.is_control() && c != '\n')
+            })
+            && !self.title.contains('\n')
+            && !self.source.contains('\n')
+    }
 }
 
 struct Entry {

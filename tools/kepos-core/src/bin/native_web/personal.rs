@@ -122,6 +122,7 @@ pub fn permits(route: &str) -> bool {
             | "/session"
             | "/catalog"
             | "/sessions"
+            | "/art/favorites"
             | "/memory"
             | "/read"
             | "/search"

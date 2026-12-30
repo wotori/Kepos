@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test as base, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -60,6 +61,51 @@ async function saved(page: Page) {
   await expect(page.locator('#send')).toContainText('Отправить')
   await expect(page.locator('.answer .content').last()).not.toHaveAttribute('data-at', 'pending')
 }
+
+test('Art favorites stay outside chat history until a question is sent', async ({ app, page }) => {
+  const bin = '../../kepos-core/target/release/'
+  for (const index of ['0', '1', '0']) {
+    const data = JSON.parse(execFileSync(bin + 'kepos-core', ['art', '42', index], { encoding: 'utf8' }))
+    const result = execFileSync(bin + 'kepos-native', ['stdio'], {
+      env: { HOME: app.dir },
+      encoding: 'utf8',
+      timeout: 5000,
+      input: JSON.stringify({ route: '/art/save', data }) + '\n',
+    })
+    expect(JSON.parse(result).body.saved).toBe(true)
+  }
+  await enter(page, app.url)
+  expect(app.count()).toBe(0)
+  await page.fill('#input', 'Не потерять этот текст')
+  await page.click('#openArtBox')
+  const box = page.locator('#artBox')
+  await expect(box.locator('article')).toHaveCount(2)
+  await box.getByText('Обсудить', { exact: true }).first().click()
+  await expect(box.getByRole('alert')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#input')).toHaveValue('Не потерять этот текст')
+  await page.fill('#input', '')
+  await page.click('#openArtBox')
+  await page.setViewportSize({ width: 375, height: 760 })
+  await expect(box.locator('article')).toHaveCount(2)
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1340, height: 860 })
+  await box.getByLabel('Тема карточки').selectOption('Философия')
+  await expect(box.locator('article')).toHaveCount(1)
+  await box.getByLabel('Поиск по карточкам').fill('дРУЖБУ')
+  await expect(box.locator('h3')).toHaveText('Сад Эпикура')
+  await box.getByText('Обсудить', { exact: true }).click()
+  await expect(page.locator('#input')).toHaveValue(/Сад Эпикура[\s\S]*Главные мысли/)
+  expect(app.count()).toBe(0)
+  await page.locator('#input').press('Enter')
+  await saved(page)
+  expect(app.count()).toBe(1)
+  await page.click('#openArtBox')
+  await box.getByText('Убрать из избранного').first().click()
+  await box.getByText('Удалить', { exact: true }).click()
+  await expect(box.locator('article')).toHaveCount(1)
+  expect(app.count()).toBe(1)
+})
 
 test('delete one exchange from the middle and keep the draft, later replies and navigation', async ({
   page,

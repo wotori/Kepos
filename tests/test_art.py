@@ -18,13 +18,61 @@ KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261)
 
 
 class ArtTests(unittest.TestCase):
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_oled_cycle_leaves_paused_card_and_restores_background(self, load):
+        self.assertEqual(cli.parser().parse_args(["--art", "--theme=oled"]).theme, "oled")
+        gallery = art.Gallery(42)
+        canvas = Canvas(Screen(24, 100), color=False)
+        gallery.advance(4)
+        gallery.key(ord(" "))
+        gallery.key(ord("]"))
+        art.draw(canvas, gallery)
+        self.assertEqual((canvas.theme, canvas.background), ("oled", "black"))
+        self.assertIn("[] OLED", canvas.screen.text())
+        gallery.key(ord("["))
+        art.draw(canvas, gallery)
+        self.assertEqual((canvas.theme, canvas.background), ("ember", "terminal"))
+        gallery.key(ord("["))
+        self.assertEqual(gallery.theme, art.ART_THEMES[-1])
+        self.assertTrue(gallery.paused)
+        self.assertEqual(gallery.elapsed, 4)
+        load.assert_called_once_with(42, 0)
+
+    @patch("devos.art.load_card", return_value=CARD)
+    @patch("devos.art.subprocess.run")
+    def test_star_only_marks_confirmed_cards_and_sends_no_history(self, core, _load):
+        gallery = art.Gallery(42)
+        core.assert_not_called()
+        core.return_value.stdout = b'{"body":{"status":400}}'
+        gallery.key(ord("s"))
+        self.assertTrue(gallery.save_error)
+        self.assertNotIn(CARD, gallery.saved)
+        core.return_value.stdout = b'{"body":{"saved":true}}'
+        gallery.key(ord("*"))
+        self.assertFalse(gallery.save_error)
+        self.assertIn(CARD, gallery.saved)
+        self.assertEqual(json.loads(core.call_args.kwargs["input"]), {"route": "/art/save", "data": vars(CARD)})
+        screen = Screen(24, 80)
+        art.draw(Canvas(screen, color=False), gallery)
+        self.assertIn("★ В коробке", screen.text())
+
+    @patch("devos.art.subprocess.run")
+    def test_standalone_prefetch_yields_on_busy_profile_only(self, core):
+        live = unittest.mock.Mock()
+        core.side_effect = [SimpleNamespace(stdout=b'{"body":{"status":423}}'),
+                            SimpleNamespace(stdout=b'{"body":{"saved":true}}')]
+        self.assertIsNone(art.save_favorite(CARD, live))
+        live.close.assert_called_once()
+        self.assertEqual(core.call_count, 2)
+
     def test_seed_bounds_and_sources_are_checked_before_integrations(self):
         parser = cli.parser()
         for value in (0, 4294967295):
             args = parser.parse_args(["--art", "--art-seed", str(value), "--duration=.25"])
             self.assertEqual((args.art_seed, args.duration), (value, .25))
         invalid = [
-            ["--art-live"], ["--art-seed", "42"], ["--art", "--art-seed", "-1"],
+            ["--theme=oled"], ["--art-live"], ["--art-seed", "42"], ["--art", "--art-seed", "-1"],
             ["--art", "--art-seed", "4294967296"], ["--art", "--art-seed", "1.5"],
             ["--art", "--source-file=metrics"], ["--source-url", "http://localhost", "--art"],
             ["--art", "--project-root", "."], ["--art", "--command", "echo"],

@@ -65,12 +65,19 @@ It prefers a resident model or can load the first available one. Pin a choice
 with `MODEL=ollama:gemma4:26b`. Generated cards are marked as unverified.
 Only the current theme and recent gallery titles go into the prompt.
 
+In either terminal gallery, press `[` or `]` to cycle palettes. For a black
+background from launch, use `make kepos-art-live ART_THEME=oled`.
+Press **S** or **\*** to save the current card. Open **★** beside search in
+your Kepos server's sidebar to browse the collection. **Discuss** prepares an
+editable draft with the source. Only sending your question creates a chat tree.
+
 ### Offline gallery
 
 Read a couplet by Pushkin, see how two frequencies produce beats, then solve
 an equation. Every 20 seconds the shared [Rust program](tools/kepos-core/src/art.rs)
 changes the subject. It uses sourced passages, short notes and generated
-math problems with solutions. It never opens your chats or needs a model.
+math problems with solutions. Playback needs neither a model nor your library.
+Saving a favorite uses the local Kepos profile on macOS and Linux.
 
 ```sh
 make kepos-art ART_SEED=42

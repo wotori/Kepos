@@ -425,6 +425,26 @@ export class Threads {
       this.update(draft)
     }
   }
+  // Reading is separate from conversations. Never submit card content,
+  // carry agent permissions over, or overwrite a waiting first question.
+  startCardDraft(text: string) {
+    const { chat, draft, attachment, file, paused, uncertain, pending } = this.state
+    if (
+      this.jobs.length ||
+      attachment ||
+      file ||
+      paused?.length ||
+      uncertain ||
+      pending ||
+      (!chat.id && draft) ||
+      this.newDrafts.has('') ||
+      this.recovery?.read(empty())
+    )
+      return false
+    this.fresh()
+    this.update({ mode: 'chat', draft: text })
+    return true
+  }
   async openSavedTemporary(target: Target, draft: string) {
     if (!(await this.open(target))) return false
     if (draft) this.prefill(draft)

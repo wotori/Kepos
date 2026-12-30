@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.166.0 — 2026-12-30
+
+- Switch terminal Art palettes with `[` and `]`, including a black OLED theme. Press `S` or `*` to save a card and its source in a separate, searchable collection. Discussing a card prepares an editable draft. Only sending it creates a conversation.
+
 ## 0.165.0 — 2026-12-30
 
 - Add `make kepos-art-live` for preemptible, local model cards across six rotating topics and two discovery slots. Generated claims are unverified. Keep recent titles and browsing history in memory, with offline cards during generation or outages.

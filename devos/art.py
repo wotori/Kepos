@@ -10,12 +10,15 @@ import textwrap
 import time
 
 from .math_scope import SCOPE_BY_ID, render_scope
+from .session import PALETTES
 from .terminal import Canvas, curses
 from .visuals import render_animation
 
 
 CORE = (Path(__file__).resolve().parents[1] / "tools" / "kepos-core" / "target" /
         "release" / ("kepos-core.exe" if os.name == "nt" else "kepos-core"))
+ART_THEMES = ("auto", "oled", *PALETTES)
+SAVE_KEYS = (ord("s"), ord("S"), ord("*"))
 # The Core accent identifies the subject, independently of the card's text.
 STYLES = (
     ("packet-garden", "matrix"),  # philosophy
@@ -69,6 +72,30 @@ def decode_card(raw, live=False):
         return card
     except (ValueError, TypeError, KeyError) as exc:
         raise RuntimeError("Неверная карточка Kepos Core. Обновите сборку через make kepos-art.") from exc
+
+
+def save_favorite(card, live=None):
+    """Only an explicit star may send the displayed card to the local library."""
+    frame = json.dumps(dict(route="/art/save", data=vars(card)), ensure_ascii=False)
+    try:
+        result = subprocess.run(
+            [str(CORE.with_name("kepos-native")), "stdio"], check=True, timeout=4,
+            input=frame.encode() + b"\n", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        receipt = json.loads(result.stdout)["body"]
+        if not isinstance(receipt, dict):
+            raise ValueError()
+        if receipt.get("saved") is True:
+            return None
+        # Without a running web owner the prefetch process holds the profile
+        # lease. Yield that speculative job only after an explicit rejection.
+        if receipt.get("status") == 423 and live and live.job is not None:
+            live.close()
+            return save_favorite(card)
+        if receipt.get("status") == 400:
+            return "Обновите сервер"
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        pass
+    return "Нет подтверждения · S повторить"
 
 
 class LiveDeck:
@@ -159,6 +186,10 @@ class Gallery:
         self.latest = 0
         self.elapsed = 0.0
         self.paused = self.revealed = False
+        self.theme = "auto"
+        self.background = "terminal"
+        self.saved = {}
+        self.save_error = None
 
     def move(self, step):
         index = max(0, self.index + step) & 0xffffffff
@@ -173,6 +204,7 @@ class Gallery:
                 if len(self.history) > 128:
                     del self.history[next(iter(self.history))]
             self.index = index
+            self.save_error = None
             self.elapsed = 0.0
             # Browsing during a pause should immediately reveal the whole poem.
             self.revealed = self.paused
@@ -190,6 +222,15 @@ class Gallery:
             return False
         if code == ord(" "):
             self.paused = not self.paused
+        elif code in (ord("["), ord("]")):
+            step = 1 if code == ord("]") else -1
+            self.theme = ART_THEMES[(ART_THEMES.index(self.theme) + step) % len(ART_THEMES)]
+        elif code in SAVE_KEYS:
+            self.save_error = save_favorite(self.card, self.live)
+            if not self.save_error:
+                self.saved[self.card] = True
+                if len(self.saved) > 128:
+                    del self.saved[next(iter(self.saved))]
         elif code in (curses.KEY_LEFT, curses.KEY_RIGHT):
             self.move(-1 if code == curses.KEY_LEFT else 1)
         return True
@@ -225,7 +266,9 @@ def draw(canvas, gallery, theme=None):
     screen = canvas.screen
     rows, cols = screen.getmaxyx()
     visual, palette = STYLES[gallery.card.accent]
-    canvas.configure(palette if theme in (None, "auto") else theme)
+    theme = theme or gallery.theme
+    canvas.configure(palette if theme == "auto" else theme,
+                     "black" if theme == "oled" else gallery.background)
     screen.erase()
     footer = rows - (2 if rows >= 16 else 1)
     height = max(0, footer - 1)
@@ -269,10 +312,25 @@ def draw(canvas, gallery, theme=None):
     label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ART")
     if gallery.live and not gallery.paused:
         label = "KEPOS  /  " + gallery.live.label
-    canvas.put(footer, left, label, "main" if gallery.paused else "muted", limit=width)
-    keys = "← →  листать    Space  пауза    Esc  выход" if width >= 66 else "← →   Space   Esc"
-    if width >= len(keys) + len(label) + 3:
+    saved = gallery.card in gallery.saved
+    star = gallery.save_error or ("★ В коробке" if saved else "S ☆ Сохранить")
+    theme_label = "[] " + theme.upper()
+    keys = f"{theme_label}    ← →  листать    Space  пауза    Esc  выход"
+    if width < len(label) + len(star) + len(keys) + 8:
+        keys = f"{theme_label}   ← →  Space  Esc"
+    if width < len(star) + len(keys) + 3:
+        keys = theme_label
+    if width < len(label) + len(star) + len(keys) + 6:
+        label = ""
+    if label:
+        canvas.put(footer, left, label, "main" if gallery.paused else "muted")
+    if width >= len(star) + len(keys) + 3:
         canvas.put(footer, left + width - len(keys), keys, "muted")
+        keys = star + "   " + keys
+    else:
+        keys = star
+    tone = "error" if gallery.save_error else "warn" if saved else "muted"
+    canvas.put(footer, max(left, left + width - len(keys)), star, tone, limit=width)
     if width >= max(80, len(keys) + len(label) + 20):
         track = left + len(label) + (width - len(label) - len(keys) - 16) // 2
         canvas.put(footer, track, "·" * 16, "muted")
@@ -303,6 +361,8 @@ def run(screen, args):
 
 
 def _play(screen, args, gallery):
+    gallery.theme = args.theme or "auto"
+    gallery.background = args.background
     canvas = Canvas(screen, background=args.background)
     canvas.cursor()
     screen.keypad(True)
@@ -313,7 +373,7 @@ def _play(screen, args, gallery):
     while True:
         if gallery.live and not gallery.paused:
             gallery.live.poll(previous)
-        draw(canvas, gallery, args.theme)
+        draw(canvas, gallery)
         # A paused gallery blocks on keyboard/resize instead of polling.
         delay = None if gallery.paused else 1 / fps
         if args.duration is not None:
@@ -324,6 +384,11 @@ def _play(screen, args, gallery):
         now = time.monotonic()
         if args.duration is not None and now - start >= args.duration:
             return
+        # A star belongs to the last painted frame, even at a rotation boundary.
+        if key in SAVE_KEYS:
+            gallery.key(key)
+            previous = time.monotonic()
+            continue
         gallery.advance(now - previous)
         if not gallery.key(key):
             return

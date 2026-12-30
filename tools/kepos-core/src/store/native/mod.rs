@@ -1,6 +1,8 @@
 //! Synchronous private owner for local text clients. No arbitrary paths,
 //! command execution or implicit job replay. A send holds the cooperating
 //! hosts' model slot, never a SQLite transaction, while awaiting inference.
+#[cfg(feature = "web-host")]
+mod art_box;
 mod background;
 mod edits;
 mod generation;
@@ -226,6 +228,8 @@ impl Host {
     pub fn open(reader: Reader) -> Result<Self, Error> {
         let host = Self::attach(reader)?;
         requests::initialize(&host)?;
+        #[cfg(feature = "web-host")]
+        host.initialize_art()?;
         Ok(host)
     }
 
@@ -297,6 +301,10 @@ impl Host {
         match route.as_str() {
             #[cfg(feature = "web-host")]
             "/art" if self.terminal && self.relay.is_none() => self.art_card(data),
+            #[cfg(feature = "web-host")]
+            "/art/save" if self.terminal && self.relay.is_none() => self.save_art(data),
+            #[cfg(feature = "web-host")]
+            "/art/favorites" if !self.terminal && self.relay.is_none() => self.art_favorites(data),
             "/voice/status" if !self.terminal && data == json!({}) => {
                 Ok(json!({"available":media::available()}))
             }

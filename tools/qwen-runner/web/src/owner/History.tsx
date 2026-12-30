@@ -9,6 +9,7 @@ import { ReflectionMark } from './ChatReflection'
 import type { chatDate } from './chronology'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
+import { ArtBox } from './ArtBox'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
 import type { Actions } from './Editor'
@@ -175,6 +176,7 @@ export const History = memo(function History({
 }: Props) {
   useLanguage()
   const [garden, setGarden] = useState(false)
+  const [reading, setReading] = useState(false)
   function toggleGarden() {
     if (!garden) void threads.refresh()
     setGarden(!garden)
@@ -269,7 +271,8 @@ export const History = memo(function History({
           />
         </Suspense>
       )}
-      {(bookmark || chats.length > 12 || projects.length > 0 || query) && (
+      {reading && <ArtBox threads={threads} close={() => setReading(false)} started={clear} />}
+      {(nativeHost || bookmark || chats.length > 12 || projects.length > 0 || query) && (
         <div className="history-tools">
           <input
             id="search"
@@ -280,6 +283,17 @@ export const History = memo(function History({
             onChange={(e) => search(e.target.value)}
           />
           {bookmark}
+          {nativeHost && (
+            <button
+              id="openArtBox"
+              aria-haspopup="dialog"
+              aria-label={tr('Избранные карточки')}
+              title={tr('Избранные карточки')}
+              onClick={() => setReading(true)}
+            >
+              ★
+            </button>
+          )}
         </div>
       )}
       {!chats.length && (

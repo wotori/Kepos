@@ -57,7 +57,8 @@ class Canvas:
         if not self.color or curses is None or not curses.has_colors():
             return
         curses.start_color()
-        palette = [*PALETTES[theme], 244, 252, 220, 203]
+        palette = ([108, 72, 115, 243, 249, 179, 167] if theme == "oled"
+                   else [*PALETTES[theme], 244, 252, 220, 203])
         if curses.COLORS < 256:
             primary = curses.COLOR_YELLOW if theme in ("ember", "amber") else (
                 curses.COLOR_CYAN if theme == "ice" else curses.COLOR_GREEN)

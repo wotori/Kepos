@@ -8,7 +8,7 @@ help:
 	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
 	  '  make          Открыть локальный Kepos и личный вход через Tailscale' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
-	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
+	  '  make kepos-art     Сад идей · [] темы · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
 	  '  make kepos-art-card   Одна карточка JSON · ART_SEED=42 ART_INDEX=0' \
@@ -79,13 +79,11 @@ kepos-switch-test: kepos-core kepos-build kepos-browser-fixture
 .PHONY: kepos-art kepos-art-live kepos-art-gpu kepos-art-card
 kepos-art kepos-art-live kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
-kepos-art: kepos-art-core
-	@python3 dev_console.py --art $${ART_SEED:+--art-seed "$$ART_SEED"}
-
+kepos-art kepos-art-live: export ART_THEME := $(ART_THEME)
 kepos-art-live: export ART_MODEL := $(MODEL)
-kepos-art-live:
+kepos-art kepos-art-live:
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-core --bin kepos-native --target-dir target
-	@python3 dev_console.py --art --art-live $${ART_SEED:+--art-seed "$$ART_SEED"}
+	@python3 dev_console.py --art $(if $(filter kepos-art-live,$@),--art-live) $${ART_SEED:+--art-seed "$$ART_SEED"} $${ART_THEME:+--theme "$$ART_THEME"}
 
 kepos-art-gpu:
 	@cargo run --release --locked -p plasma-reactor -- --art $${ART_SEED:+--art-seed "$$ART_SEED"}

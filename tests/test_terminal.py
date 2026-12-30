@@ -30,6 +30,15 @@ class ColorTests(unittest.TestCase):
         self.patch.start()
         self.addCleanup(self.patch.stop)
 
+    def test_art_oled_uses_black_even_on_a_tinted_terminal(self):
+        for size, black in ((256, 16), (8, 0)):
+            self.fake.COLORS = size
+            self.pairs.clear()
+            canvas = Canvas(self.screen)
+            canvas.configure("oled", "black")
+            self.assertEqual({bg for _, _, bg in self.pairs}, {black})
+            self.assertEqual(self.backgrounds[-1], (" ", canvas.colors["text"]))
+
     def test_default_background_is_inherited_for_every_palette(self):
         canvas = Canvas(self.screen)
         for palette in PALETTES:

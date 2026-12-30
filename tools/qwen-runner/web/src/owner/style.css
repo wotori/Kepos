@@ -1596,3 +1596,49 @@ button.prune:hover:not(:disabled) {
     padding-inline: 3px;
   }
 }
+
+#openArtBox {
+  color: var(--insight);
+  font-size: 17px;
+}
+#artBox {
+  max-width: min(660px, 94vw);
+}
+#artBox[open] {
+  display: flex;
+  flex-direction: column;
+}
+#artBox > p,
+#artBox small {
+  color: var(--dim);
+  font-size: 13px;
+}
+#artBox > p {
+  margin: 0 0 14px;
+}
+#artBox input {
+  padding: 8px;
+}
+.art-cards {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.art-cards article {
+  padding: 18px 4px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.art-cards h3 {
+  font-size: 17px;
+  margin: 6px 0;
+}
+.art-cards p {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  margin: 6px 0;
+}
+.art-cards .row {
+  margin: 12px 0 0;
+  font-size: 13px;
+}

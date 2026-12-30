@@ -33,6 +33,8 @@ class DevosParser(argparse.ArgumentParser):
                 if name.startswith("--") and name not in allowed:
                     self.error("--art is standalone and cannot be combined with " + name)
         parsed = super().parse_args(arguments, namespace)
+        if parsed.theme == "oled" and not parsed.art:
+            self.error("--theme oled requires --art")
         if parsed.art_seed is not None and not parsed.art:
             self.error("--art-seed requires --art")
         if parsed.art_live and not parsed.art:
@@ -124,7 +126,8 @@ def parser():
     result.add_argument("--project-root", type=working_directory, metavar="DIR",
                         help="scan this selected project's source files for 01 / SOURCE; remembered locally")
     result.add_argument("--bundled", action="store_true", help="use packaged source snapshots for this session instead of local repositories")
-    result.add_argument("--theme", choices=("auto", *PALETTES), help="override each scene's default color palette")
+    result.add_argument("--theme", choices=("auto", "oled", *PALETTES),
+                        help="override the color palette (oled is for --art)")
     result.add_argument("--animation", choices=ANIMATION_BY_ID, help="choose a visual independently of the code scene")
     result.add_argument("--fullscreen", choices=("visual", "scope"),
                         help="start with the visual or math panel filling the terminal; Esc returns, nothing is saved")
