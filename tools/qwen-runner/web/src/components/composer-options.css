@@ -94,6 +94,21 @@
   border-radius: 18px;
   padding: 11px 14px 6px;
 }
+.model-host {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 2px 7px;
+  font: 12px/1.35 ui-monospace, monospace;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.model-host span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
 .model-row,
 .power-row {
   display: flex;

@@ -17,11 +17,37 @@ use std::{
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Device {
     pub model: String,
+    #[serde(default)]
+    pub alternatives: Vec<String>,
     pub context_size: u64,
     pub attachments: bool,
     pub branch_agent: bool,
     #[serde(default)]
     pub art_stream: bool,
+}
+
+impl Device {
+    // The launcher pins the set at startup. No active-model state is shared
+    // between tabs, and a continuation must keep the original model.
+    pub(super) fn allows(&self, id: &str) -> bool {
+        id.strip_prefix("ollama:")
+            .is_some_and(|tag| self.has_tag(tag))
+    }
+    fn has_tag(&self, tag: &str) -> bool {
+        self.model == tag || self.alternatives.iter().any(|m| m == tag)
+    }
+    fn valid(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        self.alternatives.len() < 16
+            && std::iter::once(&self.model)
+                .chain(&self.alternatives)
+                .all(|name| {
+                    !name.is_empty()
+                        && name.len() <= 200
+                        && !name.chars().any(char::is_control)
+                        && seen.insert(name)
+                })
+    }
 }
 
 /// Metadata and prepared inference only. No shell, path or transport secrets.
@@ -47,11 +73,33 @@ impl Peer {
             &mut |_| false,
         )
     }
+    fn entries(&self, reply: &Value) -> Result<Vec<Value>, Failure> {
+        let items = reply["models"].as_array().ok_or(Failure::Forbidden)?;
+        let mut rows = Vec::new();
+        for entry in items {
+            let tag = entry["model"]
+                .as_str()
+                .filter(|tag| self.device.has_tag(tag))
+                .ok_or(Failure::Forbidden)?;
+            let label = entry["label"].as_str().unwrap_or(tag);
+            let mut row = json!({"id":format!("ollama:{tag}"),"name":label});
+            if entry["thinking"] == false {
+                row["thinking"] = json!(false);
+            }
+            if let Some(bytes) = entry["bytes"].as_u64() {
+                row["bytes"] = json!(bytes);
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
     pub fn catalog(&self) -> Result<Value, Failure> {
-        self.query("check")?;
-        let name = &self.device.model;
-        let mut menu = json!({"models":[{"id":format!("ollama:{name}"),"name":format!("Ekza GPU · {name}")}],
+        let reply = self.query("check")?;
+        let mut menu = json!({"models":self.entries(&reply)?,
             "replyThinking":true,"remoteCore":{"version":1,"engine":"rust","treeShape":1}});
+        if let Some(computer) = reply["computer"].as_str() {
+            menu["remoteCore"]["computer"] = json!(computer);
+        }
         if cfg!(feature = "web-host") && self.device.art_stream {
             menu["remoteCore"]["art"] = json!(1);
         }
@@ -68,17 +116,12 @@ impl Peer {
         Ok(menu)
     }
     pub fn memory(&self) -> Result<Value, Failure> {
-        let active = self.query("loaded")?;
-        let name = &self.device.model;
-        let rows = if active.is_object() {
-            vec![
-                json!({"id":format!("ollama:{name}"),"name":format!("Ekza GPU · {name}"),
-                         "engine":"Ekza GPU","bytes":active["bytes"].as_u64(),"basis":"Ollama",
-                         "reason":"Модель доступна другим приложениям на этом компьютере."}),
-            ]
-        } else {
-            vec![]
-        };
+        let mut rows = self.entries(&self.query("loaded")?)?;
+        for row in &mut rows {
+            row["engine"] = json!("Ekza GPU");
+            row["basis"] = json!("Ollama");
+            row["reason"] = json!("Модель доступна другим приложениям на этом компьютере.");
+        }
         Ok(json!({"rows":rows,"ollama":"online","llama":"unknown","processes":false}))
     }
 }
@@ -94,11 +137,7 @@ pub struct Service {
 
 impl Service {
     pub fn open(dir: &Path, device: Device) -> Result<Self, Failure> {
-        if !dir.is_absolute()
-            || device.model.is_empty()
-            || device.model.len() > 200
-            || device.model.chars().any(|c| c.is_control())
-            || !(1..=1_048_576).contains(&device.context_size)
+        if !dir.is_absolute() || !device.valid() || !(1..=1_048_576).contains(&device.context_size)
         {
             return Err(Error::Invalid.into());
         }
@@ -208,8 +247,9 @@ impl Service {
             || (data.get("fileTurn").is_some() && (!branch || route != "/read"))
             || (data.get("attachment").is_some() && (!self.device.attachments || route != "/send"))
             || (route == "/turn" && data["selection"]["mode"] != "agent")
-            || (data.get("model").is_some()
-                && data["model"] != format!("ollama:{}", self.device.model))
+            || data
+                .get("model")
+                .is_some_and(|m| !m.as_str().is_some_and(|id| self.device.allows(id)))
         {
             return Err(Failure::Forbidden);
         }

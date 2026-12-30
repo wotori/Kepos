@@ -166,36 +166,41 @@ test('composer previews a conditional repair only for a capable local host and n
   }
 })
 
+async function remoteSession(page: Page, address: string) {
+  const url = new URL(address)
+  await page.route(url.origin + '/', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('<html ', '<html data-ekza="true" data-remote="true" ')
+    await route.fulfill({ response, body })
+  })
+  await page.addInitScript((session) => {
+    window.ekzaKepos = {
+      leave() {},
+      request(path, data, signal) {
+        return fetch(path, {
+          method: 'POST',
+          headers: { 'X-Session': session, 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+          signal,
+        })
+      },
+    }
+  }, url.hash.slice(1))
+  return url.origin
+}
+
 test('a remote catalog cannot advertise the local core even for a branch-scoped Ekza agent', async ({
   page,
 }) => {
   const app = await start()
   try {
-    const url = new URL(app.url)
-    await page.route(url.origin + '/', async (route) => {
-      const response = await route.fetch()
-      const body = (await response.text()).replace('<html ', '<html data-ekza="true" data-remote="true" ')
-      await route.fulfill({ response, body })
-    })
-    await page.addInitScript((session) => {
-      window.ekzaKepos = {
-        leave() {},
-        request(path, data, signal) {
-          return fetch(path, {
-            method: 'POST',
-            headers: { 'X-Session': session, 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-            signal,
-          })
-        },
-      }
-    }, url.hash.slice(1))
+    const origin = await remoteSession(page, app.url)
     let remoteCore: unknown
     await page.route('**/catalog', async (route) => {
       const data = await (await route.fetch()).json()
       await route.fulfill({ json: { ...data, core, remoteCore, agentScope: 'branch' } })
     })
-    await page.goto(url.origin)
+    await page.goto(origin)
     await openAgent(page)
     await expect(page.locator('.agent-settings')).not.toContainText('Kepos Core')
     await expect(page.locator('.agent-settings')).not.toContainText('выход по Q')
@@ -212,6 +217,52 @@ test('a remote catalog cannot advertise the local core even for a branch-scoped 
     const profile = page.getByLabel('Промпт правки', { exact: true })
     await profile.selectOption('plan-v1')
     await expect(profile).toHaveValue('plan-v1')
+  } finally {
+    await app.stop()
+  }
+})
+
+test('Ekza remembers the model per computer and never replaces an unavailable explicit choice', async ({
+  page,
+}) => {
+  const app = await start()
+  try {
+    const origin = await remoteSession(page, app.url)
+    let computer = 'RTX'
+    let installed = true
+    await page.route('**/catalog', (route) =>
+      route.fulfill({
+        json: {
+          models: [
+            { id: 'ollama:default', name: 'Gemma' },
+            ...(installed ? [{ id: 'ollama:mtp', name: 'Gemma MTP' }] : []),
+          ],
+          remoteCore: { engine: 'rust', version: 1, computer },
+        },
+      }),
+    )
+    await page.route('**/memory', (route) => route.fulfill({ json: { rows: [{ id: 'ollama:mtp' }] } }))
+    await page.goto(origin)
+    const picker = page.locator('#model')
+    await expect(picker).toHaveValue('ollama:default')
+    await page.locator('.options-toggle').click()
+    await expect(page.locator('.model-host')).toContainText('RTX')
+    await picker.selectOption('ollama:mtp')
+    await expect(page.locator('.model-host')).toContainText('в памяти')
+    await expect(page.locator('.model-title')).toHaveText('Gemma MTP')
+    computer = 'Mac'
+    await page.reload()
+    await expect(picker).toHaveValue('ollama:default')
+    computer = 'RTX'
+    await page.setViewportSize({ width: 360, height: 720 })
+    await page.reload()
+    await expect(picker).toHaveValue('ollama:mtp')
+    await page.locator('.options-toggle').click()
+    await expect(page.locator('.model-host')).toBeVisible()
+    installed = false
+    await page.click('#refresh')
+    await expect(picker).toHaveValue('')
+    await expect(page.locator('.model-title')).toHaveText('Выберите модель')
   } finally {
     await app.stop()
   }

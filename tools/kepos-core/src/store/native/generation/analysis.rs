@@ -242,11 +242,14 @@ impl Host {
         };
         let slot = self.analysis.try_start(self)?;
         let (model, window) = if let Some(peer) = &self.relay {
-            let bound = format!("ollama:{}", peer.device.model);
-            if !req.model.is_empty() && req.model != bound {
+            let selected = if req.model.is_empty() {
+                format!("ollama:{}", peer.device.model)
+            } else if peer.device.allows(&req.model) {
+                req.model.clone()
+            } else {
                 return Err(Failure::Forbidden);
-            }
-            (bound, Some(peer.device.context_size))
+            };
+            (selected, Some(peer.device.context_size))
         } else {
             let memory = Manager::local()?.snapshot(None);
             let model = if req.model.is_empty() {

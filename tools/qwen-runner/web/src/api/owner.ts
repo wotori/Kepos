@@ -112,7 +112,7 @@ export type GraphData = {
   })[]
   branches: (Pick<Branch, 'id' | 'title'> & Omit<Anchor, 'start'> & { start?: number })[]
 }
-export type Model = { id: string; name: string; file?: string; load?: string }
+export type Model = { id: string; name: string; thinking?: boolean; file?: string; load?: string }
 export type Settings = {
   defaults: string[]
   roots: string[]
@@ -187,6 +187,7 @@ type Catalog = {
   projectReview?: number
   agentScope?: 'branch'
   ownerTasks?: number
+  computer?: string
   artStream?: boolean
 }
 
@@ -487,6 +488,10 @@ export function ownerApi(token: string, remote = false) {
           delete result.projectReview
           const remoteCore = result.remoteCore
           const native = remoteCore?.version === 1 && remoteCore.engine === 'rust'
+          result.computer =
+            ekza && native && typeof remoteCore.computer === 'string'
+              ? remoteCore.computer.trim().slice(0, 80)
+              : undefined
           result.artStream = ekza && native && remoteCore.art === 1
           remoteShape = native && remoteCore.treeShape === 1
           if (native && branch && turnProtocol) result.core = branchProfiles(remoteCore.branch)

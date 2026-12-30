@@ -26,7 +26,45 @@ export function ekzaServer(dir, gpu, access, { branchAgent = false } = {}) {
     throw Error('Branch agent requires a structured personal GPU adapter.')
   if (!Number.isSafeInteger(gpu.contextSize) || gpu.contextSize < 1)
     throw Error('Rust requires a bounded personal GPU context.')
+  // Only the launcher binds adapters. Never turn a browser string into an
+  // Ollama request, or mutate the model for another tab or an in-flight turn.
+  const adapters = [gpu, ...(gpu.alternatives ?? [])]
+  const byId = new Map(adapters.map((adapter) => ['ollama:' + adapter.model, adapter]))
+  if (
+    byId.size !== adapters.length ||
+    adapters.length > 16 ||
+    adapters.some(
+      (adapter) =>
+        !adapter.model ||
+        adapter.contextSize !== gpu.contextSize ||
+        (gpu.structured === true && adapter.structured !== true) ||
+        (gpu.attachments === true && adapter.attachments !== true),
+    )
+  )
+    throw Error('Expected distinct models on the same personal GPU with compatible capabilities.')
+  async function inspect(op, signal) {
+    const rows = await Promise.all(
+      adapters.map(async (adapter) => {
+        const row = { model: adapter.model, label: adapter.label, thinking: adapter.thinking }
+        if (op === 'loaded') {
+          const active = await adapter.loaded()
+          return active ? { ...row, bytes: active.bytes } : null
+        }
+        try {
+          await adapter.check(signal)
+          return row
+        } catch {
+          // An optional missing build must not disable the rest of the catalog.
+          return null
+        }
+      }),
+    )
+    const models = rows.filter(Boolean)
+    if (op === 'check' && !models.length) throw Error('No approved local models available.')
+    return { models, computer: gpu.computer }
+  }
   const device = {
+    alternatives: adapters.slice(1).map((adapter) => adapter.model),
     model: gpu.model,
     contextSize: gpu.contextSize,
     attachments: gpu.attachments === true,
@@ -70,17 +108,16 @@ export function ekzaServer(dir, gpu, access, { branchAgent = false } = {}) {
     const signal = controller.signal
     try {
       let value = null
-      if (query.op === 'check') await gpu.check()
-      else if (query.op === 'loaded') {
-        const active = await gpu.loaded()
-        if (active) value = { bytes: active.bytes }
-      } else if (query.op === 'generate') {
-        const result = await gpu.generate(query.messages, {
+      if (query.op === 'check' || query.op === 'loaded') value = await inspect(query.op, signal)
+      else if (query.op === 'generate') {
+        const adapter = byId.get(query.model)
+        if (!adapter) throw Error('Unknown personal model.')
+        const result = await adapter.generate(query.messages, {
           signal,
           maxTokens: query.maxTokens,
           threads: query.threads ?? undefined,
-          think: query.think,
-          ...(gpu.structured === true && query.schema ? { schema: query.schema } : {}),
+          think: adapter.thinking !== false && query.think,
+          ...(adapter.structured === true && query.schema ? { schema: query.schema } : {}),
           onText(text) {
             signal.throwIfAborted()
             if (job.gpuCall === controller && typeof text === 'string') send({ kind: 'delta', id, seq, text })

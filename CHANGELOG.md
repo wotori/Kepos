@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.182.0 — 2026-12-30
+
+- Select an approved model on a personal Ekza computer from the composer. The menu names the computer and shows whether the selected model is in memory. Explicit choices are separate for each computer in the current tab.
+- The Rust relay checks the requested model on each turn and keeps it through continuations, temporary chats and Flow. An unavailable selection requires another choice. Hosts with a single adapter still work. Ship the adapter and relay binary together.
+
 ## 0.181.0 — 2026-12-30
 
 - Open Flow and favorites beside Garden after selecting a compatible personal computer on Ekza. The selected computer generates cards and dialogue turns and keeps its own favorites and dialogue history. Guests and older launchers do not gain access.

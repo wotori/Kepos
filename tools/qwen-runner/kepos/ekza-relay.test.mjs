@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { ekzaServer } from './ekza.mjs'
 
 const origin = 'http://127.0.0.1'
-async function start(t, generate, dir, art = false) {
+async function start(t, generate, dir, art = false, extra = {}) {
   if (!dir) {
     dir = mkdtempSync(join(tmpdir(), 'ekza-relay-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -29,6 +29,7 @@ async function start(t, generate, dir, art = false) {
     check: async () => {},
     loaded: async () => null,
     generate,
+    ...extra,
   }
   const app = ekzaServer(dir, gpu, access)
   app.server.listen(0, '127.0.0.1')
@@ -180,4 +181,78 @@ test('personal stream pins the GPU, saves favorites and streams an archived dial
   assert.equal(calls, 1)
   const saved = await (await post('/art/dialogues', { action: 'list' })).json()
   assert.equal(saved.items[0].id, archiveId)
+})
+
+test('personal computer routes the selected model through chat, continuations, temporary and art', async (t) => {
+  const calls = []
+  let present = true
+  const alternate = {
+    model: 'mtp',
+    label: 'Gemma 4 · MTP',
+    contextSize: 4096,
+    structured: true,
+    check: async () => {
+      if (!present) throw Error('missing')
+    },
+    loaded: async () => ({ bytes: 42 }),
+    generate: async (_, { onText, schema }) => {
+      calls.push('mtp')
+      if (schema) onText(JSON.stringify({ reply: 'Какую деталь мы ещё не учли?' }))
+      else onText(calls.length === 1 ? 'Начало. ' : 'Ответ.')
+      return { reason: calls.length === 1 ? 'length' : 'stop', tokens: 4 }
+    },
+  }
+  const { post } = await start(
+    t,
+    async (_, { onText }) => {
+      calls.push('bound')
+      onText('Базовая модель.')
+      return { reason: 'stop', tokens: 3 }
+    },
+    undefined,
+    true,
+    { computer: 'Desktop', alternatives: [alternate] },
+  )
+  const menu = await (await post('/catalog')).json()
+  assert.equal(menu.remoteCore.computer, 'Desktop')
+  assert.deepEqual(
+    menu.models.map((m) => m.id),
+    ['ollama:bound', 'ollama:mtp'],
+  )
+  assert.equal(menu.models[1].name, alternate.label)
+  const memory = await (await post('/memory')).json()
+  assert.deepEqual(
+    memory.rows.map((row) => [row.id, row.bytes]),
+    [['ollama:mtp', 42]],
+  )
+  const req = { ...message(), model: 'ollama:mtp' }
+  const result = (await frames(await post('/send', req))).at(-1)
+  assert.deepEqual(calls, ['mtp', 'mtp'])
+  const chat = await (await post('/read', { id: result.id, branch: 'root' })).json()
+  assert.equal(chat.turns[0].model, req.model)
+  assert.equal((await post('/send', { ...req, model: 'ollama:bound' })).status, 409)
+  for (const model of [req.model, 'ollama:bound'])
+    await frames(await post('/temporary', { model, question: 'Вопрос', turns: [] }))
+  const art = await post('/art/stream', {
+    action: 'generate',
+    request: {
+      model: req.model,
+      seed: 42,
+      index: 0,
+      attempt: 0,
+      topic: 'Лес',
+      recent: [],
+      dialogue: { lines: [] },
+    },
+  })
+  assert.equal(art.status, 200)
+  assert.equal((await art.json()).card.body, 'Какую деталь мы ещё не учли?')
+  present = false
+  assert.deepEqual(
+    (await (await post('/catalog')).json()).models.map((m) => m.id),
+    ['ollama:bound'],
+  )
+  for (const model of ['mtp', 'ollama:mtp2', 'ollama:mtp:latest', null])
+    assert.equal((await post('/send', { ...message(), model })).status, 403)
+  assert.deepEqual(calls, ['mtp', 'mtp', 'mtp', 'bound', 'mtp'])
 })

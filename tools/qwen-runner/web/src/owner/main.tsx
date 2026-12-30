@@ -196,6 +196,9 @@ function Kepos({ credential }: { credential: string }) {
     memory,
   )
   const { model, select, restore, models, allowMultiple } = hub
+  const selectedModel = models.find((entry) => entry.id === hub.selection)
+  const computer = ekza && hub.capabilities?.computer
+  const resident = hub.memory?.rows.some((entry) => entry.id === model)
   const manual = !!file && !file.managed
   const support = hub.capabilities?.attachments
   const pick =
@@ -323,10 +326,10 @@ function Kepos({ credential }: { credential: string }) {
       ? tr('Агент недоступен. Выберите «Чат», чтобы отправить текст.')
       : model
         ? ''
-        : privateGpu
-          ? tr('Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.')
-          : models.length
-            ? tr('Выберите модель под полем ввода.')
+        : models.length
+          ? tr('Выберите модель под полем ввода.')
+          : privateGpu
+            ? tr('Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.')
             : tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.')
   return (
     <Visuals.Provider value={visuals}>
@@ -503,22 +506,36 @@ function Kepos({ credential }: { credential: string }) {
         </BookmarkContext.Provider>
         <Composer
           model={{
+            host: computer
+              ? {
+                  name: computer,
+                  status:
+                    !model || hub.scanError || resident === undefined
+                      ? ''
+                      : resident
+                        ? tr('в памяти')
+                        : tr('Загрузится при запросе'),
+                  refresh: hub.scan,
+                }
+              : undefined,
             thinking:
-              (canAct || api.supportsThinking) && mode === 'chat' && !manual && model
+              (canAct || api.supportsThinking) &&
+              mode === 'chat' &&
+              !manual &&
+              model &&
+              selectedModel?.thinking !== false
                 ? {
                     enabled: chatThinking,
                     reason: thinkingLimit(replyLength, power, budget),
                     change: threads.setChatThinking,
                   }
                 : undefined,
-            name:
-              models.find((m) => m.id === hub.selection)?.name.replace(/^(?:Ollama|llama\.cpp) · /, '') ||
-              tr('Выберите модель'),
+            name: selectedModel?.name.replace(/^(?:Ollama|llama\.cpp) · /, '') || tr('Выберите модель'),
             picker: (
               <>
                 <select
                   id="model"
-                  aria-label={tr('Локальная модель')}
+                  aria-label={computer ? tr('Модель') + ' · ' + computer : tr('Локальная модель')}
                   value={hub.selection}
                   disabled={busy || !!hub.loading}
                   onChange={(e) => void hub.choose(e.target.value)}
@@ -578,7 +595,7 @@ function Kepos({ credential }: { credential: string }) {
                 change={threads.setMode}
                 draft={draft}
                 file={file?.name}
-                computer={ekza ? ekza.computer || tr('Личный компьютер') : undefined}
+                computer={ekza ? computer || tr('Личный компьютер') : undefined}
                 detach={ekza && file && !busy ? () => threads.attach() : undefined}
               />
             ) : null

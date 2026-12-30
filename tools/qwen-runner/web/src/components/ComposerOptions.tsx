@@ -101,6 +101,7 @@ function GenerationOptions({ continuation, replyLength, autoTokens, tokenCeiling
 export type ModelControl = {
   name: string
   picker: ReactNode
+  host?: { name: string; status: string; refresh: () => void }
   thinking?: { enabled: boolean; reason: string; change: (enabled: boolean) => void }
 }
 
@@ -157,7 +158,10 @@ export function ComposerOptions({
         aria-controls="generationOptions"
         title={summary}
         aria-label={tr('Модель и ответ ·') + ' ' + summary}
-        onClick={() => show(!open)}
+        onClick={() => {
+          if (!open) model.host?.refresh()
+          show(!open)
+        }}
       >
         <span className="model-title">{model.name}</span>
         <span className="length-title">
@@ -180,6 +184,12 @@ export function ComposerOptions({
         </svg>
       </button>
       <div hidden={!open} id="generationOptions" role="group" aria-label={tr('Модель и ответ')}>
+        {model.host && (
+          <div className="model-host">
+            <span dir="auto">{model.host.name}</span>
+            <span role="status">{model.host.status}</span>
+          </div>
+        )}
         <div className="model-row">{model.picker}</div>
         <ReplyControl {...reply} />
         {reply.continuation && (

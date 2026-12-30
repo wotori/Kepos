@@ -578,6 +578,8 @@ New local histories use `~/.local/share/kepos/conversations/kepos.sqlite`. If `~
 
 ## Ekza GPU
 
+Choose your computer on [Kepos](https://kepos.ekza.io/), then click the model name below the composer. The menu shows which approved models are available on that host and whether the selected model is loaded. A first request may need to load it. The current tab remembers the choice per computer. Temporary chat has its own selector. [Configure a personal host](tools/qwen-runner/web/README.md#personal-models).
+
 Use `make kepos-android-ekza` for the [Android app](mobile/README.md#android-через-ekza) or `make kepos-android-ekza-install` for a phone connected over USB. Android Ekza 1.7 bundles the React interface from this checkout in the APK. Rebuild and install to update it. Sign-in, chat history and inference still require a network connection. Open **Войти через Ekza**, sign in and choose your online personal host. Keep it awake with Ollama and its Ekza service running. The app uses the host's voice input when available. On Android 12+ with a supported offline recognizer and Russian language pack, a fallback microphone fills the regular chat draft on the phone.
 
 For [Agent mode on a phone](mobile/README.md#агент-с-телефона), enable `--branch-agent` on a compatible personal Ekza host. Select **Агент** in a saved conversation to create, edit, list or check files in that branch on the named computer. The flag is off by default and grants this access to the paired owner account across devices. The remote interface has no shell, arbitrary file picker or background task queue.

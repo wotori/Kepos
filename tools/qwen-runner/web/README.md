@@ -23,6 +23,34 @@ remounting the session. Include the language in memo dependencies when
 computing localized text. Tests cover catalog lookup, live switching,
 blocked storage and the Chinese mobile welcome screen.
 
+## Personal models
+
+Build the web client and Rust relay together with `make kepos-build kepos-relay`.
+A launcher supplies one primary adapter and up to 15 optional adapters on the same
+personal computer. Pass a unique, stable display name in `computer`. Each adapter
+binds a single Ollama tag and digest and supplies `check(signal)`, `loaded()` and
+`generate(messages, options)`. Validate the local build again inside `generate`.
+Give all adapters the same `contextSize` and support the primary adapter’s
+structured output and attachment capabilities. Set `thinking: false` for a
+model without a thinking mode.
+
+```js
+const gpu = {
+  ...primary,
+  computer: 'Studio · RTX 4070',
+  label: 'Gemma 4 26B · Q4_K_M',
+  alternatives: [{ ...mtp, label: 'Gemma 4 26B · MTP' }],
+}
+const app = ekzaServer(dir, gpu, access)
+```
+
+Here `primary` and `mtp` are already bound to their respective builds. The
+launcher owns the allowlist. Restart it after editing the list. An approved
+build that finishes downloading can be discovered with **↻**. An unavailable
+adapter is omitted from the catalog. Requests cannot supply an Ollama URL or
+change another tab’s model. Keep guest traffic pinned to the original guest
+adapter and restrict it to `/temporary` in the launcher.
+
 ## Owner file actions
 
 Build the Ekza adapter with `make kepos-build kepos-relay`. Import
@@ -42,7 +70,7 @@ jobs even if the relay includes them. Older hosts use client-side tree layout.
 
 A permanent local owner conversation has a full [workspace](../../kepos-core/src/store/native/workspace/mod.rs). Both `/catalog` and `/list` advertise `turnProtocol: 1` and `agentAvailable: true` on this host. [Threads](src/state/threads.ts) snapshots the branch, model, mode, limits and file dependency at submission. The composer can change modes independently while a response streams.
 
-A personal Ekza launcher can opt in to a narrower workspace with `ekzaServer(dir, gpu, access, { branchAgent: true })` and an owner-only relay that forwards `/turn`. The adapter must support host-defined structured output and a bounded context. The Ekza client requires all three catalog fields `agentScope: "branch"`, `agentAvailable: true` and `turnProtocol: 1`. Only Agent uses `/turn` with the host's fixed model. Chat uses `/send`, including on older hosts. An agent error never triggers a retry as chat. This scope grants list, create, edit and isolated checks in the current branch. It excludes home paths, the manual editor, file sets, background jobs and shell access. File receipts are process-local.
+A personal Ekza launcher can opt in to a narrower workspace with `ekzaServer(dir, gpu, access, { branchAgent: true })` and an owner-only relay that forwards `/turn`. The adapter must support host-defined structured output and a bounded context. The Ekza client requires all three catalog fields `agentScope: "branch"`, `agentAvailable: true` and `turnProtocol: 1`. Only Agent uses `/turn` with a model approved by the host. Chat uses `/send`, including on older hosts. An agent error never triggers a retry as chat. This scope grants list, create, edit and isolated checks in the current branch. It excludes home paths, the manual editor, file sets, background jobs and shell access. File receipts are process-local.
 
 The local client posts to [`/turn`](../client/turn-protocol.mjs) with a fresh UUID in `requestId`, `protocol: 1`, conversation ID (empty for a new conversation), branch, model, question, thinking flag and one of these selections.
 

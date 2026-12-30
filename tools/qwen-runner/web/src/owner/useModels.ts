@@ -1,3 +1,4 @@
+import { ekzaTransport } from '../api/access'
 import { tr } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
@@ -29,10 +30,14 @@ export function useModels(
     projectReview: boolean
     tasks: boolean
     artStream: boolean
+    computer?: string
     core?: CoreCapabilities
     attachments?: { pdf: boolean }
   }>()
-  const [initial] = useState(() => sessionStorage.getItem(tabChoice))
+  // The Ekza picker loads a new session on the same origin. Wait for its
+  // catalog before reading the saved choice, even on a page reload.
+  const scope = useRef(tabChoice)
+  const [initial] = useState(() => (ekzaTransport() ? null : sessionStorage.getItem(tabChoice)))
   const [selection, setSelection] = useState(initial ?? '')
   const [loading, setLoading] = useState('')
   const [waiting, wait] = useState<Switch>()
@@ -42,7 +47,7 @@ export function useModels(
   const model = models.find((m) => !m.load && m.id === selection)?.id ?? ''
   const select = useCallback((id: string) => {
     explicit.current = true
-    sessionStorage.setItem(tabChoice, id.startsWith('gguf:') || id === 'launcher' ? '' : id)
+    sessionStorage.setItem(scope.current, id.startsWith('gguf:') || id === 'launcher' ? '' : id)
     setSelection(id)
   }, [])
   const restore = useCallback(
@@ -79,7 +84,17 @@ export function useModels(
     try {
       const catalog = await api.call('/catalog')
       if (version !== listing.current) return
+      const ekza = ekzaTransport()
+      const computer = ekza && (catalog.computer || ekza.computer)
+      const key = ekza ? tabChoice + '.ekza.' + (ekza.resumeKey || computer || 'legacy') : tabChoice
+      const changed = scope.current !== key
+      const saved = changed ? sessionStorage.getItem(key) : null
+      if (changed) {
+        scope.current = key
+        explicit.current = saved !== null
+      }
       setCapabilities({
+        computer,
         core: catalog.core,
         attachments: catalog.attachments?.version === 1 ? catalog.attachments : undefined,
         protocol: catalog.turnProtocol === 1,
@@ -90,8 +105,9 @@ export function useModels(
       })
       setModels(catalog.models)
       setSelection((prior) => {
-        if (catalog.models.some((m) => m.id === prior)) return prior
-        if (explicit.current || prior) return ''
+        const current = changed ? saved : prior
+        if (current && catalog.models.some((m) => m.id === current)) return current
+        if (explicit.current || current) return ''
         return catalog.models.find((m) => !m.load)?.id ?? ''
       })
       onGuest(catalog.guest)

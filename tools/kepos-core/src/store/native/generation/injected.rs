@@ -13,9 +13,10 @@ pub(super) fn infer(
     emit: &mut dyn FnMut(Value) -> bool,
 ) -> Result<(), Failure> {
     let device = &peer.device;
-    if input.model != format!("ollama:{}", device.model) || input.multiple {
+    if !device.allows(&input.model) || input.multiple {
         return Err(Failure::Forbidden);
     }
+    let selected = input.model.clone();
     let capacity = device
         .context_size
         .min(input.budget.context_tokens.unwrap_or(u64::MAX));
@@ -61,7 +62,7 @@ pub(super) fn infer(
             .ok_or(local_http::Error::Context)?;
             let mut failed = None;
             let response = peer.provider.call(
-                json!({"op":"generate","messages":window.messages,
+                json!({"op":"generate","model":selected,"messages":window.messages,
                 "maxTokens":limit,"think":thinking,"threads":threads,"schema":schema}),
                 deadline,
                 &mut |chunk| {
