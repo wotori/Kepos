@@ -196,9 +196,12 @@ impl Host {
     /// One local, preemptible request. Never switch out a
     /// resident model to fill the gallery. No arbitrary prompt or HTTP route.
     #[cfg(feature = "web-host")]
-    pub(in crate::store::native) fn art_card(&self, data: Value) -> Result<Value, Failure> {
+    pub(in crate::store::native) fn art_card(
+        &self,
+        mut req: crate::art::live::Request,
+        connected: &dyn Fn() -> bool,
+    ) -> Result<Value, Failure> {
         use crate::art::live;
-        let mut req: live::Request = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
         let system = if req.topic.is_some() {
             self.topic_context(&mut req)?;
             live::TOPIC_SYSTEM
@@ -244,11 +247,11 @@ impl Host {
         infer_for(
             input,
             &mut out,
-            &mut |_| !slot.cancelled(),
+            &mut |_| !slot.cancelled() && connected(),
             Purpose::Use,
-            &|| !slot.cancelled(),
+            &|| !slot.cancelled() && connected(),
         )?;
-        if slot.cancelled() {
+        if slot.cancelled() || !connected() {
             return Err(Failure::Busy);
         }
         if !out.complete || out.usage.as_ref().is_none_or(|u| u["stop"] != "stop") {

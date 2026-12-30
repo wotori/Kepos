@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react'
+import { tr } from '../i18n'
+import type { ArtCard, OwnerApi } from '../api/owner'
+import { describe, RequestError } from '../api/transport'
+
+type Slide = { number: number; card: ArtCard; index: number; stride: number }
+export type Program = { live: boolean; topic?: string }
+const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
+
+// A single look-ahead slot. Changing program unmounts the player, aborts
+// inference and discards unshown cards. Going back never invokes the model.
+export function useArtStream(api: OwnerApi, model: string, program: Program) {
+  const [session] = useState(seed)
+  const [seen, setSeen] = useState<Slide[]>([])
+  const [position, seek] = useState(-1)
+  const [ready, prepare] = useState<Slide>()
+  const [waiting, advance] = useState(true)
+  const [paused, pause] = useState(false)
+  const [hidden, hide] = useState(document.hidden)
+  const [failure, fail] = useState('')
+  const [attempt, retry] = useState(0)
+  const [recording, record] = useState(false)
+  const [revealed, reveal] = useState(false)
+  const [notice, report] = useState('')
+  const [progress, tick] = useState(0)
+  const [saved, star] = useState(new Set<ArtCard>())
+  const saving = useRef(new Set<ArtCard>())
+  const current = seen[position]
+  const card = current?.card
+  const playing = !paused && !hidden
+  const { live } = program
+  const [topic, focus] = useState(program.topic)
+  function changeTopic(value?: string) {
+    focus(value)
+    prepare(undefined)
+    fail('')
+    setSeen(seen.slice(0, position + 1))
+    advance(true)
+  }
+  const fetchNext =
+    !recording && !hidden && !ready && !failure && (playing || waiting) && position === seen.length - 1
+  useEffect(() => {
+    const update = () => hide(document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  useEffect(() => {
+    if (!fetchNext) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const index = current ? current.index + (topic ? current.stride : 1) : 0
+    const recent = seen.slice(-16).map(({ card }) => card.title)
+    // A just-cancelled generation may still be releasing the model.
+    // Retry once with a different prompt angle, then wait for the user.
+    let timer: number | undefined
+    async function load(offset: number) {
+      const query = live
+        ? {
+            action: 'generate' as const,
+            request: { seed: session, index, model, recent, topic, attempt: attempt + offset },
+          }
+        : { action: 'card' as const, seed: session, index }
+      try {
+        const result = await api.call('/art/stream', query, signal)
+        if (!signal.aborted && 'card' in result)
+          prepare({
+            number: (current?.number ?? 0) + 1,
+            card: result.card,
+            index,
+            stride: result.stride ?? 1,
+          })
+      } catch (error) {
+        if (signal.aborted) return
+        if (live && error instanceof RequestError && [409, 502].includes(error.status)) {
+          if (!offset) timer = window.setTimeout(() => void load(1), 1500)
+          else
+            fail(error.status === 409 ? tr('Модель занята.') : tr('Модель не вернула подходящую карточку.'))
+        } else fail(describe(error))
+      }
+    }
+    void load(0)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [api, model, session, live, topic, attempt, fetchNext, current, seen])
+
+  useEffect(() => {
+    if (!ready || !waiting || hidden) return
+    const list = [...seen.slice(-127), ready]
+    setSeen(list)
+    seek(list.length - 1)
+    advance(false)
+    prepare(undefined)
+    report('')
+    tick(0)
+    reveal(paused)
+    if (live && topic) {
+      record(true)
+      api
+        .call('/art/stream', { action: 'record', card: ready.card })
+        .catch(() => report(tr('Карточку не удалось записать в историю темы.')))
+        .finally(() => record(false))
+    }
+  }, [api, hidden, live, topic, ready, waiting, seen])
+
+  // Count visible reading time only. Waiting for inference never skips a card.
+  useEffect(() => {
+    if (!card || !playing || waiting) return
+    let then = performance.now()
+    const timer = window.setInterval(() => {
+      const now = performance.now()
+      const delta = (now - then) / (card.durationSecs * 1000)
+      then = now
+      tick((value) => Math.min(1, value + delta))
+    }, 80)
+    return () => clearInterval(timer)
+  }, [card, playing, waiting])
+  function move(direction: 1 | -1) {
+    const next = position + direction
+    if (next < 0) return
+    if (next < seen.length) {
+      advance(false)
+      report('')
+      seek(next)
+      tick(0)
+      reveal(paused)
+    } else advance(true)
+  }
+  useEffect(() => {
+    if (progress === 1 && playing && !waiting) move(1)
+  }, [progress, playing, waiting, position, seen.length])
+
+  async function save() {
+    if (!card || saving.current.has(card) || saved.has(card)) return
+    saving.current.add(card)
+    try {
+      await api.call('/art/stream', { action: 'save', card })
+      star((old) => new Set([...old].filter((item) => seen.some((s) => s.card === item)).concat(card)))
+    } catch (error) {
+      report(describe(error))
+    } finally {
+      saving.current.delete(card)
+    }
+  }
+  return {
+    card,
+    number: current?.number,
+    position,
+    topic,
+    changeTopic,
+    playing,
+    paused,
+    revealed,
+    progress,
+    waiting,
+    notice,
+    report,
+    saved: !!card && saved.has(card),
+    save,
+    move,
+    toggle: () => {
+      reveal(true)
+      pause(!paused)
+      if (!paused && card) advance(false)
+    },
+    failure: position === seen.length - 1 ? failure : '',
+    again: () => {
+      retry((n) => n + 2)
+      fail('')
+      advance(true)
+    },
+  }
+}

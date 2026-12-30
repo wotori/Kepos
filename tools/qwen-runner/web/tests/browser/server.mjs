@@ -60,6 +60,15 @@ export async function start(personal = false, sensors = false) {
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
+    if (limit === 256 && schema?.properties?.body && schema?.properties?.title) {
+      emit(
+        JSON.stringify({
+          title: 'Годичные кольца ' + calls.length,
+          body: 'Рисунок колец дерева зависит от условий его роста.',
+        }),
+      )
+      return
+    }
     if (schema?.properties.tool) {
       if (request === 'Попробуй ещё раз') broken = false
       emit(

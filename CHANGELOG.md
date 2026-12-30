@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.169.0 — 2026-12-30
+
+- Open **Поток** in the personal web sidebar for full-window ASCII art and a rotating collection of sourced cards. Choose **Модель** to generate cards with the selected local model, optionally around one subject. The terminal and web share favorites and topic history. Discussing a card opens an unsent draft.
+- Pause playback and stop fetching new cards when the tab is hidden. The standalone static site and guest sessions have no access to the owner's stream.
+
 ## 0.168.1 — 2026-12-30
 
 - Match the Apple Terminal tab margins to Kepos Art’s black OLED background and restore the profile background on theme change or exit. Skip remote shells, multiplexers and redirected output.

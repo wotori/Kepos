@@ -302,7 +302,14 @@ impl Host {
             };
         match route.as_str() {
             #[cfg(feature = "web-host")]
-            "/art" if self.terminal && self.relay.is_none() => self.art_card(data),
+            "/art" if self.terminal && self.relay.is_none() => self.art_card(
+                serde_json::from_value(data).map_err(|_| Error::Invalid)?,
+                &connected,
+            ),
+            #[cfg(feature = "web-host")]
+            "/art/stream" if !self.terminal && self.relay.is_none() => {
+                self.art_stream(data, &connected)
+            }
             #[cfg(feature = "web-host")]
             "/art/save" if self.terminal && self.relay.is_none() => self.save_art(data),
             #[cfg(feature = "web-host")]

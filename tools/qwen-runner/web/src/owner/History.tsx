@@ -145,9 +145,11 @@ const Tree = memo(function Tree({
   return row({ id: 'root', parent: '', title: label, insights: summary.insights }, 0)
 })
 
+const ArtStream = lazy(() => import('./ArtStream'))
 const Garden = lazy(() => import('./Garden'))
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
+    artModel?: string
     bookmark?: React.ReactNode
     visitTurn: (target: Target & { turn: string }) => void
     threads: Threads
@@ -163,6 +165,7 @@ export const History = memo(function History({
   chats,
   threads,
   bookmark,
+  artModel = '',
   visitTurn,
   id,
   branch,
@@ -176,6 +179,7 @@ export const History = memo(function History({
 }: Props) {
   useLanguage()
   const [garden, setGarden] = useState(false)
+  const [stream, setStream] = useState(false)
   const [reading, setReading] = useState(false)
   function toggleGarden() {
     if (!garden) void threads.refresh()
@@ -193,6 +197,10 @@ export const History = memo(function History({
     choose('')
     search('')
     library.choose('')
+  }
+  function startDraft() {
+    clear()
+    if (matchMedia('(max-width: 920px)').matches) hide()
   }
   function fresh(project?: string) {
     clear()
@@ -247,7 +255,39 @@ export const History = memo(function History({
           </svg>
           {tr('Сад')}
         </button>
+        {nativeHost && (
+          <button id="openArtStream" aria-haspopup="dialog" onClick={() => setStream(true)}>
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <path d="M1 6q4-4 9 0t9 0M1 10q4-4 9 0t9 0M1 14q4-4 9 0t9 0" />
+            </svg>
+            {tr('Поток')}
+          </button>
+        )}
+        {nativeHost && (
+          <button
+            id="openArtBox"
+            aria-haspopup="dialog"
+            aria-label={tr('Избранные карточки')}
+            title={tr('Избранные карточки')}
+            onClick={() => setReading(true)}
+          >
+            ★
+          </button>
+        )}
       </div>
+      {stream && (
+        <Suspense fallback={null}>
+          <ArtStream threads={threads} model={artModel} close={() => setStream(false)} started={startDraft} />
+        </Suspense>
+      )}
       {garden && (
         <Suspense fallback={null}>
           <Garden
@@ -271,7 +311,7 @@ export const History = memo(function History({
           />
         </Suspense>
       )}
-      {reading && <ArtBox threads={threads} close={() => setReading(false)} started={clear} />}
+      {reading && <ArtBox threads={threads} close={() => setReading(false)} started={startDraft} />}
       {(nativeHost || bookmark || chats.length > 12 || projects.length > 0 || query) && (
         <div className="history-tools">
           <input
@@ -283,17 +323,6 @@ export const History = memo(function History({
             onChange={(e) => search(e.target.value)}
           />
           {bookmark}
-          {nativeHost && (
-            <button
-              id="openArtBox"
-              aria-haspopup="dialog"
-              aria-label={tr('Избранные карточки')}
-              title={tr('Избранные карточки')}
-              onClick={() => setReading(true)}
-            >
-              ★
-            </button>
-          )}
         </div>
       )}
       {!chats.length && (

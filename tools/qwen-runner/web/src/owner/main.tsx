@@ -336,6 +336,7 @@ function Kepos({ credential }: { credential: string }) {
         onClick={hide}
       />
       <History
+        artModel={hub.selection}
         visitTurn={links.visit}
         bookmark={
           <>

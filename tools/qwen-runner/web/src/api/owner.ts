@@ -262,7 +262,30 @@ export type ArtFavorite = {
   saved: number
   card: { topic: string; title: string; body: string; source: string }
 }
+export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
 export type Routes = {
+  '/art/stream': [
+    (
+      | { action: 'card'; seed: number; index: number }
+      | {
+          action: 'generate'
+          request: {
+            seed: number
+            index: number
+            model: string
+            recent: string[]
+            topic?: string
+            attempt: number
+          }
+        }
+      | { action: 'save' | 'record'; card: ArtCard }
+    ),
+    (
+      | { card: ArtCard; stride?: number }
+      | { saved: true; duplicate: boolean }
+      | { added: boolean; index: number }
+    ),
+  ]
   '/art/favorites': [
     (
       | { action: 'list'; topic: string; query: string; before?: number }
@@ -382,10 +405,10 @@ export function ownerApi(token: string, remote = false) {
       request(path, token, data, signal),
     async call<K extends keyof Routes>(
       path: K,
-      ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0]]
+      ...args: Routes[K][0] extends undefined ? [] : [Routes[K][0], signal?: AbortSignal]
     ): Promise<Routes[K][1]> {
       const version = path === '/catalog' ? ++listing : undefined
-      const result = await (await request(path, token, args[0])).json()
+      const result = await (await request(path, token, args[0], args[1])).json()
       if (result.error) throw Error(result.error)
       if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
       if (path === '/graph' && !local && !remoteShape) delete result.treeShape

@@ -57,6 +57,15 @@ stay in their original language.
 
 ## Kepos Art
 
+Run `make` and open **Поток** next to **Сад** in your personal web sidebar.
+**Коллекция** plays the built-in program without starting a model. Choose
+**Модель** for new cards from the selected local model. Enter a subject or
+leave the field empty to shuffle. **Space** pauses, **S** saves a favorite
+and **Обсудить** opens a draft with the card and source. [Web controls](tools/kepos-core/ART.md)
+are available on the host and through personal remote access.
+
+### Terminal
+
 ![Kepos Art on Metal, with a passage about Epicurus and a plasma field](docs/screenshots/kepos-art.png)
 
 Run `make kepos-art-topic TOPIC="Суворов" ART_THEME=oled` to explore a

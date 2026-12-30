@@ -7,6 +7,28 @@ import type { Threads } from '../state/threads'
 
 const date = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' })
 
+export function discussCard(
+  threads: Threads,
+  card: ArtFavorite['card'],
+  report: (error: string) => void,
+  started: () => void,
+  close: () => void,
+) {
+  const draft = [
+    card.title,
+    card.body,
+    '— ' + card.source,
+    '',
+    tr('Помоги разобраться в этой идее. С чего начать?'),
+  ].join('\n')
+  if (!threads.startCardDraft(draft)) {
+    report(tr('Сначала завершите текущую отправку или освободите черновик новой беседы.'))
+    return
+  }
+  started()
+  close()
+}
+
 export function ArtBox({
   threads,
   close,
@@ -64,21 +86,6 @@ export function ArtBox({
       setBusy(false)
     }
   }
-  function discuss({ card }: ArtFavorite) {
-    const draft = [
-      card.title,
-      card.body,
-      '— ' + card.source,
-      '',
-      tr('Помоги разобраться в этой идее. С чего начать?'),
-    ].join('\n')
-    if (!threads.startCardDraft(draft)) {
-      report(tr('Сначала завершите текущую отправку или освободите черновик новой беседы.'))
-      return
-    }
-    started()
-    close()
-  }
   return (
     <Modal id="artBox" title={tr('Избранные карточки')} close={close}>
       <p>
@@ -112,7 +119,7 @@ export function ArtBox({
           <p>
             {query || topic
               ? tr('Подходящих карточек нет.')
-              : tr('В терминале Kepos Art нажмите S или *, чтобы сохранить первую карточку.')}
+              : tr('В «Потоке» или в терминале Kepos Art нажмите S, чтобы сохранить первую карточку.')}
           </p>
         )}
         {items.map((item) => (
@@ -136,7 +143,10 @@ export function ArtBox({
                 </>
               ) : (
                 <>
-                  <button disabled={busy} onClick={() => discuss(item)}>
+                  <button
+                    disabled={busy}
+                    onClick={() => discussCard(threads, item.card, report, started, close)}
+                  >
                     {tr('Обсудить')}
                   </button>
                   <button className="minor" disabled={busy} onClick={() => ask(item.id)}>

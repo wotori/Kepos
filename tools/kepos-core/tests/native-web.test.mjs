@@ -504,6 +504,14 @@ test('home mode shares history but isolates personal sessions and survives offli
     assert.equal((await post(local.origin, '/sessions', token)).status, 403)
     assert.equal((await post(remote, '/sessions', local.hash.slice(1))).status, 403)
     assert.equal((await post(remote, '/files', token)).status, 403)
+    const gallery = { action: 'card', seed: 42, index: 0 }
+    assert.equal((await post(remote, '/art/stream', '', gallery)).status, 403)
+    const { card } = await (await post(remote, '/art/stream', token, gallery)).json()
+    assert.equal(card.title, 'Сад Эпикура')
+    assert.equal((await post(remote, '/art/stream', token, { action: 'record', card })).status, 400)
+    assert.equal((await post(remote, '/art/stream', token, { action: 'topics' })).status, 400)
+    assert.equal((await post(remote, '/art/stream', token, { action: 'save', card })).status, 200)
+    assert.deepEqual((await owner.post('/art/favorites', { action: 'list' }))[0].items[0].card, card)
     const result = await owner.post('/send', {
       question: 'hello', model: 'ollama:fixture', path: [], requestId: randomUUID(),
     })
@@ -571,6 +579,16 @@ test('gallery runs locally without saving turns or switching the resident model'
   assert.deepEqual(prompt.исключить, [focused.card.title])
   assert.deepEqual(prompt['недавние факты'], [focused.card.body])
   assert.notEqual(prompt.ракурс, JSON.parse(calls[1].messages[1].content).ракурс)
+  const stream = async data => (await owner.post('/art/stream', data))[0]
+  const request = { seed: 1, index: 0, model: '', recent: [], topic: 'Лес' }
+  await assert.rejects(stream({ action: 'generate', request: { ...request, prompt: 'custom' } }), /400/)
+  const { card } = await stream({ action: 'generate', request })
+  assert.equal(card.topic, 'Лес')
+  assert.equal((await history({ action: 'read', topic: 'Лес', index: 0 })).card, undefined)
+  assert.equal((await stream({ action: 'record', card })).added, true)
+  assert.deepEqual((await history({ action: 'read', topic: 'Лес', index: 0 })).card, card)
+  assert.equal((await stream({ action: 'save', card })).duplicate, false)
+  assert.equal((await stream({ action: 'save', card })).duplicate, true)
   assert.deepEqual((await owner.post('/sessions', {}))[0].chats, [])
   assert.deepEqual(owner.releases, [])
   term.child.stdin.end()

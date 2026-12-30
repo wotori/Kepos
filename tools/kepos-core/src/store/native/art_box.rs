@@ -24,7 +24,34 @@ enum Request {
     },
 }
 
+/// Only the owner can play cards. Keep the terminal protocol and its
+/// history queries private. A prefetched card is recorded only on display.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+enum Stream {
+    Card { seed: u32, index: u32 },
+    Generate { request: crate::art::live::Request },
+    Save { card: Card },
+    Record { card: Card },
+}
+
 impl Host {
+    pub(super) fn art_stream(
+        &self,
+        data: Value,
+        connected: &dyn Fn() -> bool,
+    ) -> Result<Value, Failure> {
+        use crate::art;
+        match serde_json::from_value(data).map_err(|_| Error::Invalid)? {
+            Stream::Card { seed, index } => {
+                Ok(json!({"card":art::card(seed,index),"stride":art::TOPIC_COUNT}))
+            }
+            Stream::Generate { request } => self.art_card(request, connected),
+            Stream::Save { card } => self.save_art(json!(card)),
+            Stream::Record { card } => self.art_history(json!({"action":"show","card":card})),
+        }
+    }
+
     pub(super) fn initialize_art(&self) -> Result<(), Error> {
         let guard = self.writer.begin()?;
         super::art_history::initialize(guard.journal())?;

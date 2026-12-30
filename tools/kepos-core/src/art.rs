@@ -147,11 +147,13 @@ const SHELVES: &[(&str, &[Entry])] = &[
     ("Культура", CULTURE),
 ];
 
+pub const TOPIC_COUNT: u32 = SHELVES.len() as u32 + 1;
+
 /// One full rotation visits every topic once. A shelf plays through all
 /// of its entries before repeating. The same seed gives both clients the
 /// same sequence, including the numeric examples.
 pub fn card(seed: u32, index: u32) -> Card {
-    let period = SHELVES.len() as u32 + 1;
+    let period = TOPIC_COUNT;
     let accent = ((seed % period + index % period) % period) as u8;
     let round = index / period;
     let offset = seed ^ 42;

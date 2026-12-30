@@ -433,6 +433,7 @@ impl Server {
                 | "/jobs"
                 | "/sessions"
                 | "/art/favorites"
+                | "/art/stream"
                 | "/memory"
                 | "/read"
                 | "/search"

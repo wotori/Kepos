@@ -32,6 +32,21 @@
   padding: 7px 8px;
   font-size: 13px;
 }
+.history-actions:has(#openArtStream) {
+  display: grid;
+  grid-template-columns: 31px 1fr 1.4fr 34px;
+}
+.history-actions:has(#openArtStream) #fresh {
+  grid-column: 2 / -1;
+}
+.history-actions:has(#openArtStream) #openGarden {
+  grid-column: 1 / 3;
+}
+#openArtBox {
+  padding: 0;
+  height: 34px;
+}
+#openArtStream,
 #openGarden {
   display: flex;
   gap: 5px;
