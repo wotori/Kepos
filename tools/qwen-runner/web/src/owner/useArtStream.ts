@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../i18n'
-import type { ArtCard, OwnerApi } from '../api/owner'
+import type { ArtCard, ArtTrail, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
 
-type Slide = { number: number; card: ArtCard; index: number; stride: number }
+type Slide = { number: number; card: ArtCard; index: number; stride: number; trail?: ArtTrail }
 export type Program = { live: boolean; topic?: string }
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
@@ -18,6 +18,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
   const [paused, pause] = useState(false)
   const [hidden, hide] = useState(document.hidden)
   const [failure, fail] = useState('')
+  const [transient, backoff] = useState(false)
   const [attempt, retry] = useState(0)
   const [recording, record] = useState(false)
   const [revealed, reveal] = useState(false)
@@ -32,6 +33,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
   const [topic, focus] = useState(program.topic)
   function changeTopic(value?: string) {
     focus(value)
+    retry(0)
     prepare(undefined)
     fail('')
     setSeen(seen.slice(0, position + 1))
@@ -51,13 +53,21 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
     const index = current ? current.index + (topic ? current.stride : 1) : 0
     const recent = seen.slice(-16).map(({ card }) => card.title)
     // A just-cancelled generation may still be releasing the model.
-    // Retry once with a different prompt angle, then wait for the user.
+    // Retry once quickly. Space out further attempts while playing.
     let timer: number | undefined
     async function load(offset: number) {
       const query = live
         ? {
             action: 'generate' as const,
-            request: { seed: session, index, model, recent, topic, attempt: attempt + offset },
+            request: {
+              seed: session,
+              index,
+              model,
+              recent,
+              topic,
+              trail: current?.trail,
+              attempt: attempt + offset,
+            },
           }
         : { action: 'card' as const, seed: session, index }
       try {
@@ -66,6 +76,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
           prepare({
             number: (current?.number ?? 0) + 1,
             card: result.card,
+            trail: result.trail,
             index,
             stride: result.stride ?? 1,
           })
@@ -73,9 +84,14 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
         if (signal.aborted) return
         if (live && error instanceof RequestError && [409, 502].includes(error.status)) {
           if (!offset) timer = window.setTimeout(() => void load(1), 1500)
-          else
+          else {
+            backoff(true)
             fail(error.status === 409 ? tr('Модель занята.') : tr('Модель не вернула подходящую карточку.'))
-        } else fail(describe(error))
+          }
+        } else {
+          backoff(false)
+          fail(describe(error))
+        }
       }
     }
     void load(0)
@@ -89,6 +105,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
     if (!ready || !waiting || hidden) return
     const list = [...seen.slice(-127), ready]
     setSeen(list)
+    retry(0)
     seek(list.length - 1)
     advance(false)
     prepare(undefined)
@@ -130,6 +147,15 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
   useEffect(() => {
     if (progress === 1 && playing && !waiting) move(1)
   }, [progress, playing, waiting, position, seen.length])
+
+  useEffect(() => {
+    if (!failure || !transient || !playing || position !== seen.length - 1) return
+    const delay = window.setTimeout(() => {
+      retry((n) => n + 2)
+      fail('')
+    }, 20000)
+    return () => clearTimeout(delay)
+  }, [failure, transient, playing, position, seen.length])
 
   async function save() {
     if (!card || saving.current.has(card) || saved.has(card)) return

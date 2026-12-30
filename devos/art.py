@@ -89,7 +89,7 @@ def load_card(seed, index):
 
 def decode_card(raw, live=False):
     try:
-        if len(raw) > 4096:
+        if len(raw) > (8192 if live else 4096):
             raise ValueError()
         data = json.loads(raw.decode("utf-8"))
         if live:
@@ -202,6 +202,7 @@ class LiveDeck:
         self.job = self.ready = None
         self.retry = 0
         self.recent = []
+        self.trail = self.pending_trail = None
         self.label = "LIVE"
 
     def poll(self, now):
@@ -212,7 +213,16 @@ class LiveDeck:
                         model=self.model, recent=self.recent)
             if self.topic:
                 data.update(topic=self.topic, recent=[])
-            frame = json.dumps(dict(route="/art", data=data), ensure_ascii=False).encode()
+            if self.trail:
+                data["trail"] = self.trail
+            # Keep the single pipe write bounded, even with long UTF-8 titles.
+            # The compact fingerprint window is independent of the prompt.
+            while True:
+                frame = json.dumps(dict(route="/art", data=data), ensure_ascii=False,
+                                   separators=(",", ":")).encode()
+                if len(frame) <= 4095 or not data["recent"]:
+                    break
+                data["recent"] = data["recent"][1:]
             try:
                 if len(frame) > 4095:
                     raise ValueError()
@@ -228,17 +238,17 @@ class LiveDeck:
                 self.close()
         elif self.job.poll() is None:
             elapsed = now - self.started
-            if elapsed < (130 if self.topic else 55):
-                if self.topic:
-                    self.label = f"LIVE · генерация · {int(elapsed)} с"
+            if elapsed < 130:
+                self.label = f"LIVE · генерация · {int(elapsed)} с"
                 return
             self.close()
         else:
             with self.job as job:
-                raw = job.stdout.read(4097)
+                raw = job.stdout.read(8193)
             self.job = None
             try:
                 self.ready = decode_card(raw, live=True)
+                self.pending_trail = json.loads(raw)["body"].get("trail")
             except RuntimeError:
                 try:
                     status = json.loads(raw)["body"]["status"]
@@ -258,17 +268,18 @@ class LiveDeck:
                 return
             else:
                 self.label = "LIVE · готово"
-                if self.topic:
-                    return
-                self.attempt = 0
-                self.recent = (self.recent + [self.ready.title])[-16:]
-                self.index = (self.index + 1) & 0xffffffff
                 return
         self.label = "LIVE · пауза модели"
         self.retry = now + 20
 
     def take(self):
         card, self.ready = self.ready, None
+        if card is not None:
+            self.trail, self.pending_trail = self.pending_trail, None
+            if not self.topic:
+                self.attempt = 0
+                self.recent = (self.recent + [card.title])[-16:]
+                self.index = (self.index + 1) & 0xffffffff
         return card
 
     def close(self):
@@ -287,7 +298,7 @@ class Gallery:
         self.topic = topic
         self.replay_count = 0
         self.vertical = bool(topic)
-        self.waiting = bool(topic and not replay)
+        self.waiting = not replay and (bool(topic) or model is not None)
         self.index = 0
         self.live = None
         if replay:
@@ -362,33 +373,33 @@ class Gallery:
         self.elapsed = 0.0
         self.revealed = self.paused
 
-    def move(self, step, avoid=None):
+    def move(self, step):
         if self.topic:
             self._topic_step(step)
             return
         index = max(0, self.index + step) & 0xffffffff
-        if index != self.index:
-            card = self.history.get(index)
-            if self.live and index > self.latest:
+        if self.live:
+            # Hold the last card during slow inference, retries or chat
+            # preemption. Never fill gaps by cycling the offline collection.
+            self.waiting = False
+            if index > self.latest:
                 card = self.live.take()
-                self.latest = index
-            self.card = card or load_card(self.seed, index)
-            if self.live and index not in self.history and self.card.topic == avoid:
-                # A shuffled round or a fallback can open with the subject
-                # we just left. Keep that generated card for the next visit.
-                if card:
-                    self.live.ready = card
-                self.card = load_card(self.seed, index)
-                if self.card.topic == avoid:
-                    self.card = load_card(self.seed, (index + 1) & 0xffffffff)
-            if self.live and index not in self.history:
-                self.history[index] = self.card
+                if not card:
+                    self.waiting = True
+                    return
+                index = self.latest = self.latest + 1
+                self.history[index] = card
                 if len(self.history) > 128:
                     del self.history[next(iter(self.history))]
+            if index not in self.history:
+                return
+            self.card = self.history[index]
+        elif index != self.index:
+            self.card = load_card(self.seed, index)
+        if index != self.index:
             self.index = index
             self.save_error = None
             self.elapsed = 0.0
-            # Browsing during a pause should immediately reveal the whole poem.
             self.revealed = self.paused
 
     def advance(self, seconds, navigate=None):
@@ -488,10 +499,16 @@ class ArtNavigator:
             self.main = Gallery(self.active.seed, self.active.live.model)
             if self.active.topic == self.main.card.topic:
                 self.main.card = self.main.history[0] = load_card(self.active.seed, 1)
-        self.column = column
         if column not in self.columns:
-            avoid = self.active.card.topic if self.active.card else self.active.topic
-            self.main.move(column - self.main.index, avoid)
+            self.main.move(column - self.main.index)
+            if self.main.waiting:
+                self._select(self.main)
+                self.main.waiting = True
+                self.column = self.main.index
+                return
+            if self.main.index != column:
+                return
+        self.column = column
         self._select(self.columns.get(column, self.main))
         if self.active.vertical:
             self._focus()
@@ -570,9 +587,22 @@ class ArtNavigator:
         view = self.active
         if not view.topic or view.vertical or view.waiting or (view.live and view.live.job):
             view.poll(now)
+            if view is self.main:
+                self.column = view.index
 
     def key(self, code):
-        if code == 9:
+        if (code in (ord("l"), ord("L"), ord("д"), ord("Д"))
+                and not self.active.live and not self.active.replay_count):
+            # Explicitly switch from the offline loop. Keep the current card,
+            # palette, stars and discussion bookmarks as the starting point.
+            view = self.main = self.active
+            view.live = LiveDeck(view.seed, os.environ.get("ART_MODEL", ""))
+            view.history = {0: view.card}
+            view.index = view.latest = self.column = 0
+            view.paused = view.vertical = False
+            view.waiting = True
+            self.columns.clear()
+        elif code == 9:
             self.active.vertical = not self.active.vertical
             if self.active.vertical:
                 self._focus()
@@ -668,7 +698,7 @@ def draw(canvas, gallery, theme=None):
         for row, (line, tone, bold) in enumerate(lines):
             canvas.put(y + row, x, line, tone, bold, measure)
 
-    label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ART")
+    label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ЦИКЛ · L модель")
     if gallery.live and (not gallery.paused or gallery.stepping):
         label = "KEPOS  /  " + gallery.live.label
     if gallery.replay_count:

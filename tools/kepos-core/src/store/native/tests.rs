@@ -1211,7 +1211,7 @@ fn art_history_resumes_topics_without_favoriting_or_creating_chats() {
         assert_eq!(req.index, 0);
         let prompt = req.prompt().unwrap();
         let first = prompt.user.clone();
-        let card = req
+        let (card, _) = req
             .finish(
                 prompt,
                 &json!({"title":"Первая карточка","body":"Это пример первого текста для теста."})
@@ -1220,7 +1220,9 @@ fn art_history_resumes_topics_without_favoriting_or_creating_chats() {
             .unwrap();
         assert_eq!(card.topic, "Суворов");
         let show = json!({"action":"show","card":card});
+        assert!(!host.art_already_shown(&card).unwrap());
         assert_eq!(history(show.clone()).unwrap()["added"], true);
+        assert!(host.art_already_shown(&card).unwrap());
         let mut another = show.clone();
         another["card"]["title"] = "Другая карточка".into();
         assert_eq!(history(another.clone()).unwrap()["added"], false);

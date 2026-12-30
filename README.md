@@ -87,18 +87,22 @@ the editor to return to the paused gallery, then **Space** to resume.
 During this session, Enter on the same card reopens the discussion.
 After exiting the gallery, find the conversation in your regular history.
 
-For fresh discoveries, run `make kepos-art-live` in another terminal on the
-model host. Each round shuffles six familiar subjects and includes two
-excursions, one into a less familiar discipline and one chosen by the model.
-The host prepares one card ahead and falls back to the built-in collection.
+For fresh discoveries, run `make kepos-art-live` on the model host, press
+**L** in the terminal collection, or choose **Модель** in the web stream.
+Each response contains a card and a question for the next subject. Six
+familiar sections rotate alongside two open-ended explorations per round.
+The host prepares one card ahead and holds the last card during delays.
 It prefers a resident model or can load the first available one. Pin a choice
-with `MODEL=ollama:gemma4:26b`. Generated cards are marked as unverified.
-Shuffle uses recent titles. Focused exploration also uses up to three
-previous cards from the same topic.
+with `MODEL=ollama:gemma4:26b`.
+
+Both clients filter repeated titles and texts over the last 128 generated
+cards. Focused exploration also checks the topic archive. Paraphrases and
+factual errors are possible. Generated cards have no external verification.
+Offline playback intentionally loops over a finite collection.
 
 In either terminal gallery, press `[` or `]` to cycle palettes. For a black
 background from launch, use `make kepos-art-live ART_THEME=oled`.
-Press **S** or **\*** to save the current card. Open **★** beside search in
+Press **S** or **\*** to save the current card. Open **★** beside **Поток** in
 your Kepos server's sidebar to browse the collection. **Discuss** prepares an
 editable draft with the source. Only sending your question creates a chat tree.
 

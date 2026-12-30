@@ -419,6 +419,52 @@ class ArtTests(unittest.TestCase):
             gallery.advance(20)
             self.assertEqual(gallery.card, CARD)
 
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_live_holds_the_current_card_when_generation_is_slow(self, load):
+        nav = art.ArtNavigator(art.Gallery(42))
+        nav.key(ord("L"))
+        view = nav.active
+        self.assertIsNotNone(view.live)
+        with patch.object(view.live, "poll"):
+            for i in range(90):
+                nav.tick(20)
+                nav.poll(i)
+            self.assertTrue(view.waiting)
+            self.assertEqual((view.index, nav.column), (0, 0))
+            view.live.ready = art.Card(**dict(vars(CARD), title="Первый ответ модели"))
+            nav.poll(91)
+            self.assertEqual((view.index, nav.column), (1, 1))
+            self.assertFalse(view.waiting)
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertTrue(view.waiting)
+            nav.key(KEYS.KEY_LEFT)
+            self.assertEqual(view.card, CARD)
+            self.assertFalse(view.waiting)
+            nav.key(KEYS.KEY_RIGHT)
+            self.assertEqual(view.card.title, "Первый ответ модели")
+        load.assert_called_once()
+
+    @patch("devos.art.subprocess.Popen")
+    def test_prompt_trail_advances_on_display_and_fits_the_terminal_pipe(self, spawn):
+        deck = art.LiveDeck(1, "")
+        job = spawn.return_value
+        job.__enter__.return_value = job
+        job.poll.return_value = 0
+        trail = {"seen": "A" * 2048, "topic": "Музыка", "question": "Что такое синкопа?"}
+        job.stdout = BytesIO(json.dumps({"body": {"card": vars(CARD), "trail": trail}}).encode())
+        deck.poll(1)
+        deck.poll(2)
+        self.assertIsNone(deck.trail)
+        self.assertEqual(deck.take(), CARD)
+        deck.recent = ["Я" * 56] * 16
+        deck.poll(3)
+        frame = job.stdin.write.call_args.args[0]
+        self.assertLessEqual(len(frame), 4096)
+        self.assertEqual(json.loads(frame)["data"]["trail"], trail)
+        self.assertEqual(json.loads(frame)["data"]["index"], 1)
+        deck.close()
+
     @patch("devos.art.subprocess.Popen")
     def test_bad_output_changes_the_prompt_before_retry(self, spawn):
         deck = art.LiveDeck(1, "")

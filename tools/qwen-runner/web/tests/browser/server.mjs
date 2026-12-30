@@ -64,7 +64,8 @@ export async function start(personal = false, sensors = false) {
       emit(
         JSON.stringify({
           title: 'Годичные кольца ' + calls.length,
-          body: 'Рисунок колец дерева зависит от условий его роста.',
+          body: 'Рисунок колец дерева зависит от условий его роста. Пример ' + calls.length + '.',
+          next: 'Что такое заболонь?',
         }),
       )
       return

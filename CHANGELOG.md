@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.170.0 — 2026-12-30
+
+- Live art in the terminal and browser now asks the local model for one card and a question for the next subject in the same response. Two slots per round explore fields outside a fixed catalog. Focused playback follows the chosen subject.
+- Filter repeated titles, bodies and simple word rearrangements across the last 128 generated cards. A rejected card gets a fresh angle. Paraphrases and factual errors remain possible.
+- Press L in the terminal collection to start live generation. Live playback holds the current card when inference is slow or busy. The offline collection still loops.
+
 ## 0.169.0 — 2026-12-30
 
 - Open **Поток** in the personal web sidebar for full-window ASCII art and a rotating collection of sourced cards. Choose **Модель** to generate cards with the selected local model, optionally around one subject. The terminal and web share favorites and topic history. Discussing a card opens an unsent draft.

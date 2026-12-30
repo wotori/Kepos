@@ -262,6 +262,7 @@ export type ArtFavorite = {
   saved: number
   card: { topic: string; title: string; body: string; source: string }
 }
+export type ArtTrail = { seen: string; topic: string; question: string }
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
 export type Routes = {
   '/art/stream': [
@@ -274,6 +275,7 @@ export type Routes = {
             index: number
             model: string
             recent: string[]
+            trail?: ArtTrail
             topic?: string
             attempt: number
           }
@@ -281,7 +283,7 @@ export type Routes = {
       | { action: 'save' | 'record'; card: ArtCard }
     ),
     (
-      | { card: ArtCard; stride?: number }
+      | { card: ArtCard; stride?: number; trail?: ArtTrail }
       | { saved: true; duplicate: boolean }
       | { added: boolean; index: number }
     ),

@@ -202,12 +202,9 @@ impl Host {
         connected: &dyn Fn() -> bool,
     ) -> Result<Value, Failure> {
         use crate::art::live;
-        let system = if req.topic.is_some() {
+        if req.topic.is_some() {
             self.topic_context(&mut req)?;
-            live::TOPIC_SYSTEM
-        } else {
-            live::SYSTEM
-        };
+        }
         let prompt = req.prompt().ok_or(Error::Invalid)?;
         let slot = self.analysis.try_start(self)?;
         let memory = Manager::local()?.snapshot(None);
@@ -230,7 +227,7 @@ impl Host {
             automatic: true,
             progress: None,
             limit: 256,
-            system: system.into(),
+            system: live::SYSTEM.into(),
             prompt: prompt.user.clone(),
             schema: Some(live::schema()),
         }
@@ -242,7 +239,7 @@ impl Host {
             .iter()
             .find(|row| row.id == input.model)
             .and_then(|row| row.resident_window);
-        input.budget.max_seconds = Some(if req.topic.is_some() { 120 } else { 45 });
+        input.budget.max_seconds = Some(120);
         let mut out = Output::default();
         infer_for(
             input,
@@ -257,10 +254,13 @@ impl Host {
         if !out.complete || out.usage.as_ref().is_none_or(|u| u["stop"] != "stop") {
             return Err(local_http::Error::Generation.into());
         }
-        let card = req
+        let (card, trail) = req
             .finish(prompt, &out.text)
             .ok_or(local_http::Error::Generation)?;
-        Ok(json!({"card":card}))
+        if req.topic.is_some() && self.art_already_shown(&card)? {
+            return Err(local_http::Error::Generation.into());
+        }
+        Ok(json!({"card":card,"trail":trail}))
     }
 
     fn publish_analysis(&self, id: String, edit: Edit) -> Result<(), Failure> {

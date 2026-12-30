@@ -8,7 +8,7 @@ help:
 	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
 	  '  make          Открыть локальный Kepos и личный вход через Tailscale' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
-	  '  make kepos-art     Сад идей · Enter спросить · [] темы · S сохранить · ART_THEME=oled' \
+	  '  make kepos-art     Коллекция · L живая модель · Enter спросить · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
 	  '  make kepos-art-topic   Исследовать тему · TOPIC="Суворов" или ввод с клавиатуры' \
 	  '  make kepos-art-replay  Архив тем · повтор без модели' \
@@ -83,7 +83,7 @@ ART_TERMINALS := kepos-art kepos-art-live kepos-art-topic kepos-art-replay
 $(ART_TERMINALS) kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
 $(ART_TERMINALS): export ART_THEME := $(ART_THEME)
-kepos-art-live kepos-art-topic: export ART_MODEL := $(MODEL)
+kepos-art kepos-art-live kepos-art-topic: export ART_MODEL := $(MODEL)
 kepos-art-topic kepos-art-replay: export ART_SUBJECT := $(value TOPIC)
 $(ART_TERMINALS):
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-core --bin kepos-native --target-dir target

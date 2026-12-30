@@ -49,6 +49,19 @@ fn key(text: &str) -> String {
 }
 
 impl Host {
+    // The small prompt window is only a hint. Check the indexed archive
+    // before returning a focused result, including after a session restart.
+    pub(in crate::store::native) fn art_already_shown(&self, card: &Card) -> Result<bool, Error> {
+        let db = self.reader.connect(false)?;
+        self.reader.verify(&db)?;
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM art_history WHERE subject=?1 AND title_key=?2)
+                 OR EXISTS(SELECT 1 FROM art_history WHERE subject=?1 AND body_key=?3)",
+            params![subject(&card.topic)?, key(&card.title), key(&card.body)],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(in crate::store::native) fn topic_context(
         &self,
         req: &mut live::Request,

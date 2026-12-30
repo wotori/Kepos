@@ -535,7 +535,7 @@ test('gallery runs locally without saving turns or switching the resident model'
   const calls = []
   const owner = await browser(home, async (id, messages, _, emit, limit, __, schema) => {
     calls.push({ id, messages, limit, schema })
-    emit(JSON.stringify({ title: 'Годичные кольца', body: 'Рисунок колец дерева зависит от условий его роста.' }))
+    emit(JSON.stringify({ title: 'Годичные кольца', body: 'Рисунок колец дерева зависит от условий его роста.', next: 'Как устроена крона дерева?' }))
   })
   t.after(async () => {
     await owner.stop()
@@ -556,7 +556,7 @@ test('gallery runs locally without saving turns or switching the resident model'
   assert.equal(calls.length, 1)
   assert.equal(calls[0].id, 'ollama:fixture')
   assert.equal(calls[0].limit, 256)
-  assert.deepEqual(calls[0].schema.required, ['title', 'body'])
+  assert.deepEqual(calls[0].schema.required, ['title', 'body', 'next'])
   assert.deepEqual(calls[0].messages.map(m => m.role), ['system','user'])
   assert.match(calls[0].messages[1].content, /Прошлая карточка/)
   const topic = 'Деревья'
@@ -582,7 +582,14 @@ test('gallery runs locally without saving turns or switching the resident model'
   const stream = async data => (await owner.post('/art/stream', data))[0]
   const request = { seed: 1, index: 0, model: '', recent: [], topic: 'Лес' }
   await assert.rejects(stream({ action: 'generate', request: { ...request, prompt: 'custom' } }), /400/)
-  const { card } = await stream({ action: 'generate', request })
+  assert.equal((await ask({ index: 3, trail: result.trail })).status, 502)
+  const continued = JSON.parse(calls.at(-1).messages[1].content)
+  assert.equal(continued['вопрос читателя'], 'Как устроена крона дерева?')
+  assert.equal(continued.ракурс, undefined)
+  assert.equal(continued.seen, undefined)
+  const { card, trail } = await stream({ action: 'generate', request })
+  await assert.rejects(stream({ action: 'generate', request: { ...request, trail } }), /502/)
+  assert.equal(JSON.parse(calls.at(-1).messages[1].content)['вопрос читателя'], trail.question)
   assert.equal(card.topic, 'Лес')
   assert.equal((await history({ action: 'read', topic: 'Лес', index: 0 })).card, undefined)
   assert.equal((await stream({ action: 'record', card })).added, true)

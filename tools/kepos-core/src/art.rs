@@ -6,6 +6,8 @@
 use serde::Serialize;
 #[cfg(feature = "web-host")]
 pub mod live;
+#[cfg(feature = "web-host")]
+mod trail;
 
 pub const DURATION_SECS: u32 = 20;
 

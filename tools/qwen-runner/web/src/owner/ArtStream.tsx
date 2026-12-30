@@ -92,7 +92,7 @@ function Player({ threads, model, started, close, program }: Props & { program: 
         : tr('Загрузка…')
       : paused
         ? tr('Пауза')
-        : topic || (program.live ? tr('Локальная модель') : tr('Коллекция'))
+        : topic || (program.live ? tr('Локальная модель') : tr('Коллекция · по кругу'))
   return (
     <div
       className="art-player"
