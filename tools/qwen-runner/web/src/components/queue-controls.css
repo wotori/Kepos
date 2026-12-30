@@ -1,0 +1,71 @@
+.queue-controls,
+.queue-editor footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.queue-controls button.minor,
+#taskCenter .queue-controls button.minor {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--dim);
+  border-radius: 8px;
+}
+.queue-controls button:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.queue-controls button:last-child:enabled:hover {
+  color: var(--marker-red);
+}
+.queue-controls button:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.queue-editor {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 4px;
+}
+.queue-editor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+  max-height: 20dvh;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+}
+.queue-editor footer {
+  justify-content: flex-end;
+  margin-top: 6px;
+  gap: 6px;
+}
+.queue-editor footer button {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+.queue-editor [role='alert'] {
+  color: var(--marker-red);
+}
+@media (pointer: coarse) {
+  .queue-editor textarea,
+  #taskCenter .queue-editor textarea {
+    font-size: 16px;
+  }
+  .queue-controls button.minor,
+  #taskCenter .queue-controls button.minor {
+    width: 38px;
+    height: 38px;
+  }
+}

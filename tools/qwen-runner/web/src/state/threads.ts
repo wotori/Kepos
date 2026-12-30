@@ -104,6 +104,7 @@ type Job = {
   id: number
   target: Target
   question: string
+  editDraft?: string
   first: boolean
   project?: string
   request: RequestKind
@@ -805,22 +806,75 @@ export class Threads {
   private activeJob() {
     return this.jobs.find((j) => key(j.target) === key(this.state.chat))
   }
-  waiting(): ReadonlyArray<Pick<Job, 'id' | 'question' | 'request' | 'dependsOn'>> {
+  private waitingJobs() {
     return this.state.paused ?? this.jobs.slice(1).filter((j) => key(j.target) === key(this.state.chat))
   }
+  waiting(): ReadonlyArray<Pick<Job, 'id' | 'question' | 'request' | 'dependsOn' | 'editDraft'>> {
+    return this.waitingJobs()
+  }
+  // Keep the editor with the job, including across a branch switch or a
+  // pause while the preceding answer finishes. Never touch the composer.
+  draftWaiting = (id: number, draft?: string) => {
+    const job = this.waitingJobs().find((j) => j.id === id)
+    if (!job) return
+    job.editDraft = draft
+    this.update({})
+  }
+  private refreshWaiting() {
+    const first = this.activeJob()
+    if (this.state.paused || (first && this.jobs[0] === first)) return this.update({})
+    this.update({
+      pending: first ? this.placeholder(first) : undefined,
+      notice: first ? tr('Вопрос в очереди.') : '',
+    })
+  }
+  saveWaiting = (id: number) => {
+    const job = this.waitingJobs().find((j) => j.id === id)
+    const question = job?.editDraft?.trim()
+    if (!job || !question) return tr('Введите текст вопроса.')
+    if (withAttachment(question, job.attachment).length > 8000)
+      return tr('Сократите вопрос, чтобы поместилось название файла.')
+    if (job.request.selection?.mode === 'agent') {
+      const before = actionIntent(job.question),
+        after = actionIntent(question)
+      if (before?.operation !== after?.operation || before?.name !== after?.name)
+        return tr('Для другого файла или действия добавьте новый вопрос.')
+    }
+    job.question = question
+    delete job.editDraft
+    this.refreshWaiting()
+    return ''
+  }
+  moveWaiting = (id: number, by: -1 | 1) => {
+    const waiting = this.waitingJobs()
+    const index = waiting.findIndex((j) => j.id === id)
+    const job = waiting[index],
+      other = waiting[index + by]
+    if (!job || !other || job.dependsOn === other.id || other.dependsOn === id) return
+    // Keep requests from other branches in their original slots.
+    const queue = this.state.paused ? [...this.state.paused] : this.jobs
+    const i = queue.indexOf(job),
+      j = queue.indexOf(other)
+    queue[i] = other
+    queue[j] = job
+    if (this.state.paused) return this.update({ paused: queue })
+    if (job.first || other.first) [job.first, other.first] = [other.first, job.first]
+    this.refreshWaiting()
+  }
   removeWaiting = (id: number) => {
-    const job = this.waiting().find((j) => j.id === id)
+    const job = this.waitingJobs().find((j) => j.id === id)
     if (!job) return
     const { paused } = this.state
     if (paused) {
-      paused.find((j) => j.id === id)?.resolve()
+      job.resolve()
       this.update({ paused: paused.length === 1 ? undefined : paused.filter((j) => j.id !== id) })
-    } else if (this.activeJob()?.id === id) this.stop()
-    else {
-      const index = this.jobs.findIndex((j) => j.id === id)
+    } else {
+      const index = this.jobs.indexOf(job)
       if (index <= 0) return
       this.jobs.splice(index, 1)[0].resolve()
-      this.update({})
+      const next = this.activeJob()
+      if (job.first && next) next.first = true
+      this.refreshWaiting()
     }
   }
   clarifyFirst = () => {
@@ -841,7 +895,15 @@ export class Threads {
   }
   resume = () => {
     const { paused, busy, chat, uncertain } = this.state
-    if (busy || !paused?.length || uncertain || this.deletingTurn || this.firstNeedsFile()) return
+    if (
+      busy ||
+      !paused?.length ||
+      paused.some((j) => j.editDraft !== undefined) ||
+      uncertain ||
+      this.deletingTurn ||
+      this.firstNeedsFile()
+    )
+      return
     const idle = !this.jobs.length
     const target = this.target()
     for (const job of paused) {
@@ -1301,6 +1363,11 @@ export class Threads {
     this.patch(target, { paused: [...paused, ...(this.local(target)?.paused ?? [])] })
   }
   private advance() {
+    while (this.jobs[0]?.editDraft !== undefined) {
+      const { target } = this.jobs[0]
+      this.pause(target)
+      this.patch(target, { pending: undefined, notice: '' })
+    }
     const next = this.jobs[0]
     this.update({})
     if (next) void this.run(next, true)

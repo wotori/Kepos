@@ -23,6 +23,10 @@ export type Recovery = Target & {
 }
 export type Review = { files: { name: string; before: string | null; after: string }[]; checks: string[] }
 type Event = { seq: number; type: string; text?: string; stage?: string; budget?: TaskUsage }
+export type QueueChange =
+  | { type: 'edit'; question: string }
+  | { type: 'discard' }
+  | { type: 'swap'; otherId: string; otherSeq: number }
 type Call = (path: '/jobs' | '/file-set', body: object, signal?: AbortSignal) => Promise<Response>
 
 export function taskClient(call: Call) {
@@ -32,7 +36,9 @@ export function taskClient(call: Call) {
     return data
   }
   return {
-    list: () => request<{ jobs: Job[] }>('/jobs', { action: 'list' }),
+    list: () => request<{ jobs: Job[]; canRevise?: boolean }>('/jobs', { action: 'list' }),
+    revise: ({ requestId, seq }: Job, change: QueueChange) =>
+      request('/jobs', { action: 'revise', requestId, seq, change }),
     events: (requestId: string, after: number) =>
       request<{ job: Job; events: Event[]; reset: boolean }>('/jobs', { action: 'events', requestId, after }),
     submit: (job: TaskRequest, group?: string, path?: string[]) =>

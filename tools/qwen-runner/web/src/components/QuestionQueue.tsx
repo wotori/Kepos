@@ -1,5 +1,6 @@
 import { tr } from '../i18n'
 import type { Threads } from '../state/threads'
+import { QueueControls, QueueEditor } from './QueueControls'
 import './question-queue.css'
 
 type WaitingItem = ReturnType<Threads['waiting']>[number]
@@ -15,6 +16,7 @@ function label({ request, dependsOn }: WaitingItem) {
 export function QuestionQueue({ threads }: { threads: Threads }) {
   const { paused, busy, revision, uncertain } = threads.snapshot()
   const items = threads.waiting()
+  const editing = items.some((item) => item.editDraft !== undefined)
   if (!items.length && !uncertain) return null
   return (
     <section className="question-queue" aria-label={tr('Очередь вопросов')}>
@@ -42,27 +44,51 @@ export function QuestionQueue({ threads }: { threads: Threads }) {
           <ol>
             {items.map((item, index) => (
               <li key={item.id}>
-                <div>
-                  {label(item) && <small>{label(item)}</small>}
-                  <span>{item.question}</span>
-                </div>
-                <button
-                  type="button"
-                  className="minor"
-                  aria-label={tr('Убрать вопрос') + ' ' + (index + 1) + ' ' + tr('из очереди')}
-                  title={tr('Убрать из очереди')}
-                  onClick={() => threads.removeWaiting(item.id)}
-                >
-                  ×
-                </button>
+                {item.editDraft !== undefined ? (
+                  <QueueEditor
+                    value={item.editDraft}
+                    change={(value) => threads.draftWaiting(item.id, value)}
+                    save={() => threads.saveWaiting(item.id)}
+                    cancel={() => threads.draftWaiting(item.id)}
+                  />
+                ) : (
+                  <>
+                    <div className="queue-question">
+                      <small>{label(item)}</small>
+                      <span>{item.question}</span>
+                    </div>
+                    <QueueControls
+                      index={index}
+                      disabled={editing}
+                      edit={() => threads.draftWaiting(item.id, item.question)}
+                      up={
+                        index > 0 && item.dependsOn !== items[index - 1].id
+                          ? () => threads.moveWaiting(item.id, -1)
+                          : undefined
+                      }
+                      down={
+                        index + 1 < items.length && items[index + 1].dependsOn !== item.id
+                          ? () => threads.moveWaiting(item.id, 1)
+                          : undefined
+                      }
+                      discard={
+                        !items.some((next) => next.dependsOn === item.id)
+                          ? () => threads.removeWaiting(item.id)
+                          : undefined
+                      }
+                    />
+                  </>
+                )}
               </li>
             ))}
           </ol>
           <small>{tr('Оставьте вкладку открытой. Каждый ответ попадёт в историю беседы.')}</small>
         </details>
       )}
+      {paused && editing && <small role="status">{tr('Завершите правку и продолжите очередь.')}</small>}
       {paused &&
         !uncertain &&
+        !editing &&
         (threads.firstNeedsFile() ? (
           <>
             <small>{tr('Первый вопрос требует недоступную версию файла.')}</small>

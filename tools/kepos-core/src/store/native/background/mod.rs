@@ -4,6 +4,7 @@
 //! answer, receipt, completed state and all dependent branch cursors.
 pub(super) mod monitor;
 mod record;
+mod revise;
 mod worker;
 
 use super::{
@@ -67,6 +68,11 @@ enum Request {
     },
     Cancel {
         request_id: String,
+    },
+    Revise {
+        request_id: String,
+        seq: u64,
+        change: revise::Change,
     },
 }
 
@@ -269,8 +275,13 @@ impl Queue {
         let mut rows = read(db)?;
         let result = match action {
             Request::List {} => {
-                json!({"jobs":rows.iter().map(|r|r.summary(false)).collect::<Vec<_>>()})
+                json!({"jobs":rows.iter().map(|r|r.summary(false)).collect::<Vec<_>>(), "canRevise":true})
             }
+            Request::Revise {
+                request_id,
+                seq,
+                change,
+            } => revise::apply(db, &mut rows, &request_id, seq, change)?,
             Request::Submit {
                 request,
                 group,

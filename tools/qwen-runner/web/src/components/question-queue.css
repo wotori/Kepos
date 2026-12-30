@@ -54,7 +54,7 @@
 .question-queue ol {
   padding: 0;
   margin: 3px 0;
-  max-height: min(18dvh, 156px);
+  max-height: min(28dvh, 250px);
   overflow: auto;
   counter-reset: question;
 }
@@ -66,7 +66,7 @@
   content: counter(question, decimal-leading-zero);
   font: 12px var(--mono);
 }
-.question-queue li div {
+.question-queue .queue-question {
   flex: 1;
   min-width: 0;
   padding-block: 6px;
@@ -80,11 +80,20 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.question-queue li button {
-  font-size: 18px;
-  width: 34px;
-  height: 34px;
-  flex: none;
+@media (max-width: 580px) {
+  .question-queue li {
+    flex-wrap: wrap;
+    gap: 0 10px;
+    padding: 4px 0;
+  }
+  .question-queue .queue-controls {
+    margin-left: auto;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .question-queue ol {
+    max-height: min(33dvh, 260px);
+  }
 }
 .question-queue small {
   display: block;

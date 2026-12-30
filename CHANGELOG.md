@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.161.0 — 2026-12-30
+
+- Edit, reorder and remove waiting questions in the tab and the local background queue. Keep the composer draft, model settings and file dependencies intact. Reject stale background edits and pause a branch if its next question is still being edited.
+
 ## 0.160.3 — 2026-12-30
 
 - Retire the obsolete terminal and lease commands. Check the native bridge against a changed socket, an invalid handshake, an insecure directory and a live pre-migration owner.

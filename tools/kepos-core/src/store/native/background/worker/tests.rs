@@ -209,6 +209,96 @@ fn action(group: &str, question: &str) -> Value {
     req
 }
 
+fn revise(row: &Record, change: Value) -> Value {
+    json!({"action":"revise","requestId":row.request_id,"seq":row.seq,"change":change})
+}
+fn swap(a: &Record, b: &Record) -> Value {
+    revise(
+        a,
+        json!({"type":"swap","otherId":b.request_id,"otherSeq":b.seq}),
+    )
+}
+#[test]
+fn revisions_are_atomic_follow_the_worker_order_and_reject_stale_clients() {
+    fixture(|host| {
+        setup(host, |q, w| {
+            let group = uuid().unwrap();
+            for text in ["first", "second", "third"] {
+                handle(host, q, request(&group, text)).unwrap();
+            }
+            let old = rows(host);
+            assert!(handle(host, q, swap(&old[0], &old[2])).is_err());
+            assert!(
+                handle(
+                    host,
+                    q,
+                    revise(&old[1], json!({"type":"edit","question":"  "}))
+                )
+                .is_err()
+            );
+            handle(
+                host,
+                q,
+                revise(&old[1], json!({"type":"edit","question":" updated "})),
+            )
+            .unwrap();
+            assert!(handle(host, q, swap(&old[0], &old[1])).is_err());
+            let changed = rows(host);
+            handle(host, q, swap(&changed[1], &changed[0])).unwrap();
+            assert!(handle(host, q, revise(&old[0], json!({"type":"discard"}))).is_err());
+            handle(host, q, revise(&old[2], json!({"type":"discard"}))).unwrap();
+            let current = rows(host);
+            assert_eq!(current.len(), 2);
+            assert_eq!(current[0].request["question"], "updated");
+            assert!(w.step().unwrap());
+            let after = rows(host);
+            assert_eq!(after[0].state, State::Completed);
+            assert_eq!(after[1].path, [after[0].turn.clone().unwrap()]);
+            assert!(handle(host, q, revise(&after[0], json!({"type":"discard"}))).is_err());
+            let started = w.take().unwrap().unwrap();
+            assert!(
+                handle(
+                    host,
+                    q,
+                    revise(&started, json!({"type":"edit","question":"late"}))
+                )
+                .is_err()
+            );
+        })
+    })
+}
+
+#[test]
+fn revisions_cannot_break_an_agent_file_chain() {
+    fixture(|host| {
+        setup(host, |q, _| {
+            let group = uuid().unwrap();
+            handle(host, q, action(&group, "Создай файл note.txt")).unwrap();
+            handle(
+                host,
+                q,
+                action(&group, "Исправь note.txt замени первое слово"),
+            )
+            .unwrap();
+            let pair = rows(host);
+            assert!(handle(host, q, swap(&pair[0], &pair[1])).is_err());
+            assert!(handle(host, q, revise(&pair[0], json!({"type":"discard"}))).is_err());
+            assert!(
+                handle(
+                    host,
+                    q,
+                    revise(
+                        &pair[0],
+                        json!({"type":"edit","question":"Создай файл other.txt"})
+                    )
+                )
+                .is_err()
+            );
+            assert_eq!(rows(host)[0].seq, pair[0].seq);
+        })
+    })
+}
+
 fn script() -> generation::Runner {
     use crate::provider::{Event, Outcome, Reason, Response};
     use std::sync::atomic::{AtomicUsize, Ordering};
