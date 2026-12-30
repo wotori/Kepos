@@ -1,4 +1,4 @@
-"""Kepos Arcade's offline gallery. Core chooses the card, curses stages it."""
+"""Kepos gallery. Core chooses the card, curses stages it. Live is opt-in."""
 
 from dataclasses import dataclass
 import json
@@ -46,10 +46,17 @@ def load_card(seed, index):
             env={"SystemRoot": os.environ.get("SystemRoot", "")} if os.name == "nt" else {})
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError("Не удалось запустить Kepos Core. Выполните make kepos-art в корне проекта.") from exc
+    return decode_card(response.stdout)
+
+
+def decode_card(raw, live=False):
     try:
-        if len(response.stdout) > 4096:
+        if len(raw) > 4096:
             raise ValueError()
-        card = Card(**json.loads(response.stdout.decode("utf-8")))
+        data = json.loads(raw.decode("utf-8"))
+        if live:
+            data = data["body"]["card"]
+        card = Card(**data)
         for field in (card.topic, card.title, card.body, card.source):
             if not isinstance(field, str) or not field.strip() or len(field) > 175:
                 raise ValueError()
@@ -60,24 +67,111 @@ def load_card(seed, index):
         if type(card.durationSecs) is not int or card.durationSecs != 20:
             raise ValueError()
         return card
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, KeyError) as exc:
         raise RuntimeError("Неверная карточка Kepos Core. Обновите сборку через make kepos-art.") from exc
+
+
+class LiveDeck:
+    """Keep a single future card ready without waiting on the rendering thread."""
+
+    def __init__(self, seed, model):
+        self.seed, self.model = seed, model
+        self.index = 0
+        self.attempt = 0
+        self.job = self.ready = None
+        self.retry = 0
+        self.recent = []
+        self.label = "LIVE"
+
+    def poll(self, now):
+        if self.ready or now < self.retry:
+            return
+        if self.job is None:
+            data = dict(seed=self.seed, index=self.index, attempt=self.attempt,
+                        model=self.model, recent=self.recent)
+            frame = json.dumps(dict(route="/art", data=data), ensure_ascii=False).encode()
+            try:
+                if len(frame) > 4095:
+                    raise ValueError()
+                self.job = subprocess.Popen(
+                    [str(CORE.with_name("kepos-native")), "stdio"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                self.started = now
+                self.job.stdin.write(frame + b"\n")
+                self.job.stdin.close()
+                self.label = "LIVE · генерация"
+                return
+            except (OSError, ValueError):
+                self.close()
+        elif self.job.poll() is None:
+            if now - self.started < 55:
+                return
+            self.close()
+        else:
+            with self.job as job:
+                raw = job.stdout.read(4097)
+            self.job = None
+            try:
+                self.ready = decode_card(raw, live=True)
+            except RuntimeError:
+                try:
+                    status = json.loads(raw)["body"]["status"]
+                    if type(status) is not int:
+                        status = None
+                except (KeyError, ValueError, TypeError):
+                    status = None
+                self.label = {409: "LIVE · модель занята", 412: "LIVE · другая модель",
+                              424: "LIVE · нет модели", 400: "LIVE · обновите сервер"}.get(
+                                  status, "LIVE · новая попытка")
+                self.attempt = (self.attempt + 1) & 0xffffffff
+                self.retry = now + (5 if status == 502 and self.attempt % 3 else 20)
+                return
+            else:
+                self.label = "LIVE · готово"
+                self.attempt = 0
+                self.recent = (self.recent + [self.ready.title])[-16:]
+                self.index = (self.index + 1) & 0xffffffff
+                return
+        self.label = "LIVE · пауза модели"
+        self.retry = now + 20
+
+    def take(self):
+        card, self.ready = self.ready, None
+        return card
+
+    def close(self):
+        if self.job is not None:
+            with self.job as job:
+                if job.poll() is None:
+                    job.kill()
+            self.job = None
 
 
 class Gallery:
     """One active clock for the artwork, typewriter and automatic transitions."""
 
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, model=None):
         self.seed = secrets.randbits(32) if seed is None else seed
         self.index = 0
         self.card = load_card(self.seed, self.index)
+        self.live = LiveDeck(self.seed, model) if model is not None else None
+        self.history = {0: self.card} if self.live else {}
+        self.latest = 0
         self.elapsed = 0.0
         self.paused = self.revealed = False
 
     def move(self, step):
         index = max(0, self.index + step) & 0xffffffff
         if index != self.index:
-            self.card = load_card(self.seed, index)
+            card = self.history.get(index)
+            if self.live and index > self.latest:
+                card = self.live.take()
+                self.latest = index
+            self.card = card or load_card(self.seed, index)
+            if self.live and index not in self.history:
+                self.history[index] = self.card
+                if len(self.history) > 128:
+                    del self.history[next(iter(self.history))]
             self.index = index
             self.elapsed = 0.0
             # Browsing during a pause should immediately reveal the whole poem.
@@ -173,11 +267,13 @@ def draw(canvas, gallery, theme=None):
             canvas.put(y + row, x, line, tone, bold, measure)
 
     label = "KEPOS  /  " + ("ПАУЗА" if gallery.paused else "ART")
+    if gallery.live and not gallery.paused:
+        label = "KEPOS  /  " + gallery.live.label
     canvas.put(footer, left, label, "main" if gallery.paused else "muted", limit=width)
     keys = "← →  листать    Space  пауза    Esc  выход" if width >= 66 else "← →   Space   Esc"
     if width >= len(keys) + len(label) + 3:
         canvas.put(footer, left + width - len(keys), keys, "muted")
-    if width >= 80:
+    if width >= max(80, len(keys) + len(label) + 20):
         track = left + len(label) + (width - len(label) - len(keys) - 16) // 2
         canvas.put(footer, track, "·" * 16, "muted")
         canvas.put(footer, track + int(16 * gallery.elapsed / gallery.card.durationSecs), "●", "main")
@@ -198,7 +294,15 @@ def _read_key(screen):
 
 def run(screen, args):
     """Own only the gallery keys. No dashboard runtime or config is opened."""
-    gallery = Gallery(args.art_seed)
+    gallery = Gallery(args.art_seed, os.environ.get("ART_MODEL", "") if args.art_live else None)
+    try:
+        _play(screen, args, gallery)
+    finally:
+        if gallery.live:
+            gallery.live.close()
+
+
+def _play(screen, args, gallery):
     canvas = Canvas(screen, background=args.background)
     canvas.cursor()
     screen.keypad(True)
@@ -207,6 +311,8 @@ def run(screen, args):
     fps = args.fps if "fps" in args._explicit else 18
     start = previous = time.monotonic()
     while True:
+        if gallery.live and not gallery.paused:
+            gallery.live.poll(previous)
         draw(canvas, gallery, args.theme)
         # A paused gallery blocks on keyboard/resize instead of polling.
         delay = None if gallery.paused else 1 / fps

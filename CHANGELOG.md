@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.165.0 — 2026-12-30
+
+- Add `make kepos-art-live` for preemptible, local model cards across six rotating topics and two discovery slots. Generated claims are unverified. Keep recent titles and browsing history in memory, with offline cards during generation or outages.
+
 ## 0.164.0 — 2026-12-30
 
 - Run `make` for a local tab on 8788 and private Tailscale access on 8787 with independent sessions on one Rust host. Local access survives Serve failure. `make kepos` stays local-only and `make help` lists commands.

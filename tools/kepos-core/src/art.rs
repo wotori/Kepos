@@ -4,6 +4,8 @@
 //! seek or redraw without starting an agent or saving any state. Only the
 //! mathematical examples are generated. Poetry is quoted from published texts.
 use serde::Serialize;
+#[cfg(feature = "web-host")]
+pub mod live;
 
 pub const DURATION_SECS: u32 = 20;
 

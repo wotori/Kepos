@@ -193,6 +193,60 @@ fn reflection_task(
 }
 
 impl Host {
+    /// One local, preemptible, history-free request. Never switch out a
+    /// resident model to fill the gallery. No arbitrary prompt or HTTP route.
+    #[cfg(feature = "web-host")]
+    pub(in crate::store::native) fn art_card(&self, data: Value) -> Result<Value, Failure> {
+        use crate::art::live;
+        let req: live::Request = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
+        let prompt = req.prompt().ok_or(Error::Invalid)?;
+        let slot = self.analysis.try_start(self)?;
+        let memory = Manager::local()?.snapshot(None);
+        let model = if req.model.is_empty() {
+            match memory.rows.first() {
+                Some(row) => row.id.clone(),
+                None => {
+                    local_http::catalog::discover()?
+                        .into_iter()
+                        .next()
+                        .ok_or(local_http::Error::NotInstalled)?
+                        .id
+                }
+            }
+        } else {
+            req.model.clone()
+        };
+        let mut input = Task {
+            model,
+            automatic: true,
+            progress: None,
+            limit: 256,
+            system: live::SYSTEM.into(),
+            prompt: prompt.user.clone(),
+            schema: Some(live::schema()),
+        }
+        .input();
+        input.budget.max_seconds = Some(45);
+        let mut out = Output::default();
+        infer_for(
+            input,
+            &mut out,
+            &mut |_| !slot.cancelled(),
+            Purpose::Use,
+            &|| !slot.cancelled(),
+        )?;
+        if slot.cancelled() {
+            return Err(Failure::Busy);
+        }
+        if !out.complete || out.usage.as_ref().is_none_or(|u| u["stop"] != "stop") {
+            return Err(local_http::Error::Generation.into());
+        }
+        let card = req
+            .finish(prompt, &out.text)
+            .ok_or(local_http::Error::Generation)?;
+        Ok(json!({"card":card}))
+    }
+
     fn publish_analysis(&self, id: String, edit: Edit) -> Result<(), Failure> {
         self.writer.begin()?.commit(
             Some(Change::Edit {

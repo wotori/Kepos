@@ -521,3 +521,38 @@ test('home mode shares history but isolates personal sessions and survives offli
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('gallery runs locally without saving turns or switching the resident model', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const calls = []
+  const owner = await browser(home, async (id, messages, _, emit, limit, __, schema) => {
+    calls.push({ id, messages, limit, schema })
+    emit(JSON.stringify({ title: 'Годичные кольца', body: 'Рисунок колец дерева зависит от условий его роста.' }))
+  })
+  t.after(async () => {
+    await owner.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  owner.resident()
+  const term = launch(t, 'kepos-native', ['stdio'], home)
+  const ask = async extra => {
+    const data = { seed: 3, index: 2, model: '', recent: ['Прошлая карточка'], ...extra }
+    term.child.stdin.write(JSON.stringify({ route: '/art', data }) + '\n')
+    return (await term.next()).body
+  }
+  assert.equal((await ask({ model: 'ollama:local' })).status, 412)
+  assert.equal((await ask({ prompt: 'custom' })).status, 400)
+  const result = await ask({})
+  assert.equal(result.card.title, 'Годичные кольца')
+  assert.equal(result.card.topic, 'Открытие')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].id, 'ollama:fixture')
+  assert.equal(calls[0].limit, 256)
+  assert.deepEqual(calls[0].schema.required, ['title', 'body'])
+  assert.deepEqual(calls[0].messages.map(m => m.role), ['system','user'])
+  assert.match(calls[0].messages[1].content, /Прошлая карточка/)
+  assert.deepEqual((await owner.post('/sessions', {}))[0].chats, [])
+  assert.deepEqual(owner.releases, [])
+  term.child.stdin.end()
+  await term.closed
+})

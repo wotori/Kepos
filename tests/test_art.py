@@ -1,7 +1,7 @@
 """Offline card protocol, rendering and input ownership, without a Rust build."""
 
 import contextlib
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import subprocess
 from types import SimpleNamespace
@@ -24,7 +24,7 @@ class ArtTests(unittest.TestCase):
             args = parser.parse_args(["--art", "--art-seed", str(value), "--duration=.25"])
             self.assertEqual((args.art_seed, args.duration), (value, .25))
         invalid = [
-            ["--art-seed", "42"], ["--art", "--art-seed", "-1"],
+            ["--art-live"], ["--art-seed", "42"], ["--art", "--art-seed", "-1"],
             ["--art", "--art-seed", "4294967296"], ["--art", "--art-seed", "1.5"],
             ["--art", "--source-file=metrics"], ["--source-url", "http://localhost", "--art"],
             ["--art", "--project-root", "."], ["--art", "--command", "echo"],
@@ -62,6 +62,67 @@ class ArtTests(unittest.TestCase):
             data = json.dumps({**vars(CARD), **update}).encode()
             with patch("devos.art.subprocess.run", return_value=SimpleNamespace(stdout=data)), self.assertRaises(RuntimeError):
                 art.load_card(0, 0)
+
+    @patch("devos.art.load_card", return_value=CARD)
+    @patch("devos.art.subprocess.Popen")
+    def test_prefetch_does_not_replace_a_visible_or_revisited_card(self, spawn, _load):
+        args = cli.parser().parse_args(["--art", "--art-live"])
+        self.assertTrue(args.art_live)
+        gallery = art.Gallery(42, "ollama:sample")
+        deck = gallery.live
+        job = spawn.return_value
+        job.__enter__.return_value = job
+        job.poll.side_effect = [None, 0]
+        generated = dict(vars(CARD), title="Сюрприз")
+        job.stdout = BytesIO(json.dumps({"body": {"card": generated}}).encode())
+        deck.poll(1)
+        payload = json.loads(job.stdin.write.call_args.args[0])
+        self.assertEqual(payload["route"], "/art")
+        self.assertEqual(payload["data"]["model"], "ollama:sample")
+        deck.poll(2)
+        gallery.move(1)
+        self.assertEqual(gallery.card, CARD)
+        deck.poll(3)
+        deck.poll(4)
+        spawn.assert_called_once()
+        self.assertEqual(gallery.card, CARD)
+        gallery.move(1)
+        self.assertEqual(gallery.card.title, "Сюрприз")
+        gallery.move(-1)
+        self.assertEqual(gallery.card, CARD)
+        gallery.move(1)
+        self.assertEqual(gallery.card.title, "Сюрприз")
+        self.assertEqual(deck.recent, ["Сюрприз"])
+
+    @patch("devos.art.subprocess.Popen", side_effect=FileNotFoundError)
+    def test_offline_never_starts_live_and_live_failures_back_off(self, spawn):
+        with patch("devos.art.load_card", return_value=CARD):
+            self.assertIsNone(art.Gallery(42).live)
+            spawn.assert_not_called()
+            gallery = art.Gallery(42, "")
+            for now in range(20):
+                gallery.live.poll(now)
+            spawn.assert_called_once()
+            gallery.advance(20)
+            self.assertEqual(gallery.card, CARD)
+
+    @patch("devos.art.subprocess.Popen")
+    def test_bad_output_changes_the_prompt_before_retry(self, spawn):
+        deck = art.LiveDeck(1, "")
+        job = spawn.return_value
+        job.__enter__.return_value = job
+        job.poll.return_value = 0
+        job.stdout = BytesIO(b'{"body":{"status":502}}')
+        deck.poll(1)
+        deck.poll(2)
+        self.assertIsNone(deck.ready)
+        self.assertEqual(deck.index, 0)
+        deck.poll(6)
+        spawn.assert_called_once()
+        deck.poll(7)
+        payload = json.loads(job.stdin.write.call_args.args[0])
+        self.assertEqual(payload["data"]["attempt"], 1)
+        deck.close()
 
     @patch("devos.art.curses", KEYS)
     def test_escape_and_both_cursor_key_modes(self):

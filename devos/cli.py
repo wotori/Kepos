@@ -26,7 +26,7 @@ class DevosParser(argparse.ArgumentParser):
         arguments = list(sys.argv[1:] if args is None else args)
         if "--art" in arguments:
             # Validate before parsing directory paths, preset files or commands.
-            allowed = {"--art", "--art-seed", "--duration", "--theme", "--background",
+            allowed = {"--art", "--art-live", "--art-seed", "--duration", "--theme", "--background",
                        "--fps", "--no-config", "--help", "--version"}
             for token in arguments:
                 name = token.partition("=")[0]
@@ -35,6 +35,8 @@ class DevosParser(argparse.ArgumentParser):
         parsed = super().parse_args(arguments, namespace)
         if parsed.art_seed is not None and not parsed.art:
             self.error("--art-seed requires --art")
+        if parsed.art_live and not parsed.art:
+            self.error("--art-live requires --art")
         parsed._explicit = frozenset(self._option_string_actions[token.split("=", 1)[0]].dest
                                      for token in arguments if token.split("=", 1)[0] in self._option_string_actions)
         return parsed
@@ -106,6 +108,8 @@ def parser():
                         help="offline fullscreen ASCII art, Russian facts and verse from Kepos Core. Space pauses, arrows browse, Esc/Q exits")
     result.add_argument("--art-seed", type=art_seed, metavar="U32",
                         help="replay an art sequence with the same seed (default: random)")
+    result.add_argument("--art-live", action="store_true",
+                        help="ask a local model for discoveries between offline scenes")
     result.add_argument("--list-modes", action="store_true", help="list scenes without opening the terminal UI")
     result.add_argument("--list-presets", action="store_true", help="list safe preference presets without a terminal")
     result.add_argument("--integrate", nargs=4, metavar=("BASE", "LEFT", "RIGHT", "DEST"),

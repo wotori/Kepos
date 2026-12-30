@@ -57,6 +57,16 @@ stay in their original language.
 
 ![Kepos Art on Metal, with a passage about Epicurus and a plasma field](docs/screenshots/kepos-art.png)
 
+For fresh discoveries, run `make kepos-art-live` in another terminal on the
+model host. Each round shuffles six familiar subjects and includes two
+excursions, one into a less familiar discipline and one chosen by the model.
+The host prepares one card ahead and falls back to the built-in collection.
+It prefers a resident model or can load the first available one. Pin a choice
+with `MODEL=ollama:gemma4:26b`. Generated cards are marked as unverified.
+Only the current theme and recent gallery titles go into the prompt.
+
+### Offline gallery
+
 Read a couplet by Pushkin, see how two frequencies produce beats, then solve
 an equation. Every 20 seconds the shared [Rust program](tools/kepos-core/src/art.rs)
 changes the subject. It uses sourced passages, short notes and generated

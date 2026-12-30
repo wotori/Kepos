@@ -295,6 +295,8 @@ impl Host {
                 )
             };
         match route.as_str() {
+            #[cfg(feature = "web-host")]
+            "/art" if self.terminal && self.relay.is_none() => self.art_card(data),
             "/voice/status" if !self.terminal && data == json!({}) => {
                 Ok(json!({"available":media::available()}))
             }
