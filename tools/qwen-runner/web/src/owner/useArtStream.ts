@@ -9,11 +9,13 @@ export type Slide = {
   index: number
   stride: number
   trail?: ArtTrail
+  question?: string
   cue?: string
 }
-type Prepared = Slide & { preview?: string }
+type Prepared = Slide & { preview?: string; record?: boolean; offline?: boolean }
 export type Program = {
   live: boolean
+  topics?: string[]
   topic?: string
   dialogue?: boolean
   archiveId?: string
@@ -59,7 +61,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const current = seen[position]
   const card = current?.card
   const playing = !paused && !hidden
-  const { live } = program
+  const { live, topics } = program
   const [topic, focus] = useState(resume ? resume.topic : program.topic)
   function changeTopic(value?: string) {
     focus(value)
@@ -86,27 +88,43 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     // Retry once quickly. Space out further attempts while playing.
     let timer: number | undefined
     async function load(offset: number) {
-      const query = live
-        ? {
-            action: 'generate' as const,
-            request: {
-              seed: session,
-              index,
-              model,
-              recent,
-              thinking: thinking || undefined,
-              topic,
-              trail: current?.trail,
-              attempt: attempt + offset,
-            },
-          }
-        : { action: 'card' as const, seed: session, index }
+      const request = {
+        seed: session,
+        index,
+        model,
+        recent,
+        thinking: thinking || undefined,
+        topic,
+        trail: current?.trail,
+        attempt: attempt + offset,
+      }
+      const mixed = topics && !topic
+      const offline = { action: 'card' as const, seed: session, index }
+      const query = mixed
+        ? { action: 'collection' as const, topics, request }
+        : live || topics
+          ? { action: 'generate' as const, request }
+          : offline
       try {
-        const result = await api.call('/art/stream', query, signal)
+        let skipped = false
+        const result = await api.call('/art/stream', query, signal).catch((error) => {
+          if (
+            !mixed ||
+            signal.aborted ||
+            !(error instanceof RequestError) ||
+            ![409, 424, 502, 503, 504].includes(error.status)
+          )
+            throw error
+          skipped = true
+          return api.call('/art/stream', offline, signal)
+        })
         if (!signal.aborted && 'card' in result)
           prepare({
             number: (current?.number ?? 0) + 1,
             card: result.card,
+            question: result.question,
+            record: result.record || (!!topic && (live || !!topics)),
+            offline: skipped,
             preview:
               result.preview === undefined
                 ? undefined
@@ -119,7 +137,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
           })
       } catch (error) {
         if (signal.aborted) return
-        if (live && error instanceof RequestError && [409, 502].includes(error.status)) {
+        if ((live || topics) && error instanceof RequestError && [409, 502].includes(error.status)) {
           if (!offset) timer = window.setTimeout(() => void load(1), 1500)
           else {
             backoff(true)
@@ -136,12 +154,12 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       controller.abort()
       clearTimeout(timer)
     }
-  }, [api, model, session, live, topic, attempt, fetchNext, current, seen, thinking])
+  }, [api, model, session, live, topics, topic, attempt, fetchNext, current, seen, thinking])
 
   useEffect(() => {
     if (!ready || !waiting || hidden) return
     // Keep auxiliary output out of saved cards, history, prompts and bookmarks.
-    const { preview, ...slide } = ready
+    const { preview, record: shouldRecord, offline, ...slide } = ready
     showPreview(preview)
     const list = [...seen.slice(-127), slide]
     setSeen(list)
@@ -149,10 +167,10 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     seek(list.length - 1)
     advance(false)
     prepare(undefined)
-    report('')
+    report(offline ? tr('Генерация недоступна. Показываю карточку из библиотеки.') : '')
     tick(0)
     reveal(paused)
-    if (live && topic) {
+    if (shouldRecord) {
       record(true)
       api
         .call('/art/stream', { action: 'record', card: ready.card })
@@ -218,6 +236,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       saved,
     }),
     card,
+    question: current?.question,
     number: current?.number,
     position,
     topic,

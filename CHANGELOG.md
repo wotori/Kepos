@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.183.0 — 2026-12-31
+
+- Opt into a live Flow collection with up to eight subjects. Each round revisits the library, generates a selected topic and asks for an off-list discovery. Only displayed new cards enter the selected host's topic history.
+- Follow the model's questions through a topic with rotating perspectives and a bounded retry for apparent drift. Generated facts remain unverified.
+- Choose speaking styles for individual participants. Vary reply length and reading time. Archive the requested style and length with each completed web turn under scene-v4, including JSON and Markdown exports. Existing archives remain readable.
+
 ## 0.182.1 — 2026-12-30
 
 - Keep the Flow ASCII figure visible in narrow laptop windows. Use **ASCII** to leave text-only mode and the control on the figure to enable rotation even when the system requests reduced motion. The preference stays in this browser.

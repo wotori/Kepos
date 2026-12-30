@@ -5523,6 +5523,81 @@ test('Art reader forks from a saved reply only on explicit submit and keeps the 
   await expect(page.locator('#input')).toHaveValue('Остаться в исходном чате')
 })
 
+test('Art live collection alternates stored cards, a chosen subject and a surprise without recording previews', async ({
+  app,
+  page,
+}) => {
+  const shown: string[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname !== '/art/stream') return
+    const data = req.postDataJSON()
+    if (data.action === 'record') shown.push(data.card.topic)
+  })
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  async function mix() {
+    await box.locator('.art-mix summary').click()
+    await box.getByText('Снять выбор').click()
+    await box.getByLabel('Добавить тему').fill('Лес')
+    await box.getByText('Начать', { exact: true }).click()
+  }
+  await mix()
+  await expect.poll(() => app.calls.length).toBe(1)
+  expect(shown).toEqual([])
+  expect(JSON.parse(app.calls[0].request).тема).toBe('Лес')
+  const next = box.getByLabel('Следующая карточка')
+  await next.click()
+  await expect(box.locator('.art-index span')).toHaveText('Лес')
+  await expect.poll(() => app.calls.length).toBe(2)
+  expect(JSON.parse(app.calls[1].request)['исключить области']).toEqual(['Лес'])
+  await next.click()
+  await expect.poll(() => shown).toEqual(['Лес', 'За горизонтом'])
+  await box.getByLabel('Предыдущая карточка').click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await page.click('#openArtStream')
+  await mix()
+  await expect(box.locator('h3')).toContainText('Годичные кольца')
+  expect(shown).toEqual(['Лес', 'За горизонтом'])
+})
+
+test('Art collection validates custom subjects, stays usable on a phone and recovers when the model is busy', async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await enter(page, app.url)
+  await page.click('#showHistory')
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  const panel = box.locator('.art-mix')
+  await panel.locator('summary').click()
+  const draft = panel.getByLabel('Добавить тему')
+  await draft.fill('Море, Лес, Поле')
+  const start = panel.getByText('Начать', { exact: true })
+  await expect(start).toBeDisabled()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await panel.getByText('Снять выбор').click()
+  await draft.fill('Море, Лес, лес')
+  await expect(panel.getByText('Темы · 2/8')).toBeVisible()
+  expect(await panel.locator('form').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.route('**/art/stream', (route) => {
+    const data = route.request().postDataJSON()
+    if (data.action === 'collection' && data.request.index === 1)
+      return route.fulfill({ status: 409, json: { error: 'busy' } })
+    return route.continue()
+  })
+  await start.click()
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.getByRole('alert')).toContainText('Генерация недоступна')
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.locator('.art-index span')).toHaveText('За горизонтом')
+  await panel.locator('summary').click()
+  await panel.getByText('Без генерации').click()
+  await expect(panel.locator('summary')).toContainText('Пополнять коллекцию')
+})
+
 test('Art stream uses selected model and only records displayed subject cards', async ({ app, page }) => {
   const recorded: string[] = []
   page.on('request', (req) => {
@@ -5549,6 +5624,13 @@ test('Art stream uses selected model and only records displayed subject cards', 
   const followup = JSON.parse(app.calls.at(-1)!.request)
   expect(followup['вопрос читателя']).toBe('Что такое заболонь?')
   expect(followup.ракурс).toBeUndefined()
+  await page.click('#openArtStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await box.getByLabel('Своя тема').fill('Море')
+  await box.getByText('Начать').click()
+  await expect(box.locator('.art-index span')).toHaveText('Море')
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.locator('.art-question')).toHaveText('Что такое заболонь?')
   expect(app.calls.every((call) => call.model === 'ollama:fixture')).toBe(true)
   expect(app.count()).toBe(0)
 })
@@ -6004,6 +6086,7 @@ test('Art dialogue archive restores the cast and listener after reload, exports 
   const third = box.locator('fieldset').nth(2)
   await third.getByLabel('Роль и характер').fill(role)
   await third.getByLabel('Личная цель').fill(goal)
+  await third.getByLabel('Манера речи').selectOption('expressive')
   await box.getByRole('button', { name: /Размышления/ }).click()
   await box.locator('.scene-run').click()
   await expect(speakers).toHaveText(['Зоя'])
@@ -6054,7 +6137,9 @@ test('Art dialogue archive restores the cast and listener after reload, exports 
       { number: 3, card: { title: 'Нина' } },
     ],
   })
-  expect(doc.scene.participants[2]).toEqual({ name: 'Нина', role, goal })
+  expect(doc.scene.participants[2]).toEqual({ name: 'Нина', role, goal, style: 'expressive' })
+  expect(doc.turns[2].delivery.style).toBe('expressive')
+  expect(doc.turns[2].policy).toBe('scene-v4')
   await history.click()
   await expect(entry).toContainText('Реплик · 3')
   const markdown = await download('Markdown')

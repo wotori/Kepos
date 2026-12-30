@@ -266,9 +266,10 @@ export type ArtFavorite = {
   card: { topic: string; title: string; body: string; source: string }
 }
 export type ArtTrail = { seen: string; topic: string; question: string }
+export type VoiceStyle = 'expressive' | 'concise' | 'reflective' | 'storyteller'
 export type DialogueScene = {
   setting?: string
-  participants: { name: string; role: string; goal?: string }[]
+  participants: { name: string; role: string; goal?: string; style?: VoiceStyle }[]
 }
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
 export type DialogueSummary = {
@@ -282,6 +283,7 @@ export type DialogueSummary = {
   model: string
 }
 export type DialogueTurn = {
+  delivery?: { style: VoiceStyle; length: 'short' | 'medium' | 'long' }
   context: { recent: number[]; recalled: number[] }
   number: number
   card: ArtCard
@@ -312,6 +314,8 @@ type ArtGeneration = {
   attempt: number
 }
 type ArtResult = {
+  record?: boolean
+  question?: string
   card: ArtCard
   stride?: number
   trail?: ArtTrail
@@ -336,6 +340,7 @@ export type Routes = {
     (
       | { action: 'card'; seed: number; index: number }
       | { action: 'generate'; request: ArtGeneration }
+      | { action: 'collection'; topics: string[]; request: ArtGeneration }
       | { action: 'save' | 'record'; card: ArtCard }
     ),
     ArtResult | { saved: true; duplicate: boolean } | { added: boolean; index: number },

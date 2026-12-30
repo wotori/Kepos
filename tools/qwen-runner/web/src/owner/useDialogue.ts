@@ -149,7 +149,9 @@ export function useDialogue(
           { card: result.card, cue, index, number: index + 1, stride: 1 },
         ])
         setCue(undefined)
-        schedule(performance.now() + 4000)
+        // Leave time to read a longer turn. A manual step bypasses this delay.
+        const readingMs = Math.min(16000, Math.max(4000, [...result.card.body].length * 45))
+        schedule(performance.now() + readingMs)
         retry(0)
         if (mode === 'step') setMode('pause')
       } catch (error) {

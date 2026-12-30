@@ -278,7 +278,11 @@ impl Host {
             system,
             prompt: user,
             schema: Some(schema),
-            limit: 256,
+            limit: if matches!(reading, Reading::Dialogue(..)) {
+                512
+            } else {
+                256
+            },
             automatic: true,
             progress: None,
         };
@@ -378,6 +382,7 @@ impl Host {
             .trim();
         let mut result = match reading {
             Reading::Dialogue(d, turn) => {
+                let delivery = turn.delivery;
                 let context = turn.context.clone();
                 let card = d.finish(turn, raw).ok_or(local_http::Error::Generation)?;
                 if d.archive_id.is_some() {
@@ -385,6 +390,7 @@ impl Host {
                         &req,
                         &d,
                         crate::store::native::art_dialogues::Completed {
+                            delivery,
                             card: &card,
                             context,
                             model: &task.model,
@@ -397,13 +403,18 @@ impl Host {
                 json!({"card":card})
             }
             Reading::Fact(prompt) => {
+                let question = prompt.question.clone();
                 let (card, trail) = req
                     .finish(prompt, raw)
                     .ok_or(local_http::Error::Generation)?;
                 if req.topic.is_some() && self.art_already_shown(&card)? {
                     return Err(local_http::Error::Generation.into());
                 }
-                json!({"card":card,"trail":trail})
+                let mut reply = json!({"card":card,"trail":trail});
+                if let Some(q) = question {
+                    reply["question"] = json!(q);
+                }
+                reply
             }
         };
         if req.thinking {

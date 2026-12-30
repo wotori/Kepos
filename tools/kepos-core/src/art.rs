@@ -5,6 +5,8 @@
 //! mathematical examples are generated. See ART.md for the public-domain editions used for readings.
 use serde::Serialize;
 #[cfg(feature = "web-host")]
+pub(crate) mod collection;
+#[cfg(feature = "web-host")]
 pub(crate) mod dialogue;
 #[cfg(feature = "web-host")]
 pub mod live;
@@ -30,7 +32,15 @@ impl Card {
         self.duration_secs == DURATION_SECS
             && (self.accent as usize) <= SHELVES.len()
             && live::subject(&self.topic).as_ref() == Some(&self.topic)
-            && [&self.title, &self.source, &self.body].iter().all(|s| {
+            && !self.body.trim().is_empty()
+            && !self.body.chars().any(|c| c.is_control() && c != '\n')
+            && self.body.chars().count()
+                <= if self.source == "Диалог · локальная модель" {
+                    dialogue::MAX_REPLY
+                } else {
+                    175
+                }
+            && [&self.title, &self.source].iter().all(|s| {
                 !s.trim().is_empty()
                     && s.chars().count() <= 175
                     && !s.chars().any(|c| c.is_control() && c != '\n')

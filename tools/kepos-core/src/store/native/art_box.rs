@@ -33,6 +33,10 @@ enum Stream {
         seed: u32,
         index: u32,
     },
+    Collection {
+        request: crate::art::live::Request,
+        topics: Vec<String>,
+    },
     Generate {
         request: crate::art::live::Request,
         #[serde(default)]
@@ -57,6 +61,27 @@ impl Host {
         match serde_json::from_value(data).map_err(|_| Error::Invalid)? {
             Stream::Card { seed, index } => {
                 Ok(json!({"card":art::card(seed,index),"stride":art::TOPIC_COUNT}))
+            }
+            Stream::Collection {
+                mut request,
+                topics,
+            } => {
+                use art::collection::{self, Slot};
+                match collection::plan(&request, &topics).ok_or(Error::Invalid)? {
+                    Slot::Library { round } => {
+                        let card =
+                            self.collection_read(&topics, &request.recent, request.seed, round)?;
+                        return Ok(json!({"card":card}));
+                    }
+                    Slot::New(name) => request.topic = Some(name),
+                    Slot::Unexpected => {
+                        request.topic = Some(collection::SURPRISE.into());
+                        request.outside = topics;
+                    }
+                }
+                let mut result = self.art_card(request, connected, None)?;
+                result["record"] = json!(true);
+                Ok(result)
             }
             Stream::Generate { request, progress } => {
                 if progress && request.dialogue.is_none() {

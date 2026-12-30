@@ -6,7 +6,7 @@
 use super::{Error, Failure, Host, background::uuid_key, now};
 use crate::art::{
     Card,
-    dialogue::{ContextSources, Dialogue, MemoryLine, POLICY, Scene},
+    dialogue::{ContextSources, Delivery, Dialogue, MemoryLine, POLICY, Scene},
     live,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -63,12 +63,15 @@ struct Saved {
     fallback: bool,
     attempt: u32,
     policy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delivery: Option<Delivery>,
     context: ContextSources,
 }
 
 pub(super) struct Completed<'a> {
     pub card: &'a Card,
     pub context: ContextSources,
+    pub delivery: Delivery,
     pub model: &'a str,
     pub elapsed_ms: u64,
     pub fallback: bool,
@@ -214,6 +217,7 @@ impl Host {
             fallback: done.fallback,
             attempt: req.attempt,
             policy: POLICY.into(),
+            delivery: Some(done.delivery),
             context: done.context,
         };
         let search = format!(

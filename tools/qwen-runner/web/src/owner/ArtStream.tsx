@@ -12,6 +12,7 @@ import { useCardActions } from './useCardActions'
 import { DialogueRoom } from './DialogueRoom'
 import type { Actions } from './Editor'
 import { useArtMotion } from './useArtMotion'
+import { CollectionSettings } from './CollectionSettings'
 import { ArtFigure } from './ArtFigure'
 import { useArtStream, type Program, type ArtBookmark } from './useArtStream'
 import './art-stream.css'
@@ -131,6 +132,12 @@ export default function ArtStream(props: Props) {
         </div>
       }
     >
+      {!program.live && (
+        <CollectionSettings
+          active={program.topics}
+          apply={(topics) => switchMode({ live: false, topics, restart: (program.restart ?? 0) + 1 })}
+        />
+      )}
       {program.live && !program.dialogue && (
         <form
           className="art-subject"
@@ -251,12 +258,17 @@ function Player({
   const status = failure
     ? failure
     : waiting
-      ? program.live
+      ? program.live || program.topics
         ? tr('Модель готовит карточку…')
         : tr('Загрузка…')
       : paused
         ? tr('Пауза')
-        : topic || (program.live ? tr('Локальная модель') : tr('Коллекция · по кругу'))
+        : topic ||
+          (program.topics
+            ? tr('● Живая коллекция')
+            : program.live
+              ? tr('Локальная модель')
+              : tr('Коллекция · по кругу'))
   return (
     <div
       className={'art-player' + (reading ? ' art-reading' : '')}
@@ -312,6 +324,7 @@ function Player({
               <b>{String(flow.number).padStart(3, '0')}　/</b> <span>{card.topic}</span>
             </div>
             <h3>{card.title}</h3>
+            {flow.question && <p className="art-question">{flow.question}</p>}
             <p className="art-body">
               <span className="art-readable">{card.body}</span>
               <span aria-hidden>{card.body.slice(0, visible)}</span>

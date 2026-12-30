@@ -130,7 +130,7 @@ test('personal stream requires opt-in and does not open terminal routes', async 
 
 test('personal stream pins the GPU, saves favorites and streams an archived dialogue', async (t) => {
   let calls = 0
-  const reply = 'Можно ли услышать, как растёт лес?'
+  const reply = 'Можно ли услышать, как растёт лес? ' + 'Сравним запись в безветренный день с записями во время дождя. '.repeat(3).trim()
   const { post } = await start(
     t,
     async (_, { schema, onText }) => {
@@ -166,7 +166,7 @@ test('personal stream pins the GPU, saves favorites and streams an archived dial
           archiveId,
           scene: {
             participants: [
-              { name: 'Ада', role: 'Изучает жизнь растений' },
+              { name: 'Ада', role: 'Изучает жизнь растений', style: 'storyteller' },
               { name: 'Лев', role: 'Записывает звуки леса' },
             ],
           },
@@ -181,6 +181,11 @@ test('personal stream pins the GPU, saves favorites and streams an archived dial
   assert.equal(calls, 1)
   const saved = await (await post('/art/dialogues', { action: 'list' })).json()
   assert.equal(saved.items[0].id, archiveId)
+  const record = await (await post('/art/dialogues', { action: 'read', id: archiveId })).json()
+  assert.equal(record.turns[0].card.body, reply)
+  assert.equal(record.turns[0].delivery.style, 'storyteller')
+  assert.equal(record.turns[0].policy, 'scene-v4')
+  assert.equal((await post('/art/stream', { action: 'save', card: record.turns[0].card })).status, 200)
 })
 
 test('personal computer routes the selected model through chat, continuations, temporary and art', async (t) => {

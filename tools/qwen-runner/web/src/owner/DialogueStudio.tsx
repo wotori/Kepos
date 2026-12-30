@@ -13,6 +13,7 @@ import {
   parseScene,
   resizeCast,
   scenarios,
+  styles,
   sceneIssue,
   validTopic,
   type SceneDraft,
@@ -306,16 +307,30 @@ export function DialogueStudio({
               aria-label={tr('Собеседник') + ' ' + (i + 1)}
             >
               <div className="scene-number">0{i + 1}</div>
-              <label className="scene-name">
-                <span>{tr('Имя')}</span>
-                <input
-                  maxLength={24}
-                  required
-                  value={person.name}
-                  placeholder={tr('Как зовут?')}
-                  onChange={(e) => edit('name', e.target.value)}
-                />
-              </label>
+              <div className="scene-identity">
+                <label className="scene-name">
+                  <span>{tr('Имя')}</span>
+                  <input
+                    maxLength={24}
+                    required
+                    value={person.name}
+                    placeholder={tr('Как зовут?')}
+                    onChange={(e) => edit('name', e.target.value)}
+                  />
+                </label>
+                <select
+                  aria-label={tr('Манера речи')}
+                  value={person.style ?? ''}
+                  onChange={(e) => edit('style', e.target.value)}
+                >
+                  <option value="">{tr('Манера · авто')}</option>
+                  {Object.entries(styles).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {tr(name)}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <label className="scene-role">
                 <span>{tr('Роль и характер')}</span>
                 <textarea

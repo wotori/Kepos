@@ -49,6 +49,61 @@ fn key(text: &str) -> String {
 }
 
 impl Host {
+    /// Revisit previously shown cards for these subjects, interleaved with
+    /// editorial material. Never pull unrelated personal topics into a mix.
+    pub(super) fn collection_read(
+        &self,
+        topics: &[String],
+        recent: &[String],
+        seed: u32,
+        round: u32,
+    ) -> Result<Card, Error> {
+        use crate::art::{self, TOPIC_COUNT, collection::SURPRISE};
+        let db = self.reader.connect(false)?;
+        self.reader.verify(&db)?;
+        let mut stmt = db.prepare(
+            "SELECT card FROM art_history WHERE subject=? ORDER BY position DESC LIMIT 17",
+        )?;
+        let fresh = |card: &Card| !recent.iter().any(|t| t == &card.title);
+        let mut saved = None;
+        for offset in 0..=topics.len() {
+            let i = (seed as usize + round as usize + offset) % (topics.len() + 1);
+            let name = topics.get(i).map_or(SURPRISE, String::as_str);
+            let mut rows = stmt.query([subject(name)?])?;
+            while let Some(row) = rows.next()? {
+                let card: Card = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                if !card.valid() {
+                    return Err(Error::Incompatible);
+                }
+                if fresh(&card) {
+                    if round % 2 == 0 {
+                        return Ok(card);
+                    }
+                    saved = Some(card);
+                    break;
+                }
+            }
+            if saved.is_some() {
+                break;
+            }
+        }
+        let start = round.wrapping_mul(TOPIC_COUNT);
+        let mut fallback = None;
+        for offset in 0..TOPIC_COUNT * 16 {
+            let card = art::card(seed, start.wrapping_add(offset));
+            if fresh(&card) {
+                if topics
+                    .iter()
+                    .any(|name| name.to_lowercase() == card.topic.to_lowercase())
+                {
+                    return Ok(card);
+                }
+                fallback.get_or_insert(card);
+            }
+        }
+        Ok(saved.or(fallback).unwrap_or_else(|| art::card(seed, start)))
+    }
+
     // The small prompt window is only a hint. Check the indexed archive
     // before returning a focused result, including after a session restart.
     pub(in crate::store::native) fn art_already_shown(&self, card: &Card) -> Result<bool, Error> {

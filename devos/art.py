@@ -95,8 +95,9 @@ def decode_card(raw, live=False):
         if live:
             data = data["body"]["card"]
         card = Card(**data)
-        for field in (card.topic, card.title, card.body, card.source):
-            if not isinstance(field, str) or not field.strip() or len(field) > 175:
+        body_limit = 560 if card.source == "Диалог · локальная модель" else 175
+        for field, limit in ((card.topic, 175), (card.title, 175), (card.body, body_limit), (card.source, 175)):
+            if not isinstance(field, str) or not field.strip() or len(field) > limit:
                 raise ValueError()
         if not (card.topic + card.title + card.source + card.body.replace("\n", "")).isprintable():
             raise ValueError()
@@ -156,7 +157,8 @@ def load_scene(filename):
                 or not isinstance(scene.get("participants"), list)):
             raise ValueError()
         for person in scene["participants"]:
-            if (not isinstance(person, dict) or person.keys() - {"name", "role", "goal"}
+            if (not isinstance(person, dict) or person.keys() - {"name", "role", "goal", "style"}
+                    or person.get("style", "concise") not in ("expressive", "concise", "reflective", "storyteller")
                     or not all(isinstance(value, str) for value in person.values())):
                 raise ValueError()
         # Reject lone surrogate escapes before starting curses.

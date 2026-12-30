@@ -573,7 +573,7 @@ test('gallery previews stay out of cards and dialogue bypasses topic memory', as
   assert.equal(retry.card.title,'Лев')
   assert.equal(calls.length,5)
   assert.deepEqual(calls[3].query,calls[4].query)
-  assert.equal(calls[4].limit,256)
+  assert.equal(calls[4].limit,512)
   assert.deepEqual(calls[4].schema.required,['reply'])
   const examples = join(cwd, 'tools/kepos-core/scenes')
   for (const file of readdirSync(examples).filter(file => file.endsWith('.json'))) {
@@ -796,7 +796,7 @@ test('dialogue archive resumes one exact scene and forgets removed text even dur
   assert.ok(Number.isInteger(elapsedMs) && elapsedMs >= 0)
   assert.deepEqual(head.turns, [{
     number: 1, card: first.card, cue, at: head.created, elapsedMs, model: 'ollama:fixture',
-    thinking: true, fallback: true, attempt: 2, policy: 'scene-v3', context: { recent: [], recalled: [] },
+    thinking: true, fallback: true, attempt: 2, policy: 'scene-v4', delivery: {style:'expressive',length:'long'}, context: { recent: [], recalled: [] },
   }])
   const lines = [first.card.body]
   const count = calls.length

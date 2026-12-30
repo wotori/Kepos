@@ -23,6 +23,7 @@ function portableTurn(turn: DialogueTurn): DialogueTurn {
   const { topic, title, body, source, accent, durationSecs } = turn.card
   return {
     number,
+    ...(turn.delivery && { delivery: { style: turn.delivery.style, length: turn.delivery.length } }),
     context: { recent: context.recent, recalled: context.recalled },
     card: { topic, title, body, source, accent, durationSecs },
     cue,
@@ -72,7 +73,15 @@ export async function dialogueSnapshot(
     format: 'kepos.dialogue',
     version: 1,
     topic,
-    scene: { setting, participants: participants.map(({ name, role, goal }) => ({ name, role, goal })) },
+    scene: {
+      setting,
+      participants: participants.map(({ name, role, goal, style }) => ({
+        name,
+        role,
+        goal,
+        ...(style && { style }),
+      })),
+    },
     seed,
     created,
     updated,
@@ -110,6 +119,13 @@ export function dialogueMarkdown(doc: DialogueDocument) {
         turn.elapsedMs + ' ms',
         'model=' + plain(turn.model),
         'policy=' + plain(turn.policy),
+        ...(turn.delivery
+          ? [
+              'style=' + plain(turn.delivery.style),
+              'length=' + plain(turn.delivery.length),
+              'chars=' + [...turn.card.body].length,
+            ]
+          : []),
         'recent=' + (turn.context.recent.join(',') || '—'),
         'recalled=' + (turn.context.recalled.join(',') || '—'),
         'attempt=' + turn.attempt,

@@ -352,3 +352,18 @@
     gap: 4px;
   }
 }
+
+.scene-identity {
+  min-width: 0;
+}
+#artStream .scene-identity select {
+  width: 100%;
+  margin-top: 6px;
+  min-height: 32px;
+  color: var(--voice);
+  font: 12px var(--mono);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 4px;
+  border-radius: 8px;
+}

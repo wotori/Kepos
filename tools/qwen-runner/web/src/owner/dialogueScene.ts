@@ -1,4 +1,4 @@
-import type { DialogueScene } from '../api/owner'
+import type { DialogueScene, VoiceStyle } from '../api/owner'
 import { tr } from '../i18n'
 import ghosts from '../../../../kepos-core/scenes/ghosts.json' with { type: 'json' }
 import island from '../../../../kepos-core/scenes/island.json' with { type: 'json' }
@@ -14,6 +14,13 @@ import printer from '../../../../kepos-core/scenes/printer.json' with { type: 'j
 import trace from '../../../../kepos-core/scenes/trace.json' with { type: 'json' }
 import pulse from '../../../../kepos-core/scenes/pulse.json' with { type: 'json' }
 import echo from '../../../../kepos-core/scenes/echo.json' with { type: 'json' }
+
+export const styles = {
+  expressive: 'Эмоционально',
+  concise: 'Лаконично',
+  reflective: 'Вдумчиво',
+  storyteller: 'Образно',
+} as const satisfies Record<VoiceStyle, string>
 
 export const original: DialogueScene = {
   participants: [
@@ -165,7 +172,8 @@ export function parseScene(text: string): DialogueScene {
     data.participants.length > 4 ||
     !data.participants.every(
       (p) =>
-        fields(p, ['name', 'role', 'goal']) &&
+        fields(p, ['name', 'role', 'goal', 'style']) &&
+        (p.style === undefined || (typeof p.style === 'string' && Object.hasOwn(styles, p.style))) &&
         line(p.name, 24) &&
         line(p.role, 120) &&
         (p.goal === undefined || line(p.goal, 120)),
@@ -180,10 +188,11 @@ export function parseScene(text: string): DialogueScene {
 export function cleanScene(scene: DialogueScene): DialogueScene {
   return {
     setting: scene.setting?.trim() || undefined,
-    participants: scene.participants.map(({ name, role, goal }) => ({
+    participants: scene.participants.map(({ name, role, goal, style }) => ({
       name: name.trim().replace(/\s+/gu, ' ').normalize('NFC'),
       role: role.trim(),
       goal: goal?.trim() || undefined,
+      ...(style && { style }),
     })),
   }
 }
