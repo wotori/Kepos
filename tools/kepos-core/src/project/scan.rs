@@ -63,7 +63,7 @@ pub(super) fn safe(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || "_- .+@".contains(c))
         && !SKIP.contains(&name.to_lowercase().as_str())
 }
-fn directory(root: &File, path: &str) -> io::Result<File> {
+pub(super) fn directory(root: &File, path: &str) -> io::Result<File> {
     let mut parent = root.try_clone()?;
     for part in path.split('/') {
         if !safe(part) {
@@ -252,6 +252,10 @@ fn excerpt(root: &File, path: &str) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&bytes);
+    Some(redact(&text, 920)).filter(|s| !s.is_empty())
+}
+
+pub(super) fn redact(text: &str, limit: usize) -> String {
     let mut out = String::new();
     for line in text.lines().take(100) {
         let lower = line.to_lowercase();
@@ -279,13 +283,13 @@ fn excerpt(root: &File, path: &str) -> Option<String> {
         if line.len() > 320 || line.trim().is_empty() {
             continue;
         }
-        if out.len() + line.len() > 920 {
+        if out.len() + line.len() > limit {
             break;
         }
         out.push_str(line);
         out.push('\n')
     }
-    (!out.is_empty()).then_some(out)
+    out
 }
 
 pub(super) fn read(
@@ -295,6 +299,15 @@ pub(super) fn read(
     quick: bool,
     focus: &str,
 ) -> io::Result<(Binding, String, Option<String>)> {
+    let (root, binding) = verified(home, path, expected)?;
+    overview(root, binding, quick, focus)
+}
+
+pub(super) fn verified(
+    home: &Path,
+    path: &str,
+    expected: Option<&Binding>,
+) -> io::Result<(File, Binding)> {
     let denied = io::ErrorKind::PermissionDenied;
     if !home.is_absolute() || path.len() > 700 || path.split('/').count() > 18 {
         return Err(denied.into());
@@ -315,6 +328,17 @@ pub(super) fn read(
     {
         return Err(denied.into());
     }
+    Ok((root, binding))
+}
+
+fn overview(
+    root: File,
+    binding: Binding,
+    quick: bool,
+    focus: &str,
+) -> io::Result<(Binding, String, Option<String>)> {
+    let path = &binding.root;
+    let denied = io::ErrorKind::PermissionDenied;
     let mut inventory = Inventory::default();
     inventory.visit(&root)?;
     let name = path.rsplit('/').next().ok_or(denied)?;

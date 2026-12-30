@@ -6,6 +6,7 @@ mod draft;
 mod editor;
 pub(in crate::store::native) use editor::EditorConfig;
 mod game;
+pub(super) mod sdk_test;
 pub(in crate::store::native) use game::available as supports_probe;
 pub(in crate::store::native) mod set;
 #[cfg(test)]
@@ -23,6 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub(super) enum Artifact {
+    Test(Scope, crate::project::sdk::Stamp, Snapshot, String),
     Batch(Scope, Vec<set::Member>),
     Single {
         scope: Scope,
@@ -33,6 +35,12 @@ pub(super) enum Artifact {
 impl Artifact {
     pub fn prepare(&self, host: &Host, request: &str) -> Result<(), Error> {
         let (scope, changes) = match self {
+            Self::Test(scope, stamp, prior, source) => {
+                if !stamp.matches(&std::env::home_dir().ok_or(Error::Unavailable)?) {
+                    return Err(Error::Stale);
+                }
+                (scope, vec![workspace::publication::change(prior, source)])
+            }
             Self::Batch(scope, rows) => {
                 set::preflight(host, scope, rows)?;
                 (
@@ -60,6 +68,13 @@ impl Artifact {
                 })
         };
         match self {
+            Self::Test(scope, stamp, prior, source) => {
+                if !stamp.matches(&std::env::home_dir().ok_or(Error::Unavailable)?) {
+                    return Err(Error::Stale);
+                }
+                save(&scope, &prior, &source)?;
+                Ok(None)
+            }
             Self::Batch(scope, rows) => {
                 set::preflight(host, &scope, &rows)?;
                 for row in rows {
@@ -110,7 +125,11 @@ fn send(emit: &mut Stream<'_>, event: Value) -> Result<(), Failure> {
     emit(event).then_some(()).ok_or(Failure::Disconnected)
 }
 
-fn clarify(output: &mut Output, emit: &mut Stream<'_>, message: &str) -> Result<(), Failure> {
+pub(super) fn clarify(
+    output: &mut Output,
+    emit: &mut Stream<'_>,
+    message: &str,
+) -> Result<(), Failure> {
     output.execution = Some(json!({"mode":"agent","outcome":"needs_input"}));
     output.complete = true;
     output.push(message.to_owned(), emit)

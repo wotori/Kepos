@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BASE: &str = include_str!("../../../../../sandbox/base.sb");
+pub(super) const BASE: &str = include_str!("../../../../../sandbox/base.sb");
 const TTY: &str = include_str!("../../../../../sandbox/tty.sb");
 const PTY: &str = include_str!("../../../../../sandbox/pty.py");
 const PYTHON: &str = include_str!("../../../../../sandbox/runner.py");
@@ -298,9 +298,9 @@ fn visible(bytes: &[u8]) -> bool {
 
 pub(super) struct Evidence {
     pub(super) ok: bool,
-    timeout: bool,
+    pub(super) timeout: bool,
     exit_error: bool,
-    exceeded: bool,
+    pub(super) exceeded: bool,
     pub(super) out: Vec<u8>,
     error: Vec<u8>,
 }
@@ -310,9 +310,18 @@ fn drain(pipe: impl Read) -> Vec<u8> {
     buf
 }
 pub(super) fn monitor(
+    command: Command,
+    seconds: u8,
+    source: Option<&str>,
+) -> std::io::Result<Evidence> {
+    monitor_with_limit(command, seconds, source, 256)
+}
+
+pub(super) fn monitor_with_limit(
     mut command: Command,
     seconds: u8,
     source: Option<&str>,
+    rss_mib: usize,
 ) -> std::io::Result<Evidence> {
     let mut child = command
         .stdout(Stdio::piped())
@@ -356,7 +365,7 @@ pub(super) fn monitor(
                         .parse::<usize>()
                         .ok()
                 });
-            if rss.is_none_or(|k| k > 256 * 1024) {
+            if rss.is_none_or(|k| k > rss_mib * 1024) {
                 if let Some(status) = child.try_wait()? {
                     break status;
                 }

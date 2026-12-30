@@ -29,7 +29,7 @@ const FOLLOW: &str = "Ответь на текущий вопрос request на
 
 // A newly shared folder must be a separate line or an unambiguous trailing
 // path in this instruction. Never accept a path in a quote, stack or history.
-fn supplied<'a>(home: &Path, question: &'a str) -> Option<&'a str> {
+pub(super) fn supplied<'a>(home: &Path, question: &'a str) -> Option<&'a str> {
     let q = question.trim();
     if q.lines().count() > 2 || q.contains(['\u{60}', '"', '\'', '«', '»', '>', '<']) {
         return None;

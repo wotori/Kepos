@@ -360,6 +360,9 @@ impl Host {
                         "readers":self.editor.ids,"programPicker":workspace::picker_available(),
                         "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editMemory":true,"editVariants":["classic-v1","precise-v1","memory-v1","plan-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
+                    if cfg!(target_os = "macos") && self.relay.is_none() {
+                        catalog["core"]["sdkTest"] = json!(true);
+                    }
                     if let Some(mode) = self.editor.review {
                         catalog["core"]["editReview"] = json!(mode)
                     }

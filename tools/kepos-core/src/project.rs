@@ -6,6 +6,8 @@
 //! its output nor the files it reads may introduce an additional resource.
 mod routing;
 mod scan;
+#[cfg(all(feature = "sqlite", feature = "local-http"))]
+pub(crate) mod sdk;
 use regex::Regex;
 pub use routing::{Context, route};
 use serde::{Deserialize, Serialize};

@@ -220,6 +220,13 @@ export function AgentPanel({
               )}
             </p>
           )}
+          {core?.sdkTest && (
+            <p>
+              {tr(
+                'Для TypeScript SDK отправьте «/test ~/git/my-app». Агент проверит типы и запустит один тест Mocha на копии. Чтобы сохранить прошедший тест, сразу отправьте /save-test.',
+              )}
+            </p>
+          )}
           {core?.conditionalRepair && (
             <p>
               {tr(

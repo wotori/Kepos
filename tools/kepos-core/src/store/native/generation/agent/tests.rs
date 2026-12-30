@@ -84,6 +84,92 @@ fn turn(host: &Host, req: Value, script: &[Value]) -> Vec<Value> {
     events
 }
 #[test]
+fn sdk_check_needs_a_bound_project_and_save_needs_a_verified_test() {
+    web(|host| {
+        for q in [
+            "Добавь новый тест и проверь что он проходит",
+            "/test",
+            "/save-test",
+        ] {
+            let events = turn(host, request(q), &[]);
+            assert_eq!(
+                events.last().unwrap()["execution"]["outcome"],
+                "needs_input"
+            );
+        }
+    })
+}
+#[test]
+#[cfg(all(feature = "web-host", target_os = "macos"))]
+fn sdk_test_runs_in_private_copy_and_publishes_once() {
+    let Some(node) = check::node() else { return };
+    if !std::process::Command::new(node)
+        .args(["--permission", "--version"])
+        .env_clear()
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    let dir = tempfile::Builder::new()
+        .prefix("kepos-sdk-fixture-")
+        .tempdir_in(std::env::home_dir().unwrap())
+        .unwrap();
+    let root = dir.path();
+    for folder in [
+        "tests",
+        "src",
+        "node_modules/typescript/bin",
+        "node_modules/mocha/bin",
+    ] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    fs::write(root.join("package.json"), "{}").unwrap();
+    fs::write(
+        root.join("src/index.ts"),
+        "export function twice(n: number) { return n * 2 }",
+    )
+    .unwrap();
+    // Fixture adapters exercise the host protocol without installing packages.
+    fs::write(
+        root.join("node_modules/typescript/bin/tsc"),
+        r#"
+        const text = require("node:fs").readFileSync(process.argv.at(-1), "utf8")
+        if (!process.argv.includes("--noEmit") || !text.includes("subject(3), 6")) process.exit(1)
+    "#,
+    )
+    .unwrap();
+    let mocha = root.join("node_modules/mocha/bin/_mocha");
+    fs::write(&mocha, r#"
+        if (!process.argv.includes("--no-config") || !process.argv.includes("--no-package")) process.exit(1)
+        console.log(JSON.stringify({stats:{tests:1,passes:1,pending:0,failures:0},passes:[{title:"twice"}]}))
+    "#).unwrap();
+    let file = root.join("tests/kepos-sdk.test.ts");
+    let question = format!("/test {}", root.display());
+    let draft = json!({"title":"twice","function":"twice","args":"[3]","expected":"6"});
+    web(|host| {
+        let run = turn(host, request(&question), std::slice::from_ref(&draft));
+        let receipt = run.last().unwrap();
+        assert_eq!(receipt["execution"]["check"], "passed", "{run:?}");
+        assert!(!file.exists());
+        let mut save = request("/save-test");
+        save["id"] = receipt["id"].clone();
+        save["path"] = json!([receipt["turn"]]);
+        let saved = turn(host, save.clone(), &[]);
+        let result = saved.last().unwrap();
+        assert_eq!(result["execution"]["check"], "passed");
+        assert!(fs::read_to_string(&file).unwrap().contains("subject(3), 6"));
+        save["requestId"] = json!(uuid().unwrap());
+        save["path"] = json!([receipt["turn"], result["turn"]]);
+        let again = turn(host, save, &[]);
+        assert_eq!(again.last().unwrap()["execution"]["outcome"], "needs_input");
+        fs::write(&mocha, "process.exit(1)").unwrap();
+        let failed = turn(host, request(&question), &[draft]);
+        assert_eq!(failed.last().unwrap()["execution"]["check"], "failed");
+        assert_eq!(fs::read_dir(root.join("tests")).unwrap().count(), 1);
+    });
+}
+#[test]
 fn retry_is_live_only_and_cannot_raise_the_launch_ceiling() {
     web(|host| {
         let mut req = request("Создай файл example.py на Python без запуска");

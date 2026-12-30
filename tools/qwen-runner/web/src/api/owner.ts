@@ -157,6 +157,7 @@ export type CoreCapabilities = {
   programPicker?: boolean
   conditionalRepair?: boolean
   outputCheck?: boolean
+  sdkTest?: boolean
   readers?: string[]
   editReview?: 'serial' | 'parallel'
   editProfiles?: boolean
@@ -229,6 +230,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
         new Set(core.readers).size === core.readers.length &&
         core.readers.every((id) => typeof id === 'string' && /^read_[a-z0-9_]{1,35}$/.test(id)))) &&
     (core.outputCheck === undefined || typeof core.outputCheck === 'boolean') &&
+    (core.sdkTest === undefined || core.sdkTest === true) &&
     (core.conditionalRepair === undefined || typeof core.conditionalRepair === 'boolean')
   )
 }

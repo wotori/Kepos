@@ -1,7 +1,7 @@
 //! Agent dispatch for the authenticated local web owner. Project inspection
 //! cannot call workspace tools. Each turn shares the chat model slot, path
 //! validation, replay guard and SQLite commit.
-use super::{Error, Failure, Host, Runner, Send};
+use super::{Error, Failure, Host, Runner, Send, agent::sdk_test};
 use crate::{
     chat::{Message, Role, Thinking},
     project::{self, Binding, Context, Review},
@@ -59,6 +59,7 @@ pub(super) fn choose(
 
 #[derive(Default)]
 struct State {
+    tests: HashMap<(String, String), (String, sdk_test::Verified)>,
     roots: HashMap<(String, String), (String, Binding)>,
     retries: HashMap<(String, String), (String, super::agent::Retry)>,
 }
@@ -68,6 +69,7 @@ pub(in crate::store::native) struct Projects(Arc<Mutex<State>>);
 impl Projects {
     pub(in crate::store::native) fn forget(&self, id: &str) {
         if let Ok(mut state) = self.0.lock() {
+            state.tests.retain(|(chat, _), _| chat != id);
             state.roots.retain(|(chat, _), _| chat != id);
             state.retries.retain(|(chat, _), _| chat != id);
         }
@@ -192,6 +194,7 @@ impl Host {
         let mut started = false;
         let mut reset = false;
         let mut retry = None;
+        let mut verified = None;
         let plan = input.plan()?;
         if let Some(identity) = &identity
             && let Some(saved) = identity.replay(self, &mut write)?
@@ -215,6 +218,36 @@ impl Host {
                     .map(|(_, root)| root.clone())
             };
             let home = std::env::home_dir().ok_or(Error::Unavailable)?;
+            // Only a local interactive instruction may propose a project test.
+            // The read grant alone can never publish one.
+            let save_test = question.trim() == "/save-test";
+            if self.relay.is_none() && ticket.is_none() && selection.target.is_none()
+                && (save_test || project::sdk::requested(&question))
+            {
+                started = true;
+                let task = super::agent::Task {
+                    host: self, branch: &key.1, question: &question, selection, run,
+                };
+                if save_test {
+                    let test = projects.0.lock().map_err(|_| Error::Unavailable)?
+                        .tests.get(&key)
+                        .filter(|(at, _)| Some(at) == path.last())
+                        .map(|(_, test)| test.clone());
+                    return sdk_test::publish(task, &home, test, output, write);
+                }
+                let Some(root) = project::sdk::target(&home, &question, prior.as_ref()) else {
+                    reset = true;
+                    return super::agent::clarify(output, write,
+                        "Укажите путь к проекту в конце запроса, например /test ~/git/my-app. В этой ветке нет подтверждённого проекта.");
+                };
+                let snapshot = project::sdk::Snapshot::load(&home, &root);
+                binding = Some(root);
+                return match snapshot {
+                    Ok(snapshot) => sdk_test::generate(task, input, snapshot, output, write, &mut verified),
+                    Err(_) => super::agent::clarify(output, write,
+                        "Не удалось подготовить копию проекта. Нужны sdk/index.ts или src/index.ts, папка tests и локальные node_modules без символьных ссылок. Файлы не изменены."),
+                };
+            }
             let mut recent = input
                 .context
                 .messages
@@ -386,6 +419,21 @@ impl Host {
         {
             let mut state = projects.0.lock().map_err(|_| Error::Unavailable)?;
             state.retries.remove(&key);
+            state.tests.remove(&key);
+            if let Some(test) = verified {
+                if state.tests.len() >= 32
+                    && let Some(old) = state.tests.keys().next().cloned()
+                {
+                    state.tests.remove(&old);
+                }
+                state.tests.insert(
+                    (
+                        receipt["id"].as_str().ok_or(Error::Invalid)?.into(),
+                        key.1.clone(),
+                    ),
+                    (receipt["turn"].as_str().ok_or(Error::Invalid)?.into(), test),
+                );
+            }
             if let Some(retry) = retry {
                 if state.retries.len() >= 64
                     && let Some(old) = state.retries.keys().next().cloned()

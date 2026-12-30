@@ -153,6 +153,12 @@ impl Usage {
             ..Self::route(Some(0))
         }
     }
+    pub fn foreground() -> Self {
+        Self {
+            batch: false,
+            ..Self::new()
+        }
+    }
     pub fn snapshot(&self) -> Value {
         json!({"calls":self.calls,"maxCalls":12,"parts":self.parts,"repairs":self.repairs,
             "elapsedMs": self.started.elapsed().as_millis(),"input":self.input,"output":self.displayed,

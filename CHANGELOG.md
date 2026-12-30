@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.162.0 — 2026-12-30
+
+- Local macOS Agent can draft one TypeScript SDK unit test, type-check it and run it in Mocha on a private copy. Use `/test` or ask to add and check a test. Only a passing draft can be written with `/save-test` in the same branch. Requires Node 24+ and existing project dependencies. No package scripts, deploys or full-suite runs.
+
 ## 0.161.0 — 2026-12-30
 
 - Edit, reorder and remove waiting questions in the tab and the local background queue. Keep the composer draft, model settings and file dependencies intact. Reject stale background edits and pause a branch if its next question is still being edited.
