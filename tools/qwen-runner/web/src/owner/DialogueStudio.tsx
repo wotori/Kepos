@@ -6,16 +6,20 @@ import './dialogue-studio.css'
 
 export const palette = ['#93e7bd', '#96ccff', '#ffc072', '#efabb7', '#cab2ff', '#84dfed']
 
+export type StartDialogue = (topic: string, scene: DialogueScene, thinking: boolean) => void
+
 type Props = {
   model: string
   topic: string
   initial?: DialogueScene
-  start: (topic: string, scene: DialogueScene) => void
+  initialThinking?: boolean
+  start: StartDialogue
   cancel?: () => void
 }
 
-export function DialogueStudio({ model, topic, initial, start, cancel }: Props) {
+export function DialogueStudio({ model, topic, initial, initialThinking = false, start, cancel }: Props) {
   const [scene, setScene] = useState(initial ?? original)
+  const [thinking, enable] = useState(initialThinking)
   const [subject, setSubject] = useState(topic)
   const [error, report] = useState('')
   const [loading, load] = useState(false)
@@ -57,7 +61,7 @@ export function DialogueStudio({ model, topic, initial, start, cancel }: Props) 
       ref={form}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!issue && !loading && subject.trim()) start(subject.trim(), data)
+        if (!issue && !loading && subject.trim()) start(subject.trim(), data, thinking)
       }}
     >
       <div className="scene-panes">
@@ -149,9 +153,19 @@ export function DialogueStudio({ model, topic, initial, start, cancel }: Props) 
               </button>
             )}
           </div>
-          <span>
-            {tr('По очереди · одна модель')} {model && ' · ' + model}
-          </span>
+          <div className="scene-model">
+            <span>
+              {tr('По очереди · одна модель')} {model && ' · ' + model}
+            </span>
+            <button
+              type="button"
+              aria-pressed={thinking}
+              onClick={() => enable(!thinking)}
+              title={tr('Запросить размышления для следующих реплик. Генерация может занять больше времени.')}
+            >
+              {tr('Размышления')} {thinking ? '●' : '○'}
+            </button>
+          </div>
         </div>
         {people.map((person, i) => {
           function edit(field: keyof typeof person, value: string) {

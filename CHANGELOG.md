@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.177.0 — 2026-12-30
+
+- Follow a dialogue in a live, scrollable chat. Each participant has a distinct orbital portrait that moves while the local model prepares their reply. On narrow screens the portraits sit above the conversation.
+- Open a portrait to see the character's role and goal. Opt in to stream a short thinking preview when the model provides one. Previews stay out of subsequent prompts, saved items and bookmarks.
+- Pause during generation, advance one turn at a time or intervene without losing the speaker's place. The browser keeps the last 128 replies in memory. Individual replies can be saved or discussed separately.
+
 ## 0.176.0 — 2026-12-30
 
 - Set up a local dialogue with two to four named speakers, individual roles and goals, a shared situation and a topic. One model plays the cast in order. Only the current speaker’s goal enters each turn.

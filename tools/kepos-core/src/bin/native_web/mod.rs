@@ -547,6 +547,7 @@ impl Server {
                 data["file"].get("version")
             })
             .is_some_and(Value::is_null);
+        let art = url == "/art/stream";
         let frame = json!({"route":url,"data":data}).to_string();
         // Blocking inference and SQLite stay off the reactor. The first event
         // selects NDJSON, so preflight errors retain their HTTP status.
@@ -569,6 +570,9 @@ impl Server {
             });
             let message = match (streaming, result) {
                 (true, Ok(_)) => return,
+                (true, Err(error)) if art => Reply::Line(Bytes::from(
+                    json!({"error":"Генерация реплики прервана.","status":error.status()}).to_string() + "\n",
+                )),
                 (true, Err(error)) => Reply::Line(Bytes::from(
                     json!({"error":match error {
                         Failure::EmptyBudget=>"Модель исчерпала лимит без текста. Выберите «Сразу» или увеличьте лимит ответа.",

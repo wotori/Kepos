@@ -1,0 +1,443 @@
+.dialogue-room {
+  --tone: #a9e3c9;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: min(100%, 1520px);
+  margin: 0 auto;
+  font: 13px/1.5 var(--mono);
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+.dialogue-heading {
+  text-align: center;
+  align-self: center;
+  width: min(100%, 780px);
+  margin: clamp(16px, 4vh, 52px) 0 clamp(8px, 2vh, 20px);
+}
+.dialogue-topic {
+  color: #e4e6e4;
+  font: 400 clamp(23px, 2.4vw, 36px)/1.2 var(--serif);
+  text-wrap: balance;
+}
+.dialogue-meta {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.dialogue-meta span:first-child {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#artStream .dialogue-meta button {
+  padding: 0 6px;
+  font-size: inherit;
+  min-height: 30px;
+}
+.dialogue-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) min(51vw, 760px) minmax(0, 1fr);
+  gap: clamp(12px, 3vw, 60px);
+}
+.dialogue-rail,
+.dialogue-center {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.dialogue-rail {
+  overflow-y: auto;
+  align-items: center;
+  justify-content: safe center;
+  padding-bottom: 4vh;
+  gap: clamp(12px, 4vh, 46px);
+  scrollbar-width: thin;
+}
+.dialogue-rail:nth-child(2) {
+  grid-column: 3;
+}
+.dialogue-person {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 280px;
+}
+#artStream .dialogue-portrait {
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  font: inherit;
+  padding: 6px;
+  color: inherit;
+  gap: 6px;
+}
+#artStream .dialogue-portrait:hover:enabled {
+  background: #0b0d0e;
+}
+.dialogue-reactor {
+  display: block;
+  width: min(100%, 210px, 26vh);
+  aspect-ratio: 1;
+}
+.dialogue-rail:has(.dialogue-person + .dialogue-person) .dialogue-reactor {
+  width: min(100%, 152px, 17vh);
+}
+.dialogue-portrait strong {
+  font: 500 19px/1.15 var(--serif);
+  color: var(--voice);
+  max-width: 100%;
+}
+.dialogue-role {
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  max-width: 25ch;
+  text-wrap: balance;
+}
+.dialogue-state {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.dialogue-state::before,
+.dialogue-by b::before {
+  display: inline-block;
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+.dialogue-person[data-active='true'] .dialogue-state {
+  color: var(--voice);
+}
+.dialogue-person[data-active='true'] .dialogue-state::before,
+.dialogue-by b::before {
+  background: currentColor;
+  box-shadow: 0 0 10px color-mix(in srgb, currentColor 40%, transparent);
+}
+.dialogue-trace {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid #252b2a;
+  background: #0b0d0e;
+  border-radius: 14px;
+  font: 12px/1.55 var(--mono);
+  margin: 6px 0;
+  padding: 12px;
+}
+.dialogue-trace div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--voice);
+}
+.dialogue-trace p {
+  margin: 6px 0 12px;
+}
+.dialogue-bio {
+  display: none;
+}
+.dialogue-excerpt {
+  color: #c2c8c4;
+  white-space: pre-wrap;
+  margin-bottom: 0;
+}
+#artStream .dialogue-trace button {
+  color: var(--voice);
+  padding-inline: 0;
+  font-size: 12px;
+}
+.dialogue-center {
+  grid-area: 1/2;
+  position: relative;
+}
+.dialogue-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #282e2c transparent;
+  padding: 0 clamp(6px, 1.8vw, 28px) 14px;
+  border-block: 1px solid var(--line);
+}
+.dialogue-log:focus {
+  outline: none;
+}
+.dialogue-setting {
+  font: italic 17px/1.55 var(--serif);
+  margin: 18px 0 10px;
+}
+.dialogue-line {
+  margin: 0;
+  padding: clamp(10px, 1.65vh, 20px) 0;
+}
+.dialogue-line + .dialogue-line {
+  border-top: 1px solid #161a18;
+}
+.dialogue-by {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+}
+.dialogue-by b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 14px var(--mono);
+  color: var(--voice);
+}
+.dialogue-by > span {
+  margin: 0 auto 0 6px;
+  color: #848b87;
+}
+#artStream .dialogue-by button {
+  font: 12px var(--mono);
+  min-height: 32px;
+  padding: 2px 6px;
+  gap: 4px;
+  color: var(--quiet);
+}
+#artStream .dialogue-by button:first-of-type {
+  font: 21px/1 var(--serif);
+  min-width: 32px;
+}
+#artStream .dialogue-by button[aria-pressed='true'] {
+  color: #ffd17e;
+}
+.dialogue-line p {
+  color: #dcdfdd;
+  font: clamp(19px, 1.6vw, 24px)/1.5 var(--serif);
+  margin: 3px 0;
+}
+.dialogue-cue {
+  margin: 14px 0 14px auto;
+  background: #131917;
+  border-radius: 18px 18px 3px 18px;
+  width: fit-content;
+  max-width: 86%;
+  padding: 10px 18px 12px;
+  color: #d5ded9;
+  font: 17px/1.55 var(--serif);
+}
+.dialogue-cue b {
+  display: block;
+  font: 12px/1.6 var(--mono);
+  color: var(--quiet);
+}
+#artStream .dialogue-jump {
+  position: absolute;
+  bottom: 115px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: #1b221e;
+  color: #e5ebe8;
+}
+.dialogue-controls,
+.dialogue-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dialogue-controls {
+  font-size: 12px;
+  padding: 8px 0;
+}
+.dialogue-controls [role='status'] {
+  flex: 1;
+  padding-inline: 6px;
+}
+#artStream .dialogue-controls button {
+  padding-inline: 8px;
+  font-size: inherit;
+  min-width: 36px;
+}
+#artStream .dialogue-controls button:not(.art-think) {
+  border-color: var(--line);
+}
+.dialogue-input {
+  padding: 6px;
+  border: 1px solid #343b38;
+  border-radius: 32px;
+  background: #0b0e0d;
+}
+.dialogue-input:focus-within {
+  border-color: #798c82;
+}
+#artStream .dialogue-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #eef0ef;
+  font:
+    16px/1.4 system-ui,
+    sans-serif;
+}
+#artStream .dialogue-input button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 22px;
+  background: #d8e6de;
+  color: #0a0c0b;
+}
+#artStream .dialogue-input button:disabled {
+  background: #33413c;
+  color: #c3d1c9;
+}
+/* The expanded speaker gets the remaining height. Even the bottom
+   participant can reveal their trace without scrolling the portrait away. */
+@media (min-width: 901px) and (min-height: 621px) {
+  .dialogue-rail:has([aria-expanded='true']) {
+    gap: 10px;
+    padding-bottom: 0;
+  }
+  .dialogue-person:has([aria-expanded='true']) {
+    flex-shrink: 1;
+    min-height: 0;
+  }
+  .dialogue-rail:has(.dialogue-person + .dialogue-person):has([aria-expanded='true']) .dialogue-reactor {
+    width: min(100%, 104px, 12vh);
+  }
+  .dialogue-rail:has(.dialogue-person + .dialogue-person):has([aria-expanded='true']) .dialogue-role {
+    display: none;
+  }
+  .dialogue-rail:has(.dialogue-person + .dialogue-person) .dialogue-bio,
+  .dialogue-text .dialogue-bio {
+    display: block;
+  }
+  .dialogue-trace {
+    max-height: 34vh;
+  }
+}
+@media (max-width: 900px), (max-height: 620px) {
+  .dialogue-heading {
+    margin: 12px 0 6px;
+  }
+  .dialogue-topic {
+    font-size: 21px;
+    max-height: 3.6em;
+    overflow-y: auto;
+  }
+  .dialogue-meta {
+    font-size: 11px;
+    margin: 0;
+  }
+  .dialogue-stage {
+    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .dialogue-rail {
+    display: contents;
+  }
+  .dialogue-person {
+    width: 100%;
+    order: var(--order);
+    justify-self: center;
+  }
+  .dialogue-center {
+    grid-area: 2/1/3/-1;
+  }
+  #artStream .dialogue-portrait {
+    gap: 3px;
+    padding: 0 1px 5px;
+  }
+  .dialogue-portrait strong {
+    font: 13px var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dialogue-role {
+    display: none;
+  }
+  .dialogue-bio {
+    display: block;
+  }
+  .dialogue-stage .dialogue-person .dialogue-reactor {
+    width: min(100%, 10vh, 84px);
+  }
+  .dialogue-state {
+    font: 10px var(--mono);
+    gap: 3px;
+  }
+  .dialogue-state > span:not([aria-hidden]) {
+    display: none;
+  }
+  .dialogue-trace {
+    position: absolute;
+    inset: auto 0 auto;
+    grid-row: 2;
+    top: 0;
+    z-index: 2;
+    max-height: 47%;
+    overflow: auto;
+    width: min(100%, 420px);
+    margin: 0 auto;
+    box-shadow: 0 10px 28px #000;
+  }
+  .dialogue-log {
+    padding: 0 3px 8px;
+  }
+  .dialogue-setting {
+    font-size: 15px;
+    margin-top: 12px;
+  }
+  .dialogue-line p {
+    font-size: 18px;
+  }
+  #artStream .dialogue-by button {
+    padding: 3px;
+    font-size: 11px;
+    min-height: 36px;
+  }
+  .dialogue-by b {
+    font-size: 13px;
+  }
+  .dialogue-controls {
+    font-size: 11px;
+    padding: 5px 0;
+  }
+  #artStream .dialogue-controls button {
+    padding: 4px;
+  }
+  .dialogue-controls [role='status'] {
+    padding-inline: 0;
+  }
+}
+@media (max-height: 620px) {
+  .dialogue-person .dialogue-reactor {
+    display: none;
+  }
+  .dialogue-topic {
+    max-height: 1.25em;
+    font-size: 17px;
+  }
+  .dialogue-heading {
+    margin: 0;
+  }
+}

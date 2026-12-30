@@ -270,38 +270,37 @@ export type DialogueScene = {
   participants: { name: string; role: string; goal?: string }[]
 }
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
+type ArtGeneration = {
+  seed: number
+  index: number
+  model: string
+  recent: string[]
+  trail?: ArtTrail
+  dialogue?: { lines: string[]; cue?: string; scene?: DialogueScene }
+  thinking?: boolean
+  topic?: string
+  attempt: number
+}
+type ArtResult = {
+  card: ArtCard
+  stride?: number
+  trail?: ArtTrail
+  preview?: string
+  truncated?: boolean
+  fallback?: boolean
+}
+export type DialogueRequest = ArtGeneration & Required<Pick<ArtGeneration, 'topic' | 'dialogue'>>
+export type DialogueEvent =
+  { stage: 'generating'; speaker: number } | { stage: 'fallback' } | { thinking: string; truncated: boolean }
+export type DialogueResult = Omit<ArtResult, 'stride' | 'trail'>
 export type Routes = {
   '/art/stream': [
     (
       | { action: 'card'; seed: number; index: number }
-      | {
-          action: 'generate'
-          request: {
-            seed: number
-            index: number
-            model: string
-            recent: string[]
-            trail?: ArtTrail
-            dialogue?: { lines: string[]; cue?: string; scene?: DialogueScene }
-            thinking?: boolean
-            topic?: string
-            attempt: number
-          }
-        }
+      | { action: 'generate'; request: ArtGeneration }
       | { action: 'save' | 'record'; card: ArtCard }
     ),
-    (
-      | {
-          card: ArtCard
-          stride?: number
-          trail?: ArtTrail
-          preview?: string
-          truncated?: boolean
-          fallback?: boolean
-        }
-      | { saved: true; duplicate: boolean }
-      | { added: boolean; index: number }
-    ),
+    ArtResult | { saved: true; duplicate: boolean } | { added: boolean; index: number },
   ]
   '/art/favorites': [
     (
@@ -462,6 +461,75 @@ export function ownerApi(token: string, remote = false) {
       }
       return result
     },
+    async dialogue(
+      data: DialogueRequest,
+      signal: AbortSignal,
+      report: (event: DialogueEvent) => void,
+    ): Promise<DialogueResult> {
+      signal.throwIfAborted()
+      const response = await request(
+        '/art/stream',
+        token,
+        { action: 'generate', progress: true, request: data },
+        signal,
+      )
+      // Only a completed stream can publish a line. Preview deltas belong to
+      // one speaker and stop when the model retries without thinking.
+      let speaker: number | undefined
+      let fallback = false
+      let result: DialogueResult | undefined
+      const interrupted = () => Error(tr('Ответ прерван.'))
+      for await (const event of readEvents(response)) {
+        signal.throwIfAborted()
+        if (result || !event || typeof event !== 'object') throw interrupted()
+        if (typeof event.error === 'string' && Number.isInteger(event.status))
+          throw new RequestError(event.status, event.error)
+        if (speaker === undefined) {
+          if (
+            event.stage !== 'generating' ||
+            !Number.isInteger(event.speaker) ||
+            event.speaker < 0 ||
+            event.speaker >= (data.dialogue.scene?.participants.length ?? 2)
+          )
+            throw interrupted()
+          speaker = event.speaker
+          report({ stage: 'generating', speaker: event.speaker })
+        } else if (event.card) {
+          const { preview, truncated } = event
+          const { accent, body, title, topic, source, durationSecs } = event.card
+          if (
+            accent !== speaker ||
+            typeof body !== 'string' ||
+            typeof title !== 'string' ||
+            typeof topic !== 'string' ||
+            typeof source !== 'string' ||
+            !Number.isFinite(durationSecs) ||
+            (preview !== undefined && (!data.thinking || typeof preview !== 'string')) ||
+            (truncated !== undefined && typeof truncated !== 'boolean') ||
+            (event.fallback !== undefined && event.fallback !== fallback)
+          )
+            throw interrupted()
+          // Keep the durable card free of any auxiliary provider fields.
+          result = { card: { accent, body, title, topic, source, durationSecs } }
+          if (preview !== undefined) result.preview = preview
+          if (truncated !== undefined) result.truncated = truncated
+          if (event.fallback !== undefined) result.fallback = fallback
+        } else if (data.thinking && !fallback && event.stage === 'fallback') {
+          fallback = true
+          report({ stage: 'fallback' })
+        } else if (
+          data.thinking &&
+          !fallback &&
+          typeof event.thinking === 'string' &&
+          typeof event.truncated === 'boolean'
+        ) {
+          report({ thinking: event.thinking, truncated: event.truncated })
+        } else throw interrupted()
+      }
+      signal.throwIfAborted()
+      if (!result) throw interrupted()
+      return result
+    },
     async reflect(
       data: Policy & { id: string; model: string },
       signal: AbortSignal,
@@ -526,6 +594,7 @@ export type VoiceRequest = ReturnType<typeof ownerApi>['voice']
 export type OwnerApi = Omit<
   ReturnType<typeof ownerApi>,
   | 'temporary'
+  | 'dialogue'
   | 'voice'
   | 'tasks'
   | 'supportsThinking'
@@ -533,6 +602,7 @@ export type OwnerApi = Omit<
   | 'supportsDraftProfiles'
   | 'continueAnswer'
 > & {
+  dialogue?: ReturnType<typeof ownerApi>['dialogue']
   continueAnswer?: ReturnType<typeof ownerApi>['continueAnswer']
   readonly supportsThinking?: boolean
   readonly editVariants?: readonly string[]

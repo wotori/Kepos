@@ -98,7 +98,7 @@ pub(crate) struct Turn {
     pub user: String,
     topic: String,
     names: Vec<String>,
-    voice: usize,
+    pub voice: usize,
 }
 
 pub(crate) fn schema() -> Value {

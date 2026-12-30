@@ -29,10 +29,21 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 enum Stream {
-    Card { seed: u32, index: u32 },
-    Generate { request: crate::art::live::Request },
-    Save { card: Card },
-    Record { card: Card },
+    Card {
+        seed: u32,
+        index: u32,
+    },
+    Generate {
+        request: crate::art::live::Request,
+        #[serde(default)]
+        progress: bool,
+    },
+    Save {
+        card: Card,
+    },
+    Record {
+        card: Card,
+    },
 }
 
 impl Host {
@@ -40,13 +51,19 @@ impl Host {
         &self,
         data: Value,
         connected: &dyn Fn() -> bool,
+        emit: &mut dyn FnMut(Value) -> bool,
     ) -> Result<Value, Failure> {
         use crate::art;
         match serde_json::from_value(data).map_err(|_| Error::Invalid)? {
             Stream::Card { seed, index } => {
                 Ok(json!({"card":art::card(seed,index),"stride":art::TOPIC_COUNT}))
             }
-            Stream::Generate { request } => self.art_card(request, connected),
+            Stream::Generate { request, progress } => {
+                if progress && request.dialogue.is_none() {
+                    return Err(Error::Invalid.into());
+                }
+                self.art_card(request, connected, progress.then_some(emit))
+            }
             Stream::Save { card } => self.save_art(json!(card)),
             Stream::Record { card } => self.art_history(json!({"action":"show","card":card})),
         }

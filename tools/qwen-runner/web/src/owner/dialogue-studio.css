@@ -1,5 +1,4 @@
-.scene-studio,
-.scene-lines {
+.scene-studio {
   width: min(100%, 1020px);
   margin: auto;
   display: flex;
@@ -8,8 +7,7 @@
   font: 13px/1.5 var(--mono);
   color: var(--quiet);
 }
-.scene-panes,
-.scene-log {
+.scene-panes {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -21,7 +19,6 @@
 .scene-files,
 .scene-count,
 .scene-heading,
-.scene-nav,
 .scene-row-tools {
   display: flex;
   align-items: center;
@@ -38,7 +35,6 @@
   justify-content: space-between;
 }
 #artStream .scene-presets button,
-#artStream .scene-nav button,
 #artStream .scene-add {
   border-color: var(--line);
 }
@@ -100,9 +96,20 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.scene-model,
 .scene-count {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+}
+#artStream .scene-model button {
+  border-color: var(--line);
+  font-size: 12px;
+}
+#artStream .scene-model button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: #4d6859;
 }
 .scene-count > span {
   text-transform: uppercase;
@@ -175,53 +182,9 @@
 .scene-run span {
   font-size: 18px;
 }
-.scene-nav {
-  justify-content: center;
-  padding: 14px 0 6px;
-  flex-wrap: wrap;
-}
-.scene-identity {
-  color: var(--quiet);
-  font: 13px/1.45 var(--mono);
-  margin-bottom: 14px;
-}
-.scene-lines {
-  width: min(100%, 46rem);
-  height: 100%;
-}
-.scene-lines .scene-nav {
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-}
-#artStream .scene-log button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: 21px/1.45 var(--serif);
-  border-radius: 10px;
-  padding: 16px;
-  overflow-wrap: anywhere;
-}
-#artStream .scene-log button[aria-current] {
-  background: var(--card);
-  border-color: #303632;
-  color: #dee8e1;
-}
-.scene-log button span {
-  display: block;
-  font: 13px/1.5 var(--mono);
-  margin-bottom: 5px;
-}
-.scene-log p {
-  padding-inline: 16px;
-  overflow-wrap: anywhere;
-}
 @media (max-width: 740px) {
-  .scene-panes,
-  .scene-log {
-    padding: 14px 2px;
-  }
   .scene-panes {
+    padding: 14px 2px;
     scroll-padding: 12px;
   }
   #artStream .scene-add {
@@ -274,13 +237,6 @@
   .scene-presets,
   .scene-files {
     gap: 4px;
-  }
-  #artStream .scene-nav button {
-    padding-inline: 8px;
-    min-height: 40px;
-  }
-  .scene-nav {
-    padding-block: 8px;
   }
 }
 @media (max-width: 475px) {

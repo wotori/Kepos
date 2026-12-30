@@ -8,6 +8,7 @@ import { existsSync, readFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, s
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { boot } from './fixtures/boot.mjs'
@@ -590,6 +591,107 @@ test('gallery previews stay out of cards and dialogue bypasses topic memory', as
     await assert.rejects(generate({dialogue: {...dialogue, scene: {...scene, tools: true}}}), /400/)
     assert.equal(calls.length, count)
   }
+})
+
+test('gallery dialogue progress streams only opted-in preview and one validated card', { timeout: 90000 }, async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const release = Promise.withResolvers()
+  const cancelled = Promise.withResolvers()
+  const owner = await browser(home, async (_, messages, signal, emit, limit, metrics, schema) => {
+    if (messages.at(-1).content === 'Частный вопрос') return emit('Частный ответ.')
+    const cue = JSON.parse(messages.at(-1).content).слушатель
+    // Even an unexpected provider preview must stay hidden without opt-in.
+    metrics.thinking('Начало ')
+    if (cue === 'Отмена' || cue === 'Приоритет') {
+      await once(signal, 'abort')
+      if (cue === 'Отмена') cancelled.resolve()
+      return
+    }
+    if (cue === 'Пауза') {
+      await release.promise
+      metrics.thinking('字'.repeat(500))
+      metrics.thinking('за пределами лимита')
+    }
+    if (cue === 'Лимит' && !schema) return { finishReason: 'length' }
+    emit(cue === 'Ошибка' ? 'некорректный ответ' : '{"reply":"Успеем ли мы до рассвета?"}')
+  })
+  t.after(async () => {
+    release.resolve()
+    await owner.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  owner.resident()
+  const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes/courtyard.json')))
+  const request = {
+    seed: 3, index: 2, model: '', recent: [], topic: 'Двор',
+    dialogue: { lines: ['Пора решить.', 'Кто начнёт?'], scene },
+  }
+  const generate = (cue, thinking = true) => ({
+    action: 'generate', progress: true,
+    request: { ...request, thinking, dialogue: { ...request.dialogue, cue } },
+  })
+  const post = data => owner.post('/art/stream', data)
+  await assert.rejects(post({action: 'generate', progress: true, request: {...request, dialogue: undefined}}), /400/)
+  await assert.rejects(post({action: 'generate', progress: true, request: {...request, index: 3}}), /400/)
+  await assert.rejects(post({action: 'generate', progress: true, request: {...request, model:'ollama:local'}}), /412/)
+  const started = { stage: 'generating', speaker: 2 }
+  const { origin, hash } = new URL(owner.url)
+  async function open(cue, signal = AbortSignal.timeout(10000)) {
+    const response = await fetch(origin + '/art/stream', {
+      method: 'POST', signal, body: JSON.stringify(generate(cue)),
+      headers: { Origin: origin, 'X-Session': hash.slice(1), 'Content-Type': 'application/json' },
+    })
+    assert.match(response.headers.get('content-type'), /application\/x-ndjson/)
+    const lines = createInterface({input: Readable.fromWeb(response.body)})[Symbol.asyncIterator]()
+    return async () => {
+      const { value, done } = await lines.next()
+      return done ? null : JSON.parse(value)
+    }
+  }
+  const read = await open('Пауза')
+  assert.deepEqual(await read(), started)
+  assert.deepEqual(await read(), { thinking: 'Начало ', truncated: false })
+  // The fake model cannot complete until the browser has received both events.
+  release.resolve()
+  const chunk = await read()
+  assert.equal(chunk.truncated, true)
+  assert.ok(Buffer.byteLength('Начало ' + chunk.thinking) <= 1200)
+  const final = await read()
+  assert.equal(final.preview, 'Начало ' + chunk.thinking)
+  assert.equal(final.truncated, true)
+  assert.equal(final.fallback, false)
+  assert.equal(final.card.title, scene.participants[2].name)
+  assert.equal(final.card.body, 'Успеем ли мы до рассвета?')
+  assert.equal(await read(), null)
+  const plain = { card: final.card }
+  assert.deepEqual(await post(generate('Тихо', false)), [started, plain])
+  assert.deepEqual(await post({...generate('Тихо', false), progress: false}), [plain])
+  assert.deepEqual(await post(generate('Лимит')), [
+    started, {thinking:'Начало ', truncated:false}, {stage:'fallback'},
+    {...plain, preview:'Начало', truncated:false, fallback:true},
+  ])
+  const failed = await post(generate('Ошибка', false))
+  assert.deepEqual(failed, [started, {status:502, error:failed[1].error}])
+  assert.equal(typeof failed[1].error, 'string')
+  assert.doesNotMatch(failed[1].error, /некорректный ответ/)
+  const interrupted = await open('Приоритет')
+  assert.deepEqual(await interrupted(), started)
+  assert.deepEqual(await interrupted(), {thinking:'Начало ', truncated:false})
+  const urgent = await owner.post('/temporary', {turns:[], model:'ollama:fixture', question:'Частный вопрос'})
+  assert.equal(urgent.at(-1).id, 'temporary')
+  const stopped = await interrupted()
+  assert.equal(stopped.status, 409)
+  assert.equal(typeof stopped.error, 'string')
+  assert.doesNotMatch(JSON.stringify(stopped), /Частный/)
+  assert.equal(await interrupted(), null)
+  const cancel = new AbortController()
+  const pending = await open('Отмена', AbortSignal.any([cancel.signal, AbortSignal.timeout(10000)]))
+  assert.deepEqual(await pending(), started)
+  assert.deepEqual(await pending(), {thinking:'Начало ', truncated:false})
+  const end = pending()
+  cancel.abort()
+  await assert.rejects(end, {name:'AbortError'})
+  await cancelled.promise
 })
 
 test('gallery runs locally without saving turns or switching the resident model', async t => {

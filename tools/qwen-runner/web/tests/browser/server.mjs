@@ -13,7 +13,7 @@ export async function start(personal = false, sensors = false) {
   let broken = true
   const calls = [],
     ideas = []
-  let stream, pauseAt, reflectionGate
+  let stream, pauseAt, reflectionGate, dialogueGate
   async function generate(model, messages, signal, emit, limit, metrics, schema) {
     if (limit === 1536 && schema?.items?.properties?.questions) {
       if (JSON.parse(messages[1].content).topics.length) {
@@ -62,6 +62,20 @@ export async function start(personal = false, sensors = false) {
     calls.push({ model, messages, request, limit })
     if (schema?.properties?.reply || (request.includes('"разговор":') && limit === 1024)) {
       if (!schema) metrics.thinking('Тестовый фрагмент модели')
+      if (dialogueGate) {
+        const gate = dialogueGate
+        dialogueGate = undefined
+        signal.addEventListener(
+          'abort',
+          () => {
+            gate.aborted = true
+            gate.release()
+          },
+          { once: true },
+        )
+        await gate.promise
+        if (signal.aborted) return
+      }
       const { слушатель, разговор, участники } = JSON.parse(request)
       const reply = слушатель
         ? 'Попробуем проверить эту догадку на горах.'
@@ -191,6 +205,11 @@ export async function start(personal = false, sensors = false) {
         reflectionGate = undefined
         resolve()
       }
+    },
+    pauseDialogue() {
+      const { promise, resolve } = Promise.withResolvers()
+      dialogueGate = { promise, aborted: false, release: () => resolve() }
+      return dialogueGate
     },
     pauseIdea(n) {
       pauseAt = n

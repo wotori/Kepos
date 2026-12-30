@@ -305,10 +305,11 @@ impl Host {
             "/art" if self.terminal && self.relay.is_none() => self.art_card(
                 serde_json::from_value(data).map_err(|_| Error::Invalid)?,
                 &connected,
+                None,
             ),
             #[cfg(feature = "web-host")]
             "/art/stream" if !self.terminal && self.relay.is_none() => {
-                self.art_stream(data, &connected)
+                self.art_stream(data, &connected, &mut emit)
             }
             #[cfg(feature = "web-host")]
             "/art/save" if self.terminal && self.relay.is_none() => self.save_art(data),

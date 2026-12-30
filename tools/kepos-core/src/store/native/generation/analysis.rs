@@ -201,6 +201,7 @@ impl Host {
         &self,
         mut req: crate::art::live::Request,
         connected: &dyn Fn() -> bool,
+        mut progress: Option<&mut dyn FnMut(Value) -> bool>,
     ) -> Result<Value, Failure> {
         use crate::art::{dialogue, live};
         enum Reading {
@@ -275,6 +276,10 @@ impl Host {
         let mut preview = String::new();
         let mut truncated = false;
         let mut fallback = false;
+        let mut speaker = match &reading {
+            Reading::Dialogue(_, turn) => Some(turn.voice),
+            Reading::Fact(_) => None,
+        };
         let out = loop {
             if !active() {
                 return Err(Failure::Busy);
@@ -303,11 +308,29 @@ impl Host {
             let result = infer_for(
                 input,
                 &mut out,
-                &mut |event| {
-                    if let Some(chunk) = event["thinking"].as_str() {
-                        preview.push_str(chunk);
+                &mut |delta| {
+                    if !active() {
+                        return false;
                     }
-                    active()
+                    // The first inference event follows model admission and
+                    // context fitting. Keep preflight errors as HTTP statuses.
+                    if let Some(emit) = progress.as_deref_mut()
+                        && let Some(speaker) = speaker.take()
+                        && !emit(json!({"stage":"generating","speaker":speaker}))
+                    {
+                        return false;
+                    }
+                    // Forward only the bounded provider preview. Never pass
+                    // through raw generated JSON, token counts or prompts.
+                    if thinking && let Some(chunk) = delta["thinking"].as_str() {
+                        preview.push_str(chunk);
+                        if let Some(emit) = progress.as_deref_mut() {
+                            return emit(
+                                json!({"thinking":chunk,"truncated":delta["truncated"] == true}),
+                            );
+                        }
+                    }
+                    true
                 },
                 Purpose::Use,
                 &active,
@@ -320,6 +343,9 @@ impl Host {
                 truncated = out.preview_left == 0;
                 if result == Err(Failure::EmptyBudget) || (result.is_ok() && !complete) {
                     fallback = true;
+                    if let Some(emit) = progress.as_deref_mut() {
+                        event(emit, json!({"stage":"fallback"}))?;
+                    }
                     continue;
                 }
             }
@@ -357,7 +383,12 @@ impl Host {
             result["truncated"] = json!(truncated);
             result["fallback"] = json!(fallback);
         }
-        Ok(result)
+        if let Some(emit) = progress {
+            event(emit, result)?;
+            Ok(json!({}))
+        } else {
+            Ok(result)
+        }
     }
 
     fn publish_analysis(&self, id: String, edit: Edit) -> Result<(), Failure> {

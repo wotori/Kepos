@@ -415,8 +415,7 @@
   flex-wrap: wrap;
 }
 #artStream .art-think[aria-pressed='true'],
-.art-preview summary,
-#artStream .art-dialogue h3 {
+.art-preview summary {
   color: var(--tone);
 }
 .art-preview {
@@ -431,58 +430,9 @@
   overflow: auto;
   padding-inline-end: 12px;
 }
-.art-prior,
-.art-pending,
-.art-inject span {
-  font: 14px/1.5 var(--mono);
-  color: #98a49f;
-  margin-top: 14px;
-  overflow-wrap: anywhere;
-}
-.art-prior b {
-  font-weight: 500;
-  color: #c3ccc7;
-  margin-right: 6px;
-}
-.art-listener,
-.art-pending {
-  color: #ebc17d;
-}
-.art-dialogue .art-stage {
-  padding-block: 18px;
-}
-#artStream .art-dialogue h3 {
-  font-size: clamp(24px, 3vw, 40px);
-  margin: 18px 0 10px;
-}
-.art-dialogue .art-body {
-  margin: 0;
-  font: 400 clamp(21px, 2.1vw, 31px)/1.38 var(--serif);
-}
-.art-dialogue .art-source {
-  margin: 14px 0;
-}
-.art-inject,
-.art-pending {
-  margin: 0 0 14px;
-  text-align: center;
-}
-#artStream .art-inject input {
-  max-width: 32rem;
-}
 @media (max-width: 740px) {
   #artStream .art-modes button {
     padding-inline: 7px;
-  }
-  .art-dialogue .art-stage {
-    padding-block: 12px;
-  }
-  .art-prior {
-    font-size: 13px;
-    margin-top: 8px;
-  }
-  .art-dialogue .art-body {
-    font-size: 21px;
   }
 }
 @media (max-width: 520px) {
