@@ -1,8 +1,19 @@
 import type { DialogueScene } from '../api/owner'
 import { tr } from '../i18n'
-import courtyard from '../../../../kepos-core/scenes/courtyard.json' with { type: 'json' }
-import train from '../../../../kepos-core/scenes/train.json' with { type: 'json' }
-import expedition from '../../../../kepos-core/scenes/expedition.json' with { type: 'json' }
+import ghosts from '../../../../kepos-core/scenes/ghosts.json' with { type: 'json' }
+import island from '../../../../kepos-core/scenes/island.json' with { type: 'json' }
+import seeds from '../../../../kepos-core/scenes/seeds.json' with { type: 'json' }
+import raven from '../../../../kepos-core/scenes/raven.json' with { type: 'json' }
+import fresco from '../../../../kepos-core/scenes/fresco.json' with { type: 'json' }
+import silence from '../../../../kepos-core/scenes/silence.json' with { type: 'json' }
+import promise from '../../../../kepos-core/scenes/promise.json' with { type: 'json' }
+import copies from '../../../../kepos-core/scenes/copies.json' with { type: 'json' }
+import digits from '../../../../kepos-core/scenes/digits.json' with { type: 'json' }
+import chords from '../../../../kepos-core/scenes/chords.json' with { type: 'json' }
+import printer from '../../../../kepos-core/scenes/printer.json' with { type: 'json' }
+import trace from '../../../../kepos-core/scenes/trace.json' with { type: 'json' }
+import pulse from '../../../../kepos-core/scenes/pulse.json' with { type: 'json' }
+import echo from '../../../../kepos-core/scenes/echo.json' with { type: 'json' }
 
 export const original: DialogueScene = {
   participants: [
@@ -19,13 +30,81 @@ export const original: DialogueScene = {
   ],
 }
 
-export function scenarios() {
-  return [
-    { name: tr('Ада и Лев'), scene: original, topic: '' },
-    { name: tr('Ночной поезд'), scene: train, topic: 'Можно ли вернуться домой?' },
-    { name: tr('Соседи'), scene: courtyard, topic: 'Что делать с мастерской в подвале?' },
-    { name: tr('Экспедиция'), scene: expedition, topic: 'Что отправить последним рейсом?' },
-  ]
+type Question = { scene: DialogueScene; topic: string }
+type Discipline = { name: Parameters<typeof tr>[0]; questions: Question[] }
+
+// Keep the imports in the same portable format used by the terminal.
+// Only the studio pairs a starting question with each cast.
+export const scenarios: Discipline[] = [
+  {
+    name: 'Космология',
+    questions: [
+      { scene: ghosts, topic: 'Можем ли мы видеть одну галактику в двух концах неба?' },
+      { scene: island, topic: 'Как открыть расширение Вселенной из последней видимой галактики?' },
+    ],
+  },
+  {
+    name: 'Наука',
+    questions: [
+      { scene: seeds, topic: 'Тысяча семян под одним динамиком — сколько это опытов?' },
+      { scene: raven, topic: 'Как узнать, строит ли ворон планы на завтра?' },
+    ],
+  },
+  {
+    name: 'Искусство',
+    questions: [
+      { scene: fresco, topic: 'Как сохранить картину, которая должна исчезнуть?' },
+      { scene: silence, topic: 'Кому принадлежит пауза перед последней нотой?' },
+    ],
+  },
+  {
+    name: 'Философия',
+    questions: [
+      { scene: promise, topic: 'Имеет ли вчерашний я право запретить мне передумать?' },
+      { scene: copies, topic: 'Если я проснусь в двух телах, кто из нас исполнит обещание?' },
+    ],
+  },
+  {
+    name: 'Математика',
+    questions: [
+      { scene: digits, topic: 'Как часто натуральное число начинается с единицы?' },
+      { scene: chords, topic: 'Получится ли 32, если продолжить ряд 1, 2, 4, 8, 16?' },
+    ],
+  },
+  {
+    name: 'Программирование',
+    questions: [
+      { scene: printer, topic: 'Как напечатать билет ровно один раз, если пропала связь?' },
+      { scene: trace, topic: 'Что делать с ошибкой, которая исчезает при включении логов?' },
+    ],
+  },
+  {
+    name: 'Физика',
+    questions: [
+      { scene: pulse, topic: 'Можно ли сдвинуть закрытую коробку вспышкой света?' },
+      { scene: echo, topic: 'Если обратить все скорости, соберётся ли разбитая чашка?' },
+    ],
+  },
+  { name: 'Ада и Лев', questions: [{ scene: original, topic: '' }] },
+]
+export const opening = scenarios[0].questions[0]
+
+const entries = scenarios.flatMap((group) =>
+  group.questions.map(({ scene, topic }, index) => ({
+    group,
+    index,
+    topic,
+    key: JSON.stringify(cleanScene(scene)),
+  })),
+)
+
+export function isPresetTopic(value: string) {
+  return entries.some((entry) => entry.topic === value)
+}
+
+export function matchScene(scene: DialogueScene) {
+  const serialized = JSON.stringify(cleanScene(scene))
+  return entries.find((entry) => entry.key === serialized)
 }
 
 // Files contain only the cast and setting. Never accept model, endpoint,

@@ -76,7 +76,11 @@ full text and the animated figure. **Ветка** opens a question editor for a
 branch from the last saved reply in the current chat. Reopen **Поток** after
 discussion to resume the same card in this tab.
 
-In **Поток → Диалог**, each completed reply is saved to a dedicated local
+In **Поток → Диалог**, choose one of [seven disciplines](tools/kepos-core/ART.md#диалог).
+**Другой вопрос** switches to a second thought experiment with a different
+cast. For a question of your own, choose **Ада и Лев**.
+
+Each completed reply is saved to a dedicated local
 [dialogue archive](tools/kepos-core/ART.md#история-диалогов). Turn off
 **Сохранять диалог** before starting to skip storage. **История диалогов**
 opens a searchable library. Reopen on pause or export all turns as Markdown

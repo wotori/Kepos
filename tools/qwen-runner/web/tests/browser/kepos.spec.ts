@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { start } from './server.mjs'
@@ -5498,6 +5498,74 @@ test('Art stream uses selected model and only records displayed subject cards', 
   expect(app.count()).toBe(0)
 })
 
+// Previously bundled casts must still work when opened from local scene files.
+async function importDialogueScene(box: Locator, file: 'courtyard' | 'expedition' | 'train') {
+  const path = '../../kepos-core/scenes/' + file + '.json'
+  const scene = JSON.parse(readFileSync(path, 'utf8'))
+  await box.locator('input[type=file]').setInputFiles(path)
+  await expect(box.locator('fieldset').first().getByLabel('Имя')).toHaveValue(scene.participants[0].name)
+}
+
+test('Art dialogue previews two distinct questions per discipline without starting the model', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  const topic = box.getByLabel('Своя тема')
+  const setting = box.getByLabel('Обстановка')
+  const alternate = box.getByRole('button', { name: /Другой вопрос/ })
+  const preset = (name: string) => box.getByRole('button', { name, exact: true })
+  const cast = () =>
+    box.locator('fieldset input').evaluateAll((fields) => fields.map((f) => (f as HTMLInputElement).value))
+  const questions = new Set<string>()
+  await expect(preset('Космология')).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 320, height: 740 })
+  for (const name of [
+    'Космология',
+    'Искусство',
+    'Наука',
+    'Философия',
+    'Математика',
+    'Программирование',
+    'Физика',
+  ]) {
+    await preset(name).click()
+    const first = await topic.inputValue()
+    const firstSetting = await setting.inputValue()
+    const firstCast = await cast()
+    await expect(box.locator('.scene-run')).toBeEnabled()
+    await alternate.click()
+    await expect(preset(name)).toHaveAttribute('aria-pressed', 'true')
+    await expect(setting).not.toHaveValue(firstSetting)
+    expect(await setting.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    expect(await cast()).not.toEqual(firstCast)
+    await expect(box.locator('.scene-run')).toBeEnabled()
+    for (const question of [first, await topic.inputValue()]) {
+      expect(question.trim()).not.toBe('')
+      expect(questions.has(question)).toBe(false)
+      questions.add(question)
+    }
+  }
+  await topic.fill('Как проверить такое предположение?')
+  await preset('Наука').click()
+  await expect(topic).toHaveValue('Как проверить такое предположение?')
+  await preset('Вопрос сцены').click()
+  expect(questions.has(await topic.inputValue())).toBe(true)
+  await topic.fill('Как проверить такое предположение?')
+  expect(app.calls).toHaveLength(0)
+  await box.locator('.scene-run').click()
+  await expect(box.getByRole('log').getByRole('article')).toHaveCount(1)
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  expect(JSON.parse(app.calls[0].request)).toMatchObject({
+    тема: 'Как проверить такое предположение?',
+    говоришь: 'Лина',
+    обстановка: expect.stringContaining('теплиц'),
+  })
+})
+
 test('Art dialogue shows live thinking, cancels and resumes a phone intervention without leaking the preview', async ({
   app,
   page,
@@ -5512,7 +5580,8 @@ test('Art dialogue shows live thinking, cancels and resumes a phone intervention
   await page.click('#openArtStream')
   const box = page.locator('#artStream')
   await box.getByText('Диалог', { exact: true }).click()
-  await expect(box.getByText('Ада и Лев')).toBeVisible()
+  await box.getByText('Ада и Лев').click()
+  await expect(box.getByLabel('Своя тема')).toHaveValue('')
   expect(app.calls).toHaveLength(0)
   await box.getByLabel('Своя тема').fill('Лес')
   await box.getByText('Начать').click()
@@ -5586,7 +5655,8 @@ test('Art dialogue keeps the fourth participant and trace visible and resumes af
   await page.click('#openArtStream')
   const box = page.locator('#artStream')
   await box.getByText('Диалог', { exact: true }).click()
-  await box.getByText('Экспедиция').click()
+  await importDialogueScene(box, 'expedition')
+  await box.getByLabel('Своя тема').fill('Что отправить последним рейсом?')
   await box.getByRole('button', { name: /Размышления/ }).click()
   expect(app.calls).toHaveLength(0)
   await box.locator('.scene-run').click()
@@ -5622,7 +5692,8 @@ test('Art dialogue uses an ordered cast, separates goals, and preserves transcri
   await page.click('#openArtStream')
   const box = page.locator('#artStream')
   await box.getByText('Диалог', { exact: true }).click()
-  await box.getByText('Соседи', { exact: true }).click()
+  await importDialogueScene(box, 'courtyard')
+  await box.getByLabel('Своя тема').fill('Что делать с мастерской в подвале?')
   const people = box.locator('fieldset')
   await expect(people).toHaveCount(3)
   await people.nth(1).getByLabel('Имя').fill('зОя ')
@@ -5687,7 +5758,8 @@ test('Art dialogue uses an ordered cast, separates goals, and preserves transcri
   await box.getByText('Настроить сцену').click()
   await expect(people.first().getByLabel('Имя')).toHaveValue('Вадим')
   expect(app.calls).toHaveLength(count)
-  await box.getByText('Экспедиция').click()
+  await importDialogueScene(box, 'expedition')
+  await box.getByLabel('Своя тема').fill('Что отправить последним рейсом?')
   await box.getByText('Начать заново').click()
   await expect(speakers).toHaveText(['Лика'])
   expect(JSON.parse(app.calls[count].request).разговор).toEqual([])
@@ -5704,14 +5776,17 @@ test('Art dialogue on a phone exchanges only scene data with the terminal, never
   await page.click('#openArtStream')
   const box = page.locator('#artStream')
   await box.getByText('Диалог', { exact: true }).click()
-  await box.getByText('Экспедиция').click()
+  await importDialogueScene(box, 'expedition')
+  await expect(box.getByLabel('Своя тема')).toHaveValue('')
+  await box.getByLabel('Своя тема').fill('Что отправить последним рейсом?')
   const download = page.waitForEvent('download')
   await box.getByText('Скачать сцену').click()
   const buffer = readFileSync(await (await download).path())
   const scene = JSON.parse(buffer.toString())
   expect(Object.keys(scene).sort()).toEqual(['participants', 'setting'])
   expect(scene.participants).toHaveLength(4)
-  await box.getByText('Ночной поезд').click()
+  await importDialogueScene(box, 'train')
+  await box.getByLabel('Своя тема').fill('Можно ли вернуться домой?')
   const input = box.locator('input[type=file]')
   const file = { name: 'scene.json', mimeType: 'application/json', buffer }
   await input.setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify({ ...scene, model: 'foreign' })) })
@@ -5750,7 +5825,7 @@ test('Art dialogue archive restores the cast and listener after reload, exports 
   const goal = 'Устроить библиотеку'
   await page.click('#openArtStream')
   await dialogue.click()
-  await box.getByText('Соседи', { exact: true }).click()
+  await importDialogueScene(box, 'courtyard')
   await expect(box.getByRole('button', { name: 'Сохранять диалог' })).toHaveAttribute('aria-pressed', 'true')
   await box.getByLabel('Своя тема').fill(topic)
   const third = box.locator('fieldset').nth(2)
@@ -5830,6 +5905,7 @@ test('Art dialogue with saving disabled generates a reply without creating an ar
   await page.click('#openArtStream')
   const box = page.locator('#artStream')
   await box.getByText('Диалог', { exact: true }).click()
+  await box.getByText('Ада и Лев').click()
   const save = box.getByRole('button', { name: 'Сохранять диалог' })
   await save.click()
   await expect(save).toHaveAttribute('aria-pressed', 'false')

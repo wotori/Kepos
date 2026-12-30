@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -575,8 +575,9 @@ test('gallery previews stay out of cards and dialogue bypasses topic memory', as
   assert.deepEqual(calls[3].query,calls[4].query)
   assert.equal(calls[4].limit,256)
   assert.deepEqual(calls[4].schema.required,['reply'])
-  for (const file of ['train', 'courtyard', 'expedition']) {
-    const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes', file + '.json'), 'utf8'))
+  const examples = join(cwd, 'tools/kepos-core/scenes')
+  for (const file of readdirSync(examples).filter(file => file.endsWith('.json'))) {
+    const scene = JSON.parse(readFileSync(join(examples, file), 'utf8'))
     const dialogue = {lines: [], scene}
     const first = await generate({dialogue})
     assert.equal(first.card.title, scene.participants[0].name)
@@ -795,7 +796,7 @@ test('dialogue archive resumes one exact scene and forgets removed text even dur
   assert.ok(Number.isInteger(elapsedMs) && elapsedMs >= 0)
   assert.deepEqual(head.turns, [{
     number: 1, card: first.card, cue, at: head.created, elapsedMs, model: 'ollama:fixture',
-    thinking: true, fallback: true, attempt: 2, policy: 'scene-v2', context: { recent: [], recalled: [] },
+    thinking: true, fallback: true, attempt: 2, policy: 'scene-v3', context: { recent: [], recalled: [] },
   }])
   const lines = [first.card.body]
   const count = calls.length

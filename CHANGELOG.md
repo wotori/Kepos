@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.179.0 — 2026-12-30
+
+- Explore 14 dialogue scenes in science, art, philosophy, mathematics, programming, cosmology and physics. The web studio opens with a puzzle about a repeated galaxy. Switch to a second cast and question in each field or use Ada and Lev for a custom topic.
+- Scene prompts (scene-v3) encourage concrete examples, alternative explanations and counterexamples. These are fictional conversations. The model can still make mistakes.
+- All scene files work with the terminal. Earlier casts remain available through JSON import and saved conversations.
+
 ## 0.178.0 — 2026-12-30
 
 - Web dialogues now save each completed line in a separate SQLite archive by default. Search by topic, name or text, reopen on pause, continue with the selected model, or delete a transcript. Turn off saving before starting a scene to keep it in the tab.

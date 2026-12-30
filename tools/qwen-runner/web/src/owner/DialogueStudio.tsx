@@ -1,7 +1,17 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { tr } from '../i18n'
 import type { DialogueScene } from '../api/owner'
-import { cleanScene, downloadScene, original, parseScene, scenarios, sceneIssue } from './dialogueScene'
+import {
+  cleanScene,
+  downloadScene,
+  isPresetTopic,
+  matchScene,
+  opening,
+  original,
+  parseScene,
+  scenarios,
+  sceneIssue,
+} from './dialogueScene'
 import './dialogue-studio.css'
 
 export const palette = ['#93e7bd', '#96ccff', '#ffc072', '#efabb7', '#cab2ff', '#84dfed']
@@ -29,10 +39,10 @@ export function DialogueStudio({
   start,
   cancel,
 }: Props) {
-  const [scene, setScene] = useState(initial ?? original)
+  const [scene, setScene] = useState(initial ?? (topic.trim() ? original : opening.scene))
   const [store, setStore] = useState(initialStore)
   const [thinking, enable] = useState(initialThinking)
-  const [subject, setSubject] = useState(topic)
+  const [subject, setSubject] = useState(initial || topic.trim() ? topic : opening.topic)
   const [error, report] = useState('')
   const [loading, load] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -40,7 +50,36 @@ export function DialogueStudio({
   const people = scene.participants
   const data = cleanScene(scene)
   const issue = sceneIssue(data)
-  const presets = scenarios()
+  const current = matchScene(scene)
+  const choices = current?.group.questions
+  const alternate =
+    current && choices && choices.length > 1 ? choices[(current.index + 1) % choices.length] : undefined
+  const custom = !!subject.trim() && !isPresetTopic(subject)
+
+  function choose(next: { scene: DialogueScene; topic: string }) {
+    setScene(next.scene)
+    if (!custom) setSubject(next.topic)
+    report('')
+  }
+
+  // Firefox versions without field-sizing must still show the full question
+  // and the cast's goals on narrow screens, including after a preset change.
+  useLayoutEffect(() => {
+    const node = form.current
+    if (!node || CSS.supports('field-sizing: content')) return
+    const resize = () => {
+      const fields = Array.from(node.querySelectorAll('textarea'))
+      for (const field of fields) field.style.height = 'auto'
+      const heights = fields.map((field) => field.scrollHeight + 2)
+      fields.forEach((field, i) => {
+        field.style.height = heights[i] + 'px'
+      })
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(node)
+    resize()
+    return () => observer.disconnect()
+  }, [scene, subject])
 
   function update(participants: DialogueScene['participants']) {
     report('')
@@ -60,6 +99,10 @@ export function DialogueStudio({
       if (source.size > 16384) throw Error('size')
       const next = parseScene(await source.text())
       setScene(next)
+      setSubject((value) => {
+        if (value.trim() && !isPresetTopic(value)) return value
+        return matchScene(next)?.topic ?? ''
+      })
     } catch {
       report(tr('Не удалось открыть сцену. Нужен JSON до 16 КиБ с 2–4 собеседниками.'))
     } finally {
@@ -96,40 +139,53 @@ export function DialogueStudio({
       <div className="scene-panes">
         <div className="scene-deck">
           <div className="scene-presets">
-            {presets.map((preset) => (
+            {scenarios.map((group) => (
               <button
-                key={preset.name}
+                key={group.name}
                 type="button"
                 disabled={loading}
-                aria-pressed={JSON.stringify(cleanScene(preset.scene)) === JSON.stringify(data)}
-                onClick={() => {
-                  setScene(preset.scene)
-                  if (!subject.trim() || presets.some((p) => p.topic === subject)) setSubject(preset.topic)
-                  report('')
-                }}
+                aria-pressed={current?.group === group}
+                onClick={() => choose(group.questions[0])}
               >
-                {preset.name}
+                {tr(group.name)}
               </button>
             ))}
           </div>
-          <div className="scene-files">
-            <input
-              type="file"
-              accept=".json,application/json"
-              hidden
-              ref={file}
-              onChange={(e) => {
-                const source = e.target.files?.[0]
-                e.target.value = ''
-                if (source) void importFile(source)
-              }}
-            />
-            <button type="button" disabled={loading} onClick={() => file.current?.click()}>
-              {tr('Открыть JSON')}
-            </button>
-            <button type="button" disabled={!!issue || loading} onClick={() => downloadScene(data)}>
-              {tr('Скачать сцену')}
-            </button>
+          <div className="scene-actions">
+            {current && alternate && (
+              <button
+                type="button"
+                disabled={loading}
+                className="scene-next"
+                title={custom ? current.topic : alternate.topic}
+                onClick={() => (custom ? setSubject(current.topic) : choose(alternate))}
+              >
+                <span aria-hidden>
+                  {custom ? '↶' : current.index + 1 + ' / ' + current.group.questions.length}
+                </span>
+                {custom ? tr('Вопрос сцены') : tr('Другой вопрос')}
+                {!custom && <span aria-hidden>→</span>}
+              </button>
+            )}
+            <div className="scene-files">
+              <input
+                type="file"
+                accept=".json,application/json"
+                hidden
+                ref={file}
+                onChange={(e) => {
+                  const source = e.target.files?.[0]
+                  e.target.value = ''
+                  if (source) void importFile(source)
+                }}
+              />
+              <button type="button" disabled={loading} onClick={() => file.current?.click()}>
+                {tr('Открыть JSON')}
+              </button>
+              <button type="button" disabled={!!issue || loading} onClick={() => downloadScene(data)}>
+                {tr('Скачать сцену')}
+              </button>
+            </div>
           </div>
         </div>
         {error && <div role="alert">{error}</div>}
