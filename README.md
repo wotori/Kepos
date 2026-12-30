@@ -119,9 +119,9 @@ editable draft with the source. Only sending your question creates a chat tree.
 
 ### Offline gallery
 
-Read a passage from Goethe or Tsvetaeva, see how two frequencies produce beats, then solve
+Read a passage from Goethe or Dante, see how two frequencies produce beats, then solve
 an equation. Every 20 seconds the shared [Rust program](tools/kepos-core/src/art.rs)
-changes the subject. It uses sourced passages, short notes and generated
+changes the subject. It uses [public-domain readings and translations](tools/kepos-core/ART.md#литературные-источники), short notes and generated
 math problems with solutions. Playback needs neither a model nor your library.
 Saving a favorite uses the local Kepos profile on macOS and Linux.
 

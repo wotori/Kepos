@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.173.0 — 2026-12-30
+
+- Explore 20 poetry cards from 17 authors, four prose excerpts and nine philosophy notes. Read Goethe, Shakespeare, Heine and Dante in credited historical Russian translations.
+- Document early editions for all 24 public-domain excerpts. Tests check catalogue coverage, dates and credits. Live cards ask the model for paraphrases and reject fully quoted responses. Generated facts remain unverified.
+
 ## 0.172.0 — 2026-12-30
 
 - Right-click a conversation tree in the 2D or 3D garden or open the selected tree's **•••** menu. Preview a chat, cut a selected fork or confirm permanent deletion of the whole conversation without leaving the garden.
