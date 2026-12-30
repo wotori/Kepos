@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.182.1 — 2026-12-30
+
+- Keep the Flow ASCII figure visible in narrow laptop windows. Use **ASCII** to leave text-only mode and the control on the figure to enable rotation even when the system requests reduced motion. The preference stays in this browser.
+- Render the same rotating figure as text when Canvas 2D is unavailable or loses its context. Pause and tab visibility still stop the animation.
+
 ## 0.182.0 — 2026-12-30
 
 - Select an approved model on a personal Ekza computer from the composer. The menu names the computer and shows whether the selected model is in memory. Explicit choices are separate for each computer in the current tab.

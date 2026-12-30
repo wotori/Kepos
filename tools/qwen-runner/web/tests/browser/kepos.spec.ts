@@ -5403,6 +5403,60 @@ test('Art stream plays without inference, keeps a topic, saves and discusses on 
   expect(app.count()).toBe(0)
 })
 
+test('Art ASCII follows reduced motion until opted in and respects pause in a narrow laptop window', async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 710, height: 768 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page, app.url)
+  await page.click('#showHistory')
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  const motion = box.getByRole('button', { name: 'Анимация ASCII' })
+  const canvas = box.locator('.art-stage canvas')
+  const moving = () =>
+    canvas.evaluate(async (node: HTMLCanvasElement) => {
+      const first = node.toDataURL()
+      await new Promise((resolve) => setTimeout(resolve, 220))
+      return node.toDataURL() !== first
+    })
+  await expect(box.locator('.art-source')).toBeVisible()
+  await expect(canvas).toBeVisible()
+  await expect(motion).toHaveAttribute('aria-pressed', 'false')
+  await expect(box.locator('.art-unread')).toHaveCSS('opacity', '1')
+  expect(await moving()).toBe(false)
+  await motion.click()
+  await expect.poll(moving).toBe(true)
+  await box.getByRole('button', { name: 'Пауза' }).click()
+  await expect.poll(moving).toBe(false)
+  await page.keyboard.press('Escape')
+  await page.click('#openArtStream')
+  await expect(motion).toHaveAttribute('aria-pressed', 'true')
+  await motion.click()
+  await expect(motion).toHaveAttribute('aria-pressed', 'false')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(motion).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Art keeps moving as text when the browser loses its canvas and recovers on restore', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  const canvas = box.locator('.art-stage canvas')
+  const glyphs = box.locator('.art-glyphs')
+  await expect(box.locator('.art-source')).toBeVisible()
+  await canvas.dispatchEvent('contextlost')
+  await expect(glyphs).toHaveText(/\S/)
+  const first = await glyphs.textContent()
+  await expect.poll(async () => (await glyphs.textContent()) !== first).toBe(true)
+  await canvas.dispatchEvent('contextrestored')
+  await expect(glyphs).toBeEmpty()
+})
+
 test('Art reader swipes, saves and resumes a discussion on a narrow phone', async ({ app, page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await enter(page, app.url)
@@ -5413,6 +5467,7 @@ test('Art reader swipes, saves and resumes a discussion on a narrow phone', asyn
   const first = await box.locator('h3').innerText()
   await expect(page).toHaveTitle('Kepos · Flow')
   await expect(box.locator('canvas')).toHaveCount(0)
+  await expect(box.locator('.art-type')).toHaveText('ASCII')
   await expect(box.locator('.art-unread')).toBeEmpty()
   await box.getByRole('button', { name: 'Пауза' }).click()
   await stage.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 240, clientY: 160 }] })

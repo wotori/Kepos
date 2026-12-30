@@ -71,6 +71,10 @@
   min-width: 42px;
   border-color: var(--line);
 }
+#artStream .art-type:has(span) {
+  font: 12px var(--mono);
+  padding-inline: 5px;
+}
 #artStream .art-type[aria-pressed='true'] {
   background: #d3ddd6;
   color: #0a110e;
@@ -120,6 +124,33 @@
   gap: 6%;
   align-items: center;
   padding: clamp(22px, 6vh, 80px) 2vw;
+}
+.art-figure {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.art-glyphs {
+  position: absolute;
+  inset: 0;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+#artStream .art-motion {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  background: #000c;
+  border-color: var(--line);
+  font-size: 12px;
+  color: var(--tone);
+}
+@media (hover: hover) {
+  .art-figure:not(:hover) .art-motion[aria-pressed='true']:not(:focus) {
+    opacity: 0;
+  }
 }
 .art-stage canvas {
   display: block;

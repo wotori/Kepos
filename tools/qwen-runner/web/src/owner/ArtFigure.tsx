@@ -52,17 +52,19 @@ function surface(kind: number) {
 
 export function ArtFigure({ kind, color, playing }: { kind: number; color: string; playing: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const fallback = useRef<HTMLDivElement>(null)
   const time = useRef(0)
   useEffect(() => {
     const canvas = ref.current!
-    const ctx = canvas.getContext('2d')!
+    const ctx = canvas.getContext('2d')
+    const text = fallback.current!
+    let lost = ctx?.isContextLost?.() ?? false
     const points = surface(kind)
-    const motion = matchMedia('(prefers-reduced-motion: reduce)')
     let timer: number | undefined
     let prev = performance.now()
     const frame = () => {
       const now = performance.now()
-      if (playing && !motion.matches) time.current += Math.min(now - prev, 100) * 0.001
+      if (playing) time.current += Math.min(now - prev, 100) * 0.001
       prev = now
       const t = time.current
       const w = canvas.clientWidth,
@@ -92,42 +94,63 @@ export function ArtFigure({ kind, color, playing }: { kind: number; color: strin
         const cell = row * cols + col
         cells[cell] = Math.max(cells[cell], 0.53 + 0.47 * depth)
       }
+      const glyphs = '..:--=+*x%#@'
+      const glyph = (v: number) => glyphs[Math.min(glyphs.length - 1, Math.floor(v * glyphs.length))]
+      if (!ctx || lost) {
+        // Reuse the depth buffer even if the browser cannot allocate a drawing surface.
+        let lines = ''
+        cells.forEach((v, i) => {
+          if (i && i % cols === 0) lines += '\n'
+          lines += v ? glyph(v) : ' '
+        })
+        text.style.font = dx * 1.65 + 'px/' + dy + 'px monospace'
+        text.style.color = color
+        text.textContent = lines
+        return
+      }
       ctx.clearRect(0, 0, w, h)
       ctx.fillStyle = color
       ctx.font = dx * 1.73 + 'px monospace'
       ctx.textBaseline = 'middle'
-      const glyphs = '..:--=+*x%#@'
       cells.forEach((v, i) => {
         if (!v) return
         ctx.globalAlpha = Math.min(1, 0.17 + v)
-        ctx.fillText(
-          glyphs[Math.min(glyphs.length - 1, Math.floor(v * glyphs.length))],
-          (i % cols) * dx,
-          (Math.floor(i / cols) + 0.5) * dy,
-        )
+        ctx.fillText(glyph(v), (i % cols) * dx, (Math.floor(i / cols) + 0.5) * dy)
       })
     }
     const resize = () => {
       const ratio = Math.min(2, window.devicePixelRatio || 1)
       canvas.width = canvas.clientWidth * ratio
       canvas.height = canvas.clientHeight * ratio
-      ctx.scale(ratio, ratio)
+      ctx?.scale(ratio, ratio)
       frame()
     }
-    const animate = () => {
-      clearInterval(timer)
-      resize()
-      if (playing && !motion.matches) timer = window.setInterval(frame, 60)
+    const lose = () => {
+      lost = true
+      frame()
     }
+    const restore = () => {
+      lost = false
+      text.textContent = ''
+      resize()
+    }
+    canvas.addEventListener('contextlost', lose)
+    canvas.addEventListener('contextrestored', restore)
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
-    motion.addEventListener('change', animate)
-    animate()
+    resize()
+    if (playing) timer = window.setInterval(frame, 60)
     return () => {
       clearInterval(timer)
       observer.disconnect()
-      motion.removeEventListener('change', animate)
+      canvas.removeEventListener('contextlost', lose)
+      canvas.removeEventListener('contextrestored', restore)
     }
   }, [kind, color, playing])
-  return <canvas aria-hidden="true" ref={ref} />
+  return (
+    <>
+      <canvas aria-hidden ref={ref} />
+      <div className="art-glyphs" aria-hidden ref={fallback} />
+    </>
+  )
 }

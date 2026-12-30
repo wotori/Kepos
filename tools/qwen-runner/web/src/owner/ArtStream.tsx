@@ -11,6 +11,7 @@ import { Modal } from '../components/Modal'
 import { useCardActions } from './useCardActions'
 import { DialogueRoom } from './DialogueRoom'
 import type { Actions } from './Editor'
+import { useArtMotion } from './useArtMotion'
 import { ArtFigure } from './ArtFigure'
 import { useArtStream, type Program, type ArtBookmark } from './useArtStream'
 import './art-stream.css'
@@ -29,7 +30,12 @@ export default function ArtStream(props: Props) {
   const [library, browse] = useState(false)
   const [mark, remember] = useState(props.resume)
   const [subject, edit] = useState(props.resume?.program.topic ?? '')
-  const [reading, read] = useState(() => props.resume?.reading ?? matchMedia('(max-width: 740px)').matches)
+  const [reading, read] = useState(
+    () =>
+      props.resume?.reading ??
+      matchMedia('(max-width: 520px), (max-width: 740px) and (pointer: coarse)').matches,
+  )
+  const motion = useArtMotion()
   const [textOnly, setTextOnly] = useState(!!props.resume?.program.dialogue && props.resume.reading)
   useLayoutEffect(() => {
     const previous = document.title
@@ -117,10 +123,10 @@ export default function ArtStream(props: Props) {
             className="art-type"
             aria-pressed={program.dialogue ? textOnly : reading}
             aria-label={tr('Только текст')}
-            title={tr('Только текст')}
+            title={!program.dialogue && reading ? tr('Показать ASCII') : tr('Только текст')}
             onClick={() => (program.dialogue ? setTextOnly(!textOnly) : read(!reading))}
           >
-            Aa
+            {!program.dialogue && reading ? <span>ASCII</span> : 'Aa'}
           </button>
         </div>
       }
@@ -181,6 +187,7 @@ export default function ArtStream(props: Props) {
             key={JSON.stringify(program)}
             {...props}
             program={program}
+            motion={motion}
             reading={reading}
             resume={program === mark?.program ? mark : undefined}
           />
@@ -198,8 +205,9 @@ function Player({
   resume,
   program,
   reading,
+  motion,
   fork,
-}: Props & { program: Program; reading: boolean }) {
+}: Props & { program: Program; reading: boolean; motion: ReturnType<typeof useArtMotion> }) {
   const stage = useRef<HTMLDivElement>(null)
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
   useLayoutEffect(() => stage.current?.focus(), [])
@@ -284,7 +292,20 @@ function Player({
           if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
         }}
       >
-        {!reading && <ArtFigure kind={kind} color={color} playing={playing} />}
+        {!reading && (
+          <div className="art-figure">
+            <ArtFigure kind={kind} color={color} playing={playing && motion.enabled} />
+            <button
+              className="art-motion"
+              aria-pressed={motion.enabled}
+              aria-label={tr('Анимация ASCII')}
+              title={motion.enabled ? tr('Остановить вращение') : tr('Включить вращение')}
+              onClick={motion.toggle}
+            >
+              <span aria-hidden>{motion.enabled ? 'Ⅱ' : '▶'}</span> ASCII
+            </button>
+          </div>
+        )}
         {card ? (
           <article>
             <div className="art-index">
