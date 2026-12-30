@@ -54,7 +54,17 @@ pub fn valid_execution(value: &Value) -> bool {
     };
     if !matches!(
         operation.as_str(),
-        Some("create" | "edit" | "run" | "list" | "files" | "inspect" | "answer" | "read_file")
+        Some(
+            "create"
+                | "edit"
+                | "run"
+                | "list"
+                | "files"
+                | "inspect"
+                | "answer"
+                | "read_file"
+                | "site"
+        )
     ) {
         return false;
     }
@@ -63,7 +73,7 @@ pub fn valid_execution(value: &Value) -> bool {
     };
     if matches!(
         operation.as_str(),
-        Some("list" | "inspect" | "answer" | "read_file")
+        Some("list" | "inspect" | "answer" | "read_file" | "site")
     ) {
         return false;
     }

@@ -6,6 +6,8 @@ mod injected;
 pub(super) mod memory;
 pub(super) mod project;
 mod resume;
+#[cfg(feature = "web-host")]
+mod site;
 mod telemetry;
 mod temporary;
 use super::{Failure, Host, now, uuid};

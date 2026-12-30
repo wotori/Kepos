@@ -40,6 +40,7 @@ test('agent settings show only supported Core features from the current local ca
     advertised = {
       ...core,
       sdkTest: true,
+      siteRead: true,
       editReview: 'parallel',
       editProfiles: true,
       draftProfiles: true,
@@ -65,6 +66,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).toContainText('Запусти demo.py, если будет ошибка')
     await expect(panel).toContainText('Ожидаемый вывод: 42')
     await expect(panel).toContainText('/save-test')
+    await expect(panel).toContainText('/site https://')
     expect(requests).toBe(2)
     await page.reload()
     await openAgent(page)
@@ -100,6 +102,7 @@ test('agent settings show only supported Core features from the current local ca
     await expect(panel).not.toContainText('Запусти demo.py')
     await expect(panel).not.toContainText('Ожидаемый вывод: 42')
     await expect(panel).not.toContainText('/save-test')
+    await expect(panel).not.toContainText('/site https://')
     await expect(panel).not.toContainText('выход по Q')
 
     for (const invalid of [
@@ -108,6 +111,7 @@ test('agent settings show only supported Core features from the current local ca
       { tools: false },
       { gameProbe: 'yes' },
       { sdkTest: 'yes' },
+      { siteRead: 'yes' },
       { readers: ['read_../file'] },
       { editReview: true },
       { editProfiles: 'unknown' },

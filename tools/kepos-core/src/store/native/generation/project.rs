@@ -217,6 +217,13 @@ impl Host {
                     .filter(|(at, _)| path.contains(at))
                     .map(|(_, root)| root.clone())
             };
+            #[cfg(feature="web-host")]
+            if self.relay.is_none() && ticket.is_none() && selection.target.is_none()
+                && let Some(request) = super::site::request(&question)
+            {
+                started = true;
+                return super::site::execute(request, input, output, write, run);
+            }
             let home = std::env::home_dir().ok_or(Error::Unavailable)?;
             // Only a local interactive instruction may propose a project test.
             // The read grant alone can never publish one.

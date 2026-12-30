@@ -158,6 +158,7 @@ export type CoreCapabilities = {
   conditionalRepair?: boolean
   outputCheck?: boolean
   sdkTest?: boolean
+  siteRead?: boolean
   readers?: string[]
   editReview?: 'serial' | 'parallel'
   editProfiles?: boolean
@@ -231,6 +232,7 @@ function supportsAgentCore(core?: CoreCapabilities) {
         core.readers.every((id) => typeof id === 'string' && /^read_[a-z0-9_]{1,35}$/.test(id)))) &&
     (core.outputCheck === undefined || typeof core.outputCheck === 'boolean') &&
     (core.sdkTest === undefined || core.sdkTest === true) &&
+    (core.siteRead === undefined || core.siteRead === true) &&
     (core.conditionalRepair === undefined || typeof core.conditionalRepair === 'boolean')
   )
 }

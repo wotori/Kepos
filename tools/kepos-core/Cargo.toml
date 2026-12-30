@@ -17,7 +17,7 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 sdk-tools = []
 browser-fixtures = ["web-host"]
 web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:subtle",
-    "reqwest/rustls-tls", "dep:ring", "dep:tempfile"]
+    "reqwest/rustls-tls", "dep:ring", "dep:tempfile", "dep:scraper"]
 local-http = ["dep:tokio", "dep:reqwest", "dep:sha2", "dep:base64"]
 library = ["dep:regex", "dep:unicode-normalization"]
 sqlite = ["library", "dep:rusqlite", "serde_json/preserve_order", "serde_json/float_roundtrip", "serde_json/raw_value"]
@@ -78,6 +78,7 @@ serde_json = "1"
 regex = { version = "1", optional = true }
 unicode-normalization = { version = "0.1", optional = true }
 rusqlite = { version = "0.37", optional = true, features = ["bundled", "limits"] }
+scraper = { version = "0.29.0", default-features = false, optional = true }
 
 # Advisory locks and the same-user check for the local socket client.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

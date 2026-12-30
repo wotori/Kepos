@@ -271,6 +271,42 @@ test('select a quote, send a fork once, retain drafts, rename and remove', async
   expect(app.count()).toBe(0)
 })
 
+test('site sources survive reload and local agent rejects private addresses before inference', async ({
+  page,
+  app,
+}) => {
+  const id = randomUUID()
+  app.save({
+    id,
+    title: 'Проверка сайта',
+    createdAt: Date.now(),
+    branches: [],
+    notes: [],
+    turns: [
+      {
+        id: 't0',
+        branch: 'root',
+        question: '/site https://example.org/ Найди цены',
+        answer:
+          '500 ₽ [2]\n\n**Просмотренные страницы**\n[1] https://example.org/\n[2] https://example.org/prices',
+        model: 'ollama:fixture',
+        execution: { mode: 'agent', operation: 'site', outcome: 'completed' },
+      },
+    ],
+  })
+  await enter(page, app.url)
+  await page.getByText('Проверка сайта', { exact: true }).first().click()
+  const links = page.locator('.site-sources a')
+  await expect(links).toHaveCount(2)
+  await page.reload()
+  await expect(links.last()).toHaveAttribute('href', 'https://example.org/prices')
+  await expect(links.last()).toHaveAttribute('rel', 'noopener noreferrer')
+  await chooseMode(page)
+  await ask(page, '/site http://127.0.0.1/ Найди цены')
+  await expect(page.locator('.answer .content').last()).toContainText('публичную ссылку')
+  expect(app.calls).toHaveLength(0)
+})
+
 test('a project overview follows a local read-only grant in the same agent branch', async ({ page, app }) => {
   mkdirSync(app.dir + '/example/src', { recursive: true })
   writeFileSync(app.dir + '/example/Cargo.toml', '[package]')

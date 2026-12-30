@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.163.0 — 2026-12-30
+
+- Read a public HTML site in the local web Agent with `/site URL question` or a direct request containing the URL. Kepos follows relevant links on the same host, sends numbered excerpts to the selected model and shows the pages it actually read. Limited to five pages, two link levels and 15 seconds. No browser session, JavaScript, form submission or private network access.
+
 ## 0.162.0 — 2026-12-30
 
 - Local macOS Agent can draft one TypeScript SDK unit test, type-check it and run it in Mocha on a private copy. Use `/test` or ask to add and check a test. Only a passing draft can be written with `/save-test` in the same branch. Requires Node 24+ and existing project dependencies. No package scripts, deploys or full-suite runs.

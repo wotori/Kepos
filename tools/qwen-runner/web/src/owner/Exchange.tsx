@@ -20,6 +20,43 @@ type Props = {
   continueAnswer?: Threads['continueAnswer']
 }
 
+// Only a site receipt gets a source footer. Display the full destination
+// verbatim and never turn arbitrary model-authored Markdown into links.
+function SiteAnswer({ text }: { text: string }) {
+  const marker = '\n\n**Просмотренные страницы**\n'
+  const at = text.lastIndexOf(marker)
+  if (at < 0) return <Markdown text={text} />
+  const lines = text.slice(at + marker.length).split('\n')
+  const partial = lines.at(-1) === 'Часть страниц не удалось прочитать.'
+  if (partial) lines.pop()
+  const urls = lines.map((row) => row.slice(4))
+  if (
+    !urls.length ||
+    urls.length > 5 ||
+    !urls.every(
+      (url, i) =>
+        lines[i] === '[' + (i + 1) + '] ' + url &&
+        /^https?:\/\/[a-z0-9.-]+\/[^\s\\?#]*$/.test(url) &&
+        URL.canParse(url),
+    )
+  )
+    return <Markdown text={text} />
+  return (
+    <>
+      <Markdown text={text.slice(0, at)} />
+      <div className="site-sources">
+        <strong>{tr('Просмотренные страницы')}</strong>
+        {urls.map((url, i) => (
+          <a key={i} href={url} target="_blank" rel="noopener noreferrer">
+            {'[' + (i + 1) + '] ' + url}
+          </a>
+        ))}
+        {partial && <span>{tr('Часть страниц не удалось прочитать.')}</span>}
+      </div>
+    </>
+  )
+}
+
 function ProgramPicker({ program }: { program: NonNullable<Actions['program']> }) {
   const [waiting, setWaiting] = useState(false)
   return (
@@ -172,6 +209,8 @@ function Message({
             </>
           ) : turn.stream ? (
             <Streaming answer={turn.stream} />
+          ) : turn.execution?.operation === 'site' && turn.execution.outcome === 'completed' ? (
+            <SiteAnswer text={turn.answer} />
           ) : (
             <Markdown text={turn.answer} />
           )}

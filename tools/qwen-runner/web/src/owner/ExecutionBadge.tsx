@@ -35,6 +35,7 @@ const operations = {
   list: 'Список файлов',
   inspect: 'Обзор проекта',
   read_file: 'Файл прочитан',
+  site: 'Поиск по сайту',
 }
 const checks = {
   passed: 'Запуск проверен',

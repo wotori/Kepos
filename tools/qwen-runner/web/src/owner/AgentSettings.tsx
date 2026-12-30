@@ -220,6 +220,13 @@ export function AgentPanel({
               )}
             </p>
           )}
+          {core?.siteRead && (
+            <p>
+              {tr(
+                '«/site https://example.org/ Найди часы работы» — до пяти публичных HTML-страниц одного сайта. Без входа и JavaScript. Адрес и ответ сохранятся в истории.',
+              )}
+            </p>
+          )}
           {core?.sdkTest && (
             <p>
               {tr(

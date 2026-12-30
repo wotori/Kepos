@@ -13,7 +13,7 @@ export const turnProtocol = 1
  * }} Selection
  * @typedef {{
  *   mode:'chat'|'agent', outcome:'completed'|'needs_input'|'failed',
- *   operation?:'create'|'edit'|'run'|'list'|'files'|'inspect'|'answer'|'read_file', check?:'passed'|'failed'|'skipped'|'unavailable'
+ *   operation?:'create'|'edit'|'run'|'list'|'files'|'inspect'|'answer'|'read_file'|'site', check?:'passed'|'failed'|'skipped'|'unavailable'
  * }} Execution
  */
 
@@ -38,13 +38,14 @@ export function isExecution(value) {
     ['completed', 'needs_input', 'failed'].includes(outcome) &&
     (operation === undefined
       ? outcome !== 'completed'
-      : ['create', 'edit', 'run', 'list', 'files', 'inspect', 'answer', 'read_file'].includes(operation)) &&
+      : ['create', 'edit', 'run', 'list', 'files', 'inspect', 'answer', 'read_file', 'site'].includes(operation)) &&
     (check === undefined ||
       (!!operation &&
         operation !== 'list' &&
         operation !== 'inspect' &&
         operation !== 'answer' &&
         operation !== 'read_file' &&
+        operation !== 'site' &&
         ['passed', 'failed', 'skipped', 'unavailable'].includes(check)))
   )
 }
