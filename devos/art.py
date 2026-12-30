@@ -135,6 +135,38 @@ def _archive(action, **data):
     return result
 
 
+def load_scene(filename):
+    """Read an explicit UTF-8 scene once. Core validates the cast and setting."""
+    if not filename:
+        return None
+    try:
+        path = Path(filename).expanduser()
+        if not path.is_file():
+            raise OSError()
+        with path.open("rb") as stream:
+            raw = stream.read(16 * 1024 + 1)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("ART_SCENE должен указывать на доступный файл JSON.") from exc
+    if len(raw) > 16 * 1024:
+        raise ValueError("Размер файла ART_SCENE не должен превышать 16 КиБ.")
+    try:
+        scene = json.loads(raw.decode("utf-8-sig"))
+        if (not isinstance(scene, dict) or scene.keys() - {"participants", "setting"}
+                or not isinstance(scene.get("setting", ""), str)
+                or not isinstance(scene.get("participants"), list)):
+            raise ValueError()
+        for person in scene["participants"]:
+            if (not isinstance(person, dict) or person.keys() - {"name", "role", "goal"}
+                    or not all(isinstance(value, str) for value in person.values())):
+                raise ValueError()
+        # Reject lone surrogate escapes before starting curses.
+        json.dumps(scene, ensure_ascii=False).encode()
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("В ART_SCENE нужен JSON в UTF-8 с массивом participants (name, role, goal). "
+                         "Обстановку укажите в setting.") from exc
+    return scene
+
+
 def choose_subject(replay):
     """Use normal terminal input before curses takes over, including IME and paste."""
     topic = os.environ.get("ART_SUBJECT", "").strip()
@@ -194,9 +226,11 @@ def save_favorite(card, live=None):
 class LiveDeck:
     """Keep a single future card ready without waiting on the rendering thread."""
 
-    def __init__(self, seed, model, topic=None, dialogue=False):
+    def __init__(self, seed, model, topic=None, dialogue=False, scene=None):
         self.seed, self.model = seed, model
         self.dialogue = dialogue
+        self.scene = scene
+        self.sending = b""
         self.lines = []
         self.cue = None
         self.thinking = False
@@ -216,6 +250,16 @@ class LiveDeck:
         self.ready = self.pending_preview = self.pending_trail = None
         self.attempt = self.retry = 0
 
+    def _write_scene(self):
+        """A four-person scene plus four lines may exceed a single pipe write."""
+        try:
+            count = os.write(self.job.stdin.fileno(), self.sending)
+        except BlockingIOError:
+            return
+        self.sending = self.sending[count:]
+        if not self.sending:
+            self.job.stdin.close()
+
     def poll(self, now):
         if self.ready or now < self.retry:
             return
@@ -230,6 +274,8 @@ class LiveDeck:
                 data["thinking"] = True
             if self.dialogue:
                 data["dialogue"] = dict(lines=self.lines, cue=self.cue)
+                if self.scene is not None:
+                    data["dialogue"]["scene"] = self.scene
             # Keep the single pipe write bounded, even with long UTF-8 titles.
             # The compact fingerprint window is independent of the prompt.
             while True:
@@ -239,14 +285,21 @@ class LiveDeck:
                     break
                 data["recent"] = data["recent"][1:]
             try:
-                if len(frame) > 4095:
+                if self.dialogue and len(frame) > 24 * 1024:
+                    raise RuntimeError("Слишком большой запрос диалога. Проверьте ART_SCENE и MODEL.")
+                if not self.dialogue and len(frame) > 4095:
                     raise ValueError()
                 self.job = subprocess.Popen(
                     [str(CORE.with_name("kepos-native")), "stdio"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 self.started = now
-                self.job.stdin.write(frame + b"\n")
-                self.job.stdin.close()
+                if len(frame) > 4095:
+                    os.set_blocking(self.job.stdin.fileno(), False)
+                    self.sending = frame + b"\n"
+                    self._write_scene()
+                else:
+                    self.job.stdin.write(frame + b"\n")
+                    self.job.stdin.close()
                 self.label = "LIVE · генерация"
                 return
             except (OSError, ValueError):
@@ -254,6 +307,12 @@ class LiveDeck:
         elif self.job.poll() is None:
             elapsed = now - self.started
             if elapsed < 130:
+                if self.sending:
+                    try:
+                        self._write_scene()
+                    except OSError:
+                        self.close()
+                        raise RuntimeError("Не удалось передать сцену в Kepos. Проверьте запуск сервера.")
                 self.label = f"LIVE · генерация · {int(elapsed)} с"
                 return
             self.close()
@@ -261,6 +320,7 @@ class LiveDeck:
             with self.job as job:
                 raw = job.stdout.read(8193)
             self.job = None
+            self.sending = b""
             try:
                 self.ready = decode_card(raw, live=True)
                 result = json.loads(raw)["body"]
@@ -279,6 +339,9 @@ class LiveDeck:
                         status = None
                 except (KeyError, ValueError, TypeError):
                     status = None
+                if status in (400, 413) and self.scene is not None:
+                    raise RuntimeError("Kepos отклонил ART_SCENE. Проверьте формат сцены, "
+                                       "имена и роли 2–4 собеседников и версию сервера.") from None
                 self.label = {409: "LIVE · модель занята", 412: "LIVE · другая модель",
                               424: "LIVE · нет модели", 400: "LIVE · обновите сервер"}.get(
                                   status, "LIVE · новая попытка")
@@ -311,6 +374,7 @@ class LiveDeck:
         return card
 
     def close(self):
+        self.sending = b""
         if self.job is not None:
             with self.job as job:
                 if job.poll() is None:
@@ -321,7 +385,7 @@ class LiveDeck:
 class Gallery:
     """One active clock for the artwork, typewriter and automatic transitions."""
 
-    def __init__(self, seed=None, model=None, topic=None, replay=False, dialogue=False):
+    def __init__(self, seed=None, model=None, topic=None, replay=False, dialogue=False, scene=None):
         self.seed = secrets.randbits(32) if seed is None else seed
         self.dialogue = dialogue
         self.show_preview = False
@@ -337,7 +401,7 @@ class Gallery:
             self.card = decode_card(json.dumps(first["card"], ensure_ascii=False).encode())
         elif topic:
             self.card = None
-            self.live = LiveDeck(self.seed, model or "", topic, dialogue=dialogue)
+            self.live = LiveDeck(self.seed, model or "", topic, dialogue=dialogue, scene=scene)
         else:
             self.card = load_card(self.seed, self.index)
             self.live = LiveDeck(self.seed, model) if model is not None else None
@@ -881,7 +945,8 @@ def run(screen, args):
     """Own only the gallery keys. No dashboard runtime or config is opened."""
     dialogue = getattr(args, "art_dialogue", False)
     model = os.environ.get("ART_MODEL", "") if args.art_live or args.art_topic or dialogue else None
-    gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay, dialogue)
+    gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay, dialogue,
+                      scene=getattr(args, "scene", None))
     navigator = ArtNavigator(gallery)
     margins = _TerminalMargins()
     try:

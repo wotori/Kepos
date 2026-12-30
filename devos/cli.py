@@ -116,7 +116,8 @@ def parser():
     art_modes.add_argument("--art-live", action="store_true",
                            help="ask a local model for discoveries between offline scenes")
     art_modes.add_argument("--art-topic", action="store_true", help="explore one topic and keep shown cards")
-    art_modes.add_argument("--art-dialogue", action="store_true", help="watch two voices discuss a topic and intervene")
+    art_modes.add_argument("--art-dialogue", action="store_true",
+                           help="watch a dialogue and intervene (optional cast and setting in ART_SCENE=scene.json)")
     art_modes.add_argument("--art-replay", action="store_true", help="replay a topic without a model")
     result.add_argument("--list-modes", action="store_true", help="list scenes without opening the terminal UI")
     result.add_argument("--list-presets", action="store_true", help="list safe preference presets without a terminal")
@@ -339,7 +340,9 @@ def main(argv=None):
         os.environ["TERM"] = "xterm-256color"
     try:
         if args.art:
-            from .art import run, choose_subject
+            from .art import run, choose_subject, load_scene
+            if args.art_dialogue:
+                args.scene = load_scene(os.environ.get("ART_SCENE"))
             if args.art_topic or args.art_replay or args.art_dialogue:
                 args.subject = choose_subject(args.art_replay)
                 if not args.subject:

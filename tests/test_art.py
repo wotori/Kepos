@@ -3,7 +3,9 @@
 import contextlib
 from io import BytesIO, StringIO
 import json
+from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -18,6 +20,96 @@ KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258, KE
 
 
 class ArtTests(unittest.TestCase):
+    @patch("devos.art.subprocess.Popen")
+    def test_explicit_dialogue_scene_loaded_once_and_retained_on_intervention(self, spawn):
+        scene = {"setting": "Площадь у озера", "participants": [
+            {"name": "Ким", "role": "биолог", "goal": "Сохранить камыш"},
+            {"name": "杜", "role": "житель"},
+            {"name": "Яна", "role": "урбанист"},
+        ]}
+        job = spawn.return_value
+        job.poll.return_value = None
+        job.__enter__.return_value = job
+
+        def play(screen, args, nav, margins):
+            nav.poll(0)
+            data = json.loads(job.stdin.write.call_args.args[0])["data"]
+            self.assertEqual(data["dialogue"], {"scene": scene, "cue": None, "lines": []})
+            path.write_text("changed", encoding="utf-8")
+            nav.active.intervene("Кто решает?")
+            nav.poll(1)
+            again = json.loads(job.stdin.write.call_args.args[0])["data"]
+            self.assertEqual(again["dialogue"], {**data["dialogue"], "cue": "Кто решает?"})
+            self.assertEqual(again["topic"], "Берег")
+            self.assertEqual(again["index"], data["index"])
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Роли собеседников.json"
+            path.write_text(json.dumps(scene, ensure_ascii=False), encoding="utf-8")
+            with patch.dict("os.environ", {"ART_SCENE": str(path), "ART_SUBJECT": "Берег"}), \
+                    patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+                    patch("devos.cli.curses.wrapper", side_effect=lambda run: run(None)), \
+                    patch("devos.art._play", side_effect=play):
+                cli.main(["--art", "--art-dialogue"])
+            self.assertEqual(spawn.call_count, 2)
+
+    def test_dialogue_scene_requires_bounded_utf8_data(self):
+        self.assertIsNone(art.load_scene(""))
+        with TemporaryDirectory() as root:
+            path = Path(root) / "scene.json"
+            with self.assertRaisesRegex(ValueError, "ART_SCENE"):
+                art.load_scene(path)
+            for content in [b"{}", b"[]", b"null", b"{", b"\xff", b'{"participants":[NaN]}',
+                            b'{"participants":[],"model":"other"}', b'{"participants":[{"url":"x"}]}',
+                            b'{"participants":[{"name":"\\ud800"}]}', b'{"participants":[]}' + b' ' * 16384]:
+                path.write_bytes(content)
+                with self.assertRaisesRegex(ValueError, "ART_SCENE"):
+                    art.load_scene(path)
+
+    @patch("devos.art.subprocess.Popen")
+    def test_rejected_dialogue_scene_stops_without_retrying(self, spawn):
+        deck = art.LiveDeck(42, "", "Кафе", dialogue=True, scene={"participants": []})
+        job = spawn.return_value
+        job.poll.return_value = 0
+        job.__enter__.return_value = job
+        job.stdout = BytesIO(b'{"body":{"status":400}}')
+        deck.poll(1)
+        with self.assertRaisesRegex(RuntimeError, "ART_SCENE"):
+            deck.poll(2)
+        spawn.assert_called_once()
+
+    @patch("devos.art.subprocess.Popen")
+    def test_dialogue_scene_larger_than_one_pipe_write_keeps_the_entire_history(self, spawn):
+        scene = {"setting": "Ж" * 240, "participants": [
+            {"name": name, "role": "а" * 120, "goal": "б" * 120}
+            for name in ("Ян", "Нина", "Вера", "Карл")
+        ]}
+        deck = art.LiveDeck(42, "", "Жизнь", dialogue=True, scene=scene)
+        deck.lines = ["Р" * 174 + str(i) for i in range(4)]
+        deck.index = 4
+        deck.cue = "И" * 240
+        job = spawn.return_value
+        job.poll.return_value = None
+        job.__enter__.return_value = job
+        chunks = []
+
+        def write(_, data):
+            chunks.append(data[:4096])
+            return len(chunks[-1])
+
+        with patch("devos.art.os.set_blocking"), patch("devos.art.os.write", side_effect=BlockingIOError):
+            deck.poll(1)
+        with patch("devos.art.os.write", side_effect=write):
+            deck.poll(2)
+            job.stdin.close.assert_not_called()
+            deck.poll(3)
+            job.stdin.close.assert_called_once()
+        frame = b"".join(chunks)
+        self.assertTrue(frame.endswith(b"\n"))
+        self.assertEqual(json.loads(frame)["data"]["dialogue"],
+                         {"scene": scene, "lines": deck.lines, "cue": deck.cue})
+        deck.close()
+
     @patch("devos.art.curses", KEYS)
     @patch("devos.art._archive", side_effect=AssertionError("dialogue is ephemeral"))
     @patch("devos.art.subprocess.Popen")

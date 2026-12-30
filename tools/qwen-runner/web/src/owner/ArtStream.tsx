@@ -8,6 +8,8 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { tr } from '../i18n'
+import type { DialogueScene } from '../api/owner'
+import { DialogueStudio, palette } from './DialogueStudio'
 import type { Threads } from '../state/threads'
 import { Modal } from '../components/Modal'
 import { cardText, discussCard } from './ArtBox'
@@ -16,7 +18,7 @@ import { ArtFigure } from './ArtFigure'
 import { useArtStream, type Program, type ArtBookmark } from './useArtStream'
 import './art-stream.css'
 
-const palette = ['#93e7bd', '#96ccff', '#ffc072', '#efabb7', '#cab2ff', '#84dfed']
+type StartDialogue = (topic: string, scene: DialogueScene) => void
 type Props = {
   threads: Threads
   model: string
@@ -37,6 +39,10 @@ export default function ArtStream(props: Props) {
       document.title = previous
     }
   }, [])
+  const start: StartDialogue = (topic, scene) => {
+    edit(topic)
+    select({ live: true, dialogue: true, topic, scene, restart: (program.restart ?? 0) + 1 })
+  }
   return createPortal(
     <Modal
       id="artStream"
@@ -77,41 +83,30 @@ export default function ArtStream(props: Props) {
         </div>
       }
     >
-      {program.live && (
+      {program.live && !program.dialogue && (
         <form
           className="art-subject"
           onSubmit={(e) => {
             e.preventDefault()
-            if (program.dialogue && !subject.trim()) return
             select({ ...program, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
           }}
         >
           <input
             maxLength={80}
             aria-label={tr('Своя тема')}
-            placeholder={program.dialogue ? tr('О чём поспорим?') : tr('Своя тема или случайный выбор')}
+            placeholder={tr('Своя тема или случайный выбор')}
             value={subject}
             onChange={(e) => edit(e.target.value)}
           />
-          <button disabled={program.dialogue && !subject.trim()}>
-            {program.dialogue && program.topic ? tr('Заново') : tr('Начать')}
-          </button>
+          <button>{tr('Начать')}</button>
         </form>
       )}
       {program.dialogue && !program.topic ? (
-        <div className="art-intro">
-          <div className="art-index">01　/　02　 ·　{props.model}</div>
-          <h3>{tr('Ада и Лев')}</h3>
-          <p>{tr('Ада предлагает идею. Лев проверяет её на примере. Обе роли играет одна модель.')}</p>
-          <p>
-            {tr(
-              'Задайте тему и вмешивайтесь по ходу разговора. До закрытия окна реплики остаются в памяти вкладки.',
-            )}
-          </p>
-        </div>
+        <DialogueStudio topic={subject} model={props.model} start={start} />
       ) : (
         <Player
           key={JSON.stringify(program)}
+          start={start}
           {...props}
           program={program}
           reading={reading}
@@ -131,13 +126,38 @@ function Player({
   program,
   reading,
   fork,
-}: Props & { program: Program; reading: boolean }) {
+  start,
+}: Props & { program: Program; reading: boolean; start: StartDialogue }) {
+  const [panel, setPanel] = useState<'scene' | 'lines'>()
+  const back = () => setPanel(undefined)
+  useLayoutEffect(() => {
+    if (!panel) return
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault()
+        setPanel(undefined)
+      }
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [panel])
   const stage = useRef<HTMLDivElement>(null)
   const [draft, write] = useState('')
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
-  useLayoutEffect(() => stage.current?.focus(), [])
-  const flow = useArtStream(threads.api, model, program, resume)
+  useLayoutEffect(() => stage.current?.focus(), [panel])
+  const flow = useArtStream(threads.api, model, program, resume, !!panel)
   const { chat, mode, busy, pending } = useSyncExternalStore(threads.subscribe, threads.snapshot)
+  if (panel === 'scene')
+    return (
+      <DialogueStudio
+        topic={program.topic ?? ''}
+        initial={program.scene}
+        model={model}
+        start={start}
+        cancel={back}
+      />
+    )
+  if (panel === 'lines') return <DialogueLog flow={flow} back={back} />
   const last = chat.turns.at(-1)
   const canFork =
     mode === 'chat' &&
@@ -214,6 +234,14 @@ function Player({
           stage.current?.focus({ preventScroll: true })
       }}
     >
+      {program.dialogue && (
+        <div className="scene-nav">
+          <button onClick={() => setPanel('scene')}>{tr('Настроить сцену')}</button>
+          <button onClick={() => setPanel('lines')} disabled={!card}>
+            {tr('Ход беседы')} · {flow.seen.length}
+          </button>
+        </div>
+      )}
       <div
         className="art-stage"
         onTouchStart={(e) => {
@@ -253,6 +281,9 @@ function Player({
               </div>
             )}
             <h3>{card.title}</h3>
+            {program.scene && (
+              <div className="scene-identity">{program.scene.participants[card.accent]?.role}</div>
+            )}
             <p className="art-body">
               <span className="art-readable">{card.body}</span>
               <span aria-hidden>{card.body.slice(0, visible)}</span>
@@ -397,5 +428,51 @@ function Player({
         </div>
       </div>
     </div>
+  )
+}
+
+function DialogueLog({
+  flow,
+  back,
+}: {
+  flow: Pick<ReturnType<typeof useArtStream>, 'seen' | 'position' | 'revisit'>
+  back: () => void
+}) {
+  const selected = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => selected.current?.focus(), [])
+  return (
+    <section className="scene-lines">
+      <div className="scene-nav">
+        <span>
+          {tr('Ход беседы')} · {flow.seen.length}
+        </span>
+        <button onClick={back}>{tr('Вернуться')}</button>
+      </div>
+      <div className="scene-log">
+        {flow.seen.map(({ number, card, cue }, i) => (
+          <div key={number}>
+            {cue && (
+              <p className="art-listener">
+                {tr('Ваша реплика')} · {cue}
+              </p>
+            )}
+            <button
+              type="button"
+              aria-current={i === flow.position ? 'step' : undefined}
+              ref={i === flow.position ? selected : undefined}
+              onClick={() => {
+                flow.revisit(i)
+                back()
+              }}
+            >
+              <span style={{ color: palette[card.accent] }}>
+                {String(number).padStart(3, '0')}　{card.title}
+              </span>
+              {card.body}
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }

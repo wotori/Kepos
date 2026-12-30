@@ -51,7 +51,7 @@ stay in their original language.
 | Terminal | `make kepos-cli` | Text chat and branch navigation in Python 3.9+ |
 | Art | `make kepos-art` | An offline reading loop in the terminal |
 | Topic | `make kepos-art-topic` | Enter a subject for a continuous local exploration |
-| Dialogue | `make kepos-art-dialogue` | Watch two roles played by one local model. Press I to intervene, T to request a thinking preview and R to read it. |
+| Dialogue | `make kepos-art-dialogue` | Configure [2–4 speakers](tools/kepos-core/ART.md#диалог) in **Поток → Диалог** or supply `ART_SCENE=scene.json`. One local model plays all roles. Press I to intervene, T to request a thinking preview and R to read it. |
 | Replay | `make kepos-art-replay` | Browse saved topics and replay their cards without a model |
 | GPU art | `make kepos-art-gpu` | The same sequence in a native Plasma Reactor window |
 | [Kepos Arcade](#kepos-arcade--where-it-started) | `python3 dev_console.py` | The original ASCII simulator, instruments and games |

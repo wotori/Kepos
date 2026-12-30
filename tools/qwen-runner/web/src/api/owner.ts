@@ -265,6 +265,10 @@ export type ArtFavorite = {
   card: { topic: string; title: string; body: string; source: string }
 }
 export type ArtTrail = { seen: string; topic: string; question: string }
+export type DialogueScene = {
+  setting?: string
+  participants: { name: string; role: string; goal?: string }[]
+}
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
 export type Routes = {
   '/art/stream': [
@@ -278,7 +282,7 @@ export type Routes = {
             model: string
             recent: string[]
             trail?: ArtTrail
-            dialogue?: { lines: string[]; cue?: string }
+            dialogue?: { lines: string[]; cue?: string; scene?: DialogueScene }
             thinking?: boolean
             topic?: string
             attempt: number

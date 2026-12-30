@@ -574,6 +574,22 @@ test('gallery previews stay out of cards and dialogue bypasses topic memory', as
   assert.deepEqual(calls[3].query,calls[4].query)
   assert.equal(calls[4].limit,256)
   assert.deepEqual(calls[4].schema.required,['reply'])
+  for (const file of ['train', 'courtyard', 'expedition']) {
+    const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/scenes', file + '.json'), 'utf8'))
+    const dialogue = {lines: [], scene}
+    const first = await generate({dialogue})
+    assert.equal(first.card.title, scene.participants[0].name)
+    assert.equal(calls.at(-1).query.обстановка, scene.setting)
+    assert.equal(calls.at(-1).query.цель, scene.participants[0].goal)
+    assert.ok(!JSON.stringify(calls.at(-1)).includes(scene.participants[1].goal))
+    const second = await generate({index: 1, dialogue: {...dialogue, lines: [first.card.body]}})
+    assert.equal(second.card.title, scene.participants[1].name)
+    assert.equal(calls.at(-1).query.говоришь, second.card.title)
+    assert.equal(calls.at(-1).query.разговор[0].кто, first.card.title)
+    const count = calls.length
+    await assert.rejects(generate({dialogue: {...dialogue, scene: {...scene, tools: true}}}), /400/)
+    assert.equal(calls.length, count)
+  }
 })
 
 test('gallery runs locally without saving turns or switching the resident model', async t => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.176.0 — 2026-12-30
+
+- Set up a local dialogue with two to four named speakers, individual roles and goals, a shared situation and a topic. One model plays the cast in order. Only the current speaker’s goal enters each turn.
+- Try the night train, neighborhood meeting or polar expedition. Exchange scene JSON between the personal web interface and `make kepos-art-dialogue ART_SCENE=scene.json`. Files contain the cast and setting, including goals. Opening a scene never starts generation.
+- Review up to 128 turns and listener contributions in the web stream. Opening the transcript or editing the scene suspends playback. Starting over clears this conversation from the player.
+
 ## 0.175.0 — 2026-12-30
 
 - Delete a single question and answer from the conversation map or 3D tree. Review linked annotations before confirming. Fork points stay protected, and removing the last question in a fork leaves the branch available for new questions.

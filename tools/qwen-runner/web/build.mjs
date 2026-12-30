@@ -25,6 +25,7 @@ function files(folder) {
 const deps = digest(['package.json', 'package-lock.json'])
 const sources = digest([
   ...files('src'),
+  ...files('../../kepos-core/scenes'),
   ...files('public'),
   'index.html',
   'guest.html',

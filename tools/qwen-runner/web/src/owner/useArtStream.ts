@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../i18n'
-import type { ArtCard, ArtTrail, OwnerApi } from '../api/owner'
+import type { ArtCard, ArtTrail, DialogueScene, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
 
 type Slide = { number: number; card: ArtCard; index: number; stride: number; trail?: ArtTrail; cue?: string }
 type Prepared = Slide & { preview?: string }
-export type Program = { live: boolean; topic?: string; dialogue?: boolean; restart?: number }
+export type Program = {
+  live: boolean
+  topic?: string
+  dialogue?: boolean
+  scene?: DialogueScene
+  restart?: number
+}
 // Ephemeral only. Keep the position across a discussion without keeping
 // the canvas, timers or a generation running behind the chat.
 export type ArtBookmark = {
@@ -21,7 +27,13 @@ const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
 // A single look-ahead slot. Changing program unmounts the player, aborts
 // inference and discards unshown cards. Going back never invokes the model.
-export function useArtStream(api: OwnerApi, model: string, program: Program, resume?: ArtBookmark) {
+export function useArtStream(
+  api: OwnerApi,
+  model: string,
+  program: Program,
+  resume?: ArtBookmark,
+  suspended = false,
+) {
   const [session] = useState(() => resume?.session ?? seed())
   const [seen, setSeen] = useState<Slide[]>(resume?.seen ?? [])
   const [position, seek] = useState(resume?.position ?? -1)
@@ -31,7 +43,8 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const [cue, setCue] = useState<string>()
   const [waiting, advance] = useState(!resume)
   const [paused, pause] = useState(!!resume)
-  const [hidden, hide] = useState(document.hidden)
+  const [background, hide] = useState(document.hidden)
+  const hidden = background || suspended
   const [failure, fail] = useState('')
   const [transient, backoff] = useState(false)
   const [attempt, retry] = useState(0)
@@ -44,7 +57,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const current = seen[position]
   const card = current?.card
   const playing = !paused && !hidden
-  const { live, dialogue } = program
+  const { live, dialogue, scene } = program
   const [topic, focus] = useState(resume ? resume.topic : program.topic)
   function changeTopic(value?: string) {
     focus(value)
@@ -80,7 +93,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
               model,
               recent,
               thinking: thinking || undefined,
-              dialogue: dialogue ? { lines: seen.slice(-4).map((s) => s.card.body), cue } : undefined,
+              dialogue: dialogue ? { lines: seen.slice(-4).map((s) => s.card.body), cue, scene } : undefined,
               topic,
               trail: current?.trail,
               attempt: attempt + offset,
@@ -123,7 +136,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       controller.abort()
       clearTimeout(timer)
     }
-  }, [api, model, session, live, topic, attempt, fetchNext, current, seen, dialogue, cue, thinking])
+  }, [api, model, session, live, topic, attempt, fetchNext, current, seen, dialogue, cue, thinking, scene])
 
   useEffect(() => {
     if (!ready || !waiting || hidden) return
@@ -162,7 +175,9 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     return () => clearInterval(timer)
   }, [card, playing, waiting])
   function move(direction: 1 | -1) {
-    const next = position + direction
+    moveTo(position + direction)
+  }
+  function moveTo(next: number) {
     if (next < 0) return
     if (next < seen.length) {
       showPreview(undefined)
@@ -199,6 +214,12 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     }
   }
   return {
+    seen,
+    revisit(index: number) {
+      if (!seen[index]) return
+      pause(true)
+      moveTo(index)
+    },
     previous: seen[position - 1]?.card,
     atEnd: position === seen.length - 1,
     cue: current?.cue,
