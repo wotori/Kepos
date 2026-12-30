@@ -609,9 +609,9 @@ export class Threads {
     if (!('deleted' in result)) this.syncNotes(target, result.notes)
   }
 
-  async deleteTurn(target: Target, turn: string, notes: string[], last: boolean) {
+  async deleteTurn(target: Target, turn: string, notes: string[], last: boolean, active: Target = target) {
     if (this.jobs.length) throw Error(tr('Дождитесь завершения ответа.'))
-    if (this.deletingTurn || key(target) !== key(this.state.chat) || !turn)
+    if (this.deletingTurn || target.id !== active.id || key(active) !== key(this.state.chat) || !turn)
       throw Error(tr('Откройте нужную беседу и повторите попытку.'))
     this.deletingTurn = true
     this.analysis?.abort()
@@ -637,8 +637,19 @@ export class Threads {
         const keys = new Map(chat.turns.map((row: Pending) => [row.id, row.rowKey]))
         const turns = result.turns.map((row) => ({ ...row, rowKey: keys.get(row.id) }))
         this.update({ chat: { ...result, turns }, notice: '' })
-      } else if (chat.id === id && chat.turns.some((item) => item.id === turn)) {
-        await this.open(this.target())
+      } else if (chat.id === id) {
+        // The map can target another branch. Keep the current composer and
+        // remove any inherited copy without navigating to the edited branch.
+        this.update({
+          chat: {
+            ...chat,
+            branches: result.branches,
+            title: result.title,
+            turns: chat.turns.filter((item) => item.id !== turn),
+            notes: chat.notes.filter((note) => note.at !== turn),
+          },
+          ideaRevision: this.state.ideaRevision + 1,
+        })
       }
       await this.refresh()
     } catch (error) {

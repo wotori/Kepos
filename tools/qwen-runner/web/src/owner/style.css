@@ -306,18 +306,18 @@ article .minor {
 article .minor:hover {
   color: var(--ink);
 }
-article .delete-turn {
+:is(article, .map-reader) .delete-turn {
   display: inline-grid;
   place-items: center;
   flex: none;
   padding: 5px;
 }
-article .delete-turn:is(:hover, :focus-visible) {
+:is(article, .map-reader) .delete-turn:is(:hover, :focus-visible) {
   color: var(--marker-red);
   background: var(--hover);
 }
 @media (pointer: coarse) {
-  article .delete-turn {
+  :is(article, .map-reader) .delete-turn {
     width: 36px;
     height: 36px;
   }

@@ -1,6 +1,7 @@
 import { tr } from '../i18n'
 import { markerOf } from '../../../client/markers.mjs'
 import { PruneButton } from './PruneButton'
+import { DeleteTurnButton } from './DeleteTurnButton'
 import {
   lazy,
   Suspense,
@@ -59,6 +60,74 @@ function source(step: Step, thought?: Thought): Anchor {
     : { at: step.id, side: 'question', start: 0, quote: step.question.slice(0, 2000) }
 }
 
+function MapQuestionHeader({
+  step,
+  chat,
+  threads,
+  actions,
+  preview,
+  disabled,
+  after,
+}: Pick<Props, 'chat' | 'threads' | 'actions'> & {
+  step: Step
+  preview: boolean
+  disabled: boolean
+  after: (last: boolean) => void
+}) {
+  const [message, notice] = useState('')
+  const [loading, setLoading] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  async function remove() {
+    const request = new AbortController()
+    pending.current = request
+    setLoading(true)
+    notice('')
+    try {
+      // The map counts nested comments but only includes some of their IDs.
+      // Confirm against the complete path without switching the open chat.
+      const source =
+        step.branch === chat.branch
+          ? chat
+          : await threads.api.call('/read', { id: chat.id, branch: step.branch }, request.signal)
+      if (request.signal.aborted) return
+      if (
+        source.id !== chat.id ||
+        source.branch !== step.branch ||
+        !source.turns.some(
+          (t) => t.id === step.id && t.branch === step.branch && t.question === step.question,
+        ) ||
+        source.notes.filter((n) => n.at === step.id).length !== step.notes
+      ) {
+        return notice(
+          tr('Беседа или заметки изменились. Откройте беседу заново и проверьте, что нужно удалить.'),
+        )
+      }
+      actions.removeTurn(step.id, { chat: source, notice, after })
+    } catch (error) {
+      if (!request.signal.aborted) notice(describe(error))
+    } finally {
+      if (!request.signal.aborted) setLoading(false)
+    }
+  }
+  return (
+    <>
+      <div className="map-question-header">
+        <div className="map-label" data-tone={step.lane % 5}>
+          {step.topic && <strong>{step.topic} · </strong>}
+          {step.title}
+        </div>
+        {!step.empty && !preview && <DeleteTurnButton disabled={disabled || loading} onClick={remove} />}
+      </div>
+      {message && (
+        <div className="map-turn-notice" role="status">
+          {message}
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function ConversationMap({
   initialTree,
   threads,
@@ -111,13 +180,17 @@ export default function ConversationMap({
   }, [])
 
   useEffect(() => {
+    if (!id) return
     let active = true
     api.call('/graph', { id, withThoughts: true }).then(
       (data) => {
         if (active) setGraph(data)
       },
       (e) => {
-        if (active) setError(describe(e))
+        if (active) {
+          setGraph(undefined)
+          setError(describe(e))
+        }
       },
     )
     return () => {
@@ -316,10 +389,17 @@ export default function ConversationMap({
                   if (!hovered) place.scroll = event.currentTarget.scrollTop
                 }}
               >
-                <div className="map-label" data-tone={step.lane % 5}>
-                  {step.topic && <strong>{step.topic} · </strong>}
-                  {step.title}
-                </div>
+                <MapQuestionHeader
+                  {...{ step, chat, threads, actions }}
+                  preview={!!hovered}
+                  disabled={extracting || reflecting || analyzing || !!activity.length}
+                  after={(last) => {
+                    if (last) return close()
+                    const path = graph.turns.filter((t) => t.branch === step.branch)
+                    const i = path.findIndex((t) => t.id === step.id)
+                    select(path[i + 1]?.id ?? path[i - 1]?.id ?? 'empty:' + step.branch)
+                  }}
+                />
                 <ExecutionBadge execution={step.execution} />
                 <h3>{step.empty ? tr('Ветка без вопросов') : inline(step.question)}</h3>
                 {!!step.ideas?.length && (

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.175.0 — 2026-12-30
+
+- Delete a single question and answer from the conversation map or 3D tree. Review linked annotations before confirming. Fork points stay protected, and removing the last question in a fork leaves the branch available for new questions.
+
 ## 0.174.0 — 2026-12-30
 
 - Start a dialogue in the personal web stream or with `make kepos-art-dialogue`. One local model alternates between Ada and Lev. A listener contribution replaces the pending reply without advancing the speaker. Only the four most recent displayed lines enter the next request.

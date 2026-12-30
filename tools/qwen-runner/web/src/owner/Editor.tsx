@@ -2,7 +2,7 @@ import { tr } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { InsightToggle, thoughtAt } from './selection'
 import { markerOf } from '../../../client/markers.mjs'
-import type { Anchor, Marker, Note, Project, Target, Turn, Summary } from '../api/owner'
+import type { Anchor, Conversation, Marker, Note, Project, Target, Turn, Summary } from '../api/owner'
 import type { Threads } from '../state/threads'
 import { actionIntent } from '../../../client/action-intent.mjs'
 import { describe } from '../api/transport'
@@ -411,19 +411,24 @@ export function useActions(
         },
       })
     }
-    function removeTurn(turn: string) {
-      const { chat, chats, activity } = threads.snapshot()
+    function removeTurn(
+      turn: string,
+      map?: { chat: Conversation; notice: (message: string) => void; after: (last: boolean) => void },
+    ) {
+      const { chat: active, chats, activity } = threads.snapshot()
+      const chat = map?.chat ?? active
+      const notice = map?.notice ?? threads.notice
       const { id, branch, turns, branches } = chat
       const item = turns.find((t) => t.id === turn)
-      if (!item || !id) return
-      if (activity.length) return threads.notice(tr('Дождитесь завершения ответа.'))
+      if (!item || !id || id !== active.id) return notice(tr('Откройте нужную беседу и повторите попытку.'))
+      if (activity.length) return notice(tr('Дождитесь завершения ответа.'))
       if (item.branch !== branch) {
         const origin = branches.find((b) => b.id === item.branch)?.title ?? tr('Основная беседа')
-        return threads.notice(tr('Чтобы удалить этот вопрос, откройте исходную ветку «') + origin + '».')
+        return notice(tr('Чтобы удалить этот вопрос, откройте исходную ветку «') + origin + '».')
       }
       const fork = branches.find((b) => b.at === turn)
       if (fork) {
-        return threads.notice(
+        return notice(
           tr('От этого вопроса отходит ветка «') +
             fork.title +
             tr('». Пока от него растут ветки, удалить пару нельзя.'),
@@ -450,7 +455,10 @@ export function useActions(
           ' ' +
           tr('Отменить удаление нельзя.'),
         label: last ? tr('Удалить беседу') : tr('Удалить'),
-        submit: () => threads.deleteTurn({ id, branch }, turn, linked, last),
+        submit: async () => {
+          await threads.deleteTurn({ id, branch }, turn, linked, last, active)
+          map?.after(last)
+        },
       })
     }
     function selection(anchor: Anchor, target?: Target) {

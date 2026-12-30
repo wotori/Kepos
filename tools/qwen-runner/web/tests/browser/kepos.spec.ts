@@ -2803,6 +2803,126 @@ test('garden scissors preview the exact subtree and can cancel or remove it whil
   expect(app.calls).toHaveLength(0)
 })
 
+test('map deletion protects fork points and selects the next question after removing a pair', async ({
+  page,
+  app,
+}) => {
+  const id = seedPruning(app)
+  const data = app.read(id)
+  data.turns.push({ ...data.turns[1], id: 'later', question: 'Следующий вопрос?' })
+  app.save(data)
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await page.click('#openMap')
+  const remove = page.locator('.map-reader .delete-turn')
+  await page.locator('.map-step').filter({ hasText: 'датчика 0?' }).click()
+  await remove.click()
+  await expect(page.locator('.map-turn-notice')).toContainText('отходит ветка')
+  await expect(page.locator('#action')).toHaveCount(0)
+  await page.locator('.map-step').filter({ hasText: 'датчика 1?' }).click()
+  await remove.click()
+  await expect(page.locator('#snippet')).toContainText('датчика 1?')
+  await page.click('#cancel')
+  expect(app.read(id)).toEqual(data)
+  await remove.click()
+  await page.click('#apply')
+  await expect(page.locator('.map-step')).toHaveCount(5)
+  await expect(page.locator('.map-reader h3')).toHaveText('Следующий вопрос?')
+  expect(app.read(id).branches).toEqual(data.branches)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('article.user')).toHaveCount(2)
+  await expect(page.locator('#messages')).not.toContainText('датчика 1?')
+})
+
+test('3D map deletion keeps an empty fork and the root draft, including when a note has replies', async ({
+  page,
+  app,
+}) => {
+  const id = seedPruning(app)
+  const data = app.read(id)
+  data.notes.push({ ...data.notes.at(-1), id: 'reply', parent: 'child-note', text: 'Комментарий' })
+  app.save(data)
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await expect(page).toHaveURL(/branch=root$/)
+  await expect(page.locator('article.user')).toHaveCount(2)
+  await page.fill('#input', 'Черновик родителя')
+  await page.click('#openMap')
+  await expect(page.locator('#input')).toHaveValue('Черновик родителя')
+  await page.getByRole('button', { name: 'Дерево 3D' }).click()
+  await page.locator('.tree-leaf[aria-label="Подветка?"]').click()
+  await page.mouse.move(10, 10)
+  await page.locator('.map-reader .delete-turn').click()
+  await expect(page.locator('#snippet')).toHaveText('Подветка?')
+  await expect(page.locator('#caption')).toContainText('выделения (2)')
+  await expect(page.locator('#caption')).toContainText('Ветка сохранится')
+  await page.click('#apply')
+  await expect(page.locator('.map-reader h3')).toHaveText('Ветка без вопросов')
+  await expect(page.locator('.map-reader .delete-turn')).toHaveCount(0)
+  await expect(page.locator('.tree-leaf[aria-label="Подветка?"]')).toHaveCount(0)
+  const saved = app.read(id)
+  expect(saved.branches).toEqual(data.branches)
+  expect(saved.turns.map((t: { id: string }) => t.id)).toEqual(['t0', 't1', 'qa', 'qc'])
+  expect(saved.notes.map((n: { id: string }) => n.id)).toEqual(['first'])
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/branch=root$/)
+  await expect(page.locator('#input')).toHaveValue('Черновик родителя')
+})
+
+test('map deletion of an inherited question keeps the reader on the fork and rejects changed notes', async ({
+  page,
+  app,
+}) => {
+  const id = seedPruning(app)
+  const data = app.read(id)
+  for (const branch of data.branches) branch.at = 't1'
+  app.save(data)
+  await enter(page, app.url)
+  await page.locator('.tree .title', { hasText: 'Соседняя' }).click()
+  await expect(page).toHaveURL(/branch=c$/)
+  await expect(page.locator('article.user')).toHaveCount(3)
+  await page.fill('#input', 'Останусь в ветке')
+  await page.click('#openMap')
+  await page.locator('.map-step').filter({ hasText: 'датчика 0?' }).click()
+  const remove = page.locator('.map-reader .delete-turn')
+  await remove.click()
+  await expect(page.locator('#snippet')).toContainText('датчика 0?')
+  const changed = app.read(id)
+  changed.notes[0].id = 'replaced'
+  app.save(changed)
+  await page.click('#apply')
+  await expect(page.locator('#feedback')).not.toBeEmpty()
+  expect(app.read(id)).toEqual(changed)
+  await page.click('#cancel')
+  await page.keyboard.press('Escape')
+  await page.click('#openMap')
+  await remove.click()
+  await expect(page.locator('#snippet')).toContainText('датчика 0?')
+  await page.click('#apply')
+  await expect(page.locator('.map-step')).toHaveCount(4)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('article.user')).toHaveCount(2)
+  await expect(page.locator('#messages')).not.toContainText('датчика 0?')
+  await expect(page).toHaveURL(/branch=c$/)
+  await expect(page.locator('#input')).toHaveValue('Останусь в ветке')
+})
+
+test('map deletion of the last pair requires explicit chat deletion and closes the map', async ({
+  page,
+  app,
+}) => {
+  app.seed(1)
+  await enter(page, app.url)
+  await page.locator('.tree .title').first().click()
+  await page.click('#openMap')
+  await page.locator('.map-reader .delete-turn').click()
+  await expect(page.locator('#apply')).toHaveText('Удалить беседу')
+  await page.click('#apply')
+  await expect(page.locator('#conversationMap')).toHaveCount(0)
+  await expect(page.locator('article.user')).toHaveCount(0)
+  expect(app.count()).toBe(0)
+})
+
 test('3D scissors prune only a pinned fork and refresh the open map without leaving the parent chat', async ({
   page,
   app,
