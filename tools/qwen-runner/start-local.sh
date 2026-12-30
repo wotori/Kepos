@@ -16,7 +16,7 @@ case "$client" in
     binary=kepos-web-host
     features=web-host
     case "${1:-}" in
-      ''|--math|--guest|--remote|--quick|--public|--public-check|--public-setup) ;;
+      ''|--home|--math|--guest|--remote|--quick|--public|--public-check|--public-setup) ;;
       *) fail 'Неизвестный режим. Выполните make help.' ;;
     esac
     [[ $# -le 1 ]] || fail 'Выберите один режим запуска.'
@@ -59,7 +59,7 @@ fi
 if [[ $client == terminal ]]; then exec python3 -B tools/kepos-terminal --native "$@"; fi
 if [[ $client != web ]]; then exec "$exe" "$client"; fi
 case "${1:-}" in
-  --remote|--public|--quick)
+  --home|--remote|--public|--quick)
     if [[ -x /usr/bin/caffeinate ]]; then exec /usr/bin/caffeinate -i "$exe" "$@"; fi ;;
 esac
 exec "$exe" "$@"

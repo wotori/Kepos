@@ -1,8 +1,12 @@
-# The default action is intentionally read-only.
+.PHONY: kepos-home
+kepos-home:
+	@./Kepos.command --home
+
 .PHONY: help kepos kepos-remote kepos-quick kepos-public kepos-public-check kepos-public-setup chat guest math plasma models memory unload unload-all test kepos-bench kepos-bench-ui kepos-build kepos-test kepos-browser kepos-web kepos-tree
 
 help:
 	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
+	  '  make          Открыть локальный Kepos и личный вход через Tailscale' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-art     Сад идей в терминале · пробел и стрелки' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \

@@ -2,6 +2,7 @@
 use hyper::body::Bytes;
 use std::{collections::HashMap, fs, io, path::Path};
 
+#[derive(Clone)]
 pub(super) struct Assets {
     page: Bytes,
     files: HashMap<String, (&'static str, Bytes)>,

@@ -57,6 +57,7 @@ test('installed web and terminal need no build tools, remote terminal needs no l
   assert.deepEqual(run('web', {}, 0, '--public-check'), ['web --public-check'])
   assets()
   assert.deepEqual(run('web'), ['web'])
+  assert.deepEqual(run('web', {}, 0, '--home'), ['web --home'])
   assert.deepEqual(run('web', {}, 0, '--math'), ['web --math'])
   assert.deepEqual(run('web', {}, 1, '--guest', '--quick'), [])
   assert.deepEqual(run('web', {}, 1, '--unknown'), [])

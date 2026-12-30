@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.164.0 — 2026-12-30
+
+- Run `make` for a local tab on 8788 and private Tailscale access on 8787 with independent sessions on one Rust host. Local access survives Serve failure. `make kepos` stays local-only and `make help` lists commands.
+
 ## 0.163.1 — 2026-12-30
 
 - Reduce Kepos Core development and test disk usage by disabling debug symbols and incremental compilation by default. Use `make kepos-clean-debug` to remove old debug builds while keeping the release binaries.

@@ -146,9 +146,10 @@ print(json.dumps(dict(final=sample)))
   try {
     for await (const line of createInterface({ input: child.stdout })) {
       if (!line.startsWith('{')) continue
-      const { url, code } = JSON.parse(line)
+      const { url, code, personal } = JSON.parse(line)
       return {
         url,
+        personal,
         async post(path, body) {
           const { origin, hash } = new URL(url)
           const response = await fetch(origin + path, {

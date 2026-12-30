@@ -88,6 +88,7 @@ def assemble(folder):
     (folder / "NOTICES.txt").write_text("".join(license_text()))
     (folder / "README.txt").write_text(
         "Kepos\n\n./kepos  — локальный сервер, Enter открывает вкладку, Ctrl+C завершает работу.\n"
+        "./kepos --home  — локальная вкладка и личный вход через Tailscale Serve.\n"
         "./kepos --remote  — личный вход по коду через Tailscale Serve.\n"
         "./kepos --guest  — пригласить гостя на 30 минут в доверенной локальной сети. HTTP без шифрования.\n"
         "KEPOS_EMAIL=owner@example.com ./kepos --quick  — временный вход на 2 часа через cloudflared.\n"

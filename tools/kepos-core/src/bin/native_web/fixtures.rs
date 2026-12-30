@@ -44,19 +44,19 @@ fn browser() {
     let session = session().unwrap();
     let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../qwen-runner/web/dist");
     let mut assets = Assets::load(&dist.join("owner")).unwrap();
-    let remote = env::var("KEPOS_PAIR_TEST").ok().map(|name| {
-        let cloud = name == "cloudflare";
-        assets.personal(cloud);
-        personal::Access::Test(personal::Pairing::new().unwrap(), cloud)
-    });
+    let mode = env::var("KEPOS_PAIR_TEST").unwrap_or_default();
+    let remote = Some(mode.as_str())
+        .filter(|name| !matches!(*name, "" | "home" | "offline"))
+        .map(|name| {
+            let cloud = name == "cloudflare";
+            assets.personal(cloud);
+            personal::Access::Test(personal::Pairing::new().unwrap(), cloud)
+        });
     let url = if remote.is_some() {
         origin.clone()
     } else {
         format!("{origin}/#{session}")
     };
-    let code = remote.as_ref().map(|gate| gate.pairing().test_code());
-    println!("{}", json!({"url":url,"code":code}));
-    io::stdout().flush().unwrap();
     let app = Server {
         service,
         assets,
@@ -75,5 +75,30 @@ fn browser() {
         let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
         std::process::exit(0)
     });
-    runtime.block_on(serve(listener, Arc::new(app))).unwrap();
+    if mode == "home" || mode == "offline" {
+        let (proxy, mut second) = app.companion().unwrap();
+        let pair = personal::Pairing::new().unwrap();
+        println!(
+            "{}",
+            json!({"url":url, "personal":second.origin, "code":pair.test_code()})
+        );
+        io::stdout().flush().unwrap();
+        second.assets.personal(false);
+        second.remote = Some(personal::Access::Test(pair, false));
+        runtime
+            .block_on(with_local(listener, app, async {
+                if mode == "offline" {
+                    return Err("Offline fixture");
+                }
+                serve(proxy, Arc::new(second))
+                    .await
+                    .map_err(|_| "fixture stopped")
+            }))
+            .unwrap();
+    } else {
+        let code = app.remote.as_ref().map(|gate| gate.pairing().test_code());
+        println!("{}", json!({"url":url,"code":code}));
+        io::stdout().flush().unwrap();
+        runtime.block_on(serve(listener, Arc::new(app))).unwrap();
+    }
 }

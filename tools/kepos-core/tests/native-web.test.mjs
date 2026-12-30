@@ -481,3 +481,43 @@ finally:
     assert.equal((await cli.closed)[0], 0)
   },
 )
+
+test('home mode shares history but isolates personal sessions and survives offline Serve', async () => {
+  const home = mkdtempSync('/tmp/kp-')
+  const owner = await browser(home, async (_, __, ___, emit) => emit('shared reply'), 'home')
+  try {
+    const local = new URL(owner.url)
+    const remote = owner.personal
+    assert.notEqual(remote, local.origin)
+    const identity = { 'Tailscale-User-Login': 'owner@example.invalid' }
+    const post = (origin, path, token, body = {}) => fetch(origin + path, {
+      method: 'POST',
+      headers: { Origin: origin, 'X-Session': token, 'Content-Type': 'application/json',
+        ...(origin === remote ? identity : {}) },
+      body: JSON.stringify(body),
+    })
+    assert.doesNotMatch(await (await fetch(local.origin)).text(), /data-remote=/)
+    assert.equal((await fetch(remote)).status, 403)
+    assert.match(await (await fetch(remote, { headers: identity })).text(), /data-remote="true"/)
+    const { token } = await (await post(remote, '/pair', '', { code: owner.pairing })).json()
+    assert.ok(token)
+    assert.equal((await post(local.origin, '/sessions', token)).status, 403)
+    assert.equal((await post(remote, '/sessions', local.hash.slice(1))).status, 403)
+    assert.equal((await post(remote, '/files', token)).status, 403)
+    const result = await owner.post('/send', {
+      question: 'hello', model: 'ollama:fixture', path: [], requestId: randomUUID(),
+    })
+    const { id } = result.at(-1)
+    assert.ok(id)
+    const view = await (await post(remote, '/read', token, { id, branch: 'root' })).json()
+    assert.equal(view.turns[0].answer, 'shared reply')
+    await owner.stop()
+    const offline = await browser(home, () => assert.fail('unexpected inference'), 'offline')
+    try {
+      assert.equal((await offline.post('/sessions', {}))[0].chats[0].id, id)
+    } finally { await offline.stop() }
+  } finally {
+    await owner.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -80,6 +80,7 @@ pub(super) fn run() -> Result<(), &'static str> {
             if matches!(
                 arg.as_str(),
                 "--pipe"
+                    | "--home"
                     | "--math"
                     | "--guest"
                     | "--remote"
@@ -107,7 +108,7 @@ pub(super) fn run() -> Result<(), &'static str> {
     let link = match mode {
         "--math" => "math".to_string(),
         "--guest" => "guest".to_string(),
-        "" => std::env::var("KEPOS_LINK").unwrap_or_default(),
+        "" | "--home" => std::env::var("KEPOS_LINK").unwrap_or_default(),
         _ => String::new(),
     };
     if local && !matches!(link.as_str(), "math" | "guest") && bookmark::path(&link).is_none() {
@@ -229,7 +230,42 @@ pub(super) fn run() -> Result<(), &'static str> {
     result
 }
 
-async fn start(mode: &str, listener: TcpListener, mut app: Server) -> Result<(), &'static str> {
+async fn start(mode: &str, listener: TcpListener, app: Server) -> Result<(), &'static str> {
+    if mode != "--home" {
+        return start_listener(mode, listener, app).await;
+    }
+    let remote = app.companion();
+    with_local(listener, app, async {
+        let (proxy, personal) = remote?;
+        start_listener("--remote", proxy, personal).await
+    })
+    .await
+}
+
+// Keep the owner available even if Serve is missing, busy or exits mid-session.
+// Cancelling this future drops the foreground Serve child as well.
+async fn with_local(
+    listener: TcpListener,
+    app: Server,
+    remote: impl Future<Output = Result<(), &'static str>>,
+) -> Result<(), &'static str> {
+    let local = serve(listener, Arc::new(app));
+    tokio::pin!(local);
+    tokio::select! {
+        result = &mut local => return result.map_err(|_| "Локальный сервер остановлен."),
+        result = remote => {
+            let reason = result.err().unwrap_or("Tailscale Serve завершил работу.");
+            eprintln!("{reason} Доступ только на этом компьютере. Для повторного подключения запустите make заново после Ctrl+C.");
+        }
+    }
+    local.await.map_err(|_| "Локальный сервер остановлен.")
+}
+
+async fn start_listener(
+    mode: &str,
+    listener: TcpListener,
+    mut app: Server,
+) -> Result<(), &'static str> {
     let (mut child, expires, _config) = match mode {
         "--remote" => {
             let (access, child) = tailscale::launch(&app.authority).await?;
@@ -304,6 +340,30 @@ async fn serve(listener: TcpListener, app: Arc<Server>) -> io::Result<()> {
 }
 
 impl Server {
+    // Share model control and the profile lease, never the owner's browser
+    // session, guest controls or listener. Bytes clones share the asset buffers.
+    fn companion(&self) -> Result<(TcpListener, Self), &'static str> {
+        let proxy = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Порт прокси недоступен.")?;
+        proxy
+            .set_nonblocking(true)
+            .map_err(|_| "Прокси недоступен.")?;
+        let authority = proxy
+            .local_addr()
+            .map_err(|_| "Прокси недоступен.")?
+            .to_string();
+        let app = Self {
+            service: self.service.clone(),
+            assets: self.assets.clone(),
+            origin: format!("http://{authority}"),
+            authority,
+            session: session().map_err(|_| "Не удалось создать удалённый сеанс.")?,
+            remote: None,
+            sharing: None,
+            diagrams: Default::default(),
+        };
+        Ok((proxy, app))
+    }
+
     async fn route(&self, request: Request<Incoming>) -> hyper::Response<Body> {
         let (parts, body) = request.into_parts();
         let unique = |key: &str| personal::unique(&parts.headers, key);

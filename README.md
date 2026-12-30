@@ -27,6 +27,13 @@ checkout at `~/git/dev-os` still works. Your conversation database lives
 outside the checkout. The [browser-only site](https://wotori.github.io/Kepos/)
 connects to models on the visitor's device and has its own history.
 
+Run **`make`** for desktop and private Tailscale access together. Keep the
+terminal open. The local tab on 8788 and your other devices share one Rust
+host, history and models. On a device signed into the same Tailscale account,
+use the printed address on 8787 and the 12-digit code. If Serve is unavailable
+the local tab keeps working. Stop with Ctrl+C before changing modes or retrying.
+Use `make kepos` for local access only and `make help` for the command list.
+
 ### Interface language · 界面语言
 
 In the web app, use **Настройки → Оформление → Язык интерфейса** or
