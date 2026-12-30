@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.180.0 — 2026-12-30
+
+- Start a blank web dialogue with two, three or four participants. Set a topic, names, roles and optional goals. Switching presets or reducing the cast keeps a separate draft while the editor is open. Only visible roles enter the scene file and conversation.
+- The active speaker now appears beside the transcript on wide screens and above it on phones. Open the large portrait to follow each turn or a thumbnail to inspect one participant. One model still speaks in turn. Thinking previews depend on provider support and remain optional.
+
 ## 0.179.0 — 2026-12-30
 
 - Explore 14 dialogue scenes in science, art, philosophy, mathematics, programming, cosmology and physics. The web studio opens with a puzzle about a repeated galaxy. Switch to a second cast and question in each field or use Ada and Lev for a custom topic.

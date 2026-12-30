@@ -31,6 +31,33 @@ export const original: DialogueScene = {
 }
 
 type Question = { scene: DialogueScene; topic: string }
+// Hidden cast members are editor-only. They never enter a scene export,
+// validation, the model request or the saved conversation.
+export type SceneDraft = Question & { reserve?: DialogueScene['participants'] }
+export const castSizes = [2, 3, 4] as const
+
+export function blankDraft(): SceneDraft {
+  return {
+    topic: '',
+    scene: {
+      participants: [
+        { name: '', role: '' },
+        { name: '', role: '' },
+      ],
+    },
+  }
+}
+
+export function resizeCast(draft: SceneDraft, count: (typeof castSizes)[number]): SceneDraft {
+  const members = [...draft.scene.participants, ...(draft.reserve ?? [])]
+  while (members.length < count) members.push({ name: '', role: '' })
+  return {
+    topic: draft.topic,
+    scene: { ...draft.scene, participants: members.slice(0, count) },
+    reserve: members.slice(count),
+  }
+}
+
 type Discipline = { name: Parameters<typeof tr>[0]; questions: Question[] }
 
 // Keep the imports in the same portable format used by the terminal.
@@ -124,6 +151,10 @@ function line(value: unknown, max: number) {
     !/[\p{Cc}\u2028-\u202e\u2066-\u2069]/u.test(value)
   )
 }
+export function validTopic(value: string) {
+  return !!value.trim() && line(value.trim(), 80)
+}
+
 export function parseScene(text: string): DialogueScene {
   const data: unknown = JSON.parse(text)
   if (

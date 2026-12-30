@@ -12,7 +12,13 @@ export type Trace = {
   started: number
   elapsed?: number
 }
-type Activity = { speaker: number; trace: Trace }
+type Activity = { speaker: number; trace: Trace; waiting?: boolean }
+
+export function speakingStatus(activity: Activity, thinking: boolean) {
+  if (activity.waiting) return tr('Ждёт модель…')
+  return thinking && !activity.trace.fallback ? tr('Думает…') : tr('Готовит ответ…')
+}
+
 type Mode = 'play' | 'pause' | 'step'
 
 export function dialogueSlides(turns: DialogueTurn[]): Slide[] {
@@ -101,6 +107,7 @@ export function useDialogue(
       let trace: Trace = { text: '', truncated: false, fallback: false, started: performance.now() }
       try {
         if (!api.dialogue) throw Error(tr('Диалог недоступен.'))
+        show({ speaker, trace, waiting: true })
         const result = await api.dialogue(
           {
             model,

@@ -1,22 +1,14 @@
-import {
-  Fragment,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { tr } from '../i18n'
 import type { DialogueScene } from '../api/owner'
 import type { Threads } from '../state/threads'
 import type { Actions } from './Editor'
 import { DialogueDownloads } from './DialogueLibrary'
-import { DialogueReactor } from './DialogueReactor'
+import { DialogueSpeakers, type SpeakerDetail } from './DialogueSpeakers'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
 import type { Program, ArtBookmark } from './useArtStream'
 import { useCardActions } from './useCardActions'
-import { useDialogue, type Trace } from './useDialogue'
+import { useDialogue, speakingStatus } from './useDialogue'
 import './dialogue-room.css'
 
 type Props = {
@@ -31,113 +23,6 @@ type Props = {
   fork: Actions['fork']
   library: (mark: ArtBookmark) => void
   start: StartDialogue
-}
-
-function Clock({ trace }: { trace: Trace }) {
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (trace.elapsed !== undefined) return
-    const timer = window.setInterval(() => tick((t) => t + 1), 1000)
-    return () => clearInterval(timer)
-  }, [trace.started, trace.elapsed])
-  return (
-    <span>
-      {trace.elapsed !== undefined
-        ? (trace.elapsed / 1000).toFixed(1)
-        : Math.floor((performance.now() - trace.started) / 1000)}{' '}
-      {tr('с')}
-    </span>
-  )
-}
-
-function Participant({
-  person,
-  index,
-  room,
-  reading,
-  expanded,
-  select,
-}: {
-  person: DialogueScene['participants'][number]
-  index: number
-  room: ReturnType<typeof useDialogue>
-  reading: boolean
-  expanded: boolean
-  select: () => void
-}) {
-  const active = room.activity?.speaker === index
-  const trace = active ? room.activity!.trace : room.traces[index]
-  const panel = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (expanded && panel.current) panel.current.scrollTop = 0
-  }, [expanded, trace?.started])
-  const stage = active
-    ? trace.fallback
-      ? tr('Готовит ответ…')
-      : tr('Думает…')
-    : room.next === index
-      ? room.paused
-        ? tr('Пауза')
-        : tr('На очереди')
-      : tr('Слушает')
-  const color = palette[index]
-  return (
-    <section
-      className="dialogue-person"
-      data-active={active}
-      style={{ '--voice': color, '--order': index } as CSSProperties}
-    >
-      <button
-        type="button"
-        className="dialogue-portrait"
-        aria-expanded={expanded}
-        aria-controls={'trace-' + index}
-        title={person.role}
-        onClick={select}
-      >
-        {!reading && <DialogueReactor index={index} color={color} active={active} />}
-        <strong>{person.name}</strong>
-        {!reading && <span className="dialogue-role">{person.role}</span>}
-        <span className="dialogue-state">
-          {stage} {active && <Clock trace={trace} />} <span aria-hidden>{expanded ? '⌃' : '⌄'}</span>
-        </span>
-      </button>
-      <div id={'trace-' + index} className="dialogue-trace" hidden={!expanded} ref={panel}>
-        <div>
-          <b>{person.name}</b> {expanded && trace && <Clock trace={trace} />}
-        </div>
-        <strong>{tr('Размышления модели')}</strong>
-        {room.thinking ? (
-          <>
-            {trace?.fallback && (
-              <p>
-                {active ? tr('Повтор без размышлений.') : tr('Первая попытка. Ответ получен при повторе.')}
-              </p>
-            )}
-            <p className="dialogue-excerpt">
-              {trace?.text ||
-                (active
-                  ? tr('Ожидание фрагмента…')
-                  : trace
-                    ? tr('Модель не передала размышления.')
-                    : tr('Здесь появится фрагмент при следующем ходе.'))}
-              {trace?.truncated ? '…' : ''}
-            </p>
-          </>
-        ) : (
-          <button type="button" onClick={room.toggleThinking}>
-            {tr('Включить размышления')}
-          </button>
-        )}
-        <p className="dialogue-bio">{person.role}</p>
-        {person.goal && (
-          <p>
-            <b>{tr('Личная цель')}</b> · {person.goal}
-          </p>
-        )}
-      </div>
-    </section>
-  )
 }
 
 export function DialogueRoom({
@@ -156,7 +41,7 @@ export function DialogueRoom({
   const [exporting, share] = useState(false)
   const [editing, edit] = useState(false)
   const [draft, write] = useState(resume?.draft ?? '')
-  const [expanded, expand] = useState<number>()
+  const [expanded, expand] = useState<SpeakerDetail>()
   const room = useDialogue(
     threads.api,
     model,
@@ -194,10 +79,15 @@ export function DialogueRoom({
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }
   useLayoutEffect(() => {
-    if (!editing && log.current) {
-      log.current.focus({ preventScroll: true })
-      if (!follow.current) log.current.scrollTop = scrollPosition.current
-    }
+    const node = log.current
+    if (editing || !node) return
+    node.focus({ preventScroll: true })
+    if (!follow.current) node.scrollTop = scrollPosition.current
+    const resize = new ResizeObserver(() => {
+      if (follow.current) node.scrollTop = node.scrollHeight
+    })
+    resize.observe(node)
+    return () => resize.disconnect()
   }, [editing])
   useLayoutEffect(() => {
     if (!room.loading && anchor.current && log.current) {
@@ -252,9 +142,7 @@ export function DialogueRoom({
       />
     )
   const status = activity
-    ? scene.participants[activity.speaker].name +
-      ' · ' +
-      (activity.trace.fallback ? tr('Готовит ответ…') : tr('Думает…'))
+    ? scene.participants[activity.speaker].name + ' · ' + speakingStatus(activity, room.thinking)
     : paused
       ? tr('Пауза')
       : tr('На очереди') + ' · ' + scene.participants[room.next].name
@@ -287,24 +175,7 @@ export function DialogueRoom({
         )}
       </div>
       <div className="dialogue-stage" style={{ '--count': scene.participants.length } as CSSProperties}>
-        {[0, 1].map((side) => (
-          <aside className="dialogue-rail" key={side}>
-            {scene.participants.map(
-              (person, index) =>
-                index % 2 === side && (
-                  <Participant
-                    key={index}
-                    person={person}
-                    index={index}
-                    room={room}
-                    reading={reading}
-                    expanded={expanded === index}
-                    select={() => expand(expanded === index ? undefined : index)}
-                  />
-                ),
-            )}
-          </aside>
-        ))}
+        <DialogueSpeakers scene={scene} room={room} reading={reading} expanded={expanded} expand={expand} />
         <div className="dialogue-center">
           <div
             role="log"

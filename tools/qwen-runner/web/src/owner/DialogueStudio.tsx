@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { tr } from '../i18n'
 import type { DialogueScene } from '../api/owner'
 import {
+  blankDraft,
+  castSizes,
   cleanScene,
   downloadScene,
   isPresetTopic,
@@ -9,8 +11,11 @@ import {
   opening,
   original,
   parseScene,
+  resizeCast,
   scenarios,
   sceneIssue,
+  validTopic,
+  type SceneDraft,
 } from './dialogueScene'
 import './dialogue-studio.css'
 
@@ -39,10 +44,17 @@ export function DialogueStudio({
   start,
   cancel,
 }: Props) {
-  const [scene, setScene] = useState(initial ?? (topic.trim() ? original : opening.scene))
+  const [blank, setBlank] = useState(false)
+  const [manual, writeManual] = useState(blankDraft)
+  const [preset, writePreset] = useState<SceneDraft>({
+    scene: initial ?? (topic.trim() ? original : opening.scene),
+    topic: initial || topic.trim() ? topic : opening.topic,
+  })
+  const draft = blank ? manual : preset
+  const write = blank ? writeManual : writePreset
+  const { scene, topic: subject } = draft
   const [store, setStore] = useState(initialStore)
   const [thinking, enable] = useState(initialThinking)
-  const [subject, setSubject] = useState(initial || topic.trim() ? topic : opening.topic)
   const [error, report] = useState('')
   const [loading, load] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -50,15 +62,17 @@ export function DialogueStudio({
   const people = scene.participants
   const data = cleanScene(scene)
   const issue = sceneIssue(data)
-  const current = matchScene(scene)
+  const topicIssue = validTopic(subject) ? undefined : tr('Введите текст вопроса.')
+  const ready = !issue && !loading && !topicIssue
+  const current = blank ? undefined : matchScene(scene)
   const choices = current?.group.questions
   const alternate =
     current && choices && choices.length > 1 ? choices[(current.index + 1) % choices.length] : undefined
   const custom = !!subject.trim() && !isPresetTopic(subject)
 
-  function choose(next: { scene: DialogueScene; topic: string }) {
-    setScene(next.scene)
-    if (!custom) setSubject(next.topic)
+  function choose(next: SceneDraft) {
+    writePreset({ ...next, topic: custom && !blank ? subject : next.topic })
+    setBlank(false)
     report('')
   }
 
@@ -83,7 +97,7 @@ export function DialogueStudio({
 
   function update(participants: DialogueScene['participants']) {
     report('')
-    setScene({ ...scene, participants })
+    write({ ...draft, scene: { ...scene, participants } })
   }
 
   function focus(index: number) {
@@ -98,11 +112,8 @@ export function DialogueStudio({
     try {
       if (source.size > 16384) throw Error('size')
       const next = parseScene(await source.text())
-      setScene(next)
-      setSubject((value) => {
-        if (value.trim() && !isPresetTopic(value)) return value
-        return matchScene(next)?.topic ?? ''
-      })
+      writePreset({ scene: next, topic: custom ? subject : (matchScene(next)?.topic ?? '') })
+      setBlank(false)
     } catch {
       report(tr('Не удалось открыть сцену. Нужен JSON до 16 КиБ с 2–4 собеседниками.'))
     } finally {
@@ -116,7 +127,7 @@ export function DialogueStudio({
       ref={form}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!issue && !loading && subject.trim()) start(subject.trim(), data, thinking, store)
+        if (ready) start(subject.trim(), data, thinking, store)
       }}
     >
       <div className="scene-storage">
@@ -152,13 +163,25 @@ export function DialogueStudio({
             ))}
           </div>
           <div className="scene-actions">
+            <button
+              type="button"
+              disabled={loading}
+              className="scene-blank"
+              aria-pressed={blank}
+              onClick={() => {
+                report('')
+                setBlank(!blank)
+              }}
+            >
+              <span aria-hidden>＋</span> {tr('Пустая сцена')}
+            </button>
             {current && alternate && (
               <button
                 type="button"
                 disabled={loading}
                 className="scene-next"
                 title={custom ? current.topic : alternate.topic}
-                onClick={() => (custom ? setSubject(current.topic) : choose(alternate))}
+                onClick={() => (custom ? write({ ...draft, topic: current.topic }) : choose(alternate))}
               >
                 <span aria-hidden>
                   {custom ? '↶' : current.index + 1 + ' / ' + current.group.questions.length}
@@ -194,11 +217,12 @@ export function DialogueStudio({
           <textarea
             rows={1}
             aria-label={tr('Своя тема')}
+            aria-invalid={!!subject && !!topicIssue}
             required
             maxLength={80}
             placeholder={tr('О чём поспорим?')}
             value={subject}
-            onChange={(e) => setSubject(e.target.value.replace(/\n/g, ' '))}
+            onChange={(e) => write({ ...draft, topic: e.target.value.replace(/\n/g, ' ') })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault()
@@ -216,26 +240,45 @@ export function DialogueStudio({
             placeholder={tr('Где они встретились и что происходит?')}
             onChange={(e) => {
               report('')
-              setScene({ ...scene, setting: e.target.value.replace(/\n/g, ' ') })
+              write({ ...draft, scene: { ...scene, setting: e.target.value.replace(/\n/g, ' ') } })
             }}
           />
         </label>
         <div className="scene-heading">
           <div className="scene-count">
             <span>
-              {tr('Собеседники')}　{people.length} / 4
+              {tr('Собеседники')}
+              {!blank && '　' + people.length + ' / 4'}
             </span>
-            {people.length < 4 && (
-              <button
-                type="button"
-                className="scene-add"
-                onClick={() => {
-                  update([...people, { name: '', role: '' }])
-                  focus(people.length)
-                }}
-              >
-                ＋ {tr('Добавить собеседника')}
-              </button>
+            {blank ? (
+              <div className="scene-size" role="group" aria-label={tr('Количество собеседников')}>
+                {castSizes.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    aria-pressed={people.length === count}
+                    onClick={() => {
+                      report('')
+                      writeManual(resizeCast(manual, count))
+                    }}
+                  >
+                    {count}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              people.length < 4 && (
+                <button
+                  type="button"
+                  className="scene-add"
+                  onClick={() => {
+                    update([...people, { name: '', role: '' }])
+                    focus(people.length)
+                  }}
+                >
+                  ＋ {tr('Добавить собеседника')}
+                </button>
+              )
             )}
           </div>
           <div className="scene-model">
@@ -328,6 +371,7 @@ export function DialogueStudio({
       <div className="scene-footer">
         <div role="status">
           {issue ||
+            topicIssue ||
             (cancel
               ? tr('Новый запуск заменит текущий разговор.')
               : tr('Цель видит только тот, чей сейчас ход. В разговор можно вмешаться.'))}
@@ -337,7 +381,7 @@ export function DialogueStudio({
             {tr('Вернуться')}
           </button>
         )}
-        <button className="scene-run" disabled={!subject.trim() || !!issue || loading}>
+        <button className="scene-run" disabled={!ready}>
           {cancel ? tr('Начать заново') : tr('Начать')} <span aria-hidden>→</span>
         </button>
       </div>

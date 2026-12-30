@@ -5506,6 +5506,62 @@ async function importDialogueScene(box: Locator, file: 'courtyard' | 'expedition
   await expect(box.locator('fieldset').first().getByLabel('Имя')).toHaveValue(scene.participants[0].name)
 }
 
+test('Art dialogue keeps a blank scene draft across cast sizes and presets and starts the custom cast', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  const blank = box.getByRole('button', { name: 'Пустая сцена', exact: true })
+  await blank.click()
+  const size = box.getByRole('group', { name: 'Количество собеседников' })
+  const count = (name: string) => size.getByRole('button', { name, exact: true })
+  const people = box.locator('fieldset')
+  const topic = box.getByLabel('Своя тема')
+  const start = box.locator('.scene-run')
+  await expect(count('2')).toHaveAttribute('aria-pressed', 'true')
+  await expect(people).toHaveCount(2)
+  await expect(topic).toHaveValue('')
+  await expect(people.first().getByLabel('Имя')).toHaveValue('')
+  await expect(people.first().getByLabel('Роль и характер')).toHaveValue('')
+  await expect(start).toBeDisabled()
+
+  const subject = 'Как измерить расстояние до звезды?'
+  const cast = [
+    { имя: 'Мая', роль: 'Астроном, объясняет на примерах' },
+    { имя: 'Лев', роль: 'Инженер, проверяет приборы' },
+    { имя: 'Ольга', роль: 'Учитель, ищет простую аналогию' },
+    { имя: 'Семён', роль: 'Студент, задаёт вопросы' },
+  ]
+  await topic.fill(subject)
+  await count('4').click()
+  for (const [index, person] of cast.entries()) {
+    await people.nth(index).getByLabel('Имя').fill(person.имя)
+    await people.nth(index).getByLabel('Роль и характер').fill(person.роль)
+  }
+  await count('2').click()
+  await expect(people).toHaveCount(2)
+  await count('4').click()
+  await expect(people.last().getByLabel('Имя')).toHaveValue(cast[3].имя)
+  await box.getByRole('button', { name: 'Космология', exact: true }).click()
+  await blank.click()
+  await expect(topic).toHaveValue(subject)
+  await expect(people).toHaveCount(4)
+  expect(app.calls).toHaveLength(0)
+  await start.click()
+  await expect(box.getByRole('log', { name: 'Ход беседы' }).locator('.dialogue-by b')).toHaveText([
+    cast[0].имя,
+  ])
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  expect(JSON.parse(app.calls[0].request)).toMatchObject({
+    тема: subject,
+    говоришь: cast[0].имя,
+    участники: cast,
+  })
+})
+
 test('Art dialogue previews two distinct questions per discipline without starting the model', async ({
   app,
   page,
@@ -5564,6 +5620,68 @@ test('Art dialogue previews two distinct questions per discipline without starti
     говоришь: 'Лина',
     обстановка: expect.stringContaining('теплиц'),
   })
+})
+
+test('Art dialogue follows one speaker at a time and lets a listener be inspected independently', async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 720 })
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  await box.getByRole('button', { name: /Размышления/ }).click()
+  const first = app.pauseDialogue()
+  await box.locator('.scene-run').click()
+  const rail = box.locator('.dialogue-rail')
+  const log = box.getByRole('log')
+  const active = rail.locator('[data-active=true]')
+  const lead = rail.locator('[data-lead=true]')
+  const next = rail.locator('[data-next=true]')
+  const step = box.getByLabel('Следующая реплика')
+  await expect(active).toHaveCount(1)
+  await expect(lead.locator('.dialogue-portrait strong')).toHaveText('Мира')
+  await expect(next.locator('.dialogue-portrait strong')).toHaveText('Ян')
+  await expect(step).toBeDisabled()
+  const left = (await rail.boundingBox())!
+  expect(left.x + left.width).toBeLessThan((await log.boundingBox())!.x)
+  const large = (await lead.locator('canvas').boundingBox())!
+  expect(large.width).toBeGreaterThan(2 * (await next.locator('canvas').boundingBox())!.width)
+  await lead.locator('button.dialogue-portrait').click()
+  await expect(lead.locator('.dialogue-excerpt')).toHaveText('Тестовый фрагмент модели')
+  await page.setViewportSize({ width: 935, height: 625 })
+  expect(
+    await lead
+      .locator('.dialogue-portrait strong')
+      .evaluate((name) => name.clientHeight >= name.scrollHeight),
+  ).toBe(true)
+  first.release()
+  await expect(log.getByRole('article')).toHaveCount(1)
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  await expect(active).toHaveCount(0)
+  await expect(lead.locator('.dialogue-state')).toContainText('Последняя реплика')
+  const second = app.pauseDialogue()
+  await step.click()
+  await expect(active).toHaveCount(1)
+  await expect(lead.locator('.dialogue-portrait strong')).toHaveText('Ян')
+  await expect(lead.locator('.dialogue-excerpt')).toBeVisible()
+  await next.locator('.dialogue-portrait').click()
+  await expect(next.locator('.dialogue-trace')).toBeVisible()
+  await expect(lead.locator('.dialogue-trace')).toBeHidden()
+  await expect(active.locator('.dialogue-portrait strong')).toHaveText('Ян')
+  await page.setViewportSize({ width: 320, height: 740 })
+  const strip = (await rail.boundingBox())!
+  expect(strip.y + strip.height).toBeLessThanOrEqual((await log.boundingBox())!.y)
+  await expect(next.locator('.dialogue-trace')).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
+  await box.locator('.art-type').click()
+  await expect(rail.locator('canvas')).toHaveCount(0)
+  await expect(rail.locator('.dialogue-portrait')).toHaveCount(3)
+  expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  second.release()
+  await expect(log.locator('.dialogue-by b')).toHaveText(['Мира', 'Ян'])
+  expect(app.calls).toHaveLength(2)
 })
 
 test('Art dialogue shows live thinking, cancels and resumes a phone intervention without leaking the preview', async ({
