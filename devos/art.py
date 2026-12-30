@@ -310,6 +310,9 @@ class Gallery:
         self.save_error = None
         self.discussions = {}
 
+    def effective_background(self, theme=None):
+        return "black" if (theme or self.theme) == "oled" else self.background
+
     @property
     def stepping(self):
         """A manual Down on pause may request one card, never prefetch."""
@@ -616,8 +619,7 @@ def draw(canvas, gallery, theme=None):
     rows, cols = screen.getmaxyx()
     visual, palette = STYLES[gallery.card.accent if gallery.card else 0]
     theme = theme or gallery.theme
-    canvas.configure(palette if theme == "auto" else theme,
-                     "black" if theme == "oled" else gallery.background)
+    canvas.configure(palette if theme == "auto" else theme, gallery.effective_background(theme))
     screen.erase()
     footer = rows - (2 if rows >= 16 else 1)
     height = max(0, footer - 1)
@@ -719,19 +721,42 @@ def _read_key(screen):
             ord("A"): curses.KEY_UP, ord("B"): curses.KEY_DOWN}.get(screen.getch(), -1)
 
 
+class _TerminalMargins:
+    """Apple Terminal paints the area outside the cell grid with its tab background."""
+
+    def __init__(self):
+        self.enabled = (os.environ.get("TERM_PROGRAM") == "Apple_Terminal"
+                        and sys.stdout.isatty()
+                        and not any(os.environ.get(k) for k in ("TMUX", "STY", "SSH_TTY")))
+        self.black = False
+
+    def set_black(self, black):
+        if not self.enabled or self.black == black:
+            return
+        # OSC 11 sets the tab override. OSC 111 returns to the profile,
+        # including its opacity. Never query the colour via keyboard input.
+        self.black = black
+        sys.stdout.write("\x1b]11;#000000\x07" if black else "\x1b]111\x07")
+        sys.stdout.flush()
+
+
 def run(screen, args):
     """Own only the gallery keys. No dashboard runtime or config is opened."""
     model = os.environ.get("ART_MODEL", "") if args.art_live or args.art_topic else None
     gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay)
     navigator = ArtNavigator(gallery)
+    margins = _TerminalMargins()
     try:
-        _play(screen, args, navigator)
+        _play(screen, args, navigator, margins)
     finally:
-        if navigator.active.live:
-            navigator.active.live.close()
+        try:
+            margins.set_black(False)
+        finally:
+            if navigator.active.live:
+                navigator.active.live.close()
 
 
-def _play(screen, args, navigator):
+def _play(screen, args, navigator, margins):
     gallery = navigator.active
     gallery.theme = args.theme or "auto"
     gallery.background = args.background
@@ -744,6 +769,7 @@ def _play(screen, args, navigator):
     start = previous = time.monotonic()
     while True:
         gallery = navigator.active
+        margins.set_black(gallery.effective_background() == "black")
         navigator.poll(previous)
         draw(canvas, gallery)
         # Only a one-card step needs polling during a pause.

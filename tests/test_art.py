@@ -19,6 +19,39 @@ KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258, KE
 
 class ArtTests(unittest.TestCase):
     @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_terminal_margins_follow_oled_once_per_change_and_reset_on_exit(self, _load):
+        screen = Screen(24, 80)
+        screen.keypad = screen.timeout = lambda _: None
+        screen.getch = iter([ord("]"), -1, ord("["), ord("]"), ord("q")]).__next__
+        output = StringIO()
+        output.isatty = lambda: True
+        args = cli.parser().parse_args(["--art"])
+        with patch.dict("os.environ", {"TERM_PROGRAM": "Apple_Terminal"}, clear=True), \
+                patch("sys.stdout", output), patch("devos.art.draw"):
+            art.run(screen, args)
+        self.assertEqual(output.getvalue(), "\x1b]11;#000000\x07\x1b]111\x07" * 2)
+
+    @patch("devos.art.curses", KEYS)
+    @patch("devos.art.load_card", return_value=CARD)
+    def test_oled_interruption_restores_only_direct_apple_terminal(self, _load):
+        screen = Screen(24, 80)
+        screen.keypad = lambda _: None
+        args = cli.parser().parse_args(["--art", "--theme", "oled"])
+        for env, tty, expected in [
+                ({}, True, True), ({"TERM_PROGRAM": "unknown"}, True, False),
+                ({"TMUX": "1"}, True, False), ({"STY": "1"}, True, False),
+                ({"SSH_TTY": "/dev/pts/1"}, True, False), ({}, False, False)]:
+            output = StringIO()
+            output.isatty = lambda: tty
+            with self.subTest(env=env, tty=tty), \
+                    patch.dict("os.environ", {"TERM_PROGRAM": "Apple_Terminal", **env}, clear=True), \
+                    patch("sys.stdout", output), patch("devos.art.draw", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    art.run(screen, args)
+                self.assertEqual(output.getvalue(), "\x1b]11;#000000\x07\x1b]111\x07" if expected else "")
+
+    @patch("devos.art.curses", KEYS)
     @patch("devos.art.discuss")
     def test_enter_opens_visible_card_paused_and_returns_to_its_branch(self, discuss):
         other = art.Card(**dict(vars(CARD), title="Сонет", topic="Культура"))
