@@ -10,6 +10,7 @@ import type { chatDate } from './chronology'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import { ArtBox } from './ArtBox'
+import type { ArtBookmark } from './useArtStream'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
 import type { Actions } from './Editor'
@@ -180,6 +181,7 @@ export const History = memo(function History({
   useLanguage()
   const [garden, setGarden] = useState(false)
   const [stream, setStream] = useState(false)
+  const [resume, remember] = useState<ArtBookmark>()
   const [reading, setReading] = useState(false)
   function toggleGarden() {
     if (!garden) void threads.refresh()
@@ -285,7 +287,21 @@ export const History = memo(function History({
       </div>
       {stream && (
         <Suspense fallback={null}>
-          <ArtStream threads={threads} model={artModel} close={() => setStream(false)} started={startDraft} />
+          <ArtStream
+            threads={threads}
+            model={artModel}
+            resume={resume}
+            fork={tree.actions.fork}
+            close={() => {
+              remember(undefined)
+              setStream(false)
+            }}
+            started={(mark) => {
+              remember(mark)
+              setStream(false)
+              startDraft()
+            }}
+          />
         </Suspense>
       )}
       {garden && (

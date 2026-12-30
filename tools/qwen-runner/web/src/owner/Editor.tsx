@@ -456,22 +456,26 @@ export function useActions(
         },
       })
     }
-    function fork(anchor: Anchor, target?: Target) {
+    function fork(anchor: Anchor, target?: Target, card?: string) {
       const source = selection(anchor, target)
       if (!source) return
+      const { chat } = threads.snapshot()
+      const parent = chat.branches.find((item) => item.id === chat.branch)?.title || chat.title
       show({
-        title: tr('Новая ветка'),
-        caption: tr('Первый вопрос в ветке'),
-        max: 8000,
+        title: card ? tr('Ветка от последнего ответа') + ' · ' + parent : tr('Новая ветка'),
+        caption: card ? tr('Вопрос по карточке') : tr('Первый вопрос в ветке'),
+        max: 8000 - (card ? card.length + 2 : 0),
         question: true,
-        quote: anchor.quote,
+        quote: card ?? anchor.quote,
         waiting: threads.snapshot().busy,
         label: tr('Создать и отправить ↑'),
-        comparisonDraft: source.canCompare ? threads.snapshot().draft : undefined,
-        compare: source.canCompare
-          ? (question, signal) => source.fork(question, { model, allowMultiple }, signal, true)
-          : undefined,
-        submit: (question, signal) => source.fork(question, { model, allowMultiple }, signal),
+        comparisonDraft: !card && source.canCompare ? threads.snapshot().draft : undefined,
+        compare:
+          !card && source.canCompare
+            ? (question, signal) => source.fork(question, { model, allowMultiple }, signal, true)
+            : undefined,
+        submit: (question, signal) =>
+          source.fork(card ? question + '\n\n' + card : question, { model, allowMultiple }, signal),
       })
     }
     function remember(anchor: Anchor, marker: Exclude<Marker, 'note'> = 'blue', insight?: boolean) {

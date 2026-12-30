@@ -61,6 +61,20 @@
   height: 40px;
   border-color: var(--line);
 }
+.art-options {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#artStream .art-type {
+  font: 20px/1 var(--serif);
+  min-width: 42px;
+  border-color: var(--line);
+}
+#artStream .art-type[aria-pressed='true'] {
+  background: #d3ddd6;
+  color: #0a110e;
+}
 .art-modes {
   display: flex;
   border: 1px solid var(--line);
@@ -97,6 +111,7 @@
   outline: none;
 }
 .art-stage {
+  touch-action: pan-y pinch-zoom;
   width: min(100%, 1600px);
   align-self: center;
   flex: 1;
@@ -283,4 +298,93 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+.art-reading .art-stage {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+.art-reading .art-stage article {
+  width: min(100%, 46rem);
+  max-width: none;
+}
+.art-reading .art-index {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.art-reading .art-index::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+#artStream .art-reading h3 {
+  margin: clamp(20px, 4vh, 44px) 0 0;
+  font-size: clamp(32px, 5vw, 58px);
+}
+.art-reading .art-body {
+  margin-top: 1em;
+  font: 400 clamp(22px, 3vw, 33px)/1.44 var(--serif);
+  color: #ccd1ce;
+  text-wrap: pretty;
+}
+.art-reading .art-source {
+  margin: 24px 0 clamp(24px, 6vh, 60px);
+}
+@media (max-width: 740px) {
+  #artStream .art-options {
+    gap: 6px;
+  }
+  #artStream .art-actions button,
+  #artStream .art-type,
+  #artStream .art-axis {
+    min-height: 44px;
+  }
+  #artStream .art-modes button {
+    min-height: 36px;
+  }
+  #artStream .art-subject input {
+    font-size: 16px;
+  }
+  .art-reading .art-body {
+    font-size: clamp(21px, 5.9vw, 28px);
+  }
+  .art-actions {
+    gap: 5px;
+  }
+  #artStream .art-actions button {
+    padding: 5px 10px;
+    gap: 5px;
+  }
+}
+@media (max-width: 445px) {
+  #artStream h2,
+  #artStream .art-actions button:first-child {
+    font-size: 0;
+    letter-spacing: 0;
+  }
+  #artStream > .row {
+    grid-template-columns: 0 1fr auto;
+    gap: 0;
+  }
+  #artStream .art-actions button:first-child {
+    gap: 0;
+    width: 44px;
+  }
+  #artStream .art-actions button:first-child span {
+    font-size: 23px;
+  }
+}
+@media (max-height: 640px) {
+  .art-reading .art-source {
+    margin: 12px 0 16px;
+  }
+  #artStream .art-reading h3 {
+    margin-top: 12px;
+    font-size: 27px;
+  }
+  .art-reading .art-body {
+    margin-top: 12px;
+    font-size: 19px;
+  }
 }

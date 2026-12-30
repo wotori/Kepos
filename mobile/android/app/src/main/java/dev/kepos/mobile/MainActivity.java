@@ -17,6 +17,7 @@ import android.widget.ScrollView;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebResourceError;
@@ -50,6 +51,7 @@ public final class MainActivity extends Activity {
     private boolean quick;
     private boolean ekza;
     private boolean background;
+    private boolean inFlow;
     private boolean resumeRenderer;
     private GoogleSignIn google;
     private VoicePermission microphone;
@@ -170,9 +172,24 @@ public final class MainActivity extends Activity {
     }
 
     private void leave() {
-        if (ekza && page != null && page.canGoBack()) page.goBack();
+        if (inFlow && page != null) {
+            immersive(false);
+            page.evaluateJavascript("document.querySelector('#artStream[open] .close')?.click()", null);
+        } else if (ekza && page != null && page.canGoBack()) page.goBack();
         else if (quick && page != null) showAddress();
         else finish();
+    }
+
+    private void immersive(boolean enabled) {
+        if (enabled == inFlow) return;
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller == null) return;
+        inFlow = enabled;
+        controller.setSystemBarsBehavior(enabled
+                ? WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                : WindowInsetsController.BEHAVIOR_DEFAULT);
+        if (enabled) controller.hide(WindowInsets.Type.systemBars());
+        else controller.show(WindowInsets.Type.systemBars());
     }
 
     // Android 11 and 12 use this callback. Android 13+ uses the platform
@@ -266,6 +283,14 @@ public final class MainActivity extends Activity {
             microphone = new VoicePermission(this, web, documents);
             web.setWebChromeClient(microphone);
             dictation = new DeviceDictation(this, web);
+        } else if (!quick) {
+            // Only our paired host can signal the reading surface. No JS bridge.
+            web.setWebChromeClient(new android.webkit.WebChromeClient() {
+                @Override public void onReceivedTitle(WebView view, String title) {
+                    if (view == page) immersive("Kepos · Flow".equals(title)
+                            && view.getUrl() != null && trusted(Uri.parse(view.getUrl())));
+                }
+            });
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setBackgroundColor(getColor(R.color.night));
@@ -281,6 +306,7 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view == page) immersive(false);
                 if (view == page) documents.cancel();
                 if (view == page && microphone != null) microphone.cancel();
                 if (view == page && dictation != null) dictation.cancel();
@@ -358,6 +384,7 @@ public final class MainActivity extends Activity {
     }
 
     private void discard() {
+        immersive(false);
         if (page == null) return;
         documents.cancel();
         if (microphone != null) microphone.visible(false);

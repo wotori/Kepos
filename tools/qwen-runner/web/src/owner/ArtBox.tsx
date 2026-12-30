@@ -7,26 +7,22 @@ import type { Threads } from '../state/threads'
 
 const date = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' })
 
+export function cardText(card: ArtFavorite['card']) {
+  return [card.title, card.body, '— ' + card.source].join('\n')
+}
+
 export function discussCard(
   threads: Threads,
   card: ArtFavorite['card'],
   report: (error: string) => void,
   started: () => void,
-  close: () => void,
 ) {
-  const draft = [
-    card.title,
-    card.body,
-    '— ' + card.source,
-    '',
-    tr('Помоги разобраться в этой идее. С чего начать?'),
-  ].join('\n')
+  const draft = [cardText(card), '', tr('Помоги разобраться в этой идее. С чего начать?')].join('\n')
   if (!threads.startCardDraft(draft)) {
     report(tr('Сначала завершите текущую отправку или освободите черновик новой беседы.'))
     return
   }
   started()
-  close()
 }
 
 export function ArtBox({
@@ -145,7 +141,12 @@ export function ArtBox({
                 <>
                   <button
                     disabled={busy}
-                    onClick={() => discussCard(threads, item.card, report, started, close)}
+                    onClick={() =>
+                      discussCard(threads, item.card, report, () => {
+                        started()
+                        close()
+                      })
+                    }
                   >
                     {tr('Обсудить')}
                   </button>

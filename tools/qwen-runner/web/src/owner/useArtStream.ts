@@ -5,17 +5,28 @@ import { describe, RequestError } from '../api/transport'
 
 type Slide = { number: number; card: ArtCard; index: number; stride: number; trail?: ArtTrail }
 export type Program = { live: boolean; topic?: string }
+// Ephemeral only. Keep the position across a discussion without keeping
+// the canvas, timers or a generation running behind the chat.
+export type ArtBookmark = {
+  program: Program
+  reading: boolean
+  session: number
+  seen: Slide[]
+  position: number
+  topic?: string
+  saved: Set<ArtCard>
+}
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
 // A single look-ahead slot. Changing program unmounts the player, aborts
 // inference and discards unshown cards. Going back never invokes the model.
-export function useArtStream(api: OwnerApi, model: string, program: Program) {
-  const [session] = useState(seed)
-  const [seen, setSeen] = useState<Slide[]>([])
-  const [position, seek] = useState(-1)
+export function useArtStream(api: OwnerApi, model: string, program: Program, resume?: ArtBookmark) {
+  const [session] = useState(() => resume?.session ?? seed())
+  const [seen, setSeen] = useState<Slide[]>(resume?.seen ?? [])
+  const [position, seek] = useState(resume?.position ?? -1)
   const [ready, prepare] = useState<Slide>()
-  const [waiting, advance] = useState(true)
-  const [paused, pause] = useState(false)
+  const [waiting, advance] = useState(!resume)
+  const [paused, pause] = useState(!!resume)
   const [hidden, hide] = useState(document.hidden)
   const [failure, fail] = useState('')
   const [transient, backoff] = useState(false)
@@ -24,13 +35,13 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
   const [revealed, reveal] = useState(false)
   const [notice, report] = useState('')
   const [progress, tick] = useState(0)
-  const [saved, star] = useState(new Set<ArtCard>())
+  const [saved, star] = useState(() => resume?.saved ?? new Set<ArtCard>())
   const saving = useRef(new Set<ArtCard>())
   const current = seen[position]
   const card = current?.card
   const playing = !paused && !hidden
   const { live } = program
-  const [topic, focus] = useState(program.topic)
+  const [topic, focus] = useState(resume ? resume.topic : program.topic)
   function changeTopic(value?: string) {
     focus(value)
     retry(0)
@@ -170,6 +181,15 @@ export function useArtStream(api: OwnerApi, model: string, program: Program) {
     }
   }
   return {
+    bookmark: (reading: boolean): ArtBookmark => ({
+      program,
+      reading,
+      session,
+      seen,
+      position,
+      topic,
+      saved,
+    }),
     card,
     number: current?.number,
     position,

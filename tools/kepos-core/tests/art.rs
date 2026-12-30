@@ -37,7 +37,10 @@ fn cli_and_embedded_program_have_the_same_contract() {
 fn each_rotation_covers_six_topics_and_all_static_cards_precede_repeats() {
     for seed in [0, 1, 42, 99, u32::MAX] {
         let mut titles: [BTreeSet<String>; 6] = Default::default();
-        for rotation in 0..4 {
+        let sizes = [7, 3, 3, 16, 6];
+        let mut poets = BTreeSet::new();
+        let mut last = String::new();
+        for rotation in 0..17 {
             let mut topics = BTreeSet::new();
             for offset in 0..6 {
                 let index = 6 * rotation + offset;
@@ -46,14 +49,35 @@ fn each_rotation_covers_six_topics_and_all_static_cards_precede_repeats() {
                 assert_eq!(entry.duration_secs, DURATION_SECS);
                 assert!(topics.insert(entry.topic));
                 let fresh = titles[usize::from(entry.accent)].insert(entry.title);
-                assert!(fresh || (rotation == 3 && ![3, 5].contains(&entry.accent)));
+                if let Some(size) = sizes.get(usize::from(entry.accent)) {
+                    assert_eq!(fresh, rotation < *size);
+                }
                 if entry.accent == 3 {
                     assert_eq!(entry.body.lines().count(), 2);
-                    assert!(entry.source.contains("Пушкин"));
+                    let author = entry.source.split(" · ").next().unwrap();
+                    assert_ne!(author, last);
+                    last = author.to_owned();
+                    poets.insert(last.clone());
                 }
             }
         }
-        assert_eq!(titles.map(|t| t.len()), [3, 3, 3, 4, 3, 4]);
+        assert_eq!(poets.len(), 13);
+        assert!(poets.contains("И. В. Гёте"));
+        assert_eq!(
+            titles[..5].iter().map(BTreeSet::len).collect::<Vec<_>>(),
+            sizes.map(|n| n as usize)
+        );
+    }
+}
+
+#[test]
+fn readings_keep_translator_and_prose_credits() {
+    let faust = card(42, 9);
+    assert!(faust.source.contains("Холодковского"));
+    assert!(faust.body.contains("древо жизни"));
+    for (index, author) in [(10, "Чехов"), (22, "Достоевский"), (34, "Тургенев")]
+    {
+        assert!(card(42, index).source.contains(author));
     }
 }
 

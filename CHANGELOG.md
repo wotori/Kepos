@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.171.0 — 2026-12-30
+
+- Read one card at a time in the personal web stream. Phones start with full text on black. Swipe horizontally, switch the figure with Aa, star a card or discuss it in a new draft. A saved chat also offers a branch from its latest reply. Reopening the stream after discussion returns to the paused card in the same tab.
+- The shared collection now features 16 verse excerpts from 13 poets, including Goethe in Nikolai Kholodkovsky's translation, plus prose and four more philosophical readings. The seed varies the order within each shelf.
+- Android 1.8 on Tailscale and iOS 1.1 hide system bars during playback. Both use the paired computer's web UI. The Ekza relay does not serve this stream.
+
 ## 0.170.0 — 2026-12-30
 
 - Live art in the terminal and browser now asks the local model for one card and a question for the next subject in the same response. Two slots per round explore fields outside a fixed catalog. Focused playback follows the chosen subject.

@@ -3,25 +3,33 @@ import WebKit
 
 @main
 struct KeposApp: App {
+    @State private var reading = false
     @Environment(\.scenePhase) var phase
 
     var body: some Scene {
         WindowGroup {
             ZStack {
                 Color.black.ignoresSafeArea()
-                Client().ignoresSafeArea(.keyboard)
+                Client(reading: $reading).ignoresSafeArea(.keyboard)
                 if phase != .active {
                     Color.black.ignoresSafeArea()
                     Text("Kepos").font(.largeTitle).foregroundStyle(.mint)
                 }
             }
             .preferredColorScheme(.dark)
+            .statusBarHidden(reading)
+            .persistentSystemOverlays(reading ? .hidden : .automatic)
         }
     }
 }
 
 private struct Client: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> HomeController { HomeController() }
+    @Binding var reading: Bool
+    func makeUIViewController(context: Context) -> HomeController {
+        let host = HomeController()
+        host.onFlow = { reading = $0 }
+        return host
+    }
     func updateUIViewController(_ controller: HomeController, context: Context) {}
 }
 
@@ -50,6 +58,8 @@ private func resolvesToTailnet(_ host: String) -> Bool {
 }
 
 private final class HomeController: UIViewController, WKNavigationDelegate {
+    var onFlow: ((Bool) -> Void)?
+    private var titleObservation: NSKeyValueObservation?
     private let server = URL(string: Bundle.main.object(forInfoDictionaryKey: "KeposServer") as! String)!
     private let status = UILabel()
     private let retry = UIButton(type: .system)
@@ -124,10 +134,18 @@ private final class HomeController: UIViewController, WKNavigationDelegate {
             page.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
         web = page
+        titleObservation = page.observe(\.title, options: [.new]) { [weak self] page, _ in
+            DispatchQueue.main.async {
+                guard let self, self.web === page else { return }
+                self.onFlow?(page.title == "Kepos · Flow")
+            }
+        }
         page.load(URLRequest(url: server, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     private func failed() {
+        titleObservation = nil
+        onFlow?(false)
         attempt += 1
         web?.navigationDelegate = nil
         web?.stopLoading()
