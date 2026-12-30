@@ -194,8 +194,13 @@ def save_favorite(card, live=None):
 class LiveDeck:
     """Keep a single future card ready without waiting on the rendering thread."""
 
-    def __init__(self, seed, model, topic=None):
+    def __init__(self, seed, model, topic=None, dialogue=False):
         self.seed, self.model = seed, model
+        self.dialogue = dialogue
+        self.lines = []
+        self.cue = None
+        self.thinking = False
+        self.preview = self.pending_preview = None
         self.topic = topic
         self.index = 0
         self.attempt = 0
@@ -204,6 +209,12 @@ class LiveDeck:
         self.recent = []
         self.trail = self.pending_trail = None
         self.label = "LIVE"
+
+    def invalidate(self):
+        """Only committed lines advance the speaker. Drop stale look-ahead."""
+        self.close()
+        self.ready = self.pending_preview = self.pending_trail = None
+        self.attempt = self.retry = 0
 
     def poll(self, now):
         if self.ready or now < self.retry:
@@ -215,6 +226,10 @@ class LiveDeck:
                 data.update(topic=self.topic, recent=[])
             if self.trail:
                 data["trail"] = self.trail
+            if self.thinking:
+                data["thinking"] = True
+            if self.dialogue:
+                data["dialogue"] = dict(lines=self.lines, cue=self.cue)
             # Keep the single pipe write bounded, even with long UTF-8 titles.
             # The compact fingerprint window is independent of the prompt.
             while True:
@@ -248,7 +263,15 @@ class LiveDeck:
             self.job = None
             try:
                 self.ready = decode_card(raw, live=True)
-                self.pending_trail = json.loads(raw)["body"].get("trail")
+                result = json.loads(raw)["body"]
+                self.pending_trail = result.get("trail")
+                preview = result.get("preview")
+                if self.thinking and isinstance(preview, str):
+                    self.pending_preview = "".join(c for c in preview if c.isprintable())
+                    if result.get("fallback"):
+                        self.pending_preview = "Первая попытка. Ответ получен при повторе. " + self.pending_preview
+                    if result.get("truncated"):
+                        self.pending_preview += "…"
             except RuntimeError:
                 try:
                     status = json.loads(raw)["body"]["status"]
@@ -276,6 +299,11 @@ class LiveDeck:
         card, self.ready = self.ready, None
         if card is not None:
             self.trail, self.pending_trail = self.pending_trail, None
+            self.preview, self.pending_preview = self.pending_preview, None
+            if self.dialogue:
+                self.lines = (self.lines + [card.body])[-4:]
+                self.cue = None
+                self.index += 1
             if not self.topic:
                 self.attempt = 0
                 self.recent = (self.recent + [card.title])[-16:]
@@ -293,8 +321,10 @@ class LiveDeck:
 class Gallery:
     """One active clock for the artwork, typewriter and automatic transitions."""
 
-    def __init__(self, seed=None, model=None, topic=None, replay=False):
+    def __init__(self, seed=None, model=None, topic=None, replay=False, dialogue=False):
         self.seed = secrets.randbits(32) if seed is None else seed
+        self.dialogue = dialogue
+        self.show_preview = False
         self.topic = topic
         self.replay_count = 0
         self.vertical = bool(topic)
@@ -307,7 +337,7 @@ class Gallery:
             self.card = decode_card(json.dumps(first["card"], ensure_ascii=False).encode())
         elif topic:
             self.card = None
-            self.live = LiveDeck(self.seed, model or "", topic)
+            self.live = LiveDeck(self.seed, model or "", topic, dialogue=dialogue)
         else:
             self.card = load_card(self.seed, self.index)
             self.live = LiveDeck(self.seed, model) if model is not None else None
@@ -336,6 +366,17 @@ class Gallery:
         if self.waiting and self.live.ready:
             self.move(1)
 
+    def intervene(self, text):
+        if not self.dialogue or not text.strip() or len(text) > 240 or not text.isprintable():
+            return
+        self.live.invalidate()
+        self.live.cue = text.strip()
+        if self.history:
+            self.index = self.latest
+            self.card = self.history[self.latest]
+        self.paused = self.show_preview = False
+        self.revealed = self.waiting = True
+
     def _topic_step(self, step):
         if self.replay_count:
             index = (self.index + step) % self.replay_count
@@ -357,7 +398,8 @@ class Gallery:
             card = self.live.take()
             if not card:
                 return
-            result = _archive("show", card=vars(card))
+            result = (dict(added=True, index=self.live.index-1) if self.dialogue
+                      else _archive("show", card=vars(card)))
             if not result["added"]:
                 self.live.attempt = (self.live.attempt + 1) & 0xffffffff
                 self.live.label = "LIVE · пропускаю повтор"
@@ -374,6 +416,7 @@ class Gallery:
         self.revealed = self.paused
 
     def move(self, step):
+        self.show_preview = False
         if self.topic:
             self._topic_step(step)
             return
@@ -418,7 +461,21 @@ class Gallery:
     def key(self, code):
         if code in (27, ord("q"), ord("Q")):
             return False
+        if code in (ord("t"), ord("T")) and self.live:
+            self.live.invalidate()
+            self.live.thinking = not self.live.thinking
+            self.live.preview = None
+            self.show_preview = False
+            self.live.label = "LIVE · T " + ("вкл" if self.live.thinking else "выкл")
+            return True
+        if code in (ord("r"), ord("R")) and self.live and self.live.preview is not None and self.index == self.latest:
+            self.show_preview = not self.show_preview
+            if self.show_preview:
+                self.paused = self.revealed = True
+                self.waiting = False
+            return True
         if code == ord(" "):
+            self.show_preview = False
             self.paused = not self.paused
             if self.paused and self.card:
                 self.revealed = True
@@ -591,6 +648,11 @@ class ArtNavigator:
                 self.column = view.index
 
     def key(self, code):
+        if self.active.dialogue:
+            if code in (curses.KEY_UP, curses.KEY_DOWN):
+                self.active.move(-1 if code == curses.KEY_UP else 1)
+                return True
+            return self.active.key(code)
         if (code in (ord("l"), ord("L"), ord("д"), ord("Д"))
                 and not self.active.live and not self.active.replay_count):
             # Explicitly switch from the offline loop. Keep the current card,
@@ -628,6 +690,12 @@ def _copy(gallery, width, height):
     number = f"{gallery.index + 1:03d}" if gallery.index >= 0 else "↳"
     topic = f"{number}   /   {card.topic.upper()}"
     header = [(line, "main", False) for line in _lines(topic, width)]
+    if gallery.dialogue:
+        previous = gallery.history.get(gallery.index - 1)
+        if previous:
+            excerpt = _lines(previous.title + " · " + previous.body, width)
+            if len(header) + len(excerpt) + 10 <= height:
+                header += [(line, "muted", False) for line in excerpt] + [("", "text", False)]
     header += [(line, "text", True) for line in _lines(card.title, width)]
     source = _lines("— " + card.source, width)
     body = _lines(card.body, width)
@@ -655,12 +723,21 @@ def draw(canvas, gallery, theme=None):
     height = max(0, footer - 1)
     width = max(1, min(144, cols - 1 - 2 * max(1, cols // 24)))
     left = (cols - width) // 2
+    if gallery.show_preview:
+        lines = _lines(gallery.live.preview or "Модель не передала размышления.", width)
+        canvas.put(1, left, "МОДЕЛЬ  /  РАЗМЫШЛЕНИЯ", "main", limit=width)
+        for row, line in enumerate(lines[:max(0, footer - 3)]):
+            canvas.put(row + 3, left, line, "text", limit=width)
+        canvas.put(footer, left, "R назад   Space продолжить", "muted", limit=width)
+        screen.refresh()
+        return
     if not gallery.card:
         label = "ПАУЗА" if gallery.paused else gallery.live.label
         canvas.put(rows // 2 - 1, left, gallery.topic, "main", True, width)
         canvas.put(rows // 2 + 1, left, label, "text", limit=width)
         axis = "↕" if gallery.vertical else "↔"
-        canvas.put(footer, left, f"Tab {axis}   → темы   [] {theme.upper()}   Space пауза   Esc выход", "muted", limit=width)
+        mode = "Диалог · I вмешаться" if gallery.dialogue else f"Tab {axis}   → темы"
+        canvas.put(footer, left, f"{mode}   T размышления   [] {theme.upper()}   Space пауза   Esc выход", "muted", limit=width)
         screen.refresh()
         return
     wide = width >= 72
@@ -716,6 +793,16 @@ def draw(canvas, gallery, theme=None):
         keys = f"{ask}  {theme_label}  Tab {axis}  ←→ ↑↓  Space Esc"
     if width < len(label) + len(star) + len(keys) + 6:
         keys = f"{ask}  Tab {axis}  {theme_label}"
+    if gallery.live:
+        thinking = "T вкл · R читать" if gallery.live.thinking else "T размышления"
+        if gallery.dialogue:
+            keys = f"I вмешаться  {thinking}  ←→  {ask}  Space  Esc"
+            if width < len(star) + len(keys) + 4:
+                keys = f"I вопрос  {thinking}  Space"
+            if gallery.live.cue:
+                canvas.put(0, left, "Вы › " + gallery.live.cue, "warn", limit=width)
+        else:
+            keys = thinking + "  " + keys if width >= len(keys) + len(thinking) + len(star) + 6 else f"{thinking}  {ask}"
     if width < len(label) + len(star) + len(keys) + 6:
         label = label.removeprefix("KEPOS  /  ")
     if width < len(label) + len(star) + len(keys) + 6:
@@ -736,6 +823,26 @@ def draw(canvas, gallery, theme=None):
         canvas.put(footer, track, "·" * 16, "muted")
         canvas.put(footer, track + int(16 * gallery.elapsed / gallery.card.durationSecs), "●", "main")
     screen.refresh()
+
+
+def _listener(screen, canvas):
+    """Keep printable wide keys, including spaces, inside the listener field."""
+    screen.timeout(-1)
+    text = ""
+    while True:
+        rows, cols = screen.getmaxyx()
+        width = max(1, cols - 2)
+        canvas.put(rows - 1, 0, ("Вы › " + text + "_")[-width:].ljust(width), "main", limit=width)
+        screen.refresh()
+        key = screen.get_wch()
+        if key == "\x1b":
+            return ""
+        if key in ("\r", "\n", curses.KEY_ENTER):
+            return text
+        if key in ("\x7f", "\b", curses.KEY_BACKSPACE):
+            text = text[:-1]
+        elif isinstance(key, str) and key.isprintable() and len(text) < 240:
+            text += key
 
 
 def _read_key(screen):
@@ -772,8 +879,9 @@ class _TerminalMargins:
 
 def run(screen, args):
     """Own only the gallery keys. No dashboard runtime or config is opened."""
-    model = os.environ.get("ART_MODEL", "") if args.art_live or args.art_topic else None
-    gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay)
+    dialogue = getattr(args, "art_dialogue", False)
+    model = os.environ.get("ART_MODEL", "") if args.art_live or args.art_topic or dialogue else None
+    gallery = Gallery(args.art_seed, model, getattr(args, "subject", None), args.art_replay, dialogue)
     navigator = ArtNavigator(gallery)
     margins = _TerminalMargins()
     try:
@@ -812,6 +920,10 @@ def _play(screen, args, navigator, margins):
         now = time.monotonic()
         if args.duration is not None and now - start >= args.duration:
             return
+        if gallery.dialogue and key in (ord("i"), ord("I")):
+            gallery.intervene(_listener(screen, canvas))
+            previous = time.monotonic()
+            continue
         if key in (10, 13, curses.KEY_ENTER) and gallery.card:
             navigator.ask(screen)
             # The chat reuses curses colour pairs and controls the cursor.

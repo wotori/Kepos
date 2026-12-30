@@ -10,6 +10,7 @@ help:
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
 	  '  make kepos-art     Коллекция · L живая модель · Enter спросить · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
+	  '  make kepos-art-dialogue  Диалог Ады и Льва · TOPIC="Тема" · I вмешаться · T размышления' \
 	  '  make kepos-art-topic   Исследовать тему · TOPIC="Суворов" или ввод с клавиатуры' \
 	  '  make kepos-art-replay  Архив тем · повтор без модели' \
 	  '  make kepos-art-gpu   Те же стихи, факты и уравнения на фоне плазмы' \
@@ -78,13 +79,13 @@ kepos-browser-fixture:
 kepos-switch-test: kepos-core kepos-build kepos-browser-fixture
 	@node --test tools/kepos-core/tests/switch-owner.test.mjs tools/kepos-core/tests/native-web.test.mjs tools/qwen-runner/kepos/start-local.test.mjs
 
-ART_TERMINALS := kepos-art kepos-art-live kepos-art-topic kepos-art-replay
+ART_TERMINALS := kepos-art kepos-art-live kepos-art-topic kepos-art-replay kepos-art-dialogue
 .PHONY: $(ART_TERMINALS) kepos-art-gpu kepos-art-card
 $(ART_TERMINALS) kepos-art-gpu kepos-art-card: export ART_SEED := $(ART_SEED)
 kepos-art-card: export ART_INDEX := $(ART_INDEX)
 $(ART_TERMINALS): export ART_THEME := $(ART_THEME)
-kepos-art kepos-art-live kepos-art-topic: export ART_MODEL := $(MODEL)
-kepos-art-topic kepos-art-replay: export ART_SUBJECT := $(value TOPIC)
+kepos-art kepos-art-live kepos-art-topic kepos-art-dialogue: export ART_MODEL := $(MODEL)
+kepos-art-topic kepos-art-replay kepos-art-dialogue: export ART_SUBJECT := $(value TOPIC)
 $(ART_TERMINALS):
 	@cd tools/kepos-core && cargo build --locked --release --features web-host --bin kepos-core --bin kepos-native --target-dir target
 	@python3 dev_console.py --art $(if $(filter-out kepos-art,$@),$(patsubst kepos-%,--%,$@)) \

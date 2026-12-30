@@ -19,6 +19,45 @@ KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258, KE
 
 class ArtTests(unittest.TestCase):
     @patch("devos.art.curses", KEYS)
+    @patch("devos.art._archive", side_effect=AssertionError("dialogue is ephemeral"))
+    @patch("devos.art.subprocess.Popen")
+    def test_dialogue_only_advances_on_display_and_replaces_prefetch(self, spawn, _archive):
+        opts = cli.parser().parse_args(["--art", "--art-dialogue"])
+        view = art.Gallery(42, "", "Лес", dialogue=opts.art_dialogue)
+        nav = art.ArtNavigator(view)
+        job = spawn.return_value
+        job.poll.return_value = 0
+        job.__enter__.return_value = job
+        def generate(i):
+            card = art.Card("Лес", "Ада" if i%2==0 else "Лев", f"Реплика {i}", "Диалог", i%2, 20)
+            job.stdout = BytesIO(json.dumps({"body":{"card":vars(card),"preview":"aux"}}).encode())
+            nav.poll(i*2)
+            nav.poll(i*2+1)
+            return json.loads(job.stdin.write.call_args.args[0])["data"]
+        self.assertEqual(generate(0)["dialogue"]["lines"], [])
+        generate(1)
+        self.assertIsNotNone(view.live.ready)
+        nav.key(ord("t"))
+        view.intervene("Теперь про корни")
+        query = generate(1)
+        self.assertTrue(query["thinking"])
+        self.assertEqual(query["dialogue"], {"lines":["Реплика 0"], "cue":"Теперь про корни"})
+        self.assertEqual(view.card.title, "Лев")
+        nav.key(ord("r"))
+        self.assertTrue(view.paused and view.show_preview)
+        nav.key(ord(" "))
+        for i in range(2,7):
+            nav.key(KEYS.KEY_RIGHT)
+            query = generate(i)
+            self.assertNotIn("aux", str(query))
+            self.assertIsNone(query["dialogue"]["cue"])
+            self.assertEqual(len(query["dialogue"]["lines"]), min(i,4))
+        nav.key(KEYS.KEY_LEFT)
+        self.assertEqual(view.card.body, "Реплика 5")
+        nav.key(KEYS.KEY_RIGHT)
+        self.assertEqual(view.card.body, "Реплика 6")
+
+    @patch("devos.art.curses", KEYS)
     @patch("devos.art.load_card", return_value=CARD)
     def test_terminal_margins_follow_oled_once_per_change_and_reset_on_exit(self, _load):
         screen = Screen(24, 80)

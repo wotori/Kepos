@@ -3,8 +3,9 @@ import { tr } from '../i18n'
 import type { ArtCard, ArtTrail, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
 
-type Slide = { number: number; card: ArtCard; index: number; stride: number; trail?: ArtTrail }
-export type Program = { live: boolean; topic?: string }
+type Slide = { number: number; card: ArtCard; index: number; stride: number; trail?: ArtTrail; cue?: string }
+type Prepared = Slide & { preview?: string }
+export type Program = { live: boolean; topic?: string; dialogue?: boolean; restart?: number }
 // Ephemeral only. Keep the position across a discussion without keeping
 // the canvas, timers or a generation running behind the chat.
 export type ArtBookmark = {
@@ -24,7 +25,10 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const [session] = useState(() => resume?.session ?? seed())
   const [seen, setSeen] = useState<Slide[]>(resume?.seen ?? [])
   const [position, seek] = useState(resume?.position ?? -1)
-  const [ready, prepare] = useState<Slide>()
+  const [ready, prepare] = useState<Prepared>()
+  const [thinking, enableThinking] = useState(false)
+  const [preview, showPreview] = useState<string>()
+  const [cue, setCue] = useState<string>()
   const [waiting, advance] = useState(!resume)
   const [paused, pause] = useState(!!resume)
   const [hidden, hide] = useState(document.hidden)
@@ -40,7 +44,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const current = seen[position]
   const card = current?.card
   const playing = !paused && !hidden
-  const { live } = program
+  const { live, dialogue } = program
   const [topic, focus] = useState(resume ? resume.topic : program.topic)
   function changeTopic(value?: string) {
     focus(value)
@@ -62,7 +66,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     const controller = new AbortController()
     const { signal } = controller
     const index = current ? current.index + (topic ? current.stride : 1) : 0
-    const recent = seen.slice(-16).map(({ card }) => card.title)
+    const recent = dialogue ? [] : seen.slice(-16).map(({ card }) => card.title)
     // A just-cancelled generation may still be releasing the model.
     // Retry once quickly. Space out further attempts while playing.
     let timer: number | undefined
@@ -75,6 +79,8 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
               index,
               model,
               recent,
+              thinking: thinking || undefined,
+              dialogue: dialogue ? { lines: seen.slice(-4).map((s) => s.card.body), cue } : undefined,
               topic,
               trail: current?.trail,
               attempt: attempt + offset,
@@ -87,6 +93,13 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
           prepare({
             number: (current?.number ?? 0) + 1,
             card: result.card,
+            cue,
+            preview:
+              result.preview === undefined
+                ? undefined
+                : (result.fallback ? tr('Первая попытка. Ответ получен при повторе.') + ' ' : '') +
+                  result.preview +
+                  (result.truncated ? '…' : ''),
             trail: result.trail,
             index,
             stride: result.stride ?? 1,
@@ -110,11 +123,15 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       controller.abort()
       clearTimeout(timer)
     }
-  }, [api, model, session, live, topic, attempt, fetchNext, current, seen])
+  }, [api, model, session, live, topic, attempt, fetchNext, current, seen, dialogue, cue, thinking])
 
   useEffect(() => {
     if (!ready || !waiting || hidden) return
-    const list = [...seen.slice(-127), ready]
+    // Keep auxiliary output out of saved cards, history, prompts and bookmarks.
+    const { preview, ...slide } = ready
+    showPreview(preview)
+    setCue(undefined)
+    const list = [...seen.slice(-127), slide]
     setSeen(list)
     retry(0)
     seek(list.length - 1)
@@ -123,14 +140,14 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     report('')
     tick(0)
     reveal(paused)
-    if (live && topic) {
+    if (live && topic && !dialogue) {
       record(true)
       api
         .call('/art/stream', { action: 'record', card: ready.card })
         .catch(() => report(tr('Карточку не удалось записать в историю темы.')))
         .finally(() => record(false))
     }
-  }, [api, hidden, live, topic, ready, waiting, seen])
+  }, [api, hidden, live, topic, ready, waiting, seen, dialogue])
 
   // Count visible reading time only. Waiting for inference never skips a card.
   useEffect(() => {
@@ -148,6 +165,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     const next = position + direction
     if (next < 0) return
     if (next < seen.length) {
+      showPreview(undefined)
       advance(false)
       report('')
       seek(next)
@@ -181,6 +199,28 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     }
   }
   return {
+    previous: seen[position - 1]?.card,
+    atEnd: position === seen.length - 1,
+    cue: current?.cue,
+    pendingCue: cue,
+    inject(text: string) {
+      if (!dialogue || !text.trim() || position !== seen.length - 1) return
+      prepare(undefined)
+      setCue(text.trim())
+      retry((n) => n + 1)
+      fail('')
+      advance(true)
+      pause(false)
+    },
+    thinking,
+    preview,
+    toggleThinking() {
+      prepare(undefined)
+      showPreview(undefined)
+      enableThinking(!thinking)
+      fail('')
+      retry(0)
+    },
     bookmark: (reading: boolean): ArtBookmark => ({
       program,
       reading,

@@ -48,8 +48,21 @@ export default function ArtStream(props: Props) {
             <button aria-pressed={!program.live} onClick={() => select({ live: false })}>
               {tr('Коллекция')}
             </button>
-            <button aria-pressed={program.live} title={props.model} onClick={() => select({ live: true })}>
+            <button
+              aria-pressed={program.live && !program.dialogue}
+              title={props.model}
+              onClick={() => select({ live: true })}
+            >
               {tr('Модель')}
+            </button>
+            <button
+              aria-pressed={!!program.dialogue}
+              title={props.model}
+              onClick={() => {
+                if (!program.dialogue) select({ live: true, dialogue: true })
+              }}
+            >
+              {tr('Диалог')}
             </button>
           </div>
           <button
@@ -69,26 +82,42 @@ export default function ArtStream(props: Props) {
           className="art-subject"
           onSubmit={(e) => {
             e.preventDefault()
-            select({ live: true, topic: subject.trim() || undefined })
+            if (program.dialogue && !subject.trim()) return
+            select({ ...program, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
           }}
         >
           <input
             maxLength={80}
             aria-label={tr('Своя тема')}
-            placeholder={tr('Своя тема или случайный выбор')}
+            placeholder={program.dialogue ? tr('О чём поспорим?') : tr('Своя тема или случайный выбор')}
             value={subject}
             onChange={(e) => edit(e.target.value)}
           />
-          <button>{tr('Начать')}</button>
+          <button disabled={program.dialogue && !subject.trim()}>
+            {program.dialogue && program.topic ? tr('Заново') : tr('Начать')}
+          </button>
         </form>
       )}
-      <Player
-        key={JSON.stringify(program)}
-        {...props}
-        program={program}
-        reading={reading}
-        resume={program === props.resume?.program ? props.resume : undefined}
-      />
+      {program.dialogue && !program.topic ? (
+        <div className="art-intro">
+          <div className="art-index">01　/　02　 ·　{props.model}</div>
+          <h3>{tr('Ада и Лев')}</h3>
+          <p>{tr('Ада предлагает идею. Лев проверяет её на примере. Обе роли играет одна модель.')}</p>
+          <p>
+            {tr(
+              'Задайте тему и вмешивайтесь по ходу разговора. До закрытия окна реплики остаются в памяти вкладки.',
+            )}
+          </p>
+        </div>
+      ) : (
+        <Player
+          key={JSON.stringify(program)}
+          {...props}
+          program={program}
+          reading={reading}
+          resume={program === props.resume?.program ? props.resume : undefined}
+        />
+      )}
     </Modal>,
     document.body,
   )
@@ -104,6 +133,7 @@ function Player({
   fork,
 }: Props & { program: Program; reading: boolean }) {
   const stage = useRef<HTMLDivElement>(null)
+  const [draft, write] = useState('')
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
   useLayoutEffect(() => stage.current?.focus(), [])
   const flow = useArtStream(threads.api, model, program, resume)
@@ -141,11 +171,16 @@ function Player({
     flow.changeTopic(['Открытие', 'За горизонтом'].includes(card.topic) ? card.title : card.topic)
   }
   function shortcut(e: KeyboardEvent) {
+    if (
+      e.target instanceof HTMLInputElement ||
+      (e.target instanceof HTMLElement && e.target.closest('details'))
+    )
+      return
     if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return
     if (e.code === 'ArrowRight') move(1)
     else if (e.code === 'ArrowLeft') move(-1)
-    else if (e.code === 'ArrowDown') deeper()
-    else if (e.code === 'ArrowUp' && topic) flow.changeTopic()
+    else if (e.code === 'ArrowDown' && !program.dialogue) deeper()
+    else if (e.code === 'ArrowUp' && topic && !program.dialogue) flow.changeTopic()
     else if (e.code === 'KeyS') void save()
     else if (e.target instanceof HTMLButtonElement) return
     else if (e.code === 'Space') toggle()
@@ -159,21 +194,24 @@ function Player({
     ? failure
     : waiting
       ? program.live
-        ? tr('Модель готовит карточку…')
+        ? program.dialogue
+          ? tr('Готовится реплика…')
+          : tr('Модель готовит карточку…')
         : tr('Загрузка…')
       : paused
         ? tr('Пауза')
         : topic || (program.live ? tr('Локальная модель') : tr('Коллекция · по кругу'))
   return (
     <div
-      className={reading ? 'art-player art-reading' : 'art-player'}
+      className={'art-player' + (reading ? ' art-reading' : '') + (program.dialogue ? ' art-dialogue' : '')}
       style={{ '--tone': color } as CSSProperties}
       ref={stage}
       data-focus
       tabIndex={-1}
       onKeyDown={shortcut}
       onClick={(e) => {
-        if (e.detail) stage.current?.focus({ preventScroll: true })
+        if (e.detail && !(e.target as Element).closest('input,details'))
+          stage.current?.focus({ preventScroll: true })
       }}
     >
       <div
@@ -181,7 +219,7 @@ function Player({
         onTouchStart={(e) => {
           const point = e.touches[0]
           touch.current =
-            e.touches.length === 1 && !(e.target as Element).closest('button')
+            e.touches.length === 1 && !(e.target as Element).closest('button,details')
               ? { x: point.clientX, y: point.clientY, slide: flow.number }
               : undefined
         }}
@@ -202,8 +240,18 @@ function Player({
         {card ? (
           <article>
             <div className="art-index">
-              {String(flow.number).padStart(3, '0')}　/　<span>{card.topic}</span>
+              <b>{String(flow.number).padStart(3, '0')}　/</b> <span>{card.topic}</span>
             </div>
+            {program.dialogue && flow.previous && (
+              <div className="art-prior">
+                <b>{flow.previous.title}</b> {flow.previous.body}
+              </div>
+            )}
+            {flow.cue && (
+              <div className="art-prior art-listener">
+                <b>{tr('Ваша реплика')}</b> {flow.cue}
+              </div>
+            )}
             <h3>{card.title}</h3>
             <p className="art-body">
               <span className="art-readable">{card.body}</span>
@@ -213,6 +261,18 @@ function Player({
               </span>
             </p>
             <div className="art-source">— {card.source}</div>
+            {flow.preview !== undefined && (
+              <details
+                className="art-preview"
+                key={flow.number}
+                onToggle={(e) => {
+                  if (e.currentTarget.open && !paused) toggle()
+                }}
+              >
+                <summary>{tr('Размышления модели')}</summary>
+                <p>{flow.preview || tr('Модель не передала размышления.')}</p>
+              </details>
+            )}
             <div className="art-actions">
               <button
                 onClick={save}
@@ -250,6 +310,41 @@ function Player({
           <div className="art-loading">{topic || (program.live ? model : tr('Коллекция'))}</div>
         )}
       </div>
+      {program.dialogue && card && (
+        <form
+          className="art-subject art-inject"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!draft.trim() || !flow.atEnd) return
+            flow.inject(draft)
+            write('')
+            stage.current?.focus({ preventScroll: true })
+          }}
+        >
+          {flow.atEnd ? (
+            <>
+              <input
+                aria-label={tr('Ваша реплика')}
+                placeholder={tr('Добавьте вопрос или идею…')}
+                maxLength={240}
+                value={draft}
+                onChange={(e) => write(e.target.value)}
+                onFocus={() => {
+                  if (!paused) toggle()
+                }}
+              />
+              <button disabled={!draft.trim()}>{tr('Вмешаться')}</button>
+            </>
+          ) : (
+            <span>{tr('Вернитесь к последней реплике, чтобы вмешаться.')}</span>
+          )}
+        </form>
+      )}
+      {flow.pendingCue && (
+        <div className="art-pending">
+          {tr('Ваша реплика')} · {flow.pendingCue}
+        </div>
+      )}
       <div className="art-track">
         <div style={{ transform: 'scaleX(' + progress + ')' }} />
       </div>
@@ -279,9 +374,27 @@ function Player({
             →
           </button>
         </div>
-        <button className="art-axis" disabled={!card} onClick={() => (topic ? flow.changeTopic() : deeper())}>
-          {topic ? tr('Все темы') : tr('Ещё по теме')} <span aria-hidden>{topic ? '↑' : '↓'}</span>
-        </button>
+        <div className="art-switches">
+          {program.live && (
+            <button
+              className="art-think"
+              aria-pressed={flow.thinking}
+              onClick={flow.toggleThinking}
+              title={tr('Запросить размышления для следующих реплик. Генерация может занять больше времени.')}
+            >
+              {tr('Размышления')} {flow.thinking ? '●' : '○'}
+            </button>
+          )}
+          {!program.dialogue && (
+            <button
+              className="art-axis"
+              disabled={!card}
+              onClick={() => (topic ? flow.changeTopic() : deeper())}
+            >
+              {topic ? tr('Все темы') : tr('Ещё по теме')} <span aria-hidden>{topic ? '↑' : '↓'}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

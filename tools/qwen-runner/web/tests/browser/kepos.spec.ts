@@ -5378,6 +5378,53 @@ test('Art stream uses selected model and only records displayed subject cards', 
   expect(app.count()).toBe(0)
 })
 
+test('Art dialogue takes an intervention over a prepared reply and keeps thinking out of context', async ({
+  app,
+  page,
+}) => {
+  await enter(page, app.url)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const requests: string[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/art/stream') requests.push(req.postData()!)
+  })
+  await page.click('#showHistory')
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  await expect(box.getByText('Ада и Лев')).toBeVisible()
+  expect(app.calls).toHaveLength(0)
+  await box.getByLabel('Своя тема').fill('Лес')
+  await box.getByText('Начать').click()
+  await expect(box.locator('h3')).toHaveText('Ада')
+  await expect.poll(() => app.calls.length).toBeGreaterThanOrEqual(2)
+  await box.locator('.art-think').click()
+  const input = box.getByLabel('Ваша реплика')
+  await input.fill('А что насчёт гор?')
+  await input.press('Enter')
+  await expect(box.locator('h3')).toHaveText('Лев')
+  await expect(box.locator('.art-readable')).toContainText('горах')
+  await expect(box.locator('.art-prior').first()).toContainText('растёт лес')
+  await expect(box.locator('.art-listener')).toContainText('насчёт гор')
+  await box.locator('.art-preview summary').click()
+  await expect(box.locator('.art-preview p')).toContainText('Тестовый фрагмент модели')
+  await expect(box.getByRole('button', { name: 'Продолжить' })).toBeVisible()
+  await box.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(box.getByRole('button', { name: 'В избранном' })).toBeVisible()
+  expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.locator('h3')).toHaveText('Ада')
+  const latest = JSON.parse(app.calls.at(-1)!.request)
+  expect(latest.слушатель).toBeNull()
+  expect(latest.разговор.at(-1)).toMatchObject({
+    кто: 'Лев',
+    реплика: 'Попробуем проверить эту догадку на горах.',
+  })
+  expect(requests.join('')).not.toContain('Тестовый фрагмент')
+  expect(requests.map((r) => JSON.parse(r).action)).not.toContain('record')
+  expect(app.count()).toBe(0)
+})
+
 test('Art stream rotates after twenty visible seconds and stops on pause', async ({ app, page }) => {
   await enter(page, app.url)
   await page.clock.install()

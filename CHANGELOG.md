@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.174.0 — 2026-12-30
+
+- Start a dialogue in the personal web stream or with `make kepos-art-dialogue`. One local model alternates between Ada and Lev. A listener contribution replaces the pending reply without advancing the speaker. Only the four most recent displayed lines enter the next request.
+- Opt in to a local provider's thinking preview on the next live card or dialogue turn. The preview arrives with the card and stays outside saved data. When thinking consumes the output budget, the host can make one short answer attempt with the same model.
+
 ## 0.173.0 — 2026-12-30
 
 - Explore 20 poetry cards from 17 authors, four prose excerpts and nine philosophy notes. Read Goethe, Shakespeare, Heine and Dante in credited historical Russian translations.

@@ -143,6 +143,25 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
+.art-index b {
+  white-space: nowrap;
+  font-weight: inherit;
+}
+.art-player:has(.art-think) {
+  min-height: 0;
+}
+.art-player:has(.art-think) .art-stage {
+  min-height: 0;
+  overflow-y: auto;
+  align-content: safe center;
+  align-items: safe center;
+}
+.art-player:has(.art-think) .art-stage canvas {
+  height: min(46vh, 42vw, 640px);
+}
+.art-player:has(.art-think) .art-controls {
+  margin-top: 8px;
+}
 #artStream h3 {
   margin: 20px 0 24px;
   font: normal clamp(31px, 3.55vw, 64px)/1.07 var(--serif);
@@ -386,5 +405,107 @@
   .art-reading .art-body {
     margin-top: 12px;
     font-size: 19px;
+  }
+}
+
+.art-intro {
+  margin: auto;
+  width: min(100%, 32rem);
+  font: 17px/1.6 var(--mono);
+  color: #b7c1bc;
+  --tone: #93e7bd;
+  padding: 32px 0;
+}
+.art-switches {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#artStream .art-think[aria-pressed='true'],
+.art-preview summary,
+#artStream .art-dialogue h3 {
+  color: var(--tone);
+}
+.art-preview {
+  font: 13px/1.6 var(--mono);
+  margin: 0 0 16px;
+}
+.art-preview summary {
+  cursor: pointer;
+}
+.art-preview p {
+  max-height: 24vh;
+  overflow: auto;
+  padding-inline-end: 12px;
+}
+.art-prior,
+.art-pending,
+.art-inject span {
+  font: 14px/1.5 var(--mono);
+  color: #98a49f;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.art-prior b {
+  font-weight: 500;
+  color: #c3ccc7;
+  margin-right: 6px;
+}
+.art-listener,
+.art-pending {
+  color: #ebc17d;
+}
+.art-dialogue .art-stage {
+  padding-block: 18px;
+}
+#artStream .art-dialogue h3 {
+  font-size: clamp(24px, 3vw, 40px);
+  margin: 18px 0 10px;
+}
+.art-dialogue .art-body {
+  margin: 0;
+  font: 400 clamp(21px, 2.1vw, 31px)/1.38 var(--serif);
+}
+.art-dialogue .art-source {
+  margin: 14px 0;
+}
+.art-inject,
+.art-pending {
+  margin: 0 0 14px;
+  text-align: center;
+}
+#artStream .art-inject input {
+  max-width: 32rem;
+}
+@media (max-width: 740px) {
+  #artStream .art-modes button {
+    padding-inline: 7px;
+  }
+  .art-dialogue .art-stage {
+    padding-block: 12px;
+  }
+  .art-prior {
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  .art-dialogue .art-body {
+    font-size: 21px;
+  }
+}
+@media (max-width: 520px) {
+  #artStream h2 {
+    display: none;
+  }
+  #artStream > .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #artStream .art-options {
+    justify-content: space-between;
+    margin-right: 6px;
+  }
+  #artStream .art-modes button {
+    padding-inline: 5px;
+    font-size: 11px;
   }
 }

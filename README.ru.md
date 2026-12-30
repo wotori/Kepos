@@ -45,6 +45,7 @@ make kepos
 | `make kepos-art` | Стихи, факты и уравнения в терминале |
 | `make kepos-art-live` | Новые карточки от локальной модели и неожиданные темы |
 | `make kepos-art-topic` | Ввести тему и исследовать её в цикле |
+| `make kepos-art-dialogue` | [Диалог Ады и Льва](tools/kepos-core/ART.md#диалог). I — вмешаться, T — запросить размышления, R — прочитать их |
 | `make kepos-art-replay` | Выбрать тему из архива и повторить показ без модели |
 | `make kepos-art-gpu` | Та же программа в отдельном окне с плазмой |
 | `python3 dev_console.py` | Kepos Arcade, классический ASCII-визуализатор с играми |

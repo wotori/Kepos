@@ -278,6 +278,8 @@ export type Routes = {
             model: string
             recent: string[]
             trail?: ArtTrail
+            dialogue?: { lines: string[]; cue?: string }
+            thinking?: boolean
             topic?: string
             attempt: number
           }
@@ -285,7 +287,14 @@ export type Routes = {
       | { action: 'save' | 'record'; card: ArtCard }
     ),
     (
-      | { card: ArtCard; stride?: number; trail?: ArtTrail }
+      | {
+          card: ArtCard
+          stride?: number
+          trail?: ArtTrail
+          preview?: string
+          truncated?: boolean
+          fallback?: boolean
+        }
       | { saved: true; duplicate: boolean }
       | { added: boolean; index: number }
     ),

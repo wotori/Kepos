@@ -23,6 +23,9 @@ pub struct Request {
     trail: Trail,
     #[serde(default)]
     pub topic: Option<String>,
+    #[serde(default)]
+    pub thinking: bool,
+    pub(crate) dialogue: Option<super::dialogue::Dialogue>,
     #[serde(skip)]
     pub previous: Vec<String>,
 }
@@ -266,6 +269,8 @@ mod tests {
     use super::*;
     fn request(index: u32) -> Request {
         Request {
+            thinking: false,
+            dialogue: None,
             index,
             attempt: 0,
             seed: 42,

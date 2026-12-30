@@ -60,6 +60,17 @@ export async function start(personal = false, sensors = false) {
     }
     const request = messages.at(-1).content
     calls.push({ model, messages, request, limit })
+    if (schema?.properties?.reply || (request.includes('"разговор":') && limit === 1024)) {
+      if (!schema) metrics.thinking('Тестовый фрагмент модели')
+      const { слушатель, разговор } = JSON.parse(request)
+      const reply = слушатель
+        ? 'Попробуем проверить эту догадку на горах.'
+        : разговор.length
+          ? 'Какие следы останутся после дождя?'
+          : 'Можно ли услышать, как растёт лес?'
+      emit(JSON.stringify({ reply }))
+      return
+    }
     if (limit === 256 && schema?.properties?.body && schema?.properties?.title) {
       emit(
         JSON.stringify({

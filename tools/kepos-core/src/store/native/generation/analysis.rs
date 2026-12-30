@@ -94,6 +94,7 @@ enum Request {
     },
 }
 
+#[derive(Clone)]
 struct Task {
     model: String,
     system: String,
@@ -193,7 +194,7 @@ fn reflection_task(
 }
 
 impl Host {
-    /// One local, preemptible request. Never switch out a
+    /// One local, preemptible turn. Never switch out a
     /// resident model to fill the gallery. No arbitrary prompt or HTTP route.
     #[cfg(feature = "web-host")]
     pub(in crate::store::native) fn art_card(
@@ -201,11 +202,41 @@ impl Host {
         mut req: crate::art::live::Request,
         connected: &dyn Fn() -> bool,
     ) -> Result<Value, Failure> {
-        use crate::art::live;
-        if req.topic.is_some() {
-            self.topic_context(&mut req)?;
+        use crate::art::{dialogue, live};
+        enum Reading {
+            Dialogue(dialogue::Dialogue, dialogue::Turn),
+            Fact(live::Prompt),
         }
-        let prompt = req.prompt().ok_or(Error::Invalid)?;
+        let (system, user, schema, reading) = if let Some(dialogue) = req.dialogue.take() {
+            if req.model.len() > 512 || !req.recent.is_empty() {
+                return Err(Error::Invalid.into());
+            }
+            let turn = dialogue
+                .turn(
+                    req.topic.as_deref().ok_or(Error::Invalid)?,
+                    req.index,
+                    req.attempt,
+                    req.seed,
+                )
+                .ok_or(Error::Invalid)?;
+            (
+                turn.system.clone(),
+                turn.user.clone(),
+                dialogue::schema(),
+                Reading::Dialogue(dialogue, turn),
+            )
+        } else {
+            if req.topic.is_some() {
+                self.topic_context(&mut req)?;
+            }
+            let prompt = req.prompt().ok_or(Error::Invalid)?;
+            (
+                live::SYSTEM.into(),
+                prompt.user.clone(),
+                live::schema(),
+                Reading::Fact(prompt),
+            )
+        };
         let slot = self.analysis.try_start(self)?;
         let memory = Manager::local()?.snapshot(None);
         let model = if req.model.is_empty() {
@@ -222,45 +253,111 @@ impl Host {
         } else {
             req.model.clone()
         };
-        let mut input = Task {
+        let task = Task {
             model,
+            system,
+            prompt: user,
+            schema: Some(schema),
+            limit: 256,
             automatic: true,
             progress: None,
-            limit: 256,
-            system: live::SYSTEM.into(),
-            prompt: prompt.user.clone(),
-            schema: Some(live::schema()),
-        }
-        .input();
-        // A competing local client may have loaded a different context size.
-        // Don't make Ollama reload a resident model for each gallery card.
-        input.budget.context_tokens = memory
+        };
+        // One slot, model identity and deadline, including an optional
+        // short answer if the provider spent its entire budget thinking.
+        let pin = Pin::default();
+        let window = memory
             .rows
             .iter()
-            .find(|row| row.id == input.model)
+            .find(|row| row.id == task.model)
             .and_then(|row| row.resident_window);
-        input.budget.max_seconds = Some(120);
-        let mut out = Output::default();
-        infer_for(
-            input,
-            &mut out,
-            &mut |_| !slot.cancelled() && connected(),
-            Purpose::Use,
-            &|| !slot.cancelled() && connected(),
-        )?;
-        if slot.cancelled() || !connected() {
-            return Err(Failure::Busy);
+        let start = std::time::Instant::now();
+        let active = || !slot.cancelled() && connected();
+        let mut preview = String::new();
+        let mut truncated = false;
+        let mut fallback = false;
+        let out = loop {
+            if !active() {
+                return Err(Failure::Busy);
+            }
+            let thinking = req.thinking && !fallback;
+            let mut request = task.clone();
+            if thinking {
+                request.limit = 1024;
+            }
+            let mut input = request.input();
+            input.pin = pin.clone();
+            input.budget.context_tokens = window;
+            input.budget.max_seconds = Some(120u64.saturating_sub(start.elapsed().as_secs()));
+            // The provider exposes a preview only outside structured decoding.
+            if thinking {
+                input.plan.thinking = Thinking::Quiet;
+                let format = input.schema.take().ok_or(Error::Invalid)?;
+                input.plan.system.push_str(&format!(
+                    "\nОтветь кратко. Верни только JSON без разметки по схеме {format}"
+                ));
+            }
+            let mut out = Output {
+                preview_left: if thinking { 1200 } else { 0 },
+                ..Default::default()
+            };
+            let result = infer_for(
+                input,
+                &mut out,
+                &mut |event| {
+                    if let Some(chunk) = event["thinking"].as_str() {
+                        preview.push_str(chunk);
+                    }
+                    active()
+                },
+                Purpose::Use,
+                &active,
+            );
+            if !active() {
+                return Err(Failure::Busy);
+            }
+            let complete = out.complete && out.usage.as_ref().is_some_and(|u| u["stop"] == "stop");
+            if thinking {
+                truncated = out.preview_left == 0;
+                if result == Err(Failure::EmptyBudget) || (result.is_ok() && !complete) {
+                    fallback = true;
+                    continue;
+                }
+            }
+            result?;
+            if !complete {
+                return Err(local_http::Error::Generation.into());
+            }
+            break out;
+        };
+        let raw = out.text.trim();
+        let raw = raw
+            .strip_prefix("```json")
+            .or_else(|| raw.strip_prefix("```"))
+            .and_then(|v| v.strip_suffix("```"))
+            .unwrap_or(raw)
+            .trim();
+        let mut result = match reading {
+            Reading::Dialogue(d, turn) => {
+                let card = d.finish(turn, raw).ok_or(local_http::Error::Generation)?;
+                json!({"card":card})
+            }
+            Reading::Fact(prompt) => {
+                let (card, trail) = req
+                    .finish(prompt, raw)
+                    .ok_or(local_http::Error::Generation)?;
+                if req.topic.is_some() && self.art_already_shown(&card)? {
+                    return Err(local_http::Error::Generation.into());
+                }
+                json!({"card":card,"trail":trail})
+            }
+        };
+        if req.thinking {
+            // Ephemeral sibling only. Never part of Card, trail, or storage.
+            result["preview"] = json!(preview.split_whitespace().collect::<Vec<_>>().join(" "));
+            result["truncated"] = json!(truncated);
+            result["fallback"] = json!(fallback);
         }
-        if !out.complete || out.usage.as_ref().is_none_or(|u| u["stop"] != "stop") {
-            return Err(local_http::Error::Generation.into());
-        }
-        let (card, trail) = req
-            .finish(prompt, &out.text)
-            .ok_or(local_http::Error::Generation)?;
-        if req.topic.is_some() && self.art_already_shown(&card)? {
-            return Err(local_http::Error::Generation.into());
-        }
-        Ok(json!({"card":card,"trail":trail}))
+        Ok(result)
     }
 
     fn publish_analysis(&self, id: String, edit: Edit) -> Result<(), Failure> {

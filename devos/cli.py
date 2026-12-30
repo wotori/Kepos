@@ -26,7 +26,7 @@ class DevosParser(argparse.ArgumentParser):
         arguments = list(sys.argv[1:] if args is None else args)
         if "--art" in arguments:
             # Validate before parsing directory paths, preset files or commands.
-            allowed = {"--art", "--art-live", "--art-topic", "--art-replay", "--art-seed", "--duration", "--theme", "--background",
+            allowed = {"--art", "--art-live", "--art-topic", "--art-dialogue", "--art-replay", "--art-seed", "--duration", "--theme", "--background",
                        "--fps", "--no-config", "--help", "--version"}
             for token in arguments:
                 name = token.partition("=")[0]
@@ -39,8 +39,8 @@ class DevosParser(argparse.ArgumentParser):
             self.error("--art-seed requires --art")
         if parsed.art_live and not parsed.art:
             self.error("--art-live requires --art")
-        if (parsed.art_topic or parsed.art_replay) and not parsed.art:
-            self.error("--art-topic and --art-replay require --art")
+        if (parsed.art_topic or parsed.art_replay or parsed.art_dialogue) and not parsed.art:
+            self.error("--art-topic, --art-dialogue and --art-replay require --art")
         parsed._explicit = frozenset(self._option_string_actions[token.split("=", 1)[0]].dest
                                      for token in arguments if token.split("=", 1)[0] in self._option_string_actions)
         return parsed
@@ -116,6 +116,7 @@ def parser():
     art_modes.add_argument("--art-live", action="store_true",
                            help="ask a local model for discoveries between offline scenes")
     art_modes.add_argument("--art-topic", action="store_true", help="explore one topic and keep shown cards")
+    art_modes.add_argument("--art-dialogue", action="store_true", help="watch two voices discuss a topic and intervene")
     art_modes.add_argument("--art-replay", action="store_true", help="replay a topic without a model")
     result.add_argument("--list-modes", action="store_true", help="list scenes without opening the terminal UI")
     result.add_argument("--list-presets", action="store_true", help="list safe preference presets without a terminal")
@@ -339,7 +340,7 @@ def main(argv=None):
     try:
         if args.art:
             from .art import run, choose_subject
-            if args.art_topic or args.art_replay:
+            if args.art_topic or args.art_replay or args.art_dialogue:
                 args.subject = choose_subject(args.art_replay)
                 if not args.subject:
                     return

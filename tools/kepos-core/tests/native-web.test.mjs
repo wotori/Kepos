@@ -530,6 +530,52 @@ test('home mode shares history but isolates personal sessions and survives offli
   }
 })
 
+test('gallery previews stay out of cards and dialogue bypasses topic memory', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const calls = []
+  const owner = await browser(home, async (_, messages, signal, emit, limit, metrics, schema) => {
+    const query = JSON.parse(messages.at(-1).content)
+    calls.push({ query, schema, limit })
+    if (!schema) metrics.thinking('тест '.repeat(400))
+    if (!schema && query.слушатель === 'Лимит') return {finishReason: 'length'}
+    emit(JSON.stringify(query.разговор
+      ? { reply: query.разговор.length ? 'Проверим на примере дерева.' : 'Как звучит дождь в лесу?' }
+      : { title: 'Пробный вопрос', body: 'Рисунок колец дерева зависит от условий его роста.', next: 'Что такое дуб?' }))
+  })
+  t.after(async () => { await owner.stop(); rmSync(home, { recursive: true, force: true }) })
+  owner.resident()
+  const stream = async data => (await owner.post('/art/stream', data))[0]
+  const generate = extra => stream({ action: 'generate', request: {
+    model: '', seed: 1, index: 0, recent: [], topic: 'Лес', ...extra,
+  } })
+  const fact = await generate({ thinking: true })
+  assert.ok(fact.preview.startsWith('тест'))
+  assert.ok(fact.truncated)
+  assert.ok(Buffer.byteLength(fact.preview) <= 1200)
+  assert.equal(fact.card.preview, undefined)
+  assert.equal(calls[0].limit, 1024)
+  await stream({ action: 'record', card: fact.card })
+  const first = await generate({ dialogue: { lines: [] } })
+  assert.equal(first.card.title, 'Ада')
+  assert.equal(first.preview, undefined)
+  assert.deepEqual(calls[1].schema.required, ['reply'])
+  assert.doesNotMatch(JSON.stringify(calls[1]), /Пробный вопрос|тест/)
+  const second = await generate({index: 1, dialogue: {lines: [first.card.body], cue: 'А что с корнями?'}})
+  assert.equal(second.card.title, 'Лев')
+  assert.equal(calls[2].query.слушатель, 'А что с корнями?')
+  assert.equal(calls[2].query.разговор[0].кто, 'Ада')
+  await assert.rejects(generate({dialogue: {lines: [], role: 'custom'}}), /400/)
+  await assert.rejects(generate({dialogue: {lines: [], cue: 'ю'.repeat(241)}}), /400/)
+  assert.equal(calls.length, 3)
+  const retry = await generate({thinking:true,index:1,dialogue:{lines:[first.card.body],cue:'Лимит'}})
+  assert.equal(retry.fallback,true)
+  assert.equal(retry.card.title,'Лев')
+  assert.equal(calls.length,5)
+  assert.deepEqual(calls[3].query,calls[4].query)
+  assert.equal(calls[4].limit,256)
+  assert.deepEqual(calls[4].schema.required,['reply'])
+})
+
 test('gallery runs locally without saving turns or switching the resident model', async t => {
   const home = mkdtempSync('/tmp/kp-')
   const calls = []

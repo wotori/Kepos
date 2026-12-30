@@ -5,6 +5,8 @@
 //! mathematical examples are generated. See ART.md for the public-domain editions used for readings.
 use serde::Serialize;
 #[cfg(feature = "web-host")]
+pub(crate) mod dialogue;
+#[cfg(feature = "web-host")]
 pub mod live;
 #[cfg(feature = "web-host")]
 mod trail;
