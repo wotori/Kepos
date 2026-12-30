@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.163.1 — 2026-12-30
+
+- Reduce Kepos Core development and test disk usage by disabling debug symbols and incremental compilation by default. Use `make kepos-clean-debug` to remove old debug builds while keeping the release binaries.
+
 ## 0.163.0 — 2026-12-30
 
 - Read a public HTML site in the local web Agent with `/site URL question` or a direct request containing the URL. Kepos follows relevant links on the same host, sends numbered excerpts to the selected model and shows the pages it actually read. Limited to five pages, two link levels and 15 seconds. No browser session, JavaScript, form submission or private network access.

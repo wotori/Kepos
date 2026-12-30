@@ -13,6 +13,12 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]
 
+# The test profile inherits dev. Keep debug assertions and overflow checks,
+# but avoid per-test incremental caches and full debug symbols by default.
+[profile.dev]
+debug = 0
+incremental = false
+
 [features]
 sdk-tools = []
 browser-fixtures = ["web-host"]
