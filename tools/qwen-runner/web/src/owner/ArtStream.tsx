@@ -14,6 +14,7 @@ import { useCardActions } from './useCardActions'
 import { DialogueRoom } from './DialogueRoom'
 import type { Actions } from './Editor'
 import { useCardReading } from './useCardReading'
+import { useArtFullscreen } from './useArtFullscreen'
 import { useArtMotion } from './useArtMotion'
 import { DiscoveryQuestion, FamiliarTopics } from './Discovery'
 import { CollectionSettings } from './CollectionSettings'
@@ -58,6 +59,40 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
       matchMedia('(max-width: 520px), (max-width: 740px) and (pointer: coarse)').matches,
   )
   const motion = useArtMotion()
+  const fullscreen = useArtFullscreen()
+  const { focused } = fullscreen
+  function screenKey(e: KeyboardEvent) {
+    if (e.code !== 'KeyF' && !(focused && e.key === 'Escape')) return
+    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing || e.defaultPrevented) return
+    if ((e.target as Element).closest('textarea,input,select,details,[contenteditable]')) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!e.repeat) fullscreen.toggle()
+  }
+  const label = focused ? tr('Выйти из полноэкранного режима') : tr('На весь экран')
+  const screenButton = (
+    <button
+      className="art-fullscreen"
+      aria-label={label}
+      aria-keyshortcuts="F"
+      title={label + ' · F'}
+      onClick={fullscreen.toggle}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <path d={focused ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'} />
+      </svg>
+    </button>
+  )
   const [textOnly, setTextOnly] = useState(!!props.resume?.program.dialogue && props.resume.reading)
   useLayoutEffect(() => {
     const previous = document.title
@@ -127,9 +162,9 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
     <Modal
       id="artStream"
       title={tr('Поток')}
-      close={props.close}
+      close={focused ? fullscreen.toggle : props.close}
       tools={
-        <div className="art-options">
+        <div className="art-options" onKeyDown={program.dialogue ? undefined : screenKey}>
           <div className="art-modes">
             <button
               aria-pressed={!program.live}
@@ -168,6 +203,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
           >
             {!program.dialogue && reading ? <span>ASCII</span> : 'Aa'}
           </button>
+          {!program.dialogue && !focused && screenButton}
         </div>
       }
     >
@@ -274,23 +310,35 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
         />
       ) : (
         !program.dialogue && (
-          <Player
-            key={JSON.stringify(program)}
-            {...props}
-            model={program.live ? model : (mixChoice ?? hub.model)}
-            hub={hub}
-            selectModel={program.live ? selectModel : selectMix}
-            blocked={
-              program.live && !model ? (entry?.load ? tr('Загрузка…') : notice || tr('Выберите модель')) : ''
-            }
-            guard={guard}
-            editSubject={followTopic}
-            navigate={showBookmark}
-            program={program}
-            motion={motion}
-            reading={reading}
-            resume={program === mark?.program ? mark : undefined}
-          />
+          <div
+            className="art-frame"
+            ref={fullscreen.frame}
+            data-focus-mode={focused || undefined}
+            onKeyDown={screenKey}
+          >
+            {focused && screenButton}
+            <Player
+              key={JSON.stringify(program)}
+              {...props}
+              model={program.live ? model : (mixChoice ?? hub.model)}
+              hub={hub}
+              selectModel={program.live ? selectModel : selectMix}
+              blocked={
+                program.live && !model
+                  ? entry?.load
+                    ? tr('Загрузка…')
+                    : notice || tr('Выберите модель')
+                  : ''
+              }
+              guard={guard}
+              editSubject={followTopic}
+              navigate={showBookmark}
+              program={program}
+              motion={motion}
+              reading={reading}
+              resume={program === mark?.program ? mark : undefined}
+            />
+          </div>
         )
       )}
     </Modal>,
@@ -559,7 +607,7 @@ function Player({
       <div className="art-track">
         <div style={{ transform: 'scaleX(' + progress + ')' }} />
       </div>
-      <div className="art-controls">
+      <div className="art-controls" data-notice={!!(failure || blocked || waiting) || undefined}>
         <div role="status">
           {failure && flow.conflict ? (
             <>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.185.3 — 2026-12-31
+
+- Read Collection and Model cards in fullscreen with the button beside Aa or the F key. Keep the current card, playback state and text or ASCII preference. When native fullscreen is unavailable, the card fills the tab.
+
 ## 0.185.2 — 2026-12-31
 
 - Retry temporary web Flow generation failures with a visible countdown, including a question sent while reading on pause. Keep the question and model, and leave the player paused after the answer.
