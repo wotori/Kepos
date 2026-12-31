@@ -5768,6 +5768,108 @@ test('Art can develop a generated card from a live mix without starring it or ch
   expect(app.count()).toBe(0)
 })
 
+test('Art retries rejected cards unattended and stops prefetch on pause and close', async ({ app, page }) => {
+  const calls: number[][] = []
+  await page.route('**/art/stream', (route) => {
+    const req = route.request().postDataJSON().request
+    if (!req?.discovery) return route.continue()
+    calls.push([req.index, req.attempt, req.seed])
+    if (!req.index && req.attempt === 2) return route.continue()
+    return route.fulfill({ status: req.attempt === 1 ? 409 : 502, json: { cardIssue: 'duplicate' } })
+  })
+  await enter(page, app.url)
+  await page.clock.install()
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await box.getByRole('button', { name: 'За горизонтом' }).click()
+  const status = box.getByRole('status')
+  await expect(status).toContainText('Карточка уже встречалась.')
+  await expect(status).toContainText('Автоповтор через 2 с')
+  await expect(status.getByRole('button', { name: 'Повторить' })).toHaveCount(0)
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  await page.clock.fastForward(60000)
+  expect(calls).toHaveLength(1)
+  await box.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await expect(status).toContainText('Автоповтор через 2 с')
+  await page.clock.fastForward(2100)
+  await expect(status).toContainText('Модель занята.')
+  await expect(status).toContainText('Автоповтор через 5 с')
+  await page.clock.fastForward(5100)
+  await expect(box.locator('.art-index span')).toHaveText('Палинология')
+  await expect(status).toContainText('Автоповтор через 2 с')
+  const seed = calls[0][2]
+  expect(calls).toEqual([
+    [0, 0, seed],
+    [0, 1, seed],
+    [0, 2, seed],
+    [1, 0, seed],
+  ])
+  await box.getByRole('button', { name: 'Пауза', exact: true }).click()
+  await page.clock.fastForward(60000)
+  expect(calls).toHaveLength(4)
+  await box.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await expect(status).toContainText('Автоповтор')
+  await page.clock.fastForward(2100)
+  await expect(status).toContainText('Модель занята.')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await page.clock.fastForward(60000)
+  expect(calls).toHaveLength(5)
+})
+
+test('Art retries a paused reader question without losing it or resuming playback', async ({ app, page }) => {
+  const attempts: number[] = []
+  const questions: string[] = []
+  await page.route('**/art/stream', (route) => {
+    const req = route.request().postDataJSON().request
+    if (!req?.follow?.question) return route.continue()
+    attempts.push(req.attempt)
+    questions.push(req.follow.question)
+    if (req.attempt < 2)
+      return route.fulfill({ status: req.attempt ? 504 : 502, json: { cardIssue: 'off_topic' } })
+    return route.continue()
+  })
+  await enter(page, app.url)
+  await page.clock.install()
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await box.getByRole('button', { name: 'За горизонтом' }).click()
+  const field = box.getByLabel('Следующий вопрос')
+  const question = 'Чем отличаются годичные кольца?'
+  await field.fill(question)
+  await field.press('Enter')
+  await expect(box.getByRole('status')).toContainText('Ответ не соответствует вопросу.')
+  await page.clock.fastForward(2100)
+  await expect(box.getByRole('status')).toContainText('Автоповтор через 5 с')
+  await page.clock.fastForward(5100)
+  await expect(box.locator('.art-question')).toHaveText(question)
+  await expect(box.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
+  await page.clock.fastForward(60000)
+  expect(attempts).toEqual([0, 1, 2])
+  expect(questions).toEqual([question, question, question])
+  await expect(box.locator('.art-index')).toContainText('002')
+})
+
+test('Art never loops on a missing model', async ({ app, page }) => {
+  let calls = 0
+  await page.route('**/art/stream', (route) => {
+    if (!route.request().postDataJSON().request?.discovery) return route.continue()
+    calls++
+    return route.fulfill({ status: 424, json: {} })
+  })
+  await enter(page, app.url)
+  await page.clock.install()
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await box.getByRole('button', { name: 'За горизонтом' }).click()
+  await expect(box.getByRole('status')).toContainText('Выберите другую')
+  await page.clock.fastForward(60000)
+  expect(calls).toBe(1)
+})
+
 test('Art horizon starts fresh without a topic and keeps custom entry optional', async ({ app, page }) => {
   const starts: number[] = []
   page.on('request', (req) => {

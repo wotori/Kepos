@@ -911,6 +911,13 @@ test('gallery runs locally without saving turns or switching the resident model'
   await assert.rejects(stream({ action: 'generate', request: { ...request, trail } }), /502/)
   assert.equal(JSON.parse(calls.at(-1).messages[1].content)['вопрос читателя'], trail.question)
   assert.equal(card.topic, 'Лес')
+  const { origin, hash } = new URL(owner.url)
+  const rejected = await fetch(origin + '/art/stream', {
+    method: 'POST', headers: { Origin: origin, 'X-Session': hash.slice(1), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'generate', request: { seed: 1, index: 0, model: '', recent: [card.title] } }),
+  })
+  assert.equal(rejected.status, 502)
+  assert.deepEqual(await rejected.json(), { cardIssue: 'duplicate' })
   assert.equal((await history({ action: 'read', topic: 'Лес', index: 0 })).card, undefined)
   assert.equal((await stream({ action: 'record', card })).added, true)
   assert.deepEqual((await history({ action: 'read', topic: 'Лес', index: 0 })).card, card)

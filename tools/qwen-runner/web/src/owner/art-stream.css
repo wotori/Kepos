@@ -257,6 +257,11 @@
 .art-controls [role='status'] {
   overflow-wrap: anywhere;
 }
+.art-retry {
+  display: inline-block;
+  color: var(--tone);
+  font-variant-numeric: tabular-nums;
+}
 .art-controls [role='status']:before {
   content: '';
   display: inline-block;

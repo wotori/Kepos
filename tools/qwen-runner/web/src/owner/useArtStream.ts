@@ -63,6 +63,25 @@ export function studyCard(source: ArtBookmark): ArtBookmark {
   }
 }
 
+// Only card generation is safe to repeat here. Never retry writes, dialogue
+// turns, authentication, missing model or memory admission failures.
+const retryDelays = [2, 5, 10, 20, 30]
+function cardError(error: unknown, generate: boolean) {
+  const status = error instanceof RequestError ? error.status : undefined
+  if (generate && status !== undefined && [0, 408, 409, 429, 502, 503, 504].includes(status)) {
+    const message =
+      status === 409 || status === 429
+        ? tr('Модель занята.')
+        : status === 502
+          ? describe(error)
+          : status === 503
+            ? tr('Сервис временно недоступен.')
+            : tr('Связь прервалась.')
+    return { message, retryable: true, conflict: false }
+  }
+  return { message: describe(error), retryable: false, conflict: status === 412 }
+}
+
 // A single look-ahead slot. Changing program unmounts the player, aborts
 // inference and discards unshown cards. Going back never invokes the model.
 export function useArtStream(api: OwnerApi, model: string, program: Program, resume?: ArtBookmark) {
@@ -77,9 +96,8 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const [waiting, advance] = useState(!resume || !!resume.launch)
   const [paused, pause] = useState(!!resume && !resume.launch)
   const [hidden, hide] = useState(document.hidden)
-  const [failure, fail] = useState('')
-  const [conflict, setConflict] = useState(false)
-  const [transient, backoff] = useState(false)
+  const [problem, fail] = useState<ReturnType<typeof cardError>>()
+  const [remaining, countDown] = useState(0)
   const [attempt, retry] = useState(0)
   const [recording, record] = useState(false)
   const [revealed, reveal] = useState(!!resume?.launch)
@@ -98,7 +116,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     focus(value)
     retry(0)
     prepare(undefined)
-    fail('')
+    fail(undefined)
     setSeen(seen.slice(0, position + 1))
     advance(true)
   }
@@ -106,17 +124,17 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   useEffect(() => {
     prepare(undefined)
     retry(0)
-    fail('')
-    backoff(false)
+    fail(undefined)
   }, [model])
-  const fetchNext =
+  const eligible =
     (!live || !!model) &&
     !recording &&
     !hidden &&
     !ready &&
-    !failure &&
     (playing || waiting) &&
     position === seen.length - 1
+  const fetchNext = eligible && !problem
+  const autoRetry = eligible && !!problem?.retryable
   useEffect(() => {
     const update = () => hide(document.hidden)
     document.addEventListener('visibilitychange', update)
@@ -128,10 +146,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     const { signal } = controller
     const index = current ? current.index + (topic ? current.stride : 1) : 0
     const recent = seen.slice(-16).map(({ card }) => card.title)
-    // A just-cancelled generation may still be releasing the model.
-    // Retry once quickly. Space out further attempts while playing.
-    let timer: number | undefined
-    async function load(offset: number) {
+    async function load() {
       const request = {
         seed: session,
         index,
@@ -156,7 +171,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
                 avoid,
               }
             : undefined,
-        attempt: attempt + offset,
+        attempt,
       }
       const mixed = topics && !topic
       const offline = { action: 'card' as const, seed: session, index }
@@ -200,24 +215,11 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
           })
       } catch (error) {
         if (signal.aborted) return
-        setConflict(error instanceof RequestError && error.status === 412)
-        if ((live || topics) && error instanceof RequestError && [409, 502].includes(error.status)) {
-          if (!offset) timer = window.setTimeout(() => void load(1), 1500)
-          else {
-            backoff(true)
-            fail(error.status === 409 ? tr('Модель занята.') : tr('Модель не вернула подходящую карточку.'))
-          }
-        } else {
-          backoff(false)
-          fail(describe(error))
-        }
+        fail(cardError(error, !!(live || topics)))
       }
     }
-    void load(0)
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
+    void load()
+    return () => controller.abort()
   }, [
     api,
     model,
@@ -285,7 +287,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
         ask(undefined)
         if (program.discovery) focus(seen[next].focused ? seen[next].card.topic : undefined)
         prepare(undefined)
-        fail('')
+        fail(undefined)
       }
       showPreview(undefined)
       advance(false)
@@ -299,14 +301,25 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     if (progress === 1 && playing && !waiting) move(1)
   }, [progress, playing, waiting, position, seen.length])
 
+  // An explicitly requested card (e.g. a question sent on pause) is still
+  // wanted even when automatic playback is off. Keep the same slot and cue.
+  const delay = retryDelays[Math.min(attempt, retryDelays.length - 1)]
   useEffect(() => {
-    if (!failure || !transient || !playing || position !== seen.length - 1) return
-    const delay = window.setTimeout(() => {
-      retry((n) => n + 2)
-      fail('')
-    }, 20000)
-    return () => clearTimeout(delay)
-  }, [failure, transient, playing, position, seen.length])
+    if (!autoRetry) return
+    const deadline = Date.now() + delay * 1000
+    countDown(delay)
+    const ticker = window.setInterval(() => {
+      countDown(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+    }, 1000)
+    const timer = window.setTimeout(() => {
+      retry((n) => n + 1)
+      fail(undefined)
+    }, delay * 1000)
+    return () => {
+      clearInterval(ticker)
+      clearTimeout(timer)
+    }
+  }, [autoRetry, delay, problem])
 
   return {
     thinking,
@@ -315,7 +328,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       prepare(undefined)
       showPreview(undefined)
       enableThinking(!thinking)
-      fail('')
+      fail(undefined)
       retry(0)
     },
     bookmark: (reading: boolean): ArtBookmark => ({
@@ -369,13 +382,17 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     toggle: () => {
       reveal(true)
       pause(!paused)
-      if (!paused && card) advance(false)
+      if (!paused) advance(false)
+      else if (!card) advance(true)
     },
-    conflict,
-    failure: position === seen.length - 1 ? failure : '',
+    conflict: problem?.conflict,
+    retryIn: autoRetry ? remaining || delay : undefined,
+    retrying: fetchNext && attempt > 0,
+    failure:
+      position === seen.length - 1 && (!problem?.retryable || eligible) ? (problem?.message ?? '') : '',
     again: () => {
-      retry((n) => n + 2)
-      fail('')
+      retry((n) => n + 1)
+      fail(undefined)
       advance(true)
     },
   }

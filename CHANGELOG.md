@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.185.2 — 2026-12-31
+
+- Retry temporary web Flow generation failures with a visible countdown, including a question sent while reading on pause. Keep the question and model, and leave the player paused after the answer.
+- Report card rejection reasons without returning rejected model output. Authentication, missing models, memory conflicts and history writes do not enter the retry loop.
+
 ## 0.185.1 — 2026-12-31
 
 - Measure the whole Flow card, including questions and actions, and tighten typography and spacing before scrolling. Small windows get a gradual scroll with time to read at each end. Manual scrolling still pauses playback.

@@ -65,6 +65,8 @@ pub enum Failure {
     Disconnected,
     #[cfg(feature = "web-host")]
     DialogueChanged,
+    #[cfg(feature = "web-host")]
+    Card(crate::art::live::CardIssue),
 }
 impl Failure {
     pub fn status(self) -> u16 {
@@ -85,6 +87,8 @@ impl Failure {
             Self::Disconnected => 504,
             #[cfg(feature = "web-host")]
             Self::DialogueChanged => 410,
+            #[cfg(feature = "web-host")]
+            Self::Card(_) => 502,
         }
     }
 }

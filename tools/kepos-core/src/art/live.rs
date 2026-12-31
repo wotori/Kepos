@@ -218,6 +218,17 @@ struct Selection {
     direction: String,
 }
 
+/// Safe to report to the reader. Never echo the rejected output or prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardIssue {
+    Format,
+    Duplicate,
+    Field,
+    OffTopic,
+    Question,
+}
+
 impl Request {
     pub(crate) fn instructions(&self) -> (String, Value) {
         let mut shape = schema();
@@ -412,19 +423,27 @@ impl Request {
     }
 
     pub fn finish(&self, prompt: Prompt, raw: &str) -> Option<(Card, Trail)> {
+        self.checked_card(prompt, raw).ok()
+    }
+
+    pub(crate) fn checked_card(
+        &self,
+        prompt: Prompt,
+        raw: &str,
+    ) -> Result<(Card, Trail), CardIssue> {
         let Fact {
             title,
             body,
             next,
             field,
-        } = serde_json::from_str(raw).ok()?;
+        } = serde_json::from_str(raw).map_err(|_| CardIssue::Format)?;
         let (topic, next_topic) = match (&self.discovery, field) {
             (Some(d), Some(name)) => {
-                let topic = d.field(&name)?;
+                let topic = d.field(&name).ok_or(CardIssue::Field)?;
                 (topic.clone(), topic)
             }
             (None, None) => (prompt.topic, prompt.next_topic),
-            _ => return None,
+            _ => return Err(CardIssue::Format),
         };
         let title = title.trim();
         let body = body.trim();
@@ -433,7 +452,10 @@ impl Request {
                 .question
                 .as_ref()
                 .is_some_and(|q| !related(q, title, body))
-            || !plain(title, MAX_TITLE)
+        {
+            return Err(CardIssue::OffTopic);
+        }
+        if !plain(title, MAX_TITLE)
             || !plain(body, MAX_BODY)
             || body.starts_with(['«', '“', '„', '"'])
                 && body
@@ -445,11 +467,14 @@ impl Request {
                 .split(|c: char| !c.is_ascii_lowercase())
                 .any(|word| word.len() > 3)
             || !body.ends_with(['.', '!', '?', '»'])
-            || self.recent.iter().any(|t| key(t) == key(title))
-            || self.previous.iter().any(|b| key(b) == key(body))
             || key(title).is_empty()
         {
-            return None;
+            return Err(CardIssue::Format);
+        }
+        if self.recent.iter().any(|t| key(t) == key(title))
+            || self.previous.iter().any(|b| key(b) == key(body))
+        {
+            return Err(CardIssue::Duplicate);
         }
         let card = Card {
             topic,
@@ -459,13 +484,16 @@ impl Request {
             accent: prompt.accent,
             duration_secs: DURATION_SECS,
         };
-        let trail = self.trail.advance(&card, next_topic, &next)?;
+        let trail = self
+            .trail
+            .advance(&card, next_topic, &next)
+            .ok_or(CardIssue::Duplicate)?;
         // The dive control must always have a usable question, even if the
         // provider proposed the same follow-up for two different fields.
         if self.discovery.is_some() && trail.question(&card.topic).is_none() {
-            return None;
+            return Err(CardIssue::Question);
         }
-        Some((card, trail))
+        Ok((card, trail))
     }
 }
 
@@ -722,6 +750,21 @@ mod tests {
         assert!(!accepts("«Вся карточка состоит из чужой прямой речи»."));
         assert!(!accepts("\"Вся карточка состоит из чужой прямой речи.\""));
         assert!(accepts("«Фауст» начинается со стихотворного посвящения."));
+    }
+
+    #[test]
+    fn explain_rejections_without_exposing_generated_text() {
+        let mut r = request(0);
+        let reason = |r: &Request, raw: &str| r.checked_card(r.prompt().unwrap(), raw).err();
+        assert_eq!(reason(&r, "{"), Some(CardIssue::Format));
+        let raw = json!({"title":"Лес","body":"Пример текста карточки для проверки."}).to_string();
+        r.recent.push("Лес".into());
+        assert_eq!(reason(&r, &raw), Some(CardIssue::Duplicate));
+        r.recent.clear();
+        r.discovery = Some(serde_json::from_value(json!({"visited":[],"avoid":[]})).unwrap());
+        let mut v: Value = serde_json::from_str(&raw).unwrap();
+        v["field"] = json!("Лесоведение");
+        assert_eq!(reason(&r, &v.to_string()), Some(CardIssue::Question));
     }
 
     #[test]

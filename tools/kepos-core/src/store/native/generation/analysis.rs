@@ -403,13 +403,11 @@ impl Host {
             }
             Reading::Fact(prompt) => {
                 let question = prompt.question.clone();
-                let (card, trail) = req
-                    .finish(prompt, raw)
-                    .ok_or(local_http::Error::Generation)?;
+                let (card, trail) = req.checked_card(prompt, raw).map_err(Failure::Card)?;
                 if (req.topic.is_some() || req.discovery.is_some())
                     && self.art_already_shown(&card)?
                 {
-                    return Err(local_http::Error::Generation.into());
+                    return Err(Failure::Card(live::CardIssue::Duplicate));
                 }
                 let mut reply = json!({"card":card,"trail":trail});
                 if let Some(q) = question {

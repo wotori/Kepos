@@ -42,6 +42,17 @@ export function transport(header: string, errors: Record<number, string>, offlin
     }
     if (!response.ok) {
       if (path === '/turn' && response.status >= 500) throw new InterruptedTurnError()
+      if (path === '/art/stream' && response.status === 502) {
+        const info = await response.json().catch(() => null)
+        const issues = new Map([
+          ['duplicate', tr('Карточка уже встречалась.')],
+          ['format', tr('Неверный формат карточки.')],
+          ['field', tr('Тема не прошла отбор.')],
+          ['off_topic', tr('Ответ не соответствует вопросу.')],
+          ['question', tr('Не подошёл следующий вопрос.')],
+        ])
+        throw new RequestError(502, issues.get(info?.cardIssue) ?? tr('Не удалось получить карточку.'))
+      }
       const detailed =
         path === '/jobs' ||
         path === '/file-set' ||

@@ -584,6 +584,8 @@ impl Server {
                 )),
                 (false, Err(Failure::Store(kepos_core::store::Error::Stale))) if file =>
                     Reply::Result(409, Bytes::from(json!({"code":if new_file {"file_exists"} else {"file_changed"}}).to_string())),
+                (false, Err(Failure::Card(issue))) if art =>
+                    Reply::Result(502, Bytes::from(json!({"cardIssue":issue}).to_string())),
                 (false, Err(e)) => Reply::Result(e.status(), Bytes::from_static(b"{}")),
                 (false, Ok(mut value)) => {
                     if let Some(active)=guest {

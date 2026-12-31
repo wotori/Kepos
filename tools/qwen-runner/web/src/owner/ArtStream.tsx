@@ -378,23 +378,17 @@ function Player({
     else return
     e.preventDefault()
   }
-  const status =
-    blocked ||
-    failure ||
-    (waiting
-      ? program.live || program.topics
-        ? tr('Модель готовит карточку…')
-        : tr('Загрузка…')
-      : paused
-        ? tr('Пауза')
-        : topic ||
-          (program.topics
-            ? tr('● Живая коллекция')
-            : program.live
-              ? program.discovery
-                ? tr('За горизонтом')
-                : tr('Локальная модель')
-              : tr('Коллекция · по кругу')))
+  function playbackStatus() {
+    if (blocked || failure) return blocked || failure
+    if (flow.retrying) return tr('Повторяю запрос…')
+    if (waiting) return program.live || program.topics ? tr('Модель готовит карточку…') : tr('Загрузка…')
+    if (paused) return tr('Пауза')
+    if (topic) return topic
+    if (program.topics) return tr('● Живая коллекция')
+    if (program.discovery) return tr('За горизонтом')
+    return program.live ? tr('Локальная модель') : tr('Коллекция · по кругу')
+  }
+  const status = playbackStatus()
   return (
     <div
       className={'art-player' + (page ? ' art-reading art-page' : reading ? ' art-reading' : '')}
@@ -575,7 +569,13 @@ function Player({
           ) : (
             status
           )}{' '}
-          {failure && <button onClick={flow.again}>{tr('Повторить')}</button>}
+          {flow.retryIn !== undefined ? (
+            <span className="art-retry">
+              {tr('Автоповтор через')} <span aria-live="off">{flow.retryIn}</span> {tr('с')}
+            </span>
+          ) : (
+            failure && <button onClick={flow.again}>{tr('Повторить')}</button>
+          )}
         </div>
         <div className="art-transport">
           <button
@@ -586,7 +586,7 @@ function Player({
             ←
           </button>
           <button
-            disabled={!card}
+            disabled={!card && !paused && flow.retryIn === undefined && !flow.retrying}
             onClick={toggle}
             aria-label={paused ? tr('Продолжить') : tr('Пауза')}
             title="Space"
