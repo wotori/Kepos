@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.184.4 — 2026-12-31
+
+- Move the standalone llama.cpp launch action to Settings → Models. The chat, temporary chat and Flow pickers show the running model once the server confirms it. Individual GGUF files remain selectable.
+
 ## 0.184.3 — 2026-12-31
 
 - Mark loaded models in the chat, temporary chat and Flow pickers. A memory conflict offers one-click reuse of the loaded model or a choice when several are available. Kepos checks memory again before switching. Flow continues the selected topic, while chat drafts wait for the user to send them.

@@ -880,6 +880,14 @@ blockquote {
   font-size: 14px;
   margin: 8px 0 14px;
 }
+.model-preset {
+  gap: 12px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.model-preset button {
+  flex-shrink: 0;
+}
 #roots {
   font: 14px/1.6 var(--mono);
 }

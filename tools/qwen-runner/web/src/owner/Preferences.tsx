@@ -5,6 +5,11 @@ import type { Models } from './useModels'
 
 type Props = { api: OwnerApi; hub: Models; close: () => void; memory: () => void }
 export function Preferences({ api, hub, close, memory }: Props) {
+  const { launcher } = hub
+  function start(id: string) {
+    close()
+    void hub.choose(id)
+  }
   const [settings, set] = useState<Settings>()
   const [roots, update] = useState('')
   const [status, report] = useState('')
@@ -40,6 +45,17 @@ export function Preferences({ api, hub, close, memory }: Props) {
         {tr('Модели берутся из запущенной Ollama на порту 11434. Стандартный каталог весов —')}{' '}
         <code id="ollamaRoot">{settings?.ollama}</code>.
       </p>
+      {launcher && (
+        <div className="row model-preset">
+          <div>
+            <strong>{tr('Профиль запуска')}</strong>
+            <div>{launcher.name}</div>
+          </div>
+          <button type="button" disabled={busy || !!hub.loading} onClick={() => start(launcher.id)}>
+            {tr('Запустить')}
+          </button>
+        </div>
+      )}
       <label htmlFor="roots">
         <strong>{tr('Папки llama.cpp · GGUF')}</strong>
       </label>
@@ -94,12 +110,7 @@ export function Preferences({ api, hub, close, memory }: Props) {
             <button
               key={file.id}
               disabled={busy || !!hub.loading || !entry}
-              onClick={() => {
-                if (entry) {
-                  close()
-                  void hub.choose(entry.id)
-                }
-              }}
+              onClick={() => entry && start(entry.id)}
             >
               {file.name}
               {entry && !entry.load && '  ' + tr('•  загружена')}

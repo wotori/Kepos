@@ -3742,10 +3742,7 @@ async function modelCatalog(page: Page) {
   )
 }
 
-test('local model pickers distinguish a server preset from a GGUF file without starting either', async ({
-  page,
-  app,
-}) => {
+test('local model pickers hide the server preset and keep selectable GGUF files', async ({ page, app }) => {
   await modelCatalog(page)
   const starts: string[] = []
   page.on('request', (req) => {
@@ -3753,7 +3750,7 @@ test('local model pickers distinguish a server preset from a GGUF file without s
     if (path === '/start' || path === '/load') starts.push(path)
   })
   await page.goto(app.url)
-  const labels = ['Gemma', gguf.name + ' · загрузить в память', llamaPreset.name + ' · запустить']
+  const labels = ['Gemma', gguf.name + ' · загрузить в память']
   await options(page)
   await expect(page.locator('#model option')).toHaveText(labels)
   await page.keyboard.press('Escape')
@@ -3765,6 +3762,35 @@ test('local model pickers distinguish a server preset from a GGUF file without s
   await box.getByText('Модель', { exact: true }).click()
   await expect(box.getByLabel('Модель потока').locator('option')).toHaveText(labels)
   expect(starts).toEqual([])
+})
+
+test('settings start the llama.cpp preset explicitly and only expose the verified model', async ({
+  page,
+  app,
+}) => {
+  await modelCatalog(page)
+  await page.route('**/settings', (route) =>
+    route.fulfill({ json: { roots: [], defaults: [], missing: [], models: [] } }),
+  )
+  let starts = 0
+  await page.route('**/start', (route) => {
+    starts++
+    expect(route.request().postDataJSON()).toEqual({ allowMultiple: false })
+    return route.fulfill({ json: { model: { id: ready.id, name: ready.name } } })
+  })
+  await page.goto(app.url)
+  await page.click('#settings')
+  await page.getByRole('button', { name: 'Модели', exact: true }).click()
+  const profile = page.locator('.model-preset')
+  await expect(profile).toContainText(llamaPreset.name)
+  await expect(profile.getByRole('button')).toBeEnabled()
+  expect(starts).toBe(0)
+  await profile.getByRole('button', { name: 'Запустить', exact: true }).click()
+  await expect(page.locator('#model')).toHaveValue(ready.id)
+  await expect(page.locator('#model option:checked')).toHaveText(ready.name)
+  await expect(page.locator('#model option[value="launcher"]')).toHaveCount(0)
+  expect(starts).toBe(1)
+  expect(app.calls).toHaveLength(0)
 })
 
 test('Qwen selection waits for a verified startup and overrides an older chat model', async ({

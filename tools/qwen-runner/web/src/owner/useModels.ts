@@ -4,11 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
 import type { CoreCapabilities, Memory, Model, OwnerApi } from '../api/owner'
 
-// A preset starts a local server. A GGUF entry loads an existing file into memory.
 function modelOption(model: Model, loading: string, resident: Set<string>) {
   if (!model.load) return resident.has(model.id) ? model.name + ' · ' + tr('в памяти') : model.name
   if (loading === model.name) return model.name + ' ' + tr('· загрузка…')
-  return model.name + ' ' + (model.load === 'launcher' ? tr('· запустить') : tr('· загрузить в память'))
+  return model.name + ' ' + tr('· загрузить в память')
 }
 
 // A service or process row is not a selectable model. Only use IDs shared
@@ -38,7 +37,11 @@ export function useModels(
   onGuest: (active: boolean) => void,
   onGuard: (message: string) => void,
 ) {
-  const [models, setModels] = useState<Model[]>([])
+  const [entries, setEntries] = useState<Model[]>([])
+  // The server preset is a settings action, even when it shares weights with
+  // an Ollama tag. Only the verified llama.cpp model belongs in a picker.
+  const launcher = entries.find((m) => m.load === 'launcher')
+  const models = useMemo(() => entries.filter((m) => m.load !== 'launcher'), [entries])
   const [capabilities, setCapabilities] = useState<{
     protocol: boolean
     agent: boolean
@@ -120,7 +123,7 @@ export function useModels(
         agent: catalog.turnProtocol === 1 && catalog.agentAvailable === true,
         projectReview: catalog.projectReview === 1,
       })
-      setModels(catalog.models)
+      setEntries(catalog.models)
       setSelection((prior) => {
         const current = changed ? saved : prior
         if (current && catalog.models.some((m) => m.id === current)) return current
@@ -150,10 +153,10 @@ export function useModels(
     return () => clearInterval(id)
   }, [memoryOpen, scan])
   async function choose(id: string, destination?: Destination) {
-    const entry = models.find((m) => m.id === id)
+    const entry = entries.find((m) => m.id === id)
     if (!entry || launching.current) return
     const target = destination ?? { select, notice, guard: onGuard }
-    target.select(entry.id)
+    target.select(entry.load === 'launcher' ? '' : entry.id)
     target.notice('')
     wait(undefined)
     if (!entry.load) return
@@ -168,7 +171,7 @@ export function useModels(
         throw Error(tr('Сервер не подтвердил выбранную модель. Обновите список.'))
       // A catalog requested before startup must not overwrite this receipt.
       listing.current++
-      setModels((list) => [ready, ...list.filter((m) => m.id !== entry.id && !m.id.startsWith('llama:'))])
+      setEntries((list) => [ready, ...list.filter((m) => m.id !== entry.id && !m.id.startsWith('llama:'))])
       target.select(ready.id)
       target.notice(tr('Готова ·') + ' ' + ready.name)
       void scan()
@@ -191,6 +194,7 @@ export function useModels(
   }
   return {
     capabilities,
+    launcher,
     models,
     model,
     selection,

@@ -328,9 +328,11 @@ function Kepos({ credential }: { credential: string }) {
         ? ''
         : models.length
           ? tr('Выберите модель под полем ввода.')
-          : privateGpu
-            ? tr('Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.')
-            : tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.')
+          : hub.launcher
+            ? tr('Запустите профиль llama.cpp в разделе «Настройки → Модели».')
+            : privateGpu
+              ? tr('Проверьте доступность Ekza GPU на домашнем компьютере и нажмите ↻.')
+              : tr('Запустите llama.cpp на порту 8080 или Ollama, затем нажмите ↻.')
   return (
     <Visuals.Provider value={visuals}>
       <button

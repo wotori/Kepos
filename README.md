@@ -497,7 +497,7 @@ Repeat the setup command to resume an interrupted model download. Setup checks S
 
 Use **Settings → Models** to add GGUF folders. Click the model name beside Send to switch between GGUF and Ollama, set reply length, adjust the token cap or change power mode. A manual choice stays selected as you move between conversations in the tab. Ollama loads on the first request. Choosing a GGUF starts llama.cpp and enables sending once the server confirms the model. If prompted, confirm the previous model’s release to continue loading. Refresh and reselect after replacing an external server.
 
-On macOS a matching configured Qwen launcher (`~/Library/Application Support/QwenRunner/start.command` or `QWEN_START_COMMAND`) runs directly with its adapter settings. Kepos stops the GGUF server it starts when the local app exits.
+On macOS a matching configured Qwen launcher (`~/Library/Application Support/QwenRunner/start.command` or `QWEN_START_COMMAND`) runs directly with its adapter settings. If the profile has no matching scanned GGUF, use **Settings → Models → Launch profile**. After startup, the confirmed llama.cpp model appears in the pickers. Kepos stops the GGUF server it starts when the local app exits.
 
 ## Local dictation and files
 
