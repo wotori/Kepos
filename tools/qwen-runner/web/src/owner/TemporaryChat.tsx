@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import { modelOption, type Models } from './useModels'
+import type { ModelGuard, Models } from './useModels'
 import { Voice } from './Voice'
 import { useFollowStream } from '../components/useFollowStream'
 import { Usage, LiveUsage } from '../components/Energy'
@@ -15,11 +15,12 @@ import './temporary.css'
 
 type Props = {
   voice?: ReturnType<typeof ownerApi>['voice']
-  guard?: (message: string) => void
+  guard?: ModelGuard
   request: ReturnType<typeof ownerApi>['temporary']
   model: string
   models: Model[]
   choose: Models['choose']
+  option: Models['option']
   loading: string
   save: (turns: TemporaryTurn[]) => Promise<Target>
   visit: (target: Target, draft: string, model: string) => Promise<boolean>
@@ -35,6 +36,7 @@ export function TemporaryChat({
   model: initial,
   models,
   choose,
+  option,
   loading,
   save,
   visit,
@@ -104,7 +106,7 @@ export function TemporaryChat({
       setTurns((old) => [...old, { question, answer, model, energy: saved.energy }])
     } catch (e) {
       if (!controller.signal.aborted && guard && e instanceof RequestError && e.status === 412)
-        guard(e.message)
+        guard(e.message, select)
       else report(controller.signal.aborted ? tr('Ответ остановлен.') : describe(e))
       change(question)
     } finally {
@@ -135,7 +137,7 @@ export function TemporaryChat({
           )}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {modelOption(m, loading)}
+              {option(m)}
             </option>
           ))}
         </select>

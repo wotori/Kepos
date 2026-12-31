@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.184.3 — 2026-12-31
+
+- Mark loaded models in the chat, temporary chat and Flow pickers. A memory conflict offers one-click reuse of the loaded model or a choice when several are available. Kepos checks memory again before switching. Flow continues the selected topic, while chat drafts wait for the user to send them.
+- Match a running llama.cpp server to its catalog ID while keeping the existing release checks and single-model protection.
+
 ## 0.184.2 — 2026-12-31
 
 - Show the llama.cpp preset’s model name and LoRA indicator in the local picker when the script names a single GGUF, including split weights linked to Ollama. A dynamic model path falls back to the engine label. Chat, temporary chat and Flow distinguish starting a local preset from loading a GGUF into memory.

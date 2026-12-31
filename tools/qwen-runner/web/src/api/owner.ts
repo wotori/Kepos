@@ -122,6 +122,7 @@ export type Settings = {
   models: (Model & { path: string })[]
 }
 export type Resident = Model & {
+  modelId?: string
   key: string
   bytes: number
   engine: string

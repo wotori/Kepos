@@ -54,6 +54,10 @@ pub enum Engine {
 #[derive(Debug, Serialize)]
 pub struct Row {
     pub id: String,
+    /// llama.cpp uses a service ID for release, but selection requires the
+    /// exact catalog identity of the single model reported by the listener.
+    #[serde(skip)]
+    pub catalog_id: Option<String>,
     pub key: String,
     pub name: String,
     pub engine: Engine,
@@ -239,6 +243,7 @@ impl Manager {
             let descriptor = catalog::llama_descriptor(raw);
             rows.push(Row {
                 id: "llama".into(),
+                catalog_id: (entries.len() == 1).then_some(descriptor.id),
                 key: key(json!(["llama", listener.map(|p| &p.identity), raw])),
                 name: descriptor
                     .name
@@ -257,6 +262,7 @@ impl Manager {
             }
             rows.push(Row {
                 id: format!("process:{}", p.identity),
+                catalog_id: None,
                 key: p.identity.clone(),
                 name: short(&p.name),
                 engine: if p.listener {
@@ -283,6 +289,7 @@ impl Manager {
             let local = catalog::installed(entry).is_some();
             rows.push(Row {
                 id: format!("ollama:{name}"),
+                catalog_id: None,
                 key: key(json!(["ollama", name, entry["digest"].as_str()])),
                 name: short(name),
                 engine: Engine::Ollama,

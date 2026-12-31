@@ -47,6 +47,11 @@ fn memory_and_admission_use_legacy_keys_and_never_awaken_an_auto_target() {
     assert_eq!(state.rows[0].bytes, Some(735000));
     assert_eq!(state.rows[0].weights, Some(400));
     assert_eq!(state.rows[0].name, "local");
+    assert_eq!(state.rows[0].id, "llama");
+    assert_eq!(
+        state.rows[0].catalog_id,
+        Some(catalog::llama_descriptor("local.gguf").id)
+    );
     assert_eq!(state.rows[1].key, OLLAMA_KEY);
     assert_eq!(state.rows[1].bytes, Some(55));
     assert!(state.rows.iter().all(|m| m.reason.is_none()));

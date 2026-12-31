@@ -1,10 +1,10 @@
 import { tr, uiText, locale } from '../i18n'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Memory, OwnerApi, Resident } from '../api/owner'
 import { describe } from '../api/transport'
 import { Modal } from '../components/Modal'
 import type { Edit } from './Editor'
-import type { Models } from './useModels'
+import { residentIds, type Models } from './useModels'
 
 const partial = (m: Memory) => !m.processes || [m.ollama, m.llama].includes('unknown')
 export function loaded(memory?: Memory) {
@@ -20,9 +20,67 @@ const size = (bytes: number) =>
       tr('ГиБ')
     : tr('нет данных')
 
-type Props = { api: OwnerApi; hub: Models; message: string; edit: (edit: Edit) => void; close: () => void }
-export function MemoryPanel({ api, hub, message, edit, close }: Props) {
+// An explicit one-shot choice. Recheck before switching and never convert
+// a missing resident into a launch, a release or a different model.
+export function ResidentChoice({
+  hub,
+  current,
+  pick,
+  fallback,
+}: {
+  hub: Models
+  current?: string
+  pick: (id: string) => void
+  fallback?: string
+}) {
+  const { scan, models, resident } = hub
+  const options = models.filter((m) => !m.load && resident.has(m.id) && m.id !== current)
+  const [checking, check] = useState(false)
+  const [changed, warn] = useState(false)
+  const active = useRef(false)
+  useEffect(() => {
+    active.current = true
+    if (fallback) void scan()
+    return () => {
+      active.current = false
+    }
+  }, [scan, fallback])
+  async function reuse(id: string) {
+    check(true)
+    const snapshot = await scan()
+    if (!active.current) return
+    check(false)
+    if (!residentIds(snapshot).has(id)) {
+      warn(true)
+      return
+    }
+    pick(id)
+  }
+  if (!options.length && !changed) return fallback ?? null
+  return (
+    <div className="resident-choice">
+      {changed && <span>{tr('Список моделей изменился. Обновите его.')}</span>}
+      {!!options.length && <span>{tr('В памяти')}</span>}
+      {options.map((m) => (
+        <button key={m.id} disabled={checking || !!hub.loading} onClick={() => void reuse(m.id)}>
+          {options.length === 1 ? tr('Автовыбор') : tr('Выбрать')} · {m.name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+type Props = {
+  pick?: (id: string) => void
+  api: OwnerApi
+  hub: Models
+  message: string
+  edit: (edit: Edit) => void
+  close: () => void
+}
+export function MemoryPanel({ api, hub, message, pick, edit, close }: Props) {
   const [report, set] = useState(message)
+  const suggest = message && report === message && hub.models.some((m) => !m.load && hub.resident.has(m.id))
   const { memory: m, scan, scanError } = hub
   const targets = m?.rows.filter((r) => !r.reason) ?? []
   function release(rows: Resident[]) {
@@ -82,6 +140,17 @@ export function MemoryPanel({ api, hub, message, edit, close }: Props) {
             {uiText(status[m.ollama])}
             {!m.processes && ' ' + tr('· процессы недоступны')}
           </p>
+          {suggest && (
+            <ResidentChoice
+              hub={hub}
+              pick={(id) => {
+                const select = hub.waiting?.destination?.select ?? pick ?? hub.select
+                hub.cancel()
+                select(id)
+                close()
+              }}
+            />
+          )}
           <div id="residents">
             {!m.rows.length && (
               <p>
@@ -147,7 +216,10 @@ export function MemoryPanel({ api, hub, message, edit, close }: Props) {
         </button>
       </div>
       <p id="memoryStatus" role="status">
-        {scanError || report}
+        {scanError ||
+          (suggest && !hub.waiting
+            ? tr('В памяти уже есть другая модель. Можно использовать её без выгрузки.')
+            : report)}
       </p>
     </Modal>
   )

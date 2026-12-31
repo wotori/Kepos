@@ -1,15 +1,23 @@
 import { ekzaTransport } from '../api/access'
 import { tr } from '../i18n'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
 import type { CoreCapabilities, Memory, Model, OwnerApi } from '../api/owner'
 
 // A preset starts a local server. A GGUF entry loads an existing file into memory.
-export function modelOption(model: Model, loading: string) {
-  if (!model.load) return model.name
+function modelOption(model: Model, loading: string, resident: Set<string>) {
+  if (!model.load) return resident.has(model.id) ? model.name + ' · ' + tr('в памяти') : model.name
   if (loading === model.name) return model.name + ' ' + tr('· загрузка…')
   return model.name + ' ' + (model.load === 'launcher' ? tr('· запустить') : tr('· загрузить в память'))
 }
+
+// A service or process row is not a selectable model. Only use IDs shared
+// by the current host's memory snapshot and its ready catalog.
+export function residentIds(memory?: Memory) {
+  return new Set(memory?.rows.map((row) => row.modelId ?? row.id))
+}
+
+export type ModelGuard = (message: string, pick?: (id: string) => void) => void
 
 // Save only explicit main-chat choices, never private chat selections.
 // A blank value means a switch failed or was interrupted. Reloading must
@@ -19,7 +27,7 @@ const tabChoice = 'kepos.selectedModel'
 type Destination = {
   select: (id: string) => void
   notice: (message: string) => void
-  guard?: (message: string) => void
+  guard?: ModelGuard
 }
 type Switch = { entry: Model; destination?: Destination }
 
@@ -68,6 +76,7 @@ export function useModels(
   )
   const [allowMultiple, permit] = useState(false)
   const [memory, setMemory] = useState<Memory>()
+  const resident = useMemo(() => residentIds(memory), [memory])
   const [scanError, report] = useState('')
   const listing = useRef(0)
   const scanning = useRef(0)
@@ -78,6 +87,7 @@ export function useModels(
       if (version === scanning.current) {
         setMemory(data)
         report('')
+        return data
       }
     } catch (error) {
       if (version === scanning.current) {
@@ -194,6 +204,8 @@ export function useModels(
     allowMultiple,
     permit,
     memory,
+    resident,
+    option: (m: Model) => modelOption(m, loading, resident),
     scan,
     scanError,
     refresh,

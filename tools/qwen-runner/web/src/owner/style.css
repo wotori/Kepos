@@ -972,6 +972,23 @@ blockquote {
   font-size: 13px;
   margin-top: 6px;
 }
+.resident-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block: 8px;
+}
+#ram .resident-choice button,
+#artStream .resident-choice button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border: 1px solid var(--tone, var(--line));
+  color: var(--tone, var(--ink));
+  padding: 6px 10px;
+}
 #residents {
   display: grid;
   gap: 10px;

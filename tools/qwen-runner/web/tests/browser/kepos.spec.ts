@@ -639,6 +639,39 @@ test('abort restores the question and marks unsaved notes', async ({ page, app }
   await expect(page.locator('.tree')).toHaveCount(0)
 })
 
+test('memory auto choice keeps the chat draft unsent and never releases the running model', async ({
+  page,
+  app,
+}) => {
+  app.resident()
+  await enter(page, app.url)
+  await options(page)
+  await expect(page.locator('#model option[value="ollama:fixture"]')).toContainText('в памяти')
+  await page.selectOption('#model', 'ollama:local')
+  await ask(page, 'Сохрани вопрос')
+  await page.getByRole('button', { name: /Автовыбор/ }).click()
+  await expect(page.locator('#ram')).not.toBeVisible()
+  await expect(page.locator('#model')).toHaveValue('ollama:fixture')
+  await expect(page.locator('#input')).toHaveValue('Сохрани вопрос')
+  expect(app.releases).toHaveLength(0)
+  expect(app.calls).toHaveLength(0)
+})
+
+test('temporary memory choice only changes the temporary picker', async ({ page, app }) => {
+  app.resident('local')
+  await enter(page, app.url)
+  await page.click('#openTemporary')
+  const input = page.getByLabel('Временное сообщение')
+  await input.fill('Не отправляй дважды')
+  await input.press('Enter')
+  await page.getByRole('button', { name: /Автовыбор/ }).click()
+  await expect(page.locator('#temporaryChat select')).toHaveValue('ollama:local')
+  await expect(input).toHaveValue('Не отправляй дважды')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#model')).toHaveValue('ollama:fixture')
+  expect(app.calls).toHaveLength(0)
+})
+
 test('memory refusal preserves the prompt, release requires confirmation', async ({ page, app }) => {
   app.resident()
   await enter(page, app.url)
@@ -5772,6 +5805,95 @@ test('Art discovery on mobile can start a chat draft from just the selected trai
   expect(draft).toContain('Годичные кольца')
   expect(draft).not.toContain(other)
   expect(app.count()).toBe(0)
+})
+
+test('Art memory auto choice reuses the loaded model and continues the topic without touching chat', async ({
+  page,
+  app,
+}) => {
+  app.resident('local')
+  const controls: string[] = []
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if (['/load', '/start', '/release'].includes(path)) controls.push(path)
+  })
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const picker = box.getByLabel('Модель потока')
+  await expect(picker.locator('option[value="ollama:local"]')).toContainText('в памяти')
+  await box.getByLabel('Своя тема').fill('Лес')
+  await box.getByText('Начать', { exact: true }).click()
+  const auto = box.getByRole('button', { name: /Автовыбор.*local/ })
+  await expect(auto).toBeVisible()
+  expect(app.calls).toHaveLength(0)
+  await auto.click()
+  await expect(picker).toHaveValue('ollama:local')
+  await expect(box.locator('.art-index span')).toHaveText('Лес')
+  await expect(box.locator('.art-source')).toContainText('ollama:local')
+  expect(app.calls.every((c) => c.model === 'ollama:local')).toBe(true)
+  expect(controls).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#model')).toHaveValue('ollama:fixture')
+})
+
+test('Art memory choice distinguishes resident IDs and ignores launchers and unrelated processes', async ({
+  page,
+  app,
+}) => {
+  const models = [{ id: 'ollama:fixture', name: 'Idle' }, { id: 'ollama:local', name: 'Warm' }, ready, gguf]
+  await page.route('**/catalog', (route) =>
+    route.fulfill({ json: { turnProtocol: 1, models, guest: false, artStream: true } }),
+  )
+  const rows = [
+    { id: 'llama', modelId: ready.id },
+    { id: 'process:other' },
+    { id: 'ollama:local' },
+    { id: gguf.id },
+  ]
+  await page.route('**/memory', (route) => route.fulfill({ json: { rows } }))
+  await page.route('**/art/stream', (route) =>
+    route.request().postDataJSON().action === 'generate'
+      ? route.fulfill({ status: 412, json: { error: 'Другая модель в памяти' } })
+      : route.continue(),
+  )
+  await page.goto(app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const options = box.locator('.resident-choice button')
+  await expect(options).toHaveText(['Выбрать · Warm', 'Выбрать · ' + ready.name])
+  await expect(box.getByLabel('Модель потока').locator('option[value="' + ready.id + '"]')).toContainText(
+    'в памяти',
+  )
+  await expect(box.getByLabel('Модель потока')).toHaveValue('ollama:fixture')
+})
+
+test('Art memory auto choice rechecks the exact model and never wakes an expired one', async ({
+  page,
+  app,
+}) => {
+  let rows = [{ id: 'ollama:local' }]
+  await page.route('**/memory', (route) => route.fulfill({ json: { rows } }))
+  const attempts: string[] = []
+  await page.route('**/art/stream', (route) => {
+    const data = route.request().postDataJSON()
+    if (data.action !== 'generate') return route.continue()
+    attempts.push(data.request.model)
+    return route.fulfill({ status: 412, json: { error: 'Другая модель в памяти' } })
+  })
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const auto = box.getByRole('button', { name: /Автовыбор.*local/ })
+  await expect(auto).toBeVisible()
+  rows = []
+  await auto.click()
+  await expect(box.getByText('Список моделей изменился. Обновите его.')).toBeVisible()
+  expect(attempts).toEqual(['ollama:fixture'])
+  await expect(box.getByLabel('Модель потока')).toHaveValue('ollama:fixture')
 })
 
 test('Art picker waits for a verified GGUF startup and never sends the file id', async ({ app, page }) => {

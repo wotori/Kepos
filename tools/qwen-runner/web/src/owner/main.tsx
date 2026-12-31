@@ -39,7 +39,7 @@ import { History } from './History'
 import { Feed, type Navigation } from './Feed'
 import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
-import { modelOption, useModels } from './useModels'
+import { useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
 import { ekzaTransport } from '../api/access'
 import { OwnerSession, lockRemote } from './Remote'
@@ -139,9 +139,9 @@ function Kepos({ credential }: { credential: string }) {
   const localOwner = !remote && !privateGpu && !ekzaTransport()
   const localFiles = !nativeHost && localOwner
   const voice = useVoiceSupport(localOwner || ekzaTransport() ? api.voice : undefined)
-  const [guard, warn] = useState('')
-  const memory = useCallback((message = '') => {
-    warn(message)
+  const [guard, warn] = useState<{ message: string; pick?: (id: string) => void }>({ message: '' })
+  const memory = useCallback((message = '', pick?: (id: string) => void) => {
+    warn({ message, pick })
     setPanel('memory')
   }, [])
   const ekza = ekzaTransport()
@@ -198,7 +198,7 @@ function Kepos({ credential }: { credential: string }) {
   const { model, select, restore, models, allowMultiple } = hub
   const selectedModel = models.find((entry) => entry.id === hub.selection)
   const computer = ekza && hub.capabilities?.computer
-  const resident = hub.memory?.rows.some((entry) => entry.id === model)
+  const resident = hub.memory && hub.resident.has(model)
   const manual = !!file && !file.managed
   const support = hub.capabilities?.attachments
   const pick =
@@ -547,7 +547,7 @@ function Kepos({ credential }: { credential: string }) {
                   )}
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {modelOption(m, hub.loading)}
+                      {hub.option(m)}
                     </option>
                   ))}
                 </select>
@@ -696,14 +696,15 @@ function Kepos({ credential }: { credential: string }) {
           guard={
             privateGpu
               ? undefined
-              : (message) => {
-                  warn(message)
+              : (message, pick) => {
+                  warn({ message, pick })
                   setPanel('temporary-memory')
                   void hub.scan()
                 }
           }
           {...{ model, models, allowMultiple, power, replyLength, close }}
           choose={hub.choose}
+          option={hub.option}
           loading={hub.loading}
           save={(turns) => api.call('/tree/import', { action: 'saveTemporary', turns })}
           visit={async (target, draft, selected) => {
@@ -720,7 +721,8 @@ function Kepos({ credential }: { credential: string }) {
         <MemoryPanel
           {...{ api, hub }}
           close={panel === 'temporary-memory' ? () => setPanel('temporary') : close}
-          message={guard}
+          message={guard.message}
+          pick={guard.pick}
           edit={editor}
         />
       )}

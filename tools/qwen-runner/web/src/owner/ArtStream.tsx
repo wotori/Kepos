@@ -6,7 +6,8 @@ import { newRequestId } from '../api/native'
 import { DialogueLibrary } from './DialogueLibrary'
 import { dialogueSlides } from './useDialogue'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
-import { modelOption, type Models } from './useModels'
+import type { ModelGuard, Models } from './useModels'
+import { ResidentChoice } from './MemoryPanel'
 import type { Threads } from '../state/threads'
 import { Modal } from '../components/Modal'
 import { useCardActions } from './useCardActions'
@@ -32,11 +33,12 @@ type StreamProps = Omit<Props, 'model'> & {
   hub: Models
   choice?: string
   selectModel: (id: string) => void
-  guard?: (message: string) => void
+  guard?: ModelGuard
 }
 
 export default function ArtStream({ hub, choice, selectModel, guard, ...props }: StreamProps) {
   const [notice, report] = useState('')
+  const [mixChoice, selectMix] = useState<string>()
   const entry = hub.models.find((m) => m.id === (choice ?? hub.model))
   const model = entry && !entry.load ? entry.id : ''
 
@@ -194,7 +196,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
             )}
             {hub.models.map((m) => (
               <option key={m.id} value={m.id}>
-                {modelOption(m, hub.loading)}
+                {hub.option(m)}
               </option>
             ))}
           </select>
@@ -256,7 +258,9 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
           <Player
             key={JSON.stringify(program)}
             {...props}
-            model={program.live ? model : hub.model}
+            model={program.live ? model : (mixChoice ?? hub.model)}
+            hub={hub}
+            selectModel={program.live ? selectModel : selectMix}
             blocked={
               program.live && !model ? (entry?.load ? tr('Загрузка…') : notice || tr('Выберите модель')) : ''
             }
@@ -286,12 +290,16 @@ function Player({
   editSubject,
   navigate,
   blocked,
+  hub,
+  selectModel,
   guard,
   fork,
 }: Props & {
   editSubject: (value: string) => void
   navigate: (next: ArtBookmark) => void
   blocked: string
+  hub: Models
+  selectModel: StreamProps['selectModel']
   guard?: StreamProps['guard']
   program: Program
   reading: boolean
@@ -513,9 +521,13 @@ function Player({
       </div>
       <div className="art-controls">
         <div role="status">
-          {status}{' '}
-          {failure && flow.conflict && guard && (
-            <button onClick={() => guard(failure)}>{tr('Модели в памяти')}</button>
+          {failure && flow.conflict ? (
+            <>
+              <ResidentChoice hub={hub} current={model} pick={selectModel} fallback={status} />
+              {guard && <button onClick={() => guard(failure, selectModel)}>{tr('Модели в памяти')}</button>}
+            </>
+          ) : (
+            status
           )}{' '}
           {failure && <button onClick={flow.again}>{tr('Повторить')}</button>}
         </div>

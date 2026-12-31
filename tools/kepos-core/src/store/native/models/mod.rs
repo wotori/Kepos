@@ -91,6 +91,9 @@ impl Models {
                 Engine::Other => ("llama.cpp", "RSS"),
             };
             let item = &mut result["rows"][i];
+            if let Some(model_id) = &row.catalog_id {
+                item["modelId"] = json!(model_id);
+            }
             item["engine"] = json!(engine);
             item["basis"] = json!(basis);
             if let Some(reason) = row.reason {

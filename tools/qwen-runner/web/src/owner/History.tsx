@@ -10,7 +10,7 @@ import type { chatDate } from './chronology'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import { ArtBox } from './ArtBox'
-import type { Models } from './useModels'
+import type { ModelGuard, Models } from './useModels'
 import type { ArtBookmark } from './useArtStream'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -152,7 +152,7 @@ const Garden = lazy(() => import('./Garden'))
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
     artHub?: Models
-    artGuard?: (message: string) => void
+    artGuard?: ModelGuard
     bookmark?: React.ReactNode
     visitTurn: (target: Target & { turn: string }) => void
     threads: Threads
