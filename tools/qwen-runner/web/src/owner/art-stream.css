@@ -131,8 +131,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
-  scrollbar-width: thin;
-  scrollbar-color: #363e3b transparent;
   align-content: safe center;
   width: min(100%, 1600px);
   align-self: center;
@@ -606,11 +604,11 @@
   border-left: 1px solid var(--tone);
   border-radius: 0;
   background: transparent;
-  resize: vertical;
+  resize: none;
   color: #c7cfca;
   font: 14px/1.5 var(--mono);
   max-height: 12em;
-  min-height: 3.75em;
+  min-height: 36px;
 }
 #artStream .art-actions .art-study {
   color: var(--tone);
@@ -687,5 +685,85 @@
   }
   .art-page .art-body {
     font-size: 20px;
+  }
+}
+
+/* Only tighten a reading page when its measured content would overflow. */
+.art-reading .art-stage[data-fit] {
+  padding-block: 10px;
+}
+.art-reading .art-stage[data-fit] article {
+  width: min(100%, 61rem);
+}
+#artStream .art-stage[data-fit] h3 {
+  font-size: clamp(26px, min(3.5vw, 4.9vh), 42px);
+  margin: 12px 0 0;
+}
+.art-stage[data-fit] .art-body {
+  margin-top: 0.72em;
+  font-size: clamp(19px, min(2vw, 2.85vh), 24px);
+  line-height: 1.44;
+}
+.art-stage[data-fit] .art-question {
+  margin-top: 10px;
+}
+.art-stage[data-fit] .art-source {
+  margin: 12px 0;
+  font-size: 12px;
+}
+.art-stage[data-fit] .art-dive {
+  padding-block: 8px;
+  margin-bottom: 12px;
+}
+#artStream .art-stage[data-fit='compact'] h3 {
+  font-size: clamp(24px, 4.1vh, 34px);
+}
+.art-stage[data-fit='compact'] .art-body {
+  font-size: clamp(18px, 2.65vh, 21px);
+  line-height: 1.4;
+}
+
+#artStream :is(.art-stage, .art-dive textarea, .art-preview p, .art-mix form) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--tone, var(--accent)) 48%, #121615) transparent;
+}
+#artStream ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+#artStream ::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 48%, #121615);
+}
+#artStream ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#artStream .art-actions .art-skip {
+  margin-inline-start: auto;
+  border-color: transparent;
+  white-space: nowrap;
+}
+.art-stage[data-overflow] {
+  mask-image: linear-gradient(transparent, black 10px, black calc(100% - 10px), transparent);
+}
+
+@media (max-width: 520px) {
+  #artStream .art-dive {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  #artStream .art-dive button[type='submit'] {
+    grid-column: 2;
+    justify-self: end;
+  }
+  #artStream .art-actions .art-skip {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 360px) {
+  #artStream .art-subject:has(.art-custom) select {
+    flex-basis: 100%;
   }
 }

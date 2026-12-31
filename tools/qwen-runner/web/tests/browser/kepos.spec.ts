@@ -5768,6 +5768,35 @@ test('Art can develop a generated card from a live mix without starring it or ch
   expect(app.count()).toBe(0)
 })
 
+test('Art horizon starts fresh without a topic and keeps custom entry optional', async ({ app, page }) => {
+  const starts: number[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname !== '/art/stream') return
+    const data = req.postDataJSON().request
+    if (data?.discovery && data.index === 0 && !data.attempt) starts.push(data.seed)
+  })
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const topic = box.getByRole('textbox', { name: 'Своя тема' })
+  await topic.fill('Бег')
+  const horizon = box.getByRole('button', { name: 'За горизонтом' })
+  await horizon.click()
+  await expect(box.locator('.art-index span')).toHaveText('Палинология')
+  await expect(topic).toHaveCount(0)
+  await expect(box.getByRole('button', { name: 'Начать' })).toHaveCount(0)
+  await horizon.click()
+  await expect.poll(() => starts.length).toBe(2)
+  expect(starts[1]).not.toBe(starts[0])
+  await expect(box.locator('.art-index span')).toHaveText('Палинология')
+  await box.getByRole('button', { name: 'Своя тема' }).click()
+  await expect(topic).toHaveValue('')
+  await topic.fill('Море')
+  await box.getByRole('button', { name: 'Начать' }).click()
+  await expect(box.locator('.art-index span')).toHaveText('Море')
+})
+
 test('Art discovery changes fields, follows a question, accepts intervention and returns to new fields', async ({
   app,
   page,
@@ -5796,7 +5825,8 @@ test('Art discovery changes fields, follows a question, accepts intervention and
   expect(last.тема).toBe('Дендрохронология')
   await box.getByRole('button', { name: 'К открытиям' }).click()
   await expect(field).toHaveText('Сфрагистика')
-  await expect(box.getByLabel('Своя тема')).toHaveValue('')
+  await expect(box.getByRole('textbox', { name: 'Своя тема' })).toHaveCount(0)
+  await expect(box.getByRole('button', { name: 'Начать' })).toHaveCount(0)
   await box.locator('summary').filter({ hasText: 'Пропускать темы' }).click()
   await box.getByLabel('Знакомые темы').fill('Бег, Музыка')
   await box.getByRole('button', { name: 'Применить' }).click()
@@ -6577,9 +6607,9 @@ test('Art expands a long discovery, follows typing, yields to scrolling and rest
   app,
   page,
 }) => {
-  const title = 'Возраст моллюска по слоям известковой скорлупы'
+  const title = 'Бусинки-трекеры для отслеживания песчаных баров в реках'
   const body =
-    'Раковина нарастает с края. Между периодами быстрого роста остаются тонкие светлые и тёмные полоски. Сравнив расстояния между ними, можно проследить изменения в жизни моллюска. Чтобы прочесть эту запись, исследователь сначала проверяет, как часто появлялся каждый слой. Затем он сопоставляет последовательности у нескольких особей. Так можно отличить общий для популяции сигнал от случайной остановки роста у одной раковины. Ширина отдельного слоя сама по себе возраста не показывает.'
+    'Фронтальные и боковые отложения песков перемещаются по дну реки со скоростью от нескольких метров до сотен метров в год — слишком медленно, чтобы заметить это, глядя на воду. Гидрологи спускают по руслу светящиеся бусины или помечают крупные камни и отслеживают их перемещение по снимкам. Так строят карту «движущегося дна» — трёхмерную поверхность, которая ползёт под водой, меняя форму баров и русла. Эти данные нужны судоходным службам: глубины, измеренные год назад, могут уже не совпадать с реальностью.'
   await page.route('**/art/stream', (route) => {
     const data = route.request().postDataJSON()
     if (!data.request?.discovery) return route.continue()
@@ -6588,13 +6618,17 @@ test('Art expands a long discovery, follows typing, yields to scrolling and rest
       json: {
         card: {
           title: first ? title : 'Годичные кольца',
-          topic: 'Склерохронология',
+          topic: first ? 'Гидрология движущегося дна' : 'Дендрохронология',
           body: first ? body : 'На срезе видны слои древесины.',
           source: 'Локальная модель · без проверки',
           accent: 4,
           durationSecs: 20,
         },
-        trail: { question: 'Как по кольцам восстанавливают скорость роста?' },
+        trail: {
+          question: first
+            ? 'Как бусины-трекеры помогают картировать бары на конкретном участке реки?'
+            : 'Как по кольцам восстанавливают скорость роста?',
+        },
       },
     })
   })
@@ -6609,11 +6643,18 @@ test('Art expands a long discovery, follows typing, yields to scrolling and rest
   await expect(stage.locator('canvas')).toHaveCount(0)
   await expect(stage.locator('.art-readable')).toHaveText(body)
   await expect(stage.locator('.art-unread')).not.toBeEmpty()
+  await page.setViewportSize({ width: 1340, height: 766 })
+  await expect.poll(() => stage.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0)
+  await expect(stage.getByRole('button', { name: 'Обсудить' })).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await expect.poll(() => stage.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0)
   await page.setViewportSize({ width: 840, height: 550 })
   await page.clock.fastForward(14000)
   await expect.poll(() => stage.evaluate((e) => e.scrollTop)).toBeGreaterThan(0)
   await page.clock.fastForward(8000)
   await expect(stage.locator('h3')).toHaveText(title)
+  await page.clock.fastForward(11000)
+  await expect(stage.getByRole('button', { name: 'Дальше' })).toBeInViewport({ ratio: 1 })
   await stage.dispatchEvent('wheel', { deltaY: -80 })
   await expect(box.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
   await expect(stage.locator('.art-unread')).toBeEmpty()
@@ -6623,8 +6664,16 @@ test('Art expands a long discovery, follows typing, yields to scrolling and rest
   expect(await stage.evaluate((e) => e.scrollTop)).toBe(0)
   await page.keyboard.press('End')
   await expect(stage.getByRole('button', { name: 'Обсудить' })).toBeInViewport()
-  await page.setViewportSize({ width: 1340, height: 860 })
-  await box.getByLabel('Следующая карточка').click()
+  await page.setViewportSize({ width: 1340, height: 766 })
+  await expect.poll(() => stage.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(stage).toHaveAttribute('data-fit', 'compact')
+  await expect.poll(() => stage.locator('textarea').evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0)
+  await page.keyboard.press('End')
+  await expect(stage.getByRole('button', { name: 'Дальше' })).toBeInViewport({ ratio: 1 })
+  expect(await stage.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1340, height: 766 })
+  await box.getByRole('button', { name: 'Дальше' }).click()
   await expect(stage.locator('canvas')).toBeVisible()
   await expect(stage.locator('h3')).toHaveText('Годичные кольца')
   expect(await stage.evaluate((e) => e.scrollTop)).toBe(0)

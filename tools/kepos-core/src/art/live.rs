@@ -117,6 +117,26 @@ const ANGLES: &[&str] = &[
     "Какую задачу это помогает понять?",
 ];
 
+// Keep each round reproducible from its session seed and index. No shared
+// cursor: cancelled prefetches, retries and different readers are independent.
+pub(super) fn sampler(seed: u32, round: u32) -> impl FnMut(usize) -> usize {
+    let mut state = (u64::from(seed) << 32) | u64::from(round);
+    move |n| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 32) as usize) % n
+    }
+}
+
+pub(super) fn shuffle<const N: usize>(pick: &mut impl FnMut(usize) -> usize) -> [usize; N] {
+    let mut order = std::array::from_fn(|i| i);
+    for i in (1..N).rev() {
+        order.swap(i, pick(i + 1));
+    }
+    order
+}
+
 pub fn schema() -> Value {
     json!({"type":"object","properties":{
         "title":{"type":"string","maxLength":MAX_TITLE},
@@ -233,17 +253,8 @@ impl Request {
         }
         // Shuffle independently each round. Two wildcard slots do not
         // draw from any subject catalogue. The model picks the discipline.
-        let mut state = (u64::from(self.seed) << 32) | u64::from(index / 8);
-        let mut pick = |n: usize| {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            ((state >> 32) as usize) % n
-        };
-        let mut order = [0, 1, 2, 3, 4, 5];
-        for i in (1..order.len()).rev() {
-            order.swap(i, pick(i + 1));
-        }
+        let mut pick = sampler(self.seed, index / 8);
+        let order = shuffle::<6>(&mut pick);
         let pos = index % 8;
         let (topic, accent) = match pos {
             2 => ("Открытие", pick(6)),

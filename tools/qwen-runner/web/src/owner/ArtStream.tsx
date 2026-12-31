@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { tr } from '../i18n'
 import type { DialogueRecord } from '../api/owner'
 import { newRequestId } from '../api/native'
@@ -47,6 +47,11 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
   const [library, browse] = useState(false)
   const [mark, remember] = useState(props.resume)
   const [subject, edit] = useState(props.resume?.program.topic ?? '')
+  const [custom, showCustom] = useState(false)
+  const followTopic = useCallback((value: string) => {
+    edit(value)
+    showCustom(!!value)
+  }, [])
   const [reading, read] = useState(
     () =>
       props.resume?.reading ??
@@ -108,6 +113,10 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
     read(next.reading)
     select(next.program)
     browse(false)
+  }
+  function discover() {
+    followTopic('')
+    switchMode({ live: true, discovery: true, restart: (program.restart ?? 0) + 1 })
   }
   function switchMode(next: Program) {
     remember(undefined)
@@ -174,6 +183,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
           onSubmit={(e) => {
             e.preventDefault()
             if (!model) return
+            if (program.discovery && !subject.trim()) return discover()
             switchMode({
               live: true,
               topic: subject.trim() || undefined,
@@ -205,20 +215,28 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
             type="button"
             className="art-horizon"
             aria-pressed={!!program.discovery}
-            onClick={() => switchMode({ live: true, discovery: !program.discovery })}
-            title={tr('Новая область на каждой карточке')}
+            onClick={discover}
+            title={tr('Начать новую подборку без ввода темы')}
           >
             <span aria-hidden>✧ </span>
             {tr('За горизонтом')}
           </button>
-          <input
-            maxLength={80}
-            aria-label={tr('Своя тема')}
-            placeholder={tr('Своя тема или случайный выбор')}
-            value={subject}
-            onChange={(e) => edit(e.target.value)}
-          />
-          <button disabled={!model}>{tr('Начать')}</button>
+          {program.discovery && !custom ? (
+            <button type="button" className="art-custom" onClick={() => showCustom(true)}>
+              {tr('Своя тема')}
+            </button>
+          ) : (
+            <>
+              <input
+                maxLength={80}
+                aria-label={tr('Своя тема')}
+                placeholder={program.discovery ? tr('Своя тема') : tr('Своя тема или случайный выбор')}
+                value={subject}
+                onChange={(e) => edit(e.target.value)}
+              />
+              <button disabled={!model}>{tr('Начать')}</button>
+            </>
+          )}
         </form>
       )}
       {program.dialogue && !program.topic && (
@@ -266,7 +284,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
               program.live && !model ? (entry?.load ? tr('Загрузка…') : notice || tr('Выберите модель')) : ''
             }
             guard={guard}
-            editSubject={edit}
+            editSubject={followTopic}
             navigate={showBookmark}
             program={program}
             motion={motion}
@@ -315,7 +333,7 @@ function Player({
     if (program.discovery) editSubject(topic ?? '')
   }, [topic, program.discovery, editSubject])
   const layout = useCardReading(flow, reading, motion.reduced)
-  const page = layout.page && !reading
+  const page = layout.page
   const kind = card?.accent ?? 0
   const color = palette[kind] ?? palette[0]
   const { canFork, chatTitle, discuss, branch } = useCardActions(
@@ -379,7 +397,7 @@ function Player({
               : tr('Коллекция · по кругу')))
   return (
     <div
-      className={'art-player' + (reading ? ' art-reading' : page ? ' art-reading art-page' : '')}
+      className={'art-player' + (page ? ' art-reading art-page' : reading ? ' art-reading' : '')}
       style={{ '--tone': color } as CSSProperties}
       ref={stage}
       data-focus
@@ -453,7 +471,7 @@ function Player({
             {flow.question && <p className="art-question">{flow.question}</p>}
             <p className="art-body">
               <span className="art-readable">{card.body}</span>
-              <span aria-hidden ref={layout.typed} className={layout.tail ? 'art-typing' : undefined}>
+              <span aria-hidden className={layout.tail ? 'art-typing' : undefined}>
                 {layout.shown}
               </span>
               <span className="art-unread" aria-hidden>
@@ -526,6 +544,15 @@ function Player({
                     <circle cx="12" cy="3" r="2" />
                   </svg>{' '}
                   {tr('Ветка')}
+                </button>
+              )}
+              {program.discovery && !topic && (
+                <button
+                  className="art-skip"
+                  disabled={waiting && !failure}
+                  onClick={() => (failure ? flow.again() : move(1))}
+                >
+                  {tr('Дальше')} <span aria-hidden>→</span>
                 </button>
               )}
             </div>

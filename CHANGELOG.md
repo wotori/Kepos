@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.185.1 — 2026-12-31
+
+- Measure the whole Flow card, including questions and actions, and tighten typography and spacing before scrolling. Small windows get a gradual scroll with time to read at each end. Manual scrolling still pauses playback.
+- Start a fresh discovery stream with one click, with the topic form tucked away. Shuffle 144 combinations of prompts each round using the session seed. Different prompts can still lead to similar topics.
+
 ## 0.185.0 — 2026-12-31
 
 - Let live Flow cards explain a topic in up to 560 characters with titles up to 80. The terminal reader accepts these cards and adjusts typing speed.

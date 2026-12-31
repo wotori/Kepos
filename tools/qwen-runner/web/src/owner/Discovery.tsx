@@ -68,8 +68,19 @@ export function DiscoveryQuestion({
   const input = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const box = input.current!
-    box.style.height = 'auto'
-    box.style.height = box.scrollHeight + 'px'
+    const resize = () => {
+      box.style.height = 'auto'
+      box.style.height = box.scrollHeight + 'px'
+    }
+    resize()
+    let width = box.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (width === box.clientWidth) return
+      width = box.clientWidth
+      resize()
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
   }, [text])
   const question = text
     .trim()
@@ -110,7 +121,7 @@ export function DiscoveryQuestion({
       </button>
       <textarea
         ref={input}
-        rows={2}
+        rows={1}
         maxLength={120}
         value={text}
         aria-label={tr('Следующий вопрос')}
