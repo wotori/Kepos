@@ -37,10 +37,10 @@ impl Card {
             && !self.body.trim().is_empty()
             && !self.body.chars().any(|c| c.is_control() && c != '\n')
             && self.body.chars().count()
-                <= if self.source == "Диалог · локальная модель" {
-                    dialogue::MAX_REPLY
-                } else {
-                    175
+                <= match self.source.as_str() {
+                    "Диалог · локальная модель" => dialogue::MAX_REPLY,
+                    "Локальная модель · без проверки" => live::MAX_BODY,
+                    _ => 175,
                 }
             && [&self.title, &self.source].iter().all(|s| {
                 !s.trim().is_empty()

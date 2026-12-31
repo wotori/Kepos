@@ -152,7 +152,7 @@ impl Host {
                 let title = key(&card.title);
                 let body = key(&card.body);
                 if !card.valid()
-                    || card.title.chars().count() > 56
+                    || card.title.chars().count() > live::MAX_TITLE
                     || title.is_empty()
                     || body.is_empty()
                     || card.source != "Локальная модель · без проверки"

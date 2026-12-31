@@ -102,7 +102,7 @@ export async function start(personal = false, sensors = false) {
       )
       return
     }
-    if (limit === 256 && schema?.properties?.body && schema?.properties?.title) {
+    if (limit === 512 && schema?.properties?.body && schema?.properties?.title) {
       emit(
         JSON.stringify({
           title: 'Годичные кольца ' + calls.length,

@@ -6573,6 +6573,63 @@ test('Art dialogue with saving disabled generates a reply without creating an ar
   expect(app.count()).toBe(0)
 })
 
+test('Art expands a long discovery, follows typing, yields to scrolling and restores ASCII', async ({
+  app,
+  page,
+}) => {
+  const title = 'Возраст моллюска по слоям известковой скорлупы'
+  const body =
+    'Раковина нарастает с края. Между периодами быстрого роста остаются тонкие светлые и тёмные полоски. Сравнив расстояния между ними, можно проследить изменения в жизни моллюска. Чтобы прочесть эту запись, исследователь сначала проверяет, как часто появлялся каждый слой. Затем он сопоставляет последовательности у нескольких особей. Так можно отличить общий для популяции сигнал от случайной остановки роста у одной раковины. Ширина отдельного слоя сама по себе возраста не показывает.'
+  await page.route('**/art/stream', (route) => {
+    const data = route.request().postDataJSON()
+    if (!data.request?.discovery) return route.continue()
+    const first = data.request.index === 0
+    return route.fulfill({
+      json: {
+        card: {
+          title: first ? title : 'Годичные кольца',
+          topic: 'Склерохронология',
+          body: first ? body : 'На срезе видны слои древесины.',
+          source: 'Локальная модель · без проверки',
+          accent: 4,
+          durationSecs: 20,
+        },
+        trail: { question: 'Как по кольцам восстанавливают скорость роста?' },
+      },
+    })
+  })
+  await enter(page, app.url)
+  await page.clock.install()
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await box.getByRole('button', { name: 'За горизонтом' }).click()
+  const stage = box.locator('.art-stage')
+  await expect(stage.locator('h3')).toHaveText(title)
+  await expect(stage.locator('canvas')).toHaveCount(0)
+  await expect(stage.locator('.art-readable')).toHaveText(body)
+  await expect(stage.locator('.art-unread')).not.toBeEmpty()
+  await page.setViewportSize({ width: 840, height: 550 })
+  await page.clock.fastForward(14000)
+  await expect.poll(() => stage.evaluate((e) => e.scrollTop)).toBeGreaterThan(0)
+  await page.clock.fastForward(8000)
+  await expect(stage.locator('h3')).toHaveText(title)
+  await stage.dispatchEvent('wheel', { deltaY: -80 })
+  await expect(box.getByRole('button', { name: 'Продолжить', exact: true })).toBeVisible()
+  await expect(stage.locator('.art-unread')).toBeEmpty()
+  await page.keyboard.press('Home')
+  await page.clock.fastForward(45000)
+  await expect(stage.locator('h3')).toHaveText(title)
+  expect(await stage.evaluate((e) => e.scrollTop)).toBe(0)
+  await page.keyboard.press('End')
+  await expect(stage.getByRole('button', { name: 'Обсудить' })).toBeInViewport()
+  await page.setViewportSize({ width: 1340, height: 860 })
+  await box.getByLabel('Следующая карточка').click()
+  await expect(stage.locator('canvas')).toBeVisible()
+  await expect(stage.locator('h3')).toHaveText('Годичные кольца')
+  expect(await stage.evaluate((e) => e.scrollTop)).toBe(0)
+})
+
 test('Art stream rotates after twenty visible seconds and stops on pause', async ({ app, page }) => {
   await enter(page, app.url)
   await page.clock.install()

@@ -875,7 +875,7 @@ test('gallery runs locally without saving turns or switching the resident model'
   assert.equal(result.card.topic, 'Открытие')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].id, 'ollama:fixture')
-  assert.equal(calls[0].limit, 256)
+  assert.equal(calls[0].limit, 512)
   assert.deepEqual(calls[0].schema.required, ['title', 'body', 'next'])
   assert.deepEqual(calls[0].messages.map(m => m.role), ['system','user'])
   assert.match(calls[0].messages[1].content, /Прошлая карточка/)

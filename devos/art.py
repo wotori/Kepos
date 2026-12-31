@@ -95,7 +95,7 @@ def decode_card(raw, live=False):
         if live:
             data = data["body"]["card"]
         card = Card(**data)
-        body_limit = 560 if card.source == "Диалог · локальная модель" else 175
+        body_limit = 560 if card.source in ("Диалог · локальная модель", "Локальная модель · без проверки") else 175
         for field, limit in ((card.topic, 175), (card.title, 175), (card.body, body_limit), (card.source, 175)):
             if not isinstance(field, str) or not field.strip() or len(field) > limit:
                 raise ValueError()
@@ -767,7 +767,9 @@ def _copy(gallery, width, height):
     body = _lines(card.body, width)
     gap = [("", "text", False)] if len(header) + len(body) + len(source) + 2 <= height else []
     lines = header + gap
-    remaining = len(card.body) + len(body) if gallery.revealed else int(max(0, gallery.elapsed - .3) * 24)
+    length = len(card.body) + len(body)
+    rate = max(24, length / (card.durationSecs - 5))
+    remaining = length if gallery.revealed else int(max(0, gallery.elapsed - .3) * rate)
     for line in body:
         visible = line[:max(0, remaining)]
         if 0 <= remaining < len(line):

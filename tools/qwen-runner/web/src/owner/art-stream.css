@@ -122,18 +122,26 @@
 }
 .art-player {
   flex: 1;
+  min-height: 0;
   outline: none;
 }
 .art-stage {
   touch-action: pan-y pinch-zoom;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: #363e3b transparent;
+  align-content: safe center;
   width: min(100%, 1600px);
   align-self: center;
   flex: 1;
   display: grid;
-  grid-template-columns: 52% 42%;
+  grid-template-columns: 47% 47%;
   gap: 6%;
   align-items: center;
-  padding: clamp(22px, 6vh, 80px) 2vw;
+  padding: clamp(14px, 3.2vh, 46px) 2vw;
 }
 .art-figure {
   position: relative;
@@ -168,7 +176,7 @@
   height: min(62vh, 46vw, 780px);
 }
 .art-stage article {
-  max-width: 32em;
+  max-width: 38rem;
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -188,15 +196,6 @@
   white-space: nowrap;
   font-weight: inherit;
 }
-.art-player:has(.art-think) {
-  min-height: 0;
-}
-.art-player:has(.art-think) .art-stage {
-  min-height: 0;
-  overflow-y: auto;
-  align-content: safe center;
-  align-items: safe center;
-}
 .art-player:has(.art-think) .art-stage canvas {
   height: min(46vh, 42vw, 640px);
 }
@@ -205,12 +204,13 @@
 }
 #artStream h3 {
   margin: 20px 0 24px;
-  font: normal clamp(31px, 3.55vw, 64px)/1.07 var(--serif);
+  font: normal clamp(30px, 3vw, 52px)/1.1 var(--serif);
   letter-spacing: -0.03em;
   color: #e3e5e4;
   text-wrap: balance;
 }
 .art-body {
+  position: relative;
   margin: 0;
   white-space: pre-wrap;
   font: clamp(16px, 1.35vw, 22px)/1.65 var(--mono);
@@ -308,7 +308,7 @@
   .art-stage {
     grid-template-columns: 100%;
     gap: 14px;
-    align-content: center;
+    align-content: safe center;
     justify-items: center;
     padding: 14px 0 24px;
   }
@@ -353,6 +353,7 @@
 }
 
 .art-readable {
+  user-select: none;
   position: absolute;
   width: 1px;
   height: 1px;
@@ -637,5 +638,54 @@
   }
   .art-player .art-mix form {
     text-align: left;
+  }
+}
+
+/* A long card gets the full measure. Keep the title, explanation and
+   source together and leave playback controls outside the scroll area. */
+.art-page .art-stage article {
+  width: min(100%, 55rem);
+}
+#artStream .art-page h3 {
+  font-size: clamp(30px, min(4vw, 6vh), 54px);
+  line-height: 1.1;
+  margin: clamp(14px, 2.6vh, 28px) 0 0;
+  letter-spacing: -0.025em;
+}
+.art-page .art-body {
+  margin-top: 0.85em;
+  font: 400 clamp(21px, min(2.15vw, 3.35vh), 28px)/1.5 var(--serif);
+  color: #cdd2d0;
+}
+.art-page .art-question {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+.art-page .art-source {
+  margin: 18px 0 24px;
+  font-size: 12px;
+}
+.art-page .art-source span {
+  color: #89918f;
+}
+.art-page .art-dive {
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.art-typing::after {
+  content: '';
+  position: absolute;
+  height: 1em;
+  width: 2px;
+  margin: 0.26em 0 0 2px;
+  background: var(--tone);
+}
+@media (max-width: 740px) {
+  .art-page .art-stage {
+    padding: 14px 0;
+  }
+  .art-page .art-body {
+    font-size: 20px;
   }
 }

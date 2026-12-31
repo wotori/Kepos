@@ -281,11 +281,7 @@ impl Host {
             system,
             prompt: user,
             schema: Some(schema),
-            limit: if matches!(reading, Reading::Dialogue(..)) {
-                512
-            } else {
-                256
-            },
+            limit: 512,
             automatic: true,
             progress: None,
         };

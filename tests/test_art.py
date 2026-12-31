@@ -20,6 +20,15 @@ KEYS = SimpleNamespace(KEY_LEFT=260, KEY_RIGHT=261, KEY_UP=259, KEY_DOWN=258, KE
 
 
 class ArtTests(unittest.TestCase):
+    def test_long_live_card_finishes_typing_before_rotation(self):
+        data = dict(topic="Природа", title="Кольца", source="Локальная модель · без проверки",
+                    body="Слой " * 111 + "Итог.", accent=3, durationSecs=20)
+        raw = json.dumps({"body": {"card": data}}).encode()
+        card = art.decode_card(raw, live=True)
+        gallery = SimpleNamespace(card=card, index=0, dialogue=False, elapsed=16, revealed=False)
+        lines = art._copy(gallery, 50, 24)
+        self.assertIn("Итог.", " ".join(line for line, _, _ in lines))
+
     @patch("devos.art.subprocess.Popen")
     def test_explicit_dialogue_scene_loaded_once_and_retained_on_intervention(self, spawn):
         scene = {"setting": "Площадь у озера", "participants": [

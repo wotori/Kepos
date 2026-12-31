@@ -260,18 +260,23 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     }
   }, [api, hidden, live, model, topic, ready, waiting, seen])
 
+  // Keep the 20-second cadence for short pieces. Give a longer explanation
+  // enough time to type, read, and reach the source before the next card.
+  const duration = card
+    ? Math.max(card.durationSecs, Math.ceil((card.body.length + card.title.length) / 14))
+    : 0
   // Count visible reading time only. Waiting for inference never skips a card.
   useEffect(() => {
     if (!card || !playing || waiting) return
     let then = performance.now()
     const timer = window.setInterval(() => {
       const now = performance.now()
-      const delta = (now - then) / (card.durationSecs * 1000)
+      const delta = (now - then) / (duration * 1000)
       then = now
       tick((value) => Math.min(1, value + delta))
     }, 80)
     return () => clearInterval(timer)
-  }, [card, playing, waiting])
+  }, [card, duration, playing, waiting])
   function move(direction: 1 | -1) {
     const next = position + direction
     if (next < 0) return
@@ -349,13 +354,14 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     paused,
     revealed,
     progress,
+    duration,
     waiting,
     notice,
     report,
     saved: !!card && saved.has(card),
     save: () => card && save(card),
     move,
-    beginQuestion() {
+    pauseReading() {
       pause(true)
       reveal(true)
       advance(false)

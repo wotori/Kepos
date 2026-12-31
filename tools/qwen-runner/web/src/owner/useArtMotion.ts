@@ -35,5 +35,5 @@ export function useArtMotion() {
       // The in-memory choice still works.
     }
   }
-  return { enabled, toggle }
+  return { enabled, reduced, toggle }
 }

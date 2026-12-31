@@ -13,6 +13,7 @@ import { Modal } from '../components/Modal'
 import { useCardActions } from './useCardActions'
 import { DialogueRoom } from './DialogueRoom'
 import type { Actions } from './Editor'
+import { useCardReading } from './useCardReading'
 import { useArtMotion } from './useArtMotion'
 import { DiscoveryQuestion, FamiliarTopics } from './Discovery'
 import { CollectionSettings } from './CollectionSettings'
@@ -306,7 +307,6 @@ function Player({
   motion: ReturnType<typeof useArtMotion>
 }) {
   const stage = useRef<HTMLDivElement>(null)
-  const viewport = useRef<HTMLDivElement>(null)
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
   useLayoutEffect(() => stage.current?.focus(), [])
   const flow = useArtStream(threads.api, model, program, resume)
@@ -314,9 +314,8 @@ function Player({
   useLayoutEffect(() => {
     if (program.discovery) editSubject(topic ?? '')
   }, [topic, program.discovery, editSubject])
-  useLayoutEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = 0
-  }, [card])
+  const layout = useCardReading(flow, reading, motion.reduced)
+  const page = layout.page && !reading
   const kind = card?.accent ?? 0
   const color = palette[kind] ?? palette[0]
   const { canFork, chatTitle, discuss, branch } = useCardActions(
@@ -346,6 +345,10 @@ function Player({
     )
       return
     if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return
+    if (layout.scrollKey(e.code)) {
+      e.preventDefault()
+      return
+    }
     if (e.code === 'ArrowRight') move(1)
     else if (e.code === 'ArrowLeft') move(-1)
     else if (e.code === 'ArrowDown') deeper()
@@ -357,8 +360,6 @@ function Player({
     else return
     e.preventDefault()
   }
-  const visible =
-    card && !reading && !flow.revealed && !paused ? Math.floor(progress * card.durationSecs * 34) : Infinity
   const status =
     blocked ||
     failure ||
@@ -378,7 +379,7 @@ function Player({
               : tr('Коллекция · по кругу')))
   return (
     <div
-      className={'art-player' + (reading ? ' art-reading' : '')}
+      className={'art-player' + (reading ? ' art-reading' : page ? ' art-reading art-page' : '')}
       style={{ '--tone': color } as CSSProperties}
       ref={stage}
       data-focus
@@ -391,7 +392,23 @@ function Player({
     >
       {program.discovery && !topic && <FamiliarTopics avoid={flow.avoid} apply={flow.setAvoid} />}
       <div
-        ref={viewport}
+        ref={layout.viewport}
+        onWheel={(e) => {
+          if (e.deltaY && !e.ctrlKey) layout.takeOver()
+        }}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget && e.pointerType === 'mouse') layout.takeOver()
+        }}
+        onTouchMove={(e) => {
+          const start = touch.current
+          const point = e.touches[0]
+          if (
+            start &&
+            point &&
+            Math.abs(start.y - point.clientY) > Math.max(8, Math.abs(start.x - point.clientX))
+          )
+            layout.takeOver()
+        }}
         className="art-stage"
         onTouchStart={(e) => {
           const point = e.touches[0]
@@ -413,7 +430,7 @@ function Player({
           if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
         }}
       >
-        {!reading && (
+        {!reading && !page && (
           <div className="art-figure">
             <ArtFigure kind={kind} color={color} playing={playing && motion.enabled} />
             <button
@@ -436,9 +453,11 @@ function Player({
             {flow.question && <p className="art-question">{flow.question}</p>}
             <p className="art-body">
               <span className="art-readable">{card.body}</span>
-              <span aria-hidden>{card.body.slice(0, visible)}</span>
+              <span aria-hidden ref={layout.typed} className={layout.tail ? 'art-typing' : undefined}>
+                {layout.shown}
+              </span>
               <span className="art-unread" aria-hidden>
-                {card.body.slice(visible)}
+                {layout.tail}
               </span>
             </p>
             <div className="art-source">
@@ -449,7 +468,7 @@ function Player({
               <DiscoveryQuestion
                 key={flow.number}
                 suggestion={flow.nextQuestion}
-                focus={flow.beginQuestion}
+                focus={flow.pauseReading}
                 send={(q) => flow.changeTopic(topic || card.topic, q)}
                 disabled={!!blocked || (waiting && !failure)}
                 focused={!!topic}

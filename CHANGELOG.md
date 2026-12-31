@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.185.0 — 2026-12-31
+
+- Let live Flow cards explain a topic in up to 560 characters with titles up to 80. The terminal reader accepts these cards and adjusts typing speed.
+- In the web reader, keep ASCII alongside short cards and give longer pieces a wider text column and more time. Follow the line being typed until the reader scrolls, then pause and reveal the full text.
+
 ## 0.184.4 — 2026-12-31
 
 - Move the standalone llama.cpp launch action to Settings → Models. The chat, temporary chat and Flow pickers show the running model once the server confirms it. Individual GGUF files remain selectable.
