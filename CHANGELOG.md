@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.187.1 — 2026-12-31
+
+- Add a short kepos-npc guide covering the playground, a two-turn Ollama demo and game server integration.
+
 ## 0.187.0 — 2026-12-31
 
 - Embed the standalone kepos-npc Rust package or connect a game server through its JSON-lines bridge. Supply a model callback, interleave player actions and restore a private encounter checkpoint. Includes a Node host example for Ollama. EkzaSpace integration remains external.
