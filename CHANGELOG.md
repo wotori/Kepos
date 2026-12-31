@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.184.1 — 2026-12-31
+
+- Explore a library or live collection card in Flow’s Model mode. The selected model receives the card and its source. Return to the same paused collection in the current session, independently of favorites and chats.
+- Edit the next question in any active model topic. The following card answers it and later cards keep its direction until another question takes over. Requires the updated web client and Rust host together.
+
 ## 0.184.0 — 2026-12-31
 
 - Explore unfamiliar fields in **Flow → Model → Beyond the horizon**. The Rust host varies the search prompt, skips recently shown field names and accepts up to twelve familiar subjects to avoid. Generated facts are unverified.

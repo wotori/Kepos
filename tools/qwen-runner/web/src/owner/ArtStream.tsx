@@ -16,7 +16,7 @@ import { useArtMotion } from './useArtMotion'
 import { DiscoveryQuestion, FamiliarTopics } from './Discovery'
 import { CollectionSettings } from './CollectionSettings'
 import { ArtFigure } from './ArtFigure'
-import { useArtStream, type Program, type ArtBookmark } from './useArtStream'
+import { studyCard, useArtStream, type Program, type ArtBookmark } from './useArtStream'
 import './art-stream.css'
 
 type Props = {
@@ -99,6 +99,13 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
     select(next)
     browse(false)
   }
+  function showBookmark(next: ArtBookmark) {
+    remember(next)
+    edit(next.topic ?? '')
+    read(next.reading)
+    select(next.program)
+    browse(false)
+  }
   function switchMode(next: Program) {
     remember(undefined)
     browse(false)
@@ -112,7 +119,14 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
       tools={
         <div className="art-options">
           <div className="art-modes">
-            <button aria-pressed={!program.live} onClick={() => switchMode({ live: false })}>
+            <button
+              aria-pressed={!program.live}
+              onClick={() =>
+                mark?.returnTo && !mark.returnTo.program.live
+                  ? showBookmark(mark.returnTo)
+                  : switchMode({ live: false })
+              }
+            >
               {tr('Коллекция')}
             </button>
             <button
@@ -157,7 +171,11 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
           onSubmit={(e) => {
             e.preventDefault()
             if (!model) return
-            select({ live: true, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
+            switchMode({
+              live: true,
+              topic: subject.trim() || undefined,
+              restart: (program.restart ?? 0) + 1,
+            })
           }}
         >
           <select
@@ -245,6 +263,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
             }
             guard={guard}
             editSubject={edit}
+            navigate={showBookmark}
             program={program}
             motion={motion}
             reading={reading}
@@ -266,11 +285,13 @@ function Player({
   reading,
   motion,
   editSubject,
+  navigate,
   blocked,
   guard,
   fork,
 }: Props & {
   editSubject: (value: string) => void
+  navigate: (next: ArtBookmark) => void
   blocked: string
   guard?: StreamProps['guard']
   program: Program
@@ -301,6 +322,10 @@ function Player({
     () => started(flow.bookmark(reading)),
     flow.context,
   )
+  function backToStream() {
+    if (resume?.returnTo) navigate(resume.returnTo)
+    else flow.changeTopic()
+  }
   function deeper() {
     if (!card || topic) return
     if (program.discovery) return flow.changeTopic(card.topic)
@@ -317,7 +342,7 @@ function Player({
     if (e.code === 'ArrowRight') move(1)
     else if (e.code === 'ArrowLeft') move(-1)
     else if (e.code === 'ArrowDown') deeper()
-    else if (e.code === 'ArrowUp' && topic) flow.changeTopic()
+    else if (e.code === 'ArrowUp' && topic) backToStream()
     else if (e.code === 'KeyS') void save()
     else if (e.target instanceof HTMLButtonElement) return
     else if (e.code === 'Space') toggle()
@@ -413,14 +438,12 @@ function Player({
               — {card.source}
               {flow.generatedBy && <span> · {flow.generatedBy}</span>}
             </div>
-            {program.discovery && (
+            {program.live && (topic || program.discovery) && (
               <DiscoveryQuestion
                 key={flow.number}
                 suggestion={flow.nextQuestion}
-                focus={() => {
-                  if (!paused) toggle()
-                }}
-                send={(q) => flow.changeTopic(card.topic, q)}
+                focus={flow.beginQuestion}
+                send={(q) => flow.changeTopic(topic || card.topic, q)}
                 disabled={!!blocked || (waiting && !failure)}
                 focused={!!topic}
               />
@@ -446,6 +469,15 @@ function Player({
               >
                 <span aria-hidden>{saved ? '★' : '☆'}</span> {saved ? tr('В избранном') : tr('Сохранить')}
               </button>
+              {(!program.live || (!topic && !program.discovery)) && (
+                <button
+                  className="art-study"
+                  onClick={() => navigate(studyCard(flow.bookmark(reading)))}
+                  title={tr('Продолжить эту карточку в разделе «Модель»')}
+                >
+                  {tr('Развить тему')} <span aria-hidden>↓</span>
+                </button>
+              )}
               <button onClick={() => discuss(card)} title="Enter">
                 {tr('Обсудить')} <span aria-hidden>↗</span>
               </button>
@@ -522,12 +554,14 @@ function Player({
             </button>
           )}
           {(!program.discovery || topic) && (
-            <button
-              className="art-axis"
-              disabled={!card}
-              onClick={() => (topic ? flow.changeTopic() : deeper())}
-            >
-              {program.discovery ? tr('К открытиям') : topic ? tr('Все темы') : tr('Ещё по теме')}{' '}
+            <button className="art-axis" disabled={!card} onClick={() => (topic ? backToStream() : deeper())}>
+              {resume?.returnTo
+                ? tr('К подборке')
+                : program.discovery
+                  ? tr('К открытиям')
+                  : topic
+                    ? tr('Все темы')
+                    : tr('Ещё по теме')}{' '}
               <span aria-hidden>{topic ? '↑' : '↓'}</span>
             </button>
           )}

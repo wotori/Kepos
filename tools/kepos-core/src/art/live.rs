@@ -15,6 +15,23 @@ use serde_json::{Value, json};
 pub(crate) struct Follow {
     context: String,
     question: Option<String>,
+    // The pinned card and the latest reader intervention are independent
+    // of the model's one-use next question. Never load them from chat.
+    origin: Option<Box<Card>>,
+    direction: Option<String>,
+}
+
+impl Follow {
+    fn valid(&self) -> bool {
+        let question = |q: &str| plain(q, 120) && q.ends_with('?');
+        plain(&self.context, 175)
+            && self.question.as_deref().is_none_or(question)
+            && self.direction.as_deref().is_none_or(question)
+            && self
+                .origin
+                .as_ref()
+                .is_none_or(|card| card.valid() && card.body.chars().count() <= 175)
+    }
 }
 
 #[derive(Deserialize)]
@@ -182,7 +199,16 @@ impl Request {
     pub(crate) fn instructions(&self) -> (String, Value) {
         let mut shape = schema();
         if self.discovery.is_none() {
-            return (SYSTEM.into(), shape);
+            let mut system = SYSTEM.to_owned();
+            if let Some(follow) = &self.follow {
+                if follow.origin.is_some() {
+                    system.push_str("\nРазвивай конкретную мысль исходной карточки. Учитывай её текст и источник, даже если заголовок неоднозначен. Начни с нового объяснения, примера или механизма. Не повторяй текст и не принимай исходное утверждение за доказанный факт.");
+                }
+                if follow.direction.is_some() || follow.question.is_some() {
+                    system.push_str("\nСначала ответь на текущий вопрос. Последний вопрос читателя задаёт направление дальнейшего исследования. Учитывай его, когда формулируешь next. Не отвечай на прошлый вопрос повторно.");
+                }
+            }
+            return (system, shape);
         }
         let mut properties = serde_json::Map::new();
         properties.insert("field".into(), json!({"type":"string","maxLength":80}));
@@ -244,13 +270,10 @@ impl Request {
 
     pub fn prompt(&self) -> Option<Prompt> {
         if self.model.len() > 512
-            || self.follow.as_ref().is_some_and(|f| {
-                self.topic.is_none()
-                    || !plain(&f.context, 175)
-                    || f.question
-                        .as_deref()
-                        .is_some_and(|q| !plain(q, 120) || !q.ends_with('?'))
-            })
+            || self
+                .follow
+                .as_ref()
+                .is_some_and(|f| self.topic.is_none() || !f.valid())
             || !self.trail.valid()
             || self.recent.len() > 16
             || self.recent.iter().any(|t| !plain(t, 56))
@@ -306,7 +329,19 @@ impl Request {
             user["ориентир"] = json!(DIRECTIONS[(self.seed as usize + n) % DIRECTIONS.len()]);
         }
         if let Some(follow) = &self.follow {
-            user["карточка для уточнения"] = json!(follow.context);
+            if let Some(origin) = &follow.origin {
+                user["исходная карточка"] = json!({"раздел": origin.topic, "название":origin.title,"текст":origin.body,"источник":origin.source});
+            }
+            if follow
+                .origin
+                .as_ref()
+                .is_none_or(|origin| origin.body != follow.context)
+            {
+                user["карточка для уточнения"] = json!(follow.context);
+            }
+            if let Some(direction) = &follow.direction {
+                user["направление читателя"] = json!(direction);
+            }
         }
         // A reader's own question takes precedence, even on a retry.
         // Keep a model-suggested question for one repair, then change the angle.
@@ -474,12 +509,38 @@ mod tests {
         assert!(req.instructions().1["properties"].get("field").is_none());
         req.follow = Some(Follow {
             context: card.body,
+            origin: None,
+            direction: None,
             question: Some("Как его закрепляли?".into()),
         });
         req.attempt = 2;
         let payload: Value = serde_json::from_str(&req.prompt().unwrap().user).unwrap();
         assert_eq!(payload["вопрос читателя"], "Как его закрепляли?");
         assert_eq!(payload["карточка для уточнения"], fact["body"]);
+    }
+    #[test]
+    fn a_reader_can_redirect_a_card_without_repeating_the_previous_question() {
+        let mut r = request(0);
+        let mut card = crate::art::card(1, 0);
+        card.body = "Первая строка\nВторая строка".into();
+        r.topic = Some(card.title.clone());
+        r.follow = Some(Follow {
+            origin: Some(Box::new(card.clone())),
+            context: "Последний пример".into(),
+            direction: Some("А что изменится зимой?".into()),
+            question: None,
+        });
+        let prompt = r.prompt().unwrap();
+        let data: Value = serde_json::from_str(&prompt.user).unwrap();
+        assert_eq!(data["исходная карточка"]["текст"], card.body);
+        assert_eq!(data["исходная карточка"]["источник"], card.source);
+        assert_eq!(data["направление читателя"], "А что изменится зимой?");
+        assert!(prompt.question.is_none());
+        r.follow.as_mut().unwrap().direction = Some("x".repeat(121));
+        assert!(r.prompt().is_none());
+        r.follow.as_mut().unwrap().direction = None;
+        r.follow.as_mut().unwrap().origin.as_mut().unwrap().body = "x".repeat(176);
+        assert!(r.prompt().is_none());
     }
     #[test]
     fn unrelated_answer_gets_one_focused_repair() {

@@ -7,6 +7,7 @@ export type Slide = {
   number: number
   generatedBy?: string
   focused?: boolean
+  direction?: string
   card: ArtCard
   index: number
   stride: number
@@ -30,6 +31,8 @@ export type Program = {
 // the canvas, timers or a generation running behind the chat.
 export type ArtBookmark = {
   program: Program
+  returnTo?: ArtBookmark
+  launch?: boolean
   reading: boolean
   session: number
   seen: Slide[]
@@ -42,24 +45,44 @@ export type ArtBookmark = {
 }
 export const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
+// Start a clean model trail with just the selected card. The source stream
+// stays in the browser as a paused bookmark, never in the model request.
+export function studyCard(source: ArtBookmark): ArtBookmark {
+  const { card, generatedBy } = source.seen[source.position]
+  const topic = [...card.title].slice(0, 80).join('').trim()
+  return {
+    program: { live: true, topic },
+    returnTo: source,
+    launch: true,
+    reading: source.reading,
+    session: seed(),
+    seen: [{ card, generatedBy, number: 1, index: 0, stride: 1 }],
+    position: 0,
+    topic,
+    saved: source.saved.has(card) ? new Set([card]) : new Set(),
+  }
+}
+
 // A single look-ahead slot. Changing program unmounts the player, aborts
 // inference and discards unshown cards. Going back never invokes the model.
 export function useArtStream(api: OwnerApi, model: string, program: Program, resume?: ArtBookmark) {
+  const source = resume?.returnTo
+  const origin = source?.seen[source.position].card
   const [session] = useState(() => resume?.session ?? seed())
   const [seen, setSeen] = useState<Slide[]>(resume?.seen ?? [])
   const [position, seek] = useState(resume?.position ?? -1)
   const [ready, prepare] = useState<Prepared>()
   const [thinking, enableThinking] = useState(false)
   const [preview, showPreview] = useState<string>()
-  const [waiting, advance] = useState(!resume)
-  const [paused, pause] = useState(!!resume)
+  const [waiting, advance] = useState(!resume || !!resume.launch)
+  const [paused, pause] = useState(!!resume && !resume.launch)
   const [hidden, hide] = useState(document.hidden)
   const [failure, fail] = useState('')
   const [conflict, setConflict] = useState(false)
   const [transient, backoff] = useState(false)
   const [attempt, retry] = useState(0)
   const [recording, record] = useState(false)
-  const [revealed, reveal] = useState(false)
+  const [revealed, reveal] = useState(!!resume?.launch)
   const [notice, report] = useState('')
   const [progress, tick] = useState(0)
   const { saved, save } = useCardStars(api, seen, report, resume)
@@ -118,7 +141,14 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
         topic,
         trail: current?.trail,
         follow:
-          program.discovery && topic && current ? { context: current.card.body, question: cue } : undefined,
+          live && topic && current
+            ? {
+                context: current.card.body.replace(/\s+/gu, ' ').trim(),
+                question: cue,
+                direction: cue ? undefined : current.direction,
+                origin,
+              }
+            : undefined,
         discovery:
           program.discovery && !topic
             ? {
@@ -153,6 +183,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
             number: (current?.number ?? 0) + 1,
             generatedBy: live ? model : undefined,
             focused: !!topic,
+            direction: topic ? (cue ?? current?.direction) : undefined,
             card: result.card,
             question: result.question,
             record: result.record || (!!topic && (live || !!topics)),
@@ -200,6 +231,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     seen,
     thinking,
     program.discovery,
+    origin,
     cue,
     avoid,
   ])
@@ -244,9 +276,9 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     const next = position + direction
     if (next < 0) return
     if (next < seen.length) {
-      if (program.discovery) {
+      if (live) {
         ask(undefined)
-        focus(seen[next].focused ? seen[next].card.topic : undefined)
+        if (program.discovery) focus(seen[next].focused ? seen[next].card.topic : undefined)
         prepare(undefined)
         fail('')
       }
@@ -283,6 +315,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     },
     bookmark: (reading: boolean): ArtBookmark => ({
       program,
+      returnTo: source,
       reading,
       session,
       seen,
@@ -297,10 +330,10 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     nextQuestion: current?.trail?.question,
     // Quote the trail only on explicit discussion. Never include a neighbouring discovery.
     context:
-      program.discovery && current?.focused
+      (origin || program.discovery) && current?.focused
         ? seen
             .slice(Math.max(0, position - 3), position)
-            .filter((s) => s.card.topic === card?.topic)
+            .filter((s) => s.card === origin || s.card.topic === card?.topic)
             .map((s) => s.card)
         : [],
     avoid,
@@ -322,6 +355,11 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     saved: !!card && saved.has(card),
     save: () => card && save(card),
     move,
+    beginQuestion() {
+      pause(true)
+      reveal(true)
+      advance(false)
+    },
     toggle: () => {
       reveal(true)
       pause(!paused)
@@ -350,6 +388,9 @@ export function useCardStars(
     saving.current.add(card)
     try {
       await api.call('/art/stream', { action: 'save', card })
+      // If the original is starred during exploration, reflect it on return too.
+      const source = resume?.returnTo
+      if (source && source.seen[source.position].card === card) source.saved.add(card)
       star((old) => new Set([...old].filter((item) => seen.some((s) => s.card === item)).concat(card)))
     } catch (error) {
       report(describe(error))

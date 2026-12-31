@@ -5598,6 +5598,91 @@ test('Art collection validates custom subjects, stays usable on a phone and reco
   await expect(panel.locator('summary')).toContainText('Пополнять коллекцию')
 })
 
+test('Art explores an editorial card as a separate model trail and returns to the same favorite', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  const title = box.locator('h3')
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.getByLabel('Предыдущая карточка')).toBeEnabled()
+  await box.getByLabel('Пауза', { exact: true }).click()
+  const original = await title.innerText()
+  const body = await box.locator('.art-readable').textContent()
+  const source = await box.locator('.art-source').textContent()
+  await box.getByLabel('Сохранить', { exact: true }).click()
+  await expect(box.getByLabel('В избранном')).toBeVisible()
+  expect(app.calls).toHaveLength(0)
+  await box.getByRole('button', { name: 'Развить тему' }).click()
+  await expect(box.getByText('Модель', { exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(box.getByLabel('Своя тема')).toHaveValue(original)
+  await expect(title).toContainText('Годичные кольца')
+  const first = JSON.parse(app.calls[0].request)
+  expect(first.тема).toBe(original)
+  expect(first['исходная карточка']).toMatchObject({
+    название: original,
+    текст: body,
+    источник: source!.slice(2),
+  })
+  const question = box.getByLabel('Следующий вопрос')
+  await box.getByRole('button', { name: 'Изменить вопрос' }).click()
+  await expect(question).toBeFocused()
+  await expect(box.getByLabel('Продолжить', { exact: true })).toBeVisible()
+  await question.fill('Как измеряют годичные кольца')
+  await question.press('Enter')
+  await expect(box.locator('.art-question')).toHaveText('Как измеряют годичные кольца?')
+  const follow = JSON.parse(app.calls.at(-1)!.request)
+  expect(follow['вопрос читателя']).toBe('Как измеряют годичные кольца?')
+  expect(follow['карточка для уточнения']).toContain('Рисунок колец')
+  const answerTitle = await title.innerText()
+  await box.getByLabel('Следующая карточка').click()
+  await expect(title).not.toHaveText(answerTitle)
+  const continued = JSON.parse(app.calls.at(-1)!.request)
+  expect(continued['вопрос читателя']).not.toBe('Как измеряют годичные кольца?')
+  expect(continued['направление читателя']).toBe('Как измеряют годичные кольца?')
+  expect(continued['исходная карточка']).toEqual(first['исходная карточка'])
+  const total = app.calls.length
+  await box.getByRole('button', { name: 'К подборке' }).click()
+  await expect(title).toHaveText(original)
+  await expect(box.getByLabel('В избранном')).toBeVisible()
+  await expect(box.getByLabel('Продолжить', { exact: true })).toBeVisible()
+  await expect(box.getByLabel('Предыдущая карточка')).toBeEnabled()
+  expect(app.calls).toHaveLength(total)
+  expect(app.count()).toBe(0)
+})
+
+test('Art can develop a generated card from a live mix without starring it or changing the mix', async ({
+  page,
+  app,
+}) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.locator('.art-mix summary').click()
+  await box.getByText('Снять выбор').click()
+  await box.getByLabel('Добавить тему').fill('Лес')
+  await box.getByText('Начать', { exact: true }).click()
+  await expect.poll(() => app.calls.length).toBe(1)
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.locator('.art-index span')).toHaveText('Лес')
+  const title = await box.locator('h3').innerText()
+  await page.setViewportSize({ width: 375, height: 720 })
+  await box.getByRole('button', { name: 'Развить тему' }).click()
+  await expect(box.locator('.art-index span')).toHaveText(title)
+  const request = app.calls.map((c) => JSON.parse(c.request)).find((q) => q['исходная карточка'])
+  expect(request['исходная карточка'].раздел).toBe('Лес')
+  expect(request['вопрос читателя']).toBeUndefined()
+  await expect(box.getByLabel('Следующий вопрос')).toBeVisible()
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await box.getByText('Коллекция', { exact: true }).click()
+  await expect(box.locator('h3')).toHaveText(title)
+  await expect(box.locator('.art-mix summary')).toContainText('Живая коллекция')
+  await expect(box.getByLabel('Сохранить', { exact: true })).toBeVisible()
+  expect(app.count()).toBe(0)
+})
+
 test('Art discovery changes fields, follows a question, accepts intervention and returns to new fields', async ({
   app,
   page,

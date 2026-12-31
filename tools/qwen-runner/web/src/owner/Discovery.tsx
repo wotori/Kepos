@@ -84,6 +84,30 @@ export function DiscoveryQuestion({
         if (question && [...question].length < 120 && !disabled) send(question + '?')
       }}
     >
+      <button
+        type="button"
+        className="art-edit-question"
+        title={tr('Изменить вопрос')}
+        aria-label={tr('Изменить вопрос')}
+        onClick={(e) => {
+          e.stopPropagation()
+          input.current?.focus()
+          input.current?.select()
+        }}
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4" />
+        </svg>
+      </button>
       <textarea
         ref={input}
         rows={2}

@@ -611,6 +611,14 @@
   max-height: 12em;
   min-height: 3.75em;
 }
+#artStream .art-actions .art-study {
+  color: var(--tone);
+}
+#artStream .art-dive button.art-edit-question {
+  padding: 8px;
+  border-color: transparent;
+}
+#artStream .art-dive textarea:hover,
 #artStream .art-dive textarea:focus {
   outline: 0;
   background: var(--card);
