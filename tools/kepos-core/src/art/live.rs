@@ -12,6 +12,13 @@ use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct Follow {
+    context: String,
+    question: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Request {
     pub seed: u32,
     pub index: u32,
@@ -25,6 +32,8 @@ pub struct Request {
     pub topic: Option<String>,
     #[serde(default)]
     pub thinking: bool,
+    pub(crate) follow: Option<Follow>,
+    pub(crate) discovery: Option<super::discovery::Discovery>,
     pub(crate) dialogue: Option<super::dialogue::Dialogue>,
     #[serde(skip)]
     pub previous: Vec<String>,
@@ -99,6 +108,7 @@ pub fn schema() -> Value {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Fact {
+    field: Option<String>,
     title: String,
     body: String,
     #[serde(default)]
@@ -169,6 +179,21 @@ struct Selection {
 }
 
 impl Request {
+    pub(crate) fn instructions(&self) -> (String, Value) {
+        let mut shape = schema();
+        if self.discovery.is_none() {
+            return (SYSTEM.into(), shape);
+        }
+        let mut properties = serde_json::Map::new();
+        properties.insert("field".into(), json!({"type":"string","maxLength":80}));
+        if let Value::Object(base) = shape["properties"].take() {
+            properties.extend(base);
+        }
+        shape["properties"] = Value::Object(properties);
+        shape["required"] = json!(["field", "title", "body", "next"]);
+        (super::discovery::GUIDE.into(), shape)
+    }
+
     fn selection(&self, index: u32) -> Option<Selection> {
         if let Some(topic) = &self.topic {
             return Some(Selection {
@@ -219,11 +244,32 @@ impl Request {
 
     pub fn prompt(&self) -> Option<Prompt> {
         if self.model.len() > 512
+            || self.follow.as_ref().is_some_and(|f| {
+                self.topic.is_none()
+                    || !plain(&f.context, 175)
+                    || f.question
+                        .as_deref()
+                        .is_some_and(|q| !plain(q, 120) || !q.ends_with('?'))
+            })
             || !self.trail.valid()
             || self.recent.len() > 16
             || self.recent.iter().any(|t| !plain(t, 56))
         {
             return None;
+        }
+        if let Some(discovery) = &self.discovery {
+            if self.topic.is_some() || !self.outside.is_empty() || self.dialogue.is_some() {
+                return None;
+            }
+            return Some(Prompt {
+                user: discovery
+                    .query(self.seed, self.index, self.attempt, &self.recent)?
+                    .to_string(),
+                question: None,
+                topic: String::new(),
+                next_topic: String::new(),
+                accent: (self.seed.wrapping_add(self.index) % 6) as u8,
+            });
         }
         let Selection {
             topic,
@@ -259,12 +305,22 @@ impl Request {
             user["исключить области"] = json!(self.outside);
             user["ориентир"] = json!(DIRECTIONS[(self.seed as usize + n) % DIRECTIONS.len()]);
         }
-        // Keep a focused question for one repair, then change the angle.
+        if let Some(follow) = &self.follow {
+            user["карточка для уточнения"] = json!(follow.context);
+        }
+        // A reader's own question takes precedence, even on a retry.
+        // Keep a model-suggested question for one repair, then change the angle.
         // An open stream instead moves to a fresh subject immediately.
-        let question = self.trail.question(&topic).filter(|_| {
-            (self.attempt == 0 || self.topic.is_some() && self.attempt == 1)
-                && self.outside.is_empty()
-        });
+        let question = self
+            .follow
+            .as_ref()
+            .and_then(|f| f.question.as_deref())
+            .or_else(|| {
+                self.trail.question(&topic).filter(|_| {
+                    (self.attempt == 0 || self.topic.is_some() && self.attempt == 1)
+                        && self.outside.is_empty()
+                })
+            });
         if let Some(question) = question {
             user["вопрос читателя"] = json!(question);
             user["задача"] = json!(if self.attempt == 1 {
@@ -307,7 +363,20 @@ impl Request {
     }
 
     pub fn finish(&self, prompt: Prompt, raw: &str) -> Option<(Card, Trail)> {
-        let Fact { title, body, next } = serde_json::from_str(raw).ok()?;
+        let Fact {
+            title,
+            body,
+            next,
+            field,
+        } = serde_json::from_str(raw).ok()?;
+        let (topic, next_topic) = match (&self.discovery, field) {
+            (Some(d), Some(name)) => {
+                let topic = d.field(&name)?;
+                (topic.clone(), topic)
+            }
+            (None, None) => (prompt.topic, prompt.next_topic),
+            _ => return None,
+        };
         let title = title.trim();
         let body = body.trim();
         if self.topic.is_some()
@@ -334,14 +403,19 @@ impl Request {
             return None;
         }
         let card = Card {
-            topic: prompt.topic,
+            topic,
             title: title.into(),
             body: body.into(),
             source: "Локальная модель · без проверки".into(),
             accent: prompt.accent,
             duration_secs: DURATION_SECS,
         };
-        let trail = self.trail.advance(&card, prompt.next_topic, &next)?;
+        let trail = self.trail.advance(&card, next_topic, &next)?;
+        // The dive control must always have a usable question, even if the
+        // provider proposed the same follow-up for two different fields.
+        if self.discovery.is_some() && trail.question(&card.topic).is_none() {
+            return None;
+        }
         Some((card, trail))
     }
 }
@@ -352,6 +426,8 @@ mod tests {
     fn request(index: u32) -> Request {
         Request {
             thinking: false,
+            follow: None,
+            discovery: None,
             dialogue: None,
             index,
             attempt: 0,
@@ -363,6 +439,47 @@ mod tests {
             previous: vec![],
             outside: vec![],
         }
+    }
+    #[test]
+    fn a_discovery_opens_a_real_subject_only_on_demand() {
+        let mut req: Request =
+            serde_json::from_value(json!({"seed":8,"index":0,"model":"test","recent":[],
+          "discovery":{"visited":[],"avoid":["Спорт"]}}))
+            .unwrap();
+        let fact = json!({"field":"Сфрагистика","title":"Подвесные печати","body":"К документу прикрепляли печать при помощи шнура.","next":"Что расскажет шнур подвесной печати?"});
+        let (_, shape) = req.instructions();
+        assert_eq!(shape["required"][0], "field");
+        let answer = |f: Value| req.finish(req.prompt().unwrap(), &f.to_string());
+        assert!(answer(json!({"field":"Спорт", "title":fact["title"], "body":fact["body"],"next":fact["next"]})).is_none());
+        let (card, trail) = answer(fact.clone()).unwrap();
+        assert_eq!(card.topic, "Сфрагистика");
+        req.trail = trail;
+        assert!(req.prompt().unwrap().question.is_none());
+        assert!(
+            req.finish(req.prompt().unwrap(), &fact.to_string())
+                .is_none()
+        );
+        let repeated = json!({"field":"Палинология","title":"Пыльца","body":"Оболочка пыльцы сохраняется в торфе.","next":fact["next"]});
+        assert!(
+            req.finish(req.prompt().unwrap(), &repeated.to_string())
+                .is_none()
+        );
+        req.topic = Some(card.topic);
+        assert!(req.prompt().is_none());
+        req.discovery = None;
+        assert_eq!(
+            req.prompt().unwrap().question,
+            Some("Что расскажет шнур подвесной печати?".to_string())
+        );
+        assert!(req.instructions().1["properties"].get("field").is_none());
+        req.follow = Some(Follow {
+            context: card.body,
+            question: Some("Как его закрепляли?".into()),
+        });
+        req.attempt = 2;
+        let payload: Value = serde_json::from_str(&req.prompt().unwrap().user).unwrap();
+        assert_eq!(payload["вопрос читателя"], "Как его закрепляли?");
+        assert_eq!(payload["карточка для уточнения"], fact["body"]);
     }
     #[test]
     fn unrelated_answer_gets_one_focused_repair() {

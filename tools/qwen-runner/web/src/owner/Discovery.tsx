@@ -1,0 +1,108 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { tr } from '../i18n'
+import { validTopic } from './dialogueScene'
+
+export function FamiliarTopics({ avoid, apply }: { avoid: string[]; apply: (topics: string[]) => void }) {
+  const panel = useRef<HTMLDetailsElement>(null)
+  const [text, edit] = useState(avoid.join(', '))
+  const list = [
+    ...new Set(
+      text
+        .split(/[,，]/u)
+        .map((s) => s.trim().replace(/\s+/gu, ' '))
+        .filter(Boolean),
+    ),
+  ]
+  const valid = list.length <= 12 && list.every((s) => validTopic(s) && /[\p{L}\p{N}]/u.test(s))
+  return (
+    <details className="art-mix" ref={panel}>
+      <summary>
+        {tr('Новая область на каждой карточке')} · {tr('Пропускать темы')}
+        {avoid.length ? ' · ' + avoid.length : ''} ▾
+      </summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!valid) return
+          panel.current!.open = false
+          apply(list)
+        }}
+      >
+        <p>
+          {tr('Какие темы вам уже знакомы? До 12 тем через запятую. Этот список получит выбранная модель.')}
+        </p>
+        <div>
+          <input
+            aria-label={tr('Знакомые темы')}
+            maxLength={972}
+            value={text}
+            onChange={(e) => edit(e.target.value)}
+            placeholder={tr('Темы через запятую')}
+          />
+          <button type="submit" disabled={!valid}>
+            {tr('Применить')}
+          </button>
+        </div>
+        {!valid && <p role="alert">{tr('До 12 тем по 80 символов.')}</p>}
+      </form>
+    </details>
+  )
+}
+
+// One editable question per displayed card. Freeze the slide before editing
+// so automatic playback cannot redirect a question to a different subject.
+export function DiscoveryQuestion({
+  suggestion,
+  focus,
+  send,
+  disabled,
+  focused,
+}: {
+  suggestion?: string
+  focus: () => void
+  send: (value: string) => void
+  disabled: boolean
+  focused: boolean
+}) {
+  const [text, edit] = useState(suggestion ?? '')
+  const input = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const box = input.current!
+    box.style.height = 'auto'
+    box.style.height = box.scrollHeight + 'px'
+  }, [text])
+  const question = text
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?？]+$/u, '')
+    .trim()
+  return (
+    <form
+      className="art-dive"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (question && [...question].length < 120 && !disabled) send(question + '?')
+      }}
+    >
+      <textarea
+        ref={input}
+        rows={2}
+        maxLength={120}
+        value={text}
+        aria-label={tr('Следующий вопрос')}
+        onFocus={focus}
+        placeholder={tr('Свой вопрос')}
+        onChange={(e) => edit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }
+        }}
+      />
+      <button type="submit" disabled={disabled || !question || [...question].length >= 120}>
+        {focused ? tr('Спросить') : tr('Углубиться')} ↓
+      </button>
+    </form>
+  )
+}

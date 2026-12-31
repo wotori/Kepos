@@ -87,6 +87,21 @@ export async function start(personal = false, sensors = false) {
       emit(JSON.stringify({ reply }))
       return
     }
+    if (schema?.properties?.field) {
+      const visited = JSON.parse(request)['пропусти уже показанные области']
+      const field = ['Палинология', 'Дендрохронология', 'Сфрагистика', 'Дипломатика', 'Альгология'].find(
+        (t) => !visited.includes(t),
+      )
+      emit(
+        JSON.stringify({
+          field,
+          title: 'Наблюдение ' + calls.length,
+          body: 'Учёные сопоставляют следы прошлого. Пример ' + calls.length + '.',
+          next: field === 'Дендрохронология' ? 'Как изучают годичные кольца?' : 'Что изучает ' + field + '?',
+        }),
+      )
+      return
+    }
     if (limit === 256 && schema?.properties?.body && schema?.properties?.title) {
       emit(
         JSON.stringify({

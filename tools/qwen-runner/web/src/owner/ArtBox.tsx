@@ -16,8 +16,14 @@ export function discussCard(
   card: ArtFavorite['card'],
   report: (error: string) => void,
   started: () => void,
+  context: ArtFavorite['card'][] = [],
 ) {
-  const draft = [cardText(card), '', tr('Помоги разобраться в этой идее. С чего начать?')].join('\n')
+  const draft = [
+    ...context.flatMap((c) => [cardText(c), '']),
+    cardText(card),
+    '',
+    tr('Помоги разобраться в этой идее. С чего начать?'),
+  ].join('\n')
   if (!threads.startCardDraft(draft)) {
     report(tr('Сначала завершите текущую отправку или освободите черновик новой беседы.'))
     return

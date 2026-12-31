@@ -13,6 +13,7 @@ import { useCardActions } from './useCardActions'
 import { DialogueRoom } from './DialogueRoom'
 import type { Actions } from './Editor'
 import { useArtMotion } from './useArtMotion'
+import { DiscoveryQuestion, FamiliarTopics } from './Discovery'
 import { CollectionSettings } from './CollectionSettings'
 import { ArtFigure } from './ArtFigure'
 import { useArtStream, type Program, type ArtBookmark } from './useArtStream'
@@ -156,7 +157,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
           onSubmit={(e) => {
             e.preventDefault()
             if (!model) return
-            select({ ...program, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
+            select({ live: true, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
           }}
         >
           <select
@@ -180,6 +181,16 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="art-horizon"
+            aria-pressed={!!program.discovery}
+            onClick={() => switchMode({ live: true, discovery: !program.discovery })}
+            title={tr('Новая область на каждой карточке')}
+          >
+            <span aria-hidden>✧ </span>
+            {tr('За горизонтом')}
+          </button>
           <input
             maxLength={80}
             aria-label={tr('Своя тема')}
@@ -233,6 +244,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
               program.live && !model ? (entry?.load ? tr('Загрузка…') : notice || tr('Выберите модель')) : ''
             }
             guard={guard}
+            editSubject={edit}
             program={program}
             motion={motion}
             reading={reading}
@@ -253,10 +265,12 @@ function Player({
   program,
   reading,
   motion,
+  editSubject,
   blocked,
   guard,
   fork,
 }: Props & {
+  editSubject: (value: string) => void
   blocked: string
   guard?: StreamProps['guard']
   program: Program
@@ -264,10 +278,17 @@ function Player({
   motion: ReturnType<typeof useArtMotion>
 }) {
   const stage = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
   useLayoutEffect(() => stage.current?.focus(), [])
   const flow = useArtStream(threads.api, model, program, resume)
   const { card, topic, playing, paused, move, toggle, save, saved, progress, failure, waiting } = flow
+  useLayoutEffect(() => {
+    if (program.discovery) editSubject(topic ?? '')
+  }, [topic, program.discovery, editSubject])
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0
+  }, [card])
   const kind = card?.accent ?? 0
   const color = palette[kind] ?? palette[0]
   const { canFork, chatTitle, discuss, branch } = useCardActions(
@@ -278,14 +299,17 @@ function Player({
       if (!paused) toggle()
     },
     () => started(flow.bookmark(reading)),
+    flow.context,
   )
   function deeper() {
     if (!card || topic) return
+    if (program.discovery) return flow.changeTopic(card.topic)
     flow.changeTopic(['Открытие', 'За горизонтом'].includes(card.topic) ? card.title : card.topic)
   }
   function shortcut(e: KeyboardEvent) {
     if (
       e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
       (e.target instanceof HTMLElement && e.target.closest('details'))
     )
       return
@@ -316,7 +340,9 @@ function Player({
           (program.topics
             ? tr('● Живая коллекция')
             : program.live
-              ? tr('Локальная модель')
+              ? program.discovery
+                ? tr('За горизонтом')
+                : tr('Локальная модель')
               : tr('Коллекция · по кругу')))
   return (
     <div
@@ -327,16 +353,18 @@ function Player({
       tabIndex={-1}
       onKeyDown={shortcut}
       onClick={(e) => {
-        if (e.detail && !(e.target as Element).closest('input,details'))
+        if (e.detail && !(e.target as Element).closest('input,textarea,details'))
           stage.current?.focus({ preventScroll: true })
       }}
     >
+      {program.discovery && !topic && <FamiliarTopics avoid={flow.avoid} apply={flow.setAvoid} />}
       <div
+        ref={viewport}
         className="art-stage"
         onTouchStart={(e) => {
           const point = e.touches[0]
           touch.current =
-            e.touches.length === 1 && !(e.target as Element).closest('button,details')
+            e.touches.length === 1 && !(e.target as Element).closest('button,textarea,details')
               ? { x: point.clientX, y: point.clientY, slide: flow.number }
               : undefined
         }}
@@ -385,6 +413,18 @@ function Player({
               — {card.source}
               {flow.generatedBy && <span> · {flow.generatedBy}</span>}
             </div>
+            {program.discovery && (
+              <DiscoveryQuestion
+                key={flow.number}
+                suggestion={flow.nextQuestion}
+                focus={() => {
+                  if (!paused) toggle()
+                }}
+                send={(q) => flow.changeTopic(card.topic, q)}
+                disabled={!!blocked || (waiting && !failure)}
+                focused={!!topic}
+              />
+            )}
             {flow.preview !== undefined && (
               <details
                 className="art-preview"
@@ -481,13 +521,16 @@ function Player({
               {tr('Размышления')} {flow.thinking ? '●' : '○'}
             </button>
           )}
-          <button
-            className="art-axis"
-            disabled={!card}
-            onClick={() => (topic ? flow.changeTopic() : deeper())}
-          >
-            {topic ? tr('Все темы') : tr('Ещё по теме')} <span aria-hidden>{topic ? '↑' : '↓'}</span>
-          </button>
+          {(!program.discovery || topic) && (
+            <button
+              className="art-axis"
+              disabled={!card}
+              onClick={() => (topic ? flow.changeTopic() : deeper())}
+            >
+              {program.discovery ? tr('К открытиям') : topic ? tr('Все темы') : tr('Ещё по теме')}{' '}
+              <span aria-hidden>{topic ? '↑' : '↓'}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.184.0 — 2026-12-31
+
+- Explore unfamiliar fields in **Flow → Model → Beyond the horizon**. The Rust host varies the search prompt, skips recently shown field names and accepts up to twelve familiar subjects to avoid. Generated facts are unverified.
+- Follow a suggested question or edit it in place, then return to discovery. Discussing a finding quotes up to three preceding cards on the same subject in a draft. Only sending creates a chat. Ship the updated web client and host together.
+
 ## 0.183.1 — 2026-12-31
 
 - Pick a model beside the topic in Flow’s Model mode. The choice stays separate from chat for the current page session. Switching discards an unseen card and continues the same question trail. Previously shown cards keep their model labels while browsing.

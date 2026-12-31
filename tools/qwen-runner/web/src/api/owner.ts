@@ -303,6 +303,8 @@ export type DialogueRecord = Pick<DialogueSummary, 'id' | 'topic' | 'created' | 
   more: boolean
 }
 type ArtGeneration = {
+  follow?: { context: string; question?: string }
+  discovery?: { visited: string[]; avoid: string[] }
   seed: number
   index: number
   model: string

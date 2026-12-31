@@ -209,7 +209,11 @@ impl Host {
             Fact(live::Prompt),
         }
         let (system, user, schema, reading) = if let Some(dialogue) = req.dialogue.take() {
-            if req.model.len() > 512 || !req.recent.is_empty() {
+            if req.follow.is_some()
+                || req.discovery.is_some()
+                || req.model.len() > 512
+                || !req.recent.is_empty()
+            {
                 return Err(Error::Invalid.into());
             }
             let history = self.dialogue_memory(&req, &dialogue)?;
@@ -229,16 +233,15 @@ impl Host {
                 Reading::Dialogue(dialogue, turn),
             )
         } else {
+            if req.discovery.is_some() && req.topic.is_some() {
+                return Err(Error::Invalid.into());
+            }
             if req.topic.is_some() {
                 self.topic_context(&mut req)?;
             }
             let prompt = req.prompt().ok_or(Error::Invalid)?;
-            (
-                live::SYSTEM.into(),
-                prompt.user.clone(),
-                live::schema(),
-                Reading::Fact(prompt),
-            )
+            let (system, schema) = req.instructions();
+            (system, prompt.user.clone(), schema, Reading::Fact(prompt))
         };
         let slot = self.analysis.try_start(self)?;
         let (model, window) = if let Some(peer) = &self.relay {
@@ -407,7 +410,9 @@ impl Host {
                 let (card, trail) = req
                     .finish(prompt, raw)
                     .ok_or(local_http::Error::Generation)?;
-                if req.topic.is_some() && self.art_already_shown(&card)? {
+                if (req.topic.is_some() || req.discovery.is_some())
+                    && self.art_already_shown(&card)?
+                {
                     return Err(local_http::Error::Generation.into());
                 }
                 let mut reply = json!({"card":card,"trail":trail});

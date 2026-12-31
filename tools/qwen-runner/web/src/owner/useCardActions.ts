@@ -10,6 +10,7 @@ export function useCardActions(
   report: (message: string) => void,
   pause: () => void,
   leave: () => void,
+  context: ArtCard[] = [],
 ) {
   const { chat, mode, busy, pending } = useSyncExternalStore(threads.subscribe, threads.snapshot)
   const last = chat.turns.at(-1)
@@ -25,7 +26,7 @@ export function useCardActions(
   function discuss(card?: ArtCard) {
     if (!card) return
     pause()
-    discussCard(threads, card, report, leave)
+    discussCard(threads, card, report, leave, context)
   }
   function branch(card?: ArtCard) {
     if (!card || !canFork || !last) return
@@ -33,7 +34,7 @@ export function useCardActions(
     fork(
       { at: last.id, side: 'answer', start: last.answer.length - last.answer.trimStart().length, quote },
       undefined,
-      cardText(card),
+      [...context, card].map(cardText).join('\n\n'),
     )
     leave()
   }

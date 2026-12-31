@@ -9,6 +9,8 @@ pub(crate) mod collection;
 #[cfg(feature = "web-host")]
 pub(crate) mod dialogue;
 #[cfg(feature = "web-host")]
+mod discovery;
+#[cfg(feature = "web-host")]
 pub mod live;
 #[cfg(feature = "web-host")]
 mod trail;

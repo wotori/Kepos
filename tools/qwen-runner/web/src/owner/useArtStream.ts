@@ -6,6 +6,7 @@ import { describe, RequestError } from '../api/transport'
 export type Slide = {
   number: number
   generatedBy?: string
+  focused?: boolean
   card: ArtCard
   index: number
   stride: number
@@ -16,6 +17,7 @@ export type Slide = {
 type Prepared = Slide & { preview?: string; record?: boolean; offline?: boolean }
 export type Program = {
   live: boolean
+  discovery?: boolean
   topics?: string[]
   topic?: string
   dialogue?: boolean
@@ -33,6 +35,7 @@ export type ArtBookmark = {
   seen: Slide[]
   position: number
   topic?: string
+  avoid?: string[]
   pendingCue?: string
   draft?: string
   saved: Set<ArtCard>
@@ -65,7 +68,10 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const playing = !paused && !hidden
   const { live, topics } = program
   const [topic, focus] = useState(resume ? resume.topic : program.topic)
-  function changeTopic(value?: string) {
+  const [avoid, exclude] = useState<string[]>(resume?.avoid ?? [])
+  const [cue, ask] = useState<string>()
+  function changeTopic(value?: string, question?: string) {
+    ask(question)
     focus(value)
     retry(0)
     prepare(undefined)
@@ -111,6 +117,15 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
         thinking: thinking || undefined,
         topic,
         trail: current?.trail,
+        follow:
+          program.discovery && topic && current ? { context: current.card.body, question: cue } : undefined,
+        discovery:
+          program.discovery && !topic
+            ? {
+                visited: [...new Set(seen.map((slide) => slide.card.topic).reverse())].slice(0, 16),
+                avoid,
+              }
+            : undefined,
         attempt: attempt + offset,
       }
       const mixed = topics && !topic
@@ -137,6 +152,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
           prepare({
             number: (current?.number ?? 0) + 1,
             generatedBy: live ? model : undefined,
+            focused: !!topic,
             card: result.card,
             question: result.question,
             record: result.record || (!!topic && (live || !!topics)),
@@ -171,13 +187,29 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       controller.abort()
       clearTimeout(timer)
     }
-  }, [api, model, session, live, topics, topic, attempt, fetchNext, current, seen, thinking])
+  }, [
+    api,
+    model,
+    session,
+    live,
+    topics,
+    topic,
+    attempt,
+    fetchNext,
+    current,
+    seen,
+    thinking,
+    program.discovery,
+    cue,
+    avoid,
+  ])
 
   useEffect(() => {
     if (!ready || !waiting || hidden || (live && ready.generatedBy !== model)) return
     // Keep auxiliary output out of saved cards, history, prompts and bookmarks.
     const { preview, record: shouldRecord, offline, ...slide } = ready
     showPreview(preview)
+    ask(undefined)
     const list = [...seen.slice(-127), slide]
     setSeen(list)
     retry(0)
@@ -212,6 +244,12 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     const next = position + direction
     if (next < 0) return
     if (next < seen.length) {
+      if (program.discovery) {
+        ask(undefined)
+        focus(seen[next].focused ? seen[next].card.topic : undefined)
+        prepare(undefined)
+        fail('')
+      }
       showPreview(undefined)
       advance(false)
       report('')
@@ -250,11 +288,26 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       seen,
       position,
       topic,
+      avoid,
       saved,
     }),
     card,
     generatedBy: current?.generatedBy,
     question: current?.question,
+    nextQuestion: current?.trail?.question,
+    // Quote the trail only on explicit discussion. Never include a neighbouring discovery.
+    context:
+      program.discovery && current?.focused
+        ? seen
+            .slice(Math.max(0, position - 3), position)
+            .filter((s) => s.card.topic === card?.topic)
+            .map((s) => s.card)
+        : [],
+    avoid,
+    setAvoid(values: string[]) {
+      exclude(values)
+      changeTopic()
+    },
     number: current?.number,
     position,
     topic,

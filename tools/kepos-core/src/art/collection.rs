@@ -11,7 +11,9 @@ pub(crate) enum Slot {
 }
 
 pub(crate) fn plan(req: &Request, topics: &[String]) -> Option<Slot> {
-    if req.dialogue.is_some()
+    if req.follow.is_some()
+        || req.discovery.is_some()
+        || req.dialogue.is_some()
         || req.topic.is_some()
         || topics.is_empty()
         || topics.len() > 8
