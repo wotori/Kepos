@@ -39,7 +39,7 @@ import { History } from './History'
 import { Feed, type Navigation } from './Feed'
 import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
-import { useModels } from './useModels'
+import { modelOption, useModels } from './useModels'
 import { MemoryPanel, loaded } from './MemoryPanel'
 import { ekzaTransport } from '../api/access'
 import { OwnerSession, lockRemote } from './Remote'
@@ -547,8 +547,7 @@ function Kepos({ credential }: { credential: string }) {
                   )}
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.name}
-                      {m.load && (hub.selection === m.id ? ' ' + tr('· загрузка…') : ' ' + tr('· загрузить'))}
+                      {modelOption(m, hub.loading)}
                     </option>
                   ))}
                 </select>

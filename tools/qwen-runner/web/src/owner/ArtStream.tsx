@@ -6,7 +6,7 @@ import { newRequestId } from '../api/native'
 import { DialogueLibrary } from './DialogueLibrary'
 import { dialogueSlides } from './useDialogue'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
-import type { Models } from './useModels'
+import { modelOption, type Models } from './useModels'
 import type { Threads } from '../state/threads'
 import { Modal } from '../components/Modal'
 import { useCardActions } from './useCardActions'
@@ -194,8 +194,7 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
             )}
             {hub.models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name}
-                {m.load && ' ' + (hub.loading === m.name ? tr('· загрузка…') : tr('· загрузить'))}
+                {modelOption(m, hub.loading)}
               </option>
             ))}
           </select>

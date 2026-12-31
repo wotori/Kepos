@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.184.2 — 2026-12-31
+
+- Show the llama.cpp preset’s model name and LoRA indicator in the local picker when the script names a single GGUF, including split weights linked to Ollama. A dynamic model path falls back to the engine label. Chat, temporary chat and Flow distinguish starting a local preset from loading a GGUF into memory.
+
 ## 0.184.1 — 2026-12-31
 
 - Explore a library or live collection card in Flow’s Model mode. The selected model receives the card and its source. Return to the same paused collection in the current session, independently of favorites and chats.

@@ -290,6 +290,7 @@ mod tests {
                     zsh: true,
                     file: Some(id.clone()),
                     lora: true,
+                    label: "llama.cpp".into(),
                 }),
             };
             let external = catalog::llama_descriptor("Qwen split");

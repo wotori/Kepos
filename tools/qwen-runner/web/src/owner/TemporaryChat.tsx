@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import type { Models } from './useModels'
+import { modelOption, type Models } from './useModels'
 import { Voice } from './Voice'
 import { useFollowStream } from '../components/useFollowStream'
 import { Usage, LiveUsage } from '../components/Energy'
@@ -135,8 +135,7 @@ export function TemporaryChat({
           )}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name}
-              {m.load && ' ' + tr('· загрузить')}
+              {modelOption(m, loading)}
             </option>
           ))}
         </select>

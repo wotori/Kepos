@@ -3695,18 +3695,44 @@ test('temporary chat survives a memory warning when changing models', async ({ p
 
 const gguf = { id: 'gguf:file1', load: 'file1', name: 'GGUF · Qwen + LoRA' }
 const ready = { id: 'llama:0123456789abcdef01234567:Qwen', file: 'file1', name: 'llama.cpp · Qwen' }
+const llamaPreset = { id: 'launcher', load: 'launcher', name: 'llama.cpp · Qwen4-IQ4_XS + LoRA' }
 async function modelCatalog(page: Page) {
   await page.route('**/catalog', (route) =>
     route.fulfill({
       json: {
         turnProtocol: 1,
         agentAvailable: true,
-        models: [{ id: 'ollama:local', name: 'Gemma' }, gguf],
+        models: [{ id: 'ollama:local', name: 'Gemma' }, gguf, llamaPreset],
         guest: false,
       },
     }),
   )
 }
+
+test('local model pickers distinguish a server preset from a GGUF file without starting either', async ({
+  page,
+  app,
+}) => {
+  await modelCatalog(page)
+  const starts: string[] = []
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if (path === '/start' || path === '/load') starts.push(path)
+  })
+  await page.goto(app.url)
+  const labels = ['Gemma', gguf.name + ' · загрузить в память', llamaPreset.name + ' · запустить']
+  await options(page)
+  await expect(page.locator('#model option')).toHaveText(labels)
+  await page.keyboard.press('Escape')
+  await page.click('#openTemporary')
+  await expect(page.locator('#temporaryChat select option')).toHaveText(labels)
+  await page.keyboard.press('Escape')
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await expect(box.getByLabel('Модель потока').locator('option')).toHaveText(labels)
+  expect(starts).toEqual([])
+})
 
 test('Qwen selection waits for a verified startup and overrides an older chat model', async ({
   page,

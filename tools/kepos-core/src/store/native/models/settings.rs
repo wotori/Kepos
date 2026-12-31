@@ -94,6 +94,34 @@ pub(super) struct Preset {
     pub zsh: bool,
     pub file: Option<String>,
     pub lora: bool,
+    pub label: String,
+}
+
+// Display only. A model may consist of symlinked shards deliberately skipped
+// by the scanner. Never resolve a path or grant a file ID from script text.
+fn preset_label(source: &str) -> Option<String> {
+    static MODEL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?:^|\s)(?:-m|--model)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"']+))"#)
+            .unwrap()
+    });
+    let mut args = source
+        .lines()
+        .flat_map(|line| MODEL.captures_iter(line.split('#').next().unwrap_or_default()));
+    let arg = args.next()?;
+    if args.next().is_some() {
+        return None;
+    }
+    let path = arg.iter().skip(1).flatten().next()?.as_str();
+    let name = Path::new(path).file_name()?.to_str()?;
+    if !name.to_ascii_lowercase().ends_with(".gguf")
+        || name.len() <= 5
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._+()-".contains(c))
+    {
+        return None;
+    }
+    Some(catalog::llama_descriptor(name).name)
 }
 
 impl Preset {
@@ -124,6 +152,7 @@ impl Preset {
             zsh: source.starts_with("#!/bin/zsh"),
             file,
             lora: source.contains("--lora"),
+            label: preset_label(&source).unwrap_or_else(|| "llama.cpp".into()),
         })
     }
 }
@@ -211,9 +240,69 @@ impl Library {
                 };
             list.push(json!({"id":format!("gguf:{}",file.id),"load":file.id,"name":format!("GGUF · {}{}",file.name,suffix)}));
         }
-        if self.preset.is_some() && configured.is_none() && active.is_none() {
-            list.push(json!({"id":"launcher","load":"launcher","name":"Qwen · start.command"}))
+        if let Some(preset) = &self.preset
+            && configured.is_none()
+            && active.is_none()
+        {
+            let suffix = if preset.lora { " + LoRA" } else { "" };
+            list.push(json!({"id":"launcher","load":"launcher","name":format!("{}{suffix}", preset.label)}))
         }
         Value::Array(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::native::tests::fixture;
+
+    #[test]
+    fn launcher_names_split_weights_without_following_links_or_starting_the_server() {
+        fixture(|host| {
+            let dir = &host.reader.directory;
+            let file = "Qwen4-35B-IQ4_XS-00001-of-00002.gguf";
+            std::os::unix::fs::symlink(dir.join("blob"), dir.join(file)).unwrap();
+            let script = dir.join("start.command");
+            fs::write(
+                &script,
+                format!(
+                    "#!/bin/zsh\nexec llama-server \\\n -m {file} \\\n --lora Repair-LoRA.gguf\n"
+                ),
+            )
+            .unwrap();
+            let scan = catalog::scan(vec![dir.to_str().unwrap().into()]).unwrap();
+            assert!(scan.models.is_empty());
+            let preset = Preset::read(script, &scan).unwrap();
+            assert!(preset.file.is_none());
+            let library = Library {
+                home: dir.clone(),
+                scan,
+                preset: Some(preset),
+            };
+            assert_eq!(
+                library.choices(vec![]),
+                json!([{
+                    "id":"launcher", "load":"launcher", "name":"llama.cpp · Qwen4-35B-IQ4_XS + LoRA"
+                }])
+            );
+            let active = catalog::llama_descriptor(file);
+            assert_eq!(library.choices(vec![active]).as_array().unwrap().len(), 1);
+        });
+    }
+
+    #[test]
+    fn launcher_label_only_exposes_an_unambiguous_static_basename() {
+        assert_eq!(
+            preset_label(r#"exec llama-server --model="$HOME/private/Model A.gguf""#).as_deref(),
+            Some("llama.cpp · Model A")
+        );
+        for source in [
+            "# -m old.gguf",
+            "-m $MODEL.gguf",
+            "-m a.gguf --model b.gguf",
+            "--lora adapter.gguf",
+        ] {
+            assert!(preset_label(source).is_none());
+        }
     }
 }

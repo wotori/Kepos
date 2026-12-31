@@ -4,6 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { RequestError, describe } from '../api/transport'
 import type { CoreCapabilities, Memory, Model, OwnerApi } from '../api/owner'
 
+// A preset starts a local server. A GGUF entry loads an existing file into memory.
+export function modelOption(model: Model, loading: string) {
+  if (!model.load) return model.name
+  if (loading === model.name) return model.name + ' ' + tr('· загрузка…')
+  return model.name + ' ' + (model.load === 'launcher' ? tr('· запустить') : tr('· загрузить в память'))
+}
+
 // Save only explicit main-chat choices, never private chat selections.
 // A blank value means a switch failed or was interrupted. Reloading must
 // neither auto-start a model nor send to the first model in the catalog.
