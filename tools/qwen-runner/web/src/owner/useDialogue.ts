@@ -22,7 +22,8 @@ export function speakingStatus(activity: Activity, thinking: boolean) {
 type Mode = 'play' | 'pause' | 'step'
 
 export function dialogueSlides(turns: DialogueTurn[]): Slide[] {
-  return turns.map(({ number, card, cue }) => ({
+  return turns.map(({ number, card, cue, context }) => ({
+    interaction: context.interaction,
     number,
     card,
     cue: cue ?? undefined,
@@ -146,7 +147,7 @@ export function useDialogue(
         show(undefined)
         append([
           ...seen.slice(seen.length >= 128 ? 1 : 0),
-          { card: result.card, cue, index, number: index + 1, stride: 1 },
+          { card: result.card, interaction: result.interaction, cue, index, number: index + 1, stride: 1 },
         ])
         setCue(undefined)
         // Leave time to read a longer turn. A manual step bypasses this delay.

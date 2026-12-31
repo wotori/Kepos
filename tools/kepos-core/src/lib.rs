@@ -20,6 +20,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod actors;
 pub mod admission;
 pub mod art;
 pub mod batch;

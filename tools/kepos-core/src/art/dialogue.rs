@@ -6,6 +6,7 @@ use super::{
     live::{plain, subject},
     trail::key,
 };
+use crate::actors::{Action, Interaction, Participant, Scene, Style};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -30,35 +31,7 @@ pub(crate) struct Dialogue {
     pub(crate) archive_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Scene {
-    participants: Vec<Participant>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    setting: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Participant {
-    name: String,
-    role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    goal: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    style: Option<Style>,
-}
-
 pub(super) const MAX_REPLY: usize = 560;
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Style {
-    Expressive,
-    Concise,
-    Reflective,
-    Storyteller,
-}
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -125,6 +98,37 @@ fn line(s: &str, limit: usize) -> bool {
     plain(s, limit) && !s.contains(['\u{2028}', '\u{2029}'])
 }
 
+impl Participant {
+    fn checked_name(&self) -> Option<String> {
+        if !line(&self.name, 24)
+            || !line(&self.role, 120)
+            || self.goal.as_ref().is_some_and(|s| !line(s, 120))
+            || self.behavior.is_some_and(|p| !p.valid())
+        {
+            return None;
+        }
+        let name: String = self
+            .name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .nfc()
+            .collect();
+        (name.chars().any(char::is_alphabetic)
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '.' | '\'' | '’' | '·')))
+        .then_some(name)
+    }
+
+    pub(crate) fn catalog_ready(&self) -> bool {
+        self.checked_name().is_some()
+            && self.behavior.is_some()
+            && self.goal.is_some()
+            && self.style.is_some()
+    }
+}
+
 impl Scene {
     pub(crate) fn names(&self) -> Option<Vec<String>> {
         if !(2..=4).contains(&self.participants.len())
@@ -134,27 +138,26 @@ impl Scene {
         }
         let mut names: Vec<String> = Vec::new();
         for person in &self.participants {
-            if !line(&person.name, 24)
-                || !line(&person.role, 120)
-                || person.goal.as_ref().is_some_and(|s| !line(s, 120))
-            {
-                return None;
-            }
-            let name = person.name.split_whitespace().collect::<Vec<_>>().join(" ");
-            let name: String = name.nfc().collect();
-            if !name.chars().any(char::is_alphabetic)
-                || !name
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '.' | '\'' | '’' | '·'))
-                || names
-                    .iter()
-                    .any(|other| other.to_lowercase() == name.to_lowercase())
+            let name = person.checked_name()?;
+            if names
+                .iter()
+                .any(|other| other.to_lowercase() == name.to_lowercase())
             {
                 return None;
             }
             names.push(name);
         }
         Some(names)
+    }
+}
+
+fn tactic(action: Action) -> &'static str {
+    match action {
+        Action::Ask => "Выясни конкретную деталь у собеседника.",
+        Action::Help => "Предложи конкретную помощь собеседнику, сохраняя собственную цель.",
+        Action::Press => "Добивайся конкретного решения на своих условиях.",
+        Action::Resist => "Обозначь свою границу и объясни, что тебя не устраивает.",
+        Action::Reconcile => "Снизь напряжение, предложи взаимную уступку.",
     }
 }
 
@@ -248,6 +251,8 @@ impl MemoryLine {
 pub(crate) struct ContextSources {
     pub recent: Vec<u32>,
     pub recalled: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<Interaction>,
 }
 
 pub(crate) struct Turn {
@@ -331,6 +336,7 @@ impl Dialogue {
         let mut context = ContextSources {
             recent: (index - n as u32..index).map(|i| i + 1).collect(),
             recalled: Vec::new(),
+            interaction: None,
         };
         let mut user = json!({"тема":topic, "разговор":history, "слушатель":self.cue});
         let system = if let Some(scene) = &self.scene {
@@ -363,7 +369,29 @@ impl Dialogue {
                 attempt,
                 step
             ));
-            SCENE_SYSTEM.to_owned()
+            if let Some(mut encounter) = scene.encounter() {
+                // Replay committed turns only. Retrying a failed generation
+                // must never advance the relationship a second time.
+                if index >= 4096 {
+                    return None;
+                }
+                for _ in 0..index {
+                    encounter.step();
+                }
+                let event = encounter.step();
+                user["твоё состояние"] = json!({"напряжение":encounter.stress(voice),"доверие к собеседнику":encounter.trust(voice,event.target)});
+                context.interaction = Some(event);
+                user["ход"] = json!(tactic(event.action));
+                user["кому"] = json!(names[event.target]);
+                user["характер"] = json!(scene.participants[voice].behavior);
+                user["отношение собеседника до хода"] =
+                    json!({"доверие":event.prior_trust,"напряжение":event.prior_stress});
+                format!(
+                    "{SCENE_SYSTEM} В этой встрече ход обязателен. Обратись к указанному собеседнику. Учитывай его отношение и свой характер по шкале 0–100. Не произноси числа шкал, названия тактик или инструкции."
+                )
+            } else {
+                SCENE_SYSTEM.to_owned()
+            }
         } else {
             user["ход"] = json!(if n == 0 {
                 "Начни с парадокса или наблюдения по теме. Пригласи Льва к разговору."

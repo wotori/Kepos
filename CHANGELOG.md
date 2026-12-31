@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.186.0 — 2026-12-31
+
+- Build a reusable cast in Flow → Dialogue → Characters. Save profiles in the host's SQLite catalogue, play six rounds step by step without inference, or ask the selected model to perform the same encounter from turn one.
+- Embed the deterministic Rust actors module in a game. Import the scene JSON, select or observe an action, and inspect directional trust and stress. Saved dialogues retain the original profiles and the intent of each turn.
+
 ## 0.185.3 — 2026-12-31
 
 - Read Collection and Model cards in fullscreen with the button beside Aa or the F key. Keep the current card, playback state and text or ASCII preference. When native fullscreen is unavailable, the card fills the tab.

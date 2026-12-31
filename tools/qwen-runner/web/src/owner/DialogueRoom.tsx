@@ -9,6 +9,7 @@ import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
 import type { Program, ArtBookmark } from './useArtStream'
 import { useCardActions } from './useCardActions'
 import { useDialogue, speakingStatus } from './useDialogue'
+import { Intent } from './CharacterLab'
 import './dialogue-room.css'
 
 type Props = {
@@ -132,6 +133,7 @@ export function DialogueRoom({
   if (editing)
     return (
       <DialogueStudio
+        api={threads.api}
         topic={topic}
         initial={scene}
         initialThinking={room.thinking}
@@ -207,7 +209,7 @@ export function DialogueRoom({
               </button>
             )}
             {!room.earlier && scene.setting && <p className="dialogue-setting">{scene.setting}</p>}
-            {seen.map(({ card, cue, number }) => (
+            {seen.map(({ card, cue, number, interaction }) => (
               <Fragment key={number}>
                 {cue && (
                   <div className="dialogue-cue">
@@ -242,6 +244,7 @@ export function DialogueRoom({
                       </button>
                     )}
                   </div>
+                  {interaction && <Intent event={interaction} scene={scene} />}
                   <p>{card.body}</p>
                 </article>
               </Fragment>

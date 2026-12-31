@@ -62,6 +62,19 @@ class ArtTests(unittest.TestCase):
                 cli.main(["--art", "--art-dialogue"])
             self.assertEqual(spawn.call_count, 2)
 
+    def test_character_scene_round_trip(self):
+        behavior = {"drive": "learn", "resolve": 3, "empathy": 44, "curiosity": 100}
+        scene = {"participants": [{"name": "A", "role": "Navigator", "behavior": behavior},
+                                  {"name": "B", "role": "Pilot", "behavior": behavior}]}
+        with TemporaryDirectory() as root:
+            path = Path(root) / "scene.json"
+            path.write_text(json.dumps(scene))
+            self.assertEqual(art.load_scene(path), scene)
+            behavior["empathy"] = True
+            path.write_text(json.dumps(scene))
+            with self.assertRaises(ValueError):
+                art.load_scene(path)
+
     def test_dialogue_scene_requires_bounded_utf8_data(self):
         self.assertIsNone(art.load_scene(""))
         with TemporaryDirectory() as root:

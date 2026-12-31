@@ -157,9 +157,18 @@ def load_scene(filename):
                 or not isinstance(scene.get("participants"), list)):
             raise ValueError()
         for person in scene["participants"]:
-            if (not isinstance(person, dict) or person.keys() - {"name", "role", "goal", "style"}
+            if (not isinstance(person, dict) or person.keys() - {"name", "role", "goal", "style", "behavior"}
                     or person.get("style", "concise") not in ("expressive", "concise", "reflective", "storyteller")
-                    or not all(isinstance(value, str) for value in person.values())):
+                    or not all(isinstance(v, str) for k, v in person.items() if k != "behavior")):
+                raise ValueError()
+            if "behavior" not in person:
+                continue
+            profile = person["behavior"]
+            if (not isinstance(profile, dict)
+                    or profile.keys() != {"drive", "empathy", "resolve", "curiosity"}
+                    or profile["drive"] not in ("lead", "learn", "bond")
+                    or any(type(v) is not int or not 0 <= v <= 100
+                           for k, v in profile.items() if k != "drive")):
                 raise ValueError()
         # Reject lone surrogate escapes before starting curses.
         json.dumps(scene, ensure_ascii=False).encode()

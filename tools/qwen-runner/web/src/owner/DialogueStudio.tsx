@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { tr } from '../i18n'
-import type { DialogueScene } from '../api/owner'
+import { CharacterLab } from './CharacterLab'
+import type { DialogueScene, OwnerApi } from '../api/owner'
 import {
   blankDraft,
   castSizes,
@@ -25,6 +26,7 @@ export const palette = ['#93e7bd', '#96ccff', '#ffc072', '#efabb7', '#cab2ff', '
 export type StartDialogue = (topic: string, scene: DialogueScene, thinking: boolean, store: boolean) => void
 
 type Props = {
+  api: OwnerApi
   model: string
   topic: string
   initial?: DialogueScene
@@ -36,6 +38,7 @@ type Props = {
 }
 
 export function DialogueStudio({
+  api,
   model,
   topic,
   initial,
@@ -45,6 +48,7 @@ export function DialogueStudio({
   start,
   cancel,
 }: Props) {
+  const [lab, showLab] = useState(false)
   const [blank, setBlank] = useState(false)
   const [manual, writeManual] = useState(blankDraft)
   const [preset, writePreset] = useState<SceneDraft>({
@@ -94,7 +98,7 @@ export function DialogueStudio({
     observer.observe(node)
     resize()
     return () => observer.disconnect()
-  }, [scene, subject])
+  }, [scene, subject, lab])
 
   function update(participants: DialogueScene['participants']) {
     report('')
@@ -122,6 +126,18 @@ export function DialogueStudio({
     }
   }
 
+  if (lab)
+    return (
+      <CharacterLab
+        initial={scene.participants.some((p) => p.behavior) ? scene : undefined}
+        question={subject}
+        api={api}
+        back={() => showLab(false)}
+        start={(topic, scene) => start(topic, scene, thinking, store)}
+        store={store}
+        model={model}
+      />
+    )
   return (
     <form
       className="scene-studio"
@@ -132,6 +148,10 @@ export function DialogueStudio({
       }}
     >
       <div className="scene-storage">
+        <button type="button" className="scene-lab" onClick={() => showLab(true)}>
+          <span aria-hidden>◈</span>
+          {tr('Персонажи')}
+        </button>
         {library && (
           <button type="button" className="scene-history" onClick={library}>
             <span aria-hidden>↶</span>

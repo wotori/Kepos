@@ -928,3 +928,49 @@ test('gallery runs locally without saving turns or switching the resident model'
   term.child.stdin.end()
   await term.closed
 })
+
+test('character catalogue survives restart and dialogue replays the simulated intent privately', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const calls = []
+  async function generate(_, messages, signal, emit) {
+    calls.push(JSON.parse(messages.at(-1).content))
+    emit(JSON.stringify({reply: 'Проверим вариант ' + calls.length + '.'}))
+  }
+  let owner = await browser(home, generate)
+  t.after(async () => { await owner.stop(); rmSync(home, {recursive:true, force:true}) })
+  const api = async data => (await owner.post('/art/dialogues', data))[0]
+  const character = {name:'Ася', role:'Ботаник', goal:'Найти семена', style:'concise',
+    behavior:{empathy:85, resolve:35, curiosity:40, drive:'bond'}}
+  const save = data => api({action:'saveCharacter',character,...data})
+  await assert.rejects(save({character:{...character,behavior:{...character.behavior,empathy:101}}}),/400/)
+  const {savedCharacter: saved} = await save()
+  await owner.stop()
+  owner = await browser(home, generate)
+  assert.deepEqual((await api({action:'characters'})).characters,[saved])
+  const {savedCharacter: next} = await save({...saved,character:{...character,name:'Лина'}})
+  await assert.rejects(save(saved),/410/)
+  const scene = {participants:[character,{...character,name:'Том',goal:'Тайная цель',behavior:{...character.behavior,drive:'lead',resolve:95}}]}
+  const {simulation} = await api({action:'simulate',scene})
+  assert.equal(simulation.length,12)
+  assert.equal(calls.length,0)
+  assert.equal(simulation[0].action,'help')
+  const id = randomUUID()
+  owner.resident()
+  const lines = []
+  for (let index = 0; index < 3; index++) {
+    const [result] = await owner.post('/art/stream', {action:'generate', request:{
+      seed:5,index,model:'',recent:[],topic:'Лес',dialogue:{lines,scene,archiveId:id},
+    }})
+    lines.push(result.card.body)
+    assert.deepEqual(result.interaction,simulation[index])
+  }
+  assert.equal(calls[0].кому,'Том')
+  assert.deepEqual(calls[0].характер,character.behavior)
+  assert.ok(!JSON.stringify(calls[0]).includes('Тайная цель'))
+  await assert.rejects(api({action:'deleteCharacter',id:saved.id,revision:saved.revision,confirm:true}),/410/)
+  await api({action:'deleteCharacter',id:next.id,revision:next.revision,confirm:true})
+  assert.deepEqual((await api({action:'characters'})).characters,[])
+  const archived = await api({action:'read',id})
+  assert.deepEqual(archived.scene,scene)
+  assert.deepEqual(archived.turns.map(t=>t.context.interaction),simulation.slice(0,3))
+})

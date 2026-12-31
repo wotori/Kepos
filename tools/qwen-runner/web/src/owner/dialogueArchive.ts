@@ -21,10 +21,25 @@ export async function readDialogue(api: Reader, id: string, signal: AbortSignal,
 function portableTurn(turn: DialogueTurn): DialogueTurn {
   const { number, cue, model, at, elapsedMs, thinking, fallback, attempt, policy, context } = turn
   const { topic, title, body, source, accent, durationSecs } = turn.card
+  const event = context.interaction
   return {
     number,
     ...(turn.delivery && { delivery: { style: turn.delivery.style, length: turn.delivery.length } }),
-    context: { recent: context.recent, recalled: context.recalled },
+    context: {
+      recent: context.recent,
+      recalled: context.recalled,
+      ...(event && {
+        interaction: {
+          actor: event.actor,
+          target: event.target,
+          action: event.action,
+          priorStress: event.priorStress,
+          stress: event.stress,
+          priorTrust: event.priorTrust,
+          trust: event.trust,
+        },
+      }),
+    },
     card: { topic, title, body, source, accent, durationSecs },
     cue,
     model,
@@ -75,11 +90,19 @@ export async function dialogueSnapshot(
     topic,
     scene: {
       setting,
-      participants: participants.map(({ name, role, goal, style }) => ({
+      participants: participants.map(({ name, role, goal, style, behavior }) => ({
         name,
         role,
         goal,
         ...(style && { style }),
+        ...(behavior && {
+          behavior: {
+            drive: behavior.drive,
+            empathy: behavior.empathy,
+            resolve: behavior.resolve,
+            curiosity: behavior.curiosity,
+          },
+        }),
       })),
     },
     seed,

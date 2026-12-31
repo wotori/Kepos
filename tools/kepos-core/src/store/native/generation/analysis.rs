@@ -383,6 +383,7 @@ impl Host {
             Reading::Dialogue(d, turn) => {
                 let delivery = turn.delivery;
                 let context = turn.context.clone();
+                let interaction = context.interaction;
                 let card = d.finish(turn, raw).ok_or(local_http::Error::Generation)?;
                 if d.archive_id.is_some() {
                     self.append_dialogue(
@@ -399,7 +400,11 @@ impl Host {
                         &active,
                     )?;
                 }
-                json!({"card":card})
+                let mut output = json!({"card":card});
+                if let Some(event) = interaction {
+                    output["interaction"] = json!(event);
+                }
+                output
             }
             Reading::Fact(prompt) => {
                 let question = prompt.question.clone();

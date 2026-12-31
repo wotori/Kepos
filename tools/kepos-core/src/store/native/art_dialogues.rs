@@ -4,9 +4,10 @@
 //! inference, then recheck the immutable scene and append position under the
 //! owner's normal SQLite writer. A deleted session cannot be resurrected.
 use super::{Error, Failure, Host, background::uuid_key, now};
+use crate::actors::{Participant, Scene};
 use crate::art::{
     Card,
-    dialogue::{ContextSources, Delivery, Dialogue, MemoryLine, POLICY, Scene},
+    dialogue::{ContextSources, Delivery, Dialogue, MemoryLine, POLICY},
     live,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -16,7 +17,10 @@ use sha2::{Digest, Sha256};
 
 pub(super) fn initialize(db: &Connection) -> Result<(), Error> {
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS art_dialogues(
+        "CREATE TABLE IF NOT EXISTS art_characters(
+             id INTEGER PRIMARY KEY AUTOINCREMENT, revision INTEGER NOT NULL, data TEXT NOT NULL
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS art_dialogues(
             id TEXT PRIMARY KEY, topic TEXT NOT NULL, scene TEXT NOT NULL,
             seed INTEGER NOT NULL, created INTEGER NOT NULL, count INTEGER NOT NULL,
             latest INTEGER UNIQUE, search TEXT NOT NULL
@@ -35,6 +39,20 @@ pub(super) fn initialize(db: &Connection) -> Result<(), Error> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
+    Characters,
+    SaveCharacter {
+        id: Option<i64>,
+        revision: Option<i64>,
+        character: Participant,
+    },
+    DeleteCharacter {
+        id: i64,
+        revision: i64,
+        confirm: bool,
+    },
+    Simulate {
+        scene: Scene,
+    },
     List {
         before: Option<i64>,
         #[serde(default)]
@@ -216,7 +234,12 @@ impl Host {
             thinking: req.thinking,
             fallback: done.fallback,
             attempt: req.attempt,
-            policy: POLICY.into(),
+            policy: if done.context.interaction.is_some() {
+                "encounter-v1"
+            } else {
+                POLICY
+            }
+            .into(),
             delivery: Some(done.delivery),
             context: done.context,
         };
@@ -246,6 +269,73 @@ impl Host {
     pub(super) fn art_dialogues(&self, data: Value) -> Result<Value, Failure> {
         let req: Request = serde_json::from_value(data).map_err(|_| Error::Invalid)?;
         match req {
+            Request::Simulate { scene } => {
+                let names = scene.names().ok_or(Error::Invalid)?;
+                let mut game = scene.encounter().ok_or(Error::Invalid)?;
+                let turns: Vec<_> = (0..names.len() * 6).map(|_| game.step()).collect();
+                Ok(json!({"simulation":turns}))
+            }
+            Request::Characters => {
+                let db = self.reader.connect(false)?;
+                self.reader.verify(&db)?;
+                let mut stmt =
+                    db.prepare("SELECT id,revision,data FROM art_characters ORDER BY id")?;
+                let mut rows = stmt.query([])?;
+                let mut items = Vec::new();
+                while let Some(row) = rows.next()? {
+                    let character: Participant = serde_json::from_str(&row.get::<_, String>(2)?)
+                        .map_err(|_| Error::Incompatible)?;
+                    items.push(json!({"id":row.get::<_,i64>(0)?,"revision":row.get::<_,i64>(1)?,"character":character}));
+                }
+                Ok(json!({"characters":items}))
+            }
+            Request::SaveCharacter {
+                id,
+                revision,
+                character,
+            } if character.catalog_ready() => {
+                let guard = self.writer.begin()?;
+                let db = guard.journal();
+                let data = json!(character).to_string();
+                let (id, revision) = match (id, revision) {
+                    (None, None) => {
+                        if db.query_row("SELECT count(*) FROM art_characters", [], |r| {
+                            r.get::<_, i64>(0)
+                        })? >= 128
+                        {
+                            return Err(Error::Limit.into());
+                        }
+                        db.execute(
+                            "INSERT INTO art_characters(revision,data) VALUES(1,?)",
+                            [data],
+                        )?;
+                        (db.last_insert_rowid(), 1)
+                    }
+                    (Some(id), Some(rev)) => {
+                        if db.execute("UPDATE art_characters SET data=?,revision=revision+1 WHERE id=? AND revision=?",params![data,id,rev])? != 1 {return Err(Failure::DialogueChanged);}
+                        (id, rev + 1)
+                    }
+                    _ => return Err(Error::Invalid.into()),
+                };
+                guard.finish()?;
+                Ok(json!({"savedCharacter":{"id":id,"revision":revision,"character":character}}))
+            }
+            Request::DeleteCharacter {
+                id,
+                revision,
+                confirm: true,
+            } => {
+                let guard = self.writer.begin()?;
+                if guard.journal().execute(
+                    "DELETE FROM art_characters WHERE id=? AND revision=?",
+                    params![id, revision],
+                )? != 1
+                {
+                    return Err(Failure::DialogueChanged);
+                }
+                guard.finish()?;
+                Ok(json!({"removed":true}))
+            }
             Request::Remove { id, confirm: true } if uuid_key(&id) => {
                 let guard = self.writer.begin()?;
                 let db = guard.journal();

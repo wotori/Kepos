@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../i18n'
-import type { ArtCard, ArtTrail, DialogueScene, OwnerApi } from '../api/owner'
+import type { ArtCard, ArtTrail, DialogueScene, Interaction, OwnerApi } from '../api/owner'
 import { describe, RequestError } from '../api/transport'
 
 export type Slide = {
+  interaction?: Interaction
   number: number
   generatedBy?: string
   focused?: boolean

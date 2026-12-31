@@ -268,9 +268,26 @@ export type ArtFavorite = {
 }
 export type ArtTrail = { seen: string; topic: string; question: string }
 export type VoiceStyle = 'expressive' | 'concise' | 'reflective' | 'storyteller'
+export type Behavior = {
+  drive: 'bond' | 'lead' | 'learn'
+  empathy: number
+  resolve: number
+  curiosity: number
+}
+export type Character = { name: string; role: string; goal: string; style: VoiceStyle; behavior: Behavior }
+export type CastEntry = { id: number; revision: number; character: Character }
+export type Interaction = {
+  actor: number
+  target: number
+  action: 'ask' | 'help' | 'press' | 'resist' | 'reconcile'
+  priorTrust: number
+  trust: number
+  priorStress: number
+  stress: number
+}
 export type DialogueScene = {
   setting?: string
-  participants: { name: string; role: string; goal?: string; style?: VoiceStyle }[]
+  participants: { name: string; role: string; goal?: string; style?: VoiceStyle; behavior?: Behavior }[]
 }
 export type ArtCard = ArtFavorite['card'] & { accent: number; durationSecs: number }
 export type DialogueSummary = {
@@ -285,7 +302,7 @@ export type DialogueSummary = {
 }
 export type DialogueTurn = {
   delivery?: { style: VoiceStyle; length: 'short' | 'medium' | 'long' }
-  context: { recent: number[]; recalled: number[] }
+  context: { recent: number[]; recalled: number[]; interaction?: Interaction }
   number: number
   card: ArtCard
   cue?: string | null
@@ -329,15 +346,26 @@ type ArtResult = {
 export type DialogueRequest = ArtGeneration & Required<Pick<ArtGeneration, 'topic' | 'dialogue'>>
 export type DialogueEvent =
   { stage: 'generating'; speaker: number } | { stage: 'fallback' } | { thinking: string; truncated: boolean }
-export type DialogueResult = Omit<ArtResult, 'stride' | 'trail'>
+export type DialogueResult = Omit<ArtResult, 'stride' | 'trail'> & { interaction?: Interaction }
 export type Routes = {
   '/art/dialogues': [
     (
+      | { action: 'characters' }
+      | { action: 'saveCharacter'; id?: number; revision?: number; character: Character }
+      | { action: 'deleteCharacter'; id: number; revision: number; confirm: true }
+      | { action: 'simulate'; scene: DialogueScene }
       | { action: 'list'; before?: number; query?: string }
       | { action: 'read'; id: string; before?: number }
       | { action: 'remove'; id: string; confirm: true }
     ),
-    { items: DialogueSummary[]; more: boolean } | DialogueRecord | { removed: true },
+    (
+      | { characters: CastEntry[] }
+      | { savedCharacter: CastEntry }
+      | { simulation: Interaction[] }
+      | { items: DialogueSummary[]; more: boolean }
+      | DialogueRecord
+      | { removed: true }
+    ),
   ]
   '/art/stream': [
     (
@@ -563,6 +591,7 @@ export function ownerApi(token: string, remote = false) {
             throw interrupted()
           // Keep the durable card free of any auxiliary provider fields.
           result = { card: { accent, body, title, topic, source, durationSecs } }
+          if (event.interaction) result.interaction = event.interaction
           if (preview !== undefined) result.preview = preview
           if (truncated !== undefined) result.truncated = truncated
           if (event.fallback !== undefined) result.fallback = fallback

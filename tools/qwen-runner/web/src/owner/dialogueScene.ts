@@ -172,7 +172,14 @@ export function parseScene(text: string): DialogueScene {
     data.participants.length > 4 ||
     !data.participants.every(
       (p) =>
-        fields(p, ['name', 'role', 'goal', 'style']) &&
+        fields(p, ['name', 'role', 'goal', 'style', 'behavior']) &&
+        (p.behavior === undefined ||
+          (fields(p.behavior, ['drive', 'empathy', 'resolve', 'curiosity']) &&
+            typeof p.behavior.drive === 'string' &&
+            ['lead', 'learn', 'bond'].includes(p.behavior.drive) &&
+            [p.behavior.empathy, p.behavior.resolve, p.behavior.curiosity].every(
+              (n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100,
+            ))) &&
         (p.style === undefined || (typeof p.style === 'string' && Object.hasOwn(styles, p.style))) &&
         line(p.name, 24) &&
         line(p.role, 120) &&
@@ -188,11 +195,12 @@ export function parseScene(text: string): DialogueScene {
 export function cleanScene(scene: DialogueScene): DialogueScene {
   return {
     setting: scene.setting?.trim() || undefined,
-    participants: scene.participants.map(({ name, role, goal, style }) => ({
+    participants: scene.participants.map(({ name, role, goal, style, behavior }) => ({
       name: name.trim().replace(/\s+/gu, ' ').normalize('NFC'),
       role: role.trim(),
       goal: goal?.trim() || undefined,
       ...(style && { style }),
+      ...(behavior && { behavior }),
     })),
   }
 }

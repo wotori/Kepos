@@ -277,7 +277,13 @@ export default function ArtStream({ hub, choice, selectModel, guard, ...props }:
       )}
       {program.dialogue && !program.topic && (
         <div style={{ display: library ? 'none' : 'contents' }}>
-          <DialogueStudio topic={subject} model={hub.model} start={start} library={() => browse(true)} />
+          <DialogueStudio
+            api={props.threads.api}
+            topic={subject}
+            model={hub.model}
+            start={start}
+            library={() => browse(true)}
+          />
         </div>
       )}
       {library ? (
