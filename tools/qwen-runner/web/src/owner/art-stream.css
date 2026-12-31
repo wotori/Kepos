@@ -99,6 +99,7 @@
   margin-top: 12px;
   gap: 8px;
 }
+#artStream .art-subject select,
 #artStream .art-subject input {
   flex: 1;
   min-width: 0;
@@ -109,6 +110,15 @@
   padding: 8px 14px;
   font: 13px var(--mono);
   border-radius: 22px;
+}
+#artStream .art-subject select {
+  max-width: 240px;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.art-source span {
+  overflow-wrap: anywhere;
 }
 .art-player {
   flex: 1;
@@ -393,7 +403,15 @@
   #artStream .art-modes button {
     min-height: 36px;
   }
+  .art-subject {
+    flex-wrap: wrap;
+  }
+  #artStream .art-subject select {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
   #artStream .art-subject input {
+    max-width: none;
     font-size: 16px;
   }
   .art-reading .art-body {

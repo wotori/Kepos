@@ -6,6 +6,7 @@ import { newRequestId } from '../api/native'
 import { DialogueLibrary } from './DialogueLibrary'
 import { dialogueSlides } from './useDialogue'
 import { DialogueStudio, palette, type StartDialogue } from './DialogueStudio'
+import type { Models } from './useModels'
 import type { Threads } from '../state/threads'
 import { Modal } from '../components/Modal'
 import { useCardActions } from './useCardActions'
@@ -26,7 +27,18 @@ type Props = {
   fork: Actions['fork']
 }
 
-export default function ArtStream(props: Props) {
+type StreamProps = Omit<Props, 'model'> & {
+  hub: Models
+  choice?: string
+  selectModel: (id: string) => void
+  guard?: (message: string) => void
+}
+
+export default function ArtStream({ hub, choice, selectModel, guard, ...props }: StreamProps) {
+  const [notice, report] = useState('')
+  const entry = hub.models.find((m) => m.id === (choice ?? hub.model))
+  const model = entry && !entry.load ? entry.id : ''
+
   const [program, select] = useState<Program>(props.resume?.program ?? { live: false })
   const [library, browse] = useState(false)
   const [mark, remember] = useState(props.resume)
@@ -104,14 +116,14 @@ export default function ArtStream(props: Props) {
             </button>
             <button
               aria-pressed={program.live && !program.dialogue}
-              title={props.model}
+              title={entry?.name}
               onClick={() => switchMode({ live: true })}
             >
               {tr('Модель')}
             </button>
             <button
               aria-pressed={!!program.dialogue}
-              title={props.model}
+              title={hub.model}
               onClick={() => {
                 if (!program.dialogue) switchMode({ live: true, dialogue: true })
                 else if (library) browse(false)
@@ -143,9 +155,31 @@ export default function ArtStream(props: Props) {
           className="art-subject"
           onSubmit={(e) => {
             e.preventDefault()
+            if (!model) return
             select({ ...program, topic: subject.trim() || undefined, restart: (program.restart ?? 0) + 1 })
           }}
         >
+          <select
+            aria-label={tr('Модель потока')}
+            title={entry?.name || tr('Выберите модель')}
+            value={entry?.id ?? ''}
+            disabled={!hub.models.length || !!hub.loading}
+            onChange={(event) =>
+              void hub.choose(event.target.value, { select: selectModel, notice: report, guard })
+            }
+          >
+            {!entry && (
+              <option value="" disabled>
+                {tr('Выберите модель')}
+              </option>
+            )}
+            {hub.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.load && ' ' + (hub.loading === m.name ? tr('· загрузка…') : tr('· загрузить'))}
+              </option>
+            ))}
+          </select>
           <input
             maxLength={80}
             aria-label={tr('Своя тема')}
@@ -153,12 +187,12 @@ export default function ArtStream(props: Props) {
             value={subject}
             onChange={(e) => edit(e.target.value)}
           />
-          <button>{tr('Начать')}</button>
+          <button disabled={!model}>{tr('Начать')}</button>
         </form>
       )}
       {program.dialogue && !program.topic && (
         <div style={{ display: library ? 'none' : 'contents' }}>
-          <DialogueStudio topic={subject} model={props.model} start={start} library={() => browse(true)} />
+          <DialogueStudio topic={subject} model={hub.model} start={start} library={() => browse(true)} />
         </div>
       )}
       {library ? (
@@ -177,6 +211,7 @@ export default function ArtStream(props: Props) {
         <DialogueRoom
           key={JSON.stringify(program)}
           {...props}
+          model={hub.model}
           start={start}
           library={(bookmark) => {
             remember(bookmark)
@@ -193,6 +228,11 @@ export default function ArtStream(props: Props) {
           <Player
             key={JSON.stringify(program)}
             {...props}
+            model={program.live ? model : hub.model}
+            blocked={
+              program.live && !model ? (entry?.load ? tr('Загрузка…') : notice || tr('Выберите модель')) : ''
+            }
+            guard={guard}
             program={program}
             motion={motion}
             reading={reading}
@@ -213,8 +253,16 @@ function Player({
   program,
   reading,
   motion,
+  blocked,
+  guard,
   fork,
-}: Props & { program: Program; reading: boolean; motion: ReturnType<typeof useArtMotion> }) {
+}: Props & {
+  blocked: string
+  guard?: StreamProps['guard']
+  program: Program
+  reading: boolean
+  motion: ReturnType<typeof useArtMotion>
+}) {
   const stage = useRef<HTMLDivElement>(null)
   const touch = useRef<{ x: number; y: number; slide?: number } | undefined>(undefined)
   useLayoutEffect(() => stage.current?.focus(), [])
@@ -255,9 +303,10 @@ function Player({
   }
   const visible =
     card && !reading && !flow.revealed && !paused ? Math.floor(progress * card.durationSecs * 34) : Infinity
-  const status = failure
-    ? failure
-    : waiting
+  const status =
+    blocked ||
+    failure ||
+    (waiting
       ? program.live || program.topics
         ? tr('Модель готовит карточку…')
         : tr('Загрузка…')
@@ -268,7 +317,7 @@ function Player({
             ? tr('● Живая коллекция')
             : program.live
               ? tr('Локальная модель')
-              : tr('Коллекция · по кругу'))
+              : tr('Коллекция · по кругу')))
   return (
     <div
       className={'art-player' + (reading ? ' art-reading' : '')}
@@ -332,7 +381,10 @@ function Player({
                 {card.body.slice(visible)}
               </span>
             </p>
-            <div className="art-source">— {card.source}</div>
+            <div className="art-source">
+              — {card.source}
+              {flow.generatedBy && <span> · {flow.generatedBy}</span>}
+            </div>
             {flow.preview !== undefined && (
               <details
                 className="art-preview"
@@ -390,7 +442,11 @@ function Player({
       </div>
       <div className="art-controls">
         <div role="status">
-          {status} {failure && <button onClick={flow.again}>{tr('Повторить')}</button>}
+          {status}{' '}
+          {failure && flow.conflict && guard && (
+            <button onClick={() => guard(failure)}>{tr('Модели в памяти')}</button>
+          )}{' '}
+          {failure && <button onClick={flow.again}>{tr('Повторить')}</button>}
         </div>
         <div className="art-transport">
           <button

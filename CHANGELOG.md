@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.183.1 — 2026-12-31
+
+- Pick a model beside the topic in Flow’s Model mode. The choice stays separate from chat for the current page session. Switching discards an unseen card and continues the same question trail. Previously shown cards keep their model labels while browsing.
+
 ## 0.183.0 — 2026-12-31
 
 - Opt into a live Flow collection with up to eight subjects. Each round revisits the library, generates a selected topic and asks for an off-list discovery. Only displayed new cards enter the selected host's topic history.

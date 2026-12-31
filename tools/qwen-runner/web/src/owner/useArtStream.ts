@@ -5,6 +5,7 @@ import { describe, RequestError } from '../api/transport'
 
 export type Slide = {
   number: number
+  generatedBy?: string
   card: ArtCard
   index: number
   stride: number
@@ -51,6 +52,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   const [paused, pause] = useState(!!resume)
   const [hidden, hide] = useState(document.hidden)
   const [failure, fail] = useState('')
+  const [conflict, setConflict] = useState(false)
   const [transient, backoff] = useState(false)
   const [attempt, retry] = useState(0)
   const [recording, record] = useState(false)
@@ -71,8 +73,21 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
     setSeen(seen.slice(0, position + 1))
     advance(true)
   }
+  // Only discard the unshown look-ahead. Keep the question trail and displayed slides.
+  useEffect(() => {
+    prepare(undefined)
+    retry(0)
+    fail('')
+    backoff(false)
+  }, [model])
   const fetchNext =
-    !recording && !hidden && !ready && !failure && (playing || waiting) && position === seen.length - 1
+    (!live || !!model) &&
+    !recording &&
+    !hidden &&
+    !ready &&
+    !failure &&
+    (playing || waiting) &&
+    position === seen.length - 1
   useEffect(() => {
     const update = () => hide(document.hidden)
     document.addEventListener('visibilitychange', update)
@@ -121,6 +136,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
         if (!signal.aborted && 'card' in result)
           prepare({
             number: (current?.number ?? 0) + 1,
+            generatedBy: live ? model : undefined,
             card: result.card,
             question: result.question,
             record: result.record || (!!topic && (live || !!topics)),
@@ -137,6 +153,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
           })
       } catch (error) {
         if (signal.aborted) return
+        setConflict(error instanceof RequestError && error.status === 412)
         if ((live || topics) && error instanceof RequestError && [409, 502].includes(error.status)) {
           if (!offset) timer = window.setTimeout(() => void load(1), 1500)
           else {
@@ -157,7 +174,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
   }, [api, model, session, live, topics, topic, attempt, fetchNext, current, seen, thinking])
 
   useEffect(() => {
-    if (!ready || !waiting || hidden) return
+    if (!ready || !waiting || hidden || (live && ready.generatedBy !== model)) return
     // Keep auxiliary output out of saved cards, history, prompts and bookmarks.
     const { preview, record: shouldRecord, offline, ...slide } = ready
     showPreview(preview)
@@ -177,7 +194,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
         .catch(() => report(tr('Карточку не удалось записать в историю темы.')))
         .finally(() => record(false))
     }
-  }, [api, hidden, live, topic, ready, waiting, seen])
+  }, [api, hidden, live, model, topic, ready, waiting, seen])
 
   // Count visible reading time only. Waiting for inference never skips a card.
   useEffect(() => {
@@ -236,6 +253,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       saved,
     }),
     card,
+    generatedBy: current?.generatedBy,
     question: current?.question,
     number: current?.number,
     position,
@@ -256,6 +274,7 @@ export function useArtStream(api: OwnerApi, model: string, program: Program, res
       pause(!paused)
       if (!paused && card) advance(false)
     },
+    conflict,
     failure: position === seen.length - 1 ? failure : '',
     again: () => {
       retry((n) => n + 2)

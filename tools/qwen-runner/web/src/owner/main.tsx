@@ -341,8 +341,8 @@ function Kepos({ credential }: { credential: string }) {
       />
       <History
         archive={nativeHost ? archive : undefined}
-        artAvailable={nativeHost || (!!ekza && hub.capabilities?.artStream === true)}
-        artModel={hub.selection}
+        artHub={nativeHost || (!!ekza && hub.capabilities?.artStream === true) ? hub : undefined}
+        artGuard={privateGpu ? undefined : memory}
         visitTurn={links.visit}
         bookmark={
           <>

@@ -10,6 +10,7 @@ import type { chatDate } from './chronology'
 import { ProjectList } from './Projects'
 import { TreeTransfer } from './TreeTransfer'
 import { ArtBox } from './ArtBox'
+import type { Models } from './useModels'
 import type { ArtBookmark } from './useArtStream'
 import type { Threads } from '../state/threads'
 import { navigationTree } from './BranchBar'
@@ -150,8 +151,8 @@ const ArtStream = lazy(() => import('./ArtStream'))
 const Garden = lazy(() => import('./Garden'))
 type Props = Pick<TreeProps, 'actions' | 'open' | 'busy'> &
   Target & {
-    artAvailable?: boolean
-    artModel?: string
+    artHub?: Models
+    artGuard?: (message: string) => void
     bookmark?: React.ReactNode
     visitTurn: (target: Target & { turn: string }) => void
     threads: Threads
@@ -169,8 +170,8 @@ export const History = memo(function History({
   archive,
   threads,
   bookmark,
-  artAvailable = false,
-  artModel = '',
+  artHub,
+  artGuard,
   visitTurn,
   id,
   branch,
@@ -184,6 +185,7 @@ export const History = memo(function History({
 }: Props) {
   useLanguage()
   const [garden, setGarden] = useState(false)
+  const [flowChoice, selectFlowModel] = useState<string>()
   const [stream, setStream] = useState(false)
   const [resume, remember] = useState<ArtBookmark>()
   const [reading, setReading] = useState(false)
@@ -261,7 +263,7 @@ export const History = memo(function History({
           </svg>
           {tr('Сад')}
         </button>
-        {artAvailable && (
+        {artHub && (
           <button id="openArtStream" aria-haspopup="dialog" onClick={() => setStream(true)}>
             <svg
               width="17"
@@ -277,7 +279,7 @@ export const History = memo(function History({
             {tr('Поток')}
           </button>
         )}
-        {artAvailable && (
+        {artHub && (
           <button
             id="openArtBox"
             aria-haspopup="dialog"
@@ -289,11 +291,14 @@ export const History = memo(function History({
           </button>
         )}
       </div>
-      {stream && (
+      {stream && artHub && (
         <Suspense fallback={null}>
           <ArtStream
             threads={threads}
-            model={artModel}
+            hub={artHub}
+            choice={flowChoice}
+            selectModel={selectFlowModel}
+            guard={artGuard}
             resume={resume}
             fork={tree.actions.fork}
             close={() => {

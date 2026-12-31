@@ -5598,6 +5598,74 @@ test('Art collection validates custom subjects, stays usable on a phone and reco
   await expect(panel.locator('summary')).toContainText('Пополнять коллекцию')
 })
 
+test('Art picker waits for a verified GGUF startup and never sends the file id', async ({ app, page }) => {
+  await modelCatalog(page)
+  let resume!: () => void
+  const gate = new Promise<void>((done) => {
+    resume = done
+  })
+  await page.route('**/load', async (route) => {
+    await gate
+    await route.fulfill({ json: { model: ready } })
+  })
+  const models: string[] = []
+  await page.route('**/art/stream', async (route) => {
+    const data = route.request().postDataJSON()
+    if (data.action !== 'generate') return route.continue()
+    models.push(data.request.model)
+    return route.fulfill({ status: 412, json: { error: 'Другая модель в памяти' } })
+  })
+  await page.goto(app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const picker = box.getByLabel('Модель потока')
+  await expect(box.getByText('Модели в памяти', { exact: true })).toBeVisible()
+  await picker.selectOption(gguf.id)
+  await expect(picker).toBeDisabled()
+  await expect(box.getByText('Начать')).toBeDisabled()
+  await expect(box.locator('.art-controls [role=status]')).toHaveText('Загрузка…')
+  resume()
+  await expect(picker).toHaveValue(ready.id)
+  await expect.poll(() => models).toEqual(['ollama:local', ready.id])
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#model')).toHaveValue('ollama:local')
+})
+
+test('Art model picker keeps the topic and replaces only the unshown card', async ({ app, page }) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Модель', { exact: true }).click()
+  const picker = box.getByLabel('Модель потока')
+  await expect(picker).toHaveValue('ollama:fixture')
+  await box.getByLabel('Своя тема').fill('Лес')
+  await picker.selectOption('ollama:local')
+  await box.getByText('Начать').click()
+  const calls = () => app.calls.filter((call) => JSON.parse(call.request).тема === 'Лес')
+  await expect(box.locator('.art-source')).toContainText('ollama:local')
+  await expect.poll(() => calls().map((call) => call.model)).toEqual(['ollama:local', 'ollama:local'])
+  const first = await box.locator('h3').innerText()
+  await picker.selectOption('ollama:fixture')
+  await expect.poll(() => calls().at(-1)?.model).toBe('ollama:fixture')
+  await expect(box.locator('h3')).toHaveText(first)
+  await box.getByLabel('Следующая карточка').click()
+  await expect(box.locator('.art-source')).toContainText('ollama:fixture')
+  await expect(box.locator('.art-question')).toHaveText('Что такое заболонь?')
+  await box.getByLabel('Предыдущая карточка').click()
+  await expect(box.locator('.art-source')).toContainText('ollama:local')
+  await expect(box.locator('h3')).toHaveText(first)
+  await picker.selectOption('ollama:local')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#model')).toHaveValue('ollama:fixture')
+  await page.click('#openArtStream')
+  await box.getByText('Модель', { exact: true }).click()
+  await expect(picker).toHaveValue('ollama:local')
+  await page.setViewportSize({ width: 360, height: 720 })
+  await expect(picker).toBeInViewport()
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
 test('Art stream uses selected model and only records displayed subject cards', async ({ app, page }) => {
   const recorded: string[] = []
   page.on('request', (req) => {
