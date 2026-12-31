@@ -89,6 +89,7 @@ export async function dialogueSnapshot(
     version: 1,
     topic,
     scene: {
+      ...(first.scene.controller === 'model' && { controller: first.scene.controller }),
       setting,
       participants: participants.map(({ name, role, goal, style, behavior }) => ({
         name,

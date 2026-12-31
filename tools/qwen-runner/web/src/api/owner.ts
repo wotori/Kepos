@@ -286,6 +286,7 @@ export type Interaction = {
   stress: number
 }
 export type DialogueScene = {
+  controller?: 'model'
   setting?: string
   participants: { name: string; role: string; goal?: string; style?: VoiceStyle; behavior?: Behavior }[]
 }

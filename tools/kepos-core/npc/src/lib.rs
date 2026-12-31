@@ -1,10 +1,10 @@
-//! Small deterministic social simulation. A profile belongs to the character,
-//! while stress, relationships and recent actions belong to one encounter.
-//! One step produces an intent for the host to animate or turn into speech.
-//! No I/O, clock, model, database, or rendering dependency.
+//! Social encounters with either deterministic or model-selected actions.
+//! Use [Session] to pair a character with a host-provided LLM, accept player
+//! events and checkpoint the results. [Encounter] also works entirely offline.
+//! The library owns no network, clock, database or rendering dependencies.
 //!
 //! ```
-//! use kepos_core::actors::{Drive, Profile, Encounter, Action};
+//! use kepos_npc::{Drive, Profile, Encounter, Action};
 //! let scout = Profile { drive: Drive::Learn, empathy: 35, resolve: 40, curiosity: 90 };
 //! let guard = Profile { drive: Drive::Lead, empathy: 15, resolve: 95, curiosity: 20 };
 //! let mut encounter = Encounter::new(&[scout, guard]).unwrap();
@@ -13,18 +13,29 @@
 //! // An external game event can also change the relationship.
 //! encounter.observe(1, 0, Action::Help).unwrap();
 //! ```
+#![forbid(unsafe_code)]
 use serde::{Deserialize, Serialize};
+mod session;
+pub use session::{Error, Event, Prompt, Session, Ticket, TurnError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Controller {
+    Model,
+}
 
 /// Portable scene data shared by the game host and the dialogue adapter.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controller: Option<Controller>,
     pub participants: Vec<Participant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Participant {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -37,7 +48,7 @@ pub struct Participant {
     pub style: Option<Style>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Style {
     Expressive,

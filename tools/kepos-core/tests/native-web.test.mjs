@@ -974,3 +974,44 @@ test('character catalogue survives restart and dialogue replays the simulated in
   assert.deepEqual(archived.scene,scene)
   assert.deepEqual(archived.turns.map(t=>t.context.interaction),simulation.slice(0,3))
 })
+
+test('model NPC commits its actual decision with the dialogue and restores it across restart', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const calls = []
+  async function generate(_, messages, signal, emit, limit, metrics, schema) {
+    calls.push({query: JSON.parse(messages.at(-1).content), schema})
+    emit(JSON.stringify(calls.length === 1 ? {target:0, action:'help', reply:'Себе.'}
+      : calls.length === 2 ? {target:2, action:'press', reply:'Передай сигнал сейчас!'}
+      : {target:0, action:'resist', reply:'Нужно сберечь батарею.'}))
+  }
+  let owner = await browser(home, generate)
+  t.after(async () => { await owner.stop(); rmSync(home, {recursive:true, force:true}) })
+  const scene = JSON.parse(readFileSync(join(cwd, 'tools/kepos-core/npc/examples/scene.json'), 'utf8'))
+  scene.controller = 'model'
+  const id = randomUUID()
+  const lines = []
+  const turn = async dialogue => (await owner.post('/art/stream', {action:'generate', request:{
+    seed:5,index:lines.length,model:'',recent:[],topic:'Связь',dialogue:{lines,scene,archiveId:id,...dialogue},
+  }}))[0]
+  owner.resident()
+  await assert.rejects(turn({archiveId:undefined}), /400/)
+  assert.equal(calls.length,0)
+  await assert.rejects(turn({}), /502/)
+  const first = await turn({cue:'Снег усиливается.'})
+  assert.equal(first.interaction.target,2)
+  assert.equal(first.interaction.action,'press')
+  assert.deepEqual(calls[1].schema.properties.target.enum,[1,2])
+  assert.ok(!JSON.stringify(calls[1].query).includes(scene.participants[1].goal))
+  assert.deepEqual(calls[1].query.recent,[])
+  lines.push(first.card.body)
+  await owner.stop()
+  owner = await browser(home, generate)
+  owner.resident()
+  const second = await turn({})
+  assert.equal(second.interaction.actor,1)
+  assert.equal(calls[2].query.recent[0].stimulus,'Снег усиливается.')
+  assert.deepEqual(calls[2].query.recent[0].interaction,first.interaction)
+  const [record] = await owner.post('/art/dialogues',{action:'read',id})
+  assert.deepEqual(record.turns.map(t=>t.policy),['npc-v1','npc-v1'])
+  assert.deepEqual(record.turns.map(t=>t.context.interaction),[first.interaction,second.interaction])
+})

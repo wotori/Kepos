@@ -6937,3 +6937,20 @@ test('Art character playground fits a phone and removes a profile only after con
   await expect(lab.locator('.lab-entry')).toHaveCount(3)
   await expect(lab.getByRole('button', { name: 'Симуляция' })).toBeDisabled()
 })
+
+test('Art playground sends model control only for a saved encounter', async ({ app, page }) => {
+  await enter(page, app.url)
+  await page.click('#openArtStream')
+  const box = page.locator('#artStream')
+  await box.getByText('Диалог', { exact: true }).click()
+  await box.getByRole('button', { name: 'Персонажи' }).click()
+  const toggle = box.getByRole('button', { name: 'Решения модели' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  const sent = page.waitForRequest(
+    (r) => r.url().includes('/art/stream') && r.postData()?.includes('"controller":"model"') === true,
+  )
+  await box.locator('.lab').getByRole('button', { name: 'Начать диалог' }).click()
+  expect((await sent).postDataJSON().request.dialogue.archiveId).toBeTruthy()
+})

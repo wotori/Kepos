@@ -1,0 +1,13 @@
+[package]
+name = "kepos-npc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "Host-controlled NPC decisions, bounded social memory and portable encounters"
+repository = "https://github.com/wotori/Kepos"
+include = ["src/**", "examples/**", "tests/**", "README.md", "Cargo.toml"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

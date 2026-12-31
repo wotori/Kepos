@@ -18,6 +18,8 @@ help:
 	  '  make kepos-switch-test  Проверить переход и возврат на временной истории' \
 	  '  make kepos-core    Собрать отдельное ядро Rust' \
 	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
+	  '  make kepos-npc             Собрать движок персонажей и адаптер для игрового сервера' \
+	  '  make kepos-npc-package     Подготовить автономный пакет kepos-npc для игры' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
 	  '  make kepos-clean-debug  Очистить сборки разработки и тестов Kepos Core, сохранив release' \
@@ -111,7 +113,14 @@ kepos-art-core:
 	@cd tools/kepos-core && cargo build --locked --release --target-dir target
 
 kepos-core-package:
-	@cd tools/kepos-core && cargo package --locked --target-dir target
+	@python3 -B tools/kepos-core/source_package.py
+
+.PHONY: kepos-npc kepos-npc-package
+kepos-npc:
+	@cd tools/kepos-core && cargo build --locked -p kepos-npc --release --target-dir target
+
+kepos-npc-package:
+	@cd tools/kepos-core && cargo package --locked -p kepos-npc --target-dir target
 
 kepos-core-skills: kepos-relay
 	@tools/kepos-core/target/release/kepos-native skills
@@ -121,7 +130,9 @@ kepos-edit-bench: kepos-build kepos-browser-fixture
 	@node tools/kepos-core/tests/edit-benchmark.mjs
 
 kepos-core-test: kepos-core kepos-build kepos-browser-fixture
-	@cd tools/kepos-core && cargo test --locked --features web-host
+	@cd tools/kepos-core && cargo test --locked --features web-host --workspace --target-dir target
+	@cd tools/kepos-core && cargo build --locked -p kepos-npc --target-dir target
+	@node --test tools/kepos-core/npc/tests/bridge.test.mjs
 	@node --test tools/kepos-core/tests/*.test.mjs
 
 .PHONY: kepos-lite kepos-lite-setup

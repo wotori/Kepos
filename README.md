@@ -76,7 +76,7 @@ full text and the animated figure. **Ветка** opens a question editor for a
 branch from the last saved reply in the current chat. Reopen **Поток** after
 discussion to resume the same card in this tab.
 
-Open **Поток → Диалог → Персонажи** for the [character playground](tools/kepos-core/ART.md#полигон-персонажей). Save a cast, simulate 2–4 characters offline, then let the model perform their encounter. A game can load the same JSON with [kepos_core::actors](tools/kepos-core/src/actors.rs).
+Open **Поток → Диалог → Персонажи** for the [character playground](tools/kepos-core/ART.md#полигон-персонажей). Save a cast, simulate 2–4 characters offline, then let the model perform their encounter. A game can load the same JSON with [kepos_core::actors](tools/kepos-core/npc/src/lib.rs). Use [kepos-npc](tools/kepos-core/npc/README.md) to let your model pick a recipient, action and reply. Try **Решения модели** in a saved encounter or run the standalone game host with `make kepos-npc`.
 
 In **Поток → Диалог**, choose one of [seven disciplines](tools/kepos-core/ART.md#диалог).
 **Другой вопрос** switches to a second thought experiment with a different

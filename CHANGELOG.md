@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.187.0 — 2026-12-31
+
+- Embed the standalone kepos-npc Rust package or connect a game server through its JSON-lines bridge. Supply a model callback, interleave player actions and restore a private encounter checkpoint. Includes a Node host example for Ollama. EkzaSpace integration remains external.
+- Enable model decisions in saved Flow character dialogues. A model selects the target, social action and words. Rust validates the decision and stores its effects with the line. Previous simulations and archives retain their original behavior.
+- Bundle the core and its local NPC package together in a source tarball with a shared lockfile.
+
 ## 0.186.0 — 2026-12-31
 
 - Build a reusable cast in Flow → Dialogue → Characters. Save profiles in the host's SQLite catalogue, play six rounds step by step without inference, or ask the selected model to perform the same encounter from turn one.

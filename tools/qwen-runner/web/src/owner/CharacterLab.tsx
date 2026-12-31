@@ -126,6 +126,7 @@ export function CharacterLab({ api, back, start, store, model, initial, question
   const [deleting, confirm] = useState(false)
   const [error, report] = useState('')
   const [busy, wait] = useState(true)
+  const [control, setControl] = useState(store && initial?.controller === 'model')
   const [topic, subject] = useState(initial ? question : 'Идти ли за радистом, пока не стихла буря?')
   const [setting, locate] = useState(
     initial
@@ -495,6 +496,25 @@ export function CharacterLab({ api, back, start, store, model, initial, question
               {tr('Диалог с моделью')}{' '}
               <span>{store ? tr('Диалог сохранится в истории.') : tr('Этот диалог не сохранится.')}</span>
             </div>
+            <div className="npc-control">
+              <button
+                type="button"
+                aria-pressed={control}
+                disabled={!store}
+                onClick={() => setControl(!control)}
+              >
+                <span aria-hidden>{control ? '●' : '○'}</span> {tr('Решения модели')}
+              </button>
+              <small>
+                {!store
+                  ? tr('Для памяти персонажей включите сохранение в настройках сцены.')
+                  : control
+                    ? tr(
+                        'Модель выбирает адресата, действие и реплику. Отношения меняются после каждого хода.',
+                      )
+                    : tr('Симуляция выбирает действия, модель озвучивает их.')}
+              </small>
+            </div>
             <label>
               {tr('Вопрос сцены')}
               <input maxLength={80} value={topic} onChange={(e) => subject(e.target.value)} />
@@ -507,7 +527,9 @@ export function CharacterLab({ api, back, start, store, model, initial, question
               <button
                 disabled={!ready || !model || !validTopic(topic)}
                 className="lab-primary"
-                onClick={() => start(topic.trim(), scene)}
+                onClick={() =>
+                  start(topic.trim(), control && store ? { ...scene, controller: 'model' } : scene)
+                }
               >
                 {tr('Начать диалог')} ↗
               </button>
@@ -516,11 +538,6 @@ export function CharacterLab({ api, back, start, store, model, initial, question
               </button>
               <span>{model || tr('Выберите модель')}</span>
             </div>
-            <p>
-              {tr(
-                'Диалог начнётся с первого хода. Модель сыграет решения персонажей с учётом их ролей и личных целей.',
-              )}
-            </p>
           </div>
         )}
       </div>

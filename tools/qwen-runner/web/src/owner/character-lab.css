@@ -312,3 +312,18 @@
 .lab-editor {
   grid-area: auto;
 }
+.npc-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 16px;
+  flex-wrap: wrap;
+}
+.npc-control small {
+  flex: 1 1 190px;
+}
+#artStream .npc-control button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}

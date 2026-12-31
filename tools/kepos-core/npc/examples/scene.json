@@ -1,0 +1,17 @@
+{
+  "setting": "Плавучая станция потеряла связь. Аккумулятора хватит до рассвета.",
+  "participants": [
+    {
+      "name": "Мира", "role": "Инженер станции", "goal": "Вернуть связь с берегом", "style": "concise",
+      "behavior": {"drive":"learn","empathy":65,"resolve":70,"curiosity":90}
+    },
+    {
+      "name": "Ян", "role": "Капитан", "goal": "Сохранить резерв энергии", "style": "reflective",
+      "behavior": {"drive":"lead","empathy":30,"resolve":90,"curiosity":60}
+    },
+    {
+      "name": "Лин", "role": "Радист", "goal": "Убедить капитана дождаться спасателей", "style": "expressive",
+      "behavior": {"drive":"bond","empathy":95,"resolve":45,"curiosity":60}
+    }
+  ]
+}

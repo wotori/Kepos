@@ -98,7 +98,11 @@ fn line(s: &str, limit: usize) -> bool {
     plain(s, limit) && !s.contains(['\u{2028}', '\u{2029}'])
 }
 
-impl Participant {
+pub(crate) trait ParticipantExt {
+    fn checked_name(&self) -> Option<String>;
+    fn catalog_ready(&self) -> bool;
+}
+impl ParticipantExt for Participant {
     fn checked_name(&self) -> Option<String> {
         if !line(&self.name, 24)
             || !line(&self.role, 120)
@@ -121,7 +125,7 @@ impl Participant {
         .then_some(name)
     }
 
-    pub(crate) fn catalog_ready(&self) -> bool {
+    fn catalog_ready(&self) -> bool {
         self.checked_name().is_some()
             && self.behavior.is_some()
             && self.goal.is_some()
@@ -129,8 +133,11 @@ impl Participant {
     }
 }
 
-impl Scene {
-    pub(crate) fn names(&self) -> Option<Vec<String>> {
+pub(crate) trait SceneExt {
+    fn names(&self) -> Option<Vec<String>>;
+}
+impl SceneExt for Scene {
+    fn names(&self) -> Option<Vec<String>> {
         if !(2..=4).contains(&self.participants.len())
             || self.setting.as_ref().is_some_and(|s| !line(s, 240))
         {
@@ -256,6 +263,7 @@ pub(crate) struct ContextSources {
 }
 
 pub(crate) struct Turn {
+    npc: Option<Box<(kepos_npc::Session, kepos_npc::Ticket)>>,
     pub system: String,
     pub user: String,
     topic: String,
@@ -264,6 +272,15 @@ pub(crate) struct Turn {
     pub context: ContextSources,
     pub delivery: Delivery,
     previous: Vec<String>,
+}
+
+impl Turn {
+    pub fn schema(&self) -> Value {
+        if let Some(pending) = &self.npc {
+            return pending.1.prompt.schema.clone();
+        }
+        schema()
+    }
 }
 
 pub(crate) fn schema() -> Value {
@@ -280,7 +297,7 @@ struct Reply {
 impl Dialogue {
     #[cfg(test)]
     pub fn turn(&self, topic: &str, index: u32, attempt: u32, seed: u32) -> Option<Turn> {
-        self.turn_with_memory(topic, index, attempt, seed, &[])
+        self.turn_with_memory(topic, index, attempt, seed, &[], None)
     }
 
     pub(crate) fn turn_with_memory(
@@ -290,6 +307,7 @@ impl Dialogue {
         attempt: u32,
         seed: u32,
         memory: &[MemoryLine],
+        session: Option<kepos_npc::Session>,
     ) -> Option<Turn> {
         let topic = subject(topic)?;
         let n = self.lines.len();
@@ -338,6 +356,7 @@ impl Dialogue {
             recalled: Vec::new(),
             interaction: None,
         };
+        let mut npc = None;
         let mut user = json!({"тема":topic, "разговор":history, "слушатель":self.cue});
         let system = if let Some(scene) = &self.scene {
             // Scene data stays in the user message. Other speakers' goals
@@ -359,7 +378,13 @@ impl Dialogue {
                     .or(self.lines.last())
                     .map(String::as_str)
                     .unwrap_or_default();
-                let selected = remembered(earlier, &names[voice], focus);
+                // Never recall lines already supplied by the session.
+                let past = if let Some(s) = &session {
+                    &memory[..memory.len().saturating_sub(s.recent().len())]
+                } else {
+                    earlier
+                };
+                let selected = remembered(past, &names[voice], focus);
                 context.recalled = selected.iter().map(|line| line.number).collect();
                 user["раньше"] = selected.into_iter().map(MemoryLine::prompt).collect();
             }
@@ -369,7 +394,34 @@ impl Dialogue {
                 attempt,
                 step
             ));
-            if let Some(mut encounter) = scene.encounter() {
+            if scene.controller.is_some() {
+                let session = session?;
+                if index >= 4096
+                    || session.revision() != u64::from(index)
+                    || session.scene() != scene
+                {
+                    return None;
+                }
+                let ticket = session
+                    .prepare(voice, self.cue.as_deref().unwrap_or_default())
+                    .ok()?;
+                let mut input: Value = serde_json::from_str(&ticket.prompt.user).ok()?;
+                context.recent = (index - session.recent().len() as u32..index)
+                    .map(|i| i + 1)
+                    .collect();
+                for field in ["тема", "раньше", "ход"] {
+                    if let Some(value) = user.get(field) {
+                        input[field] = value.clone();
+                    }
+                }
+                user = input;
+                let system = format!(
+                    "{} Ответь по-русски по теме. Учти подсказку хода и вмешательство слушателя (stimulus). Заверши поле reply точкой, вопросительным или восклицательным знаком.",
+                    ticket.prompt.system
+                );
+                npc = Some(Box::new((session, ticket)));
+                system
+            } else if let Some(mut encounter) = scene.encounter() {
                 // Replay committed turns only. Retrying a failed generation
                 // must never advance the relationship a second time.
                 if index >= 4096 {
@@ -416,6 +468,7 @@ impl Dialogue {
             "{system} Следуй полю «подача», меняй ритм в пределах своей роли. Говори естественно, без перечислений и служебных слов. Можно закончить утверждением. Не начинай каждый ответ с согласия или обращения по имени. До {MAX_REPLY} символов, одним абзацем."
         );
         Some(Turn {
+            npc,
             delivery,
             topic,
             names,
@@ -427,8 +480,34 @@ impl Dialogue {
         })
     }
 
+    /// The caller commits both the card and the checkpoint, or neither.
+    pub fn complete(
+        &self,
+        mut turn: Turn,
+        raw: &str,
+    ) -> Option<(Card, ContextSources, Option<String>)> {
+        let mut context = turn.context.clone();
+        if let Some(pending) = turn.npc.take() {
+            let (mut session, ticket) = *pending;
+            let event = session.commit(&ticket, raw).ok()?;
+            let card = self.card(turn, &event.reply)?;
+            // A truncated utterance would diverge from the social memory.
+            if card.body != event.reply {
+                return None;
+            }
+            context.interaction = Some(event.interaction);
+            Some((card, context, Some(session.save())))
+        } else {
+            Some((self.finish(turn, raw)?, context, None))
+        }
+    }
+
     pub fn finish(&self, turn: Turn, raw: &str) -> Option<Card> {
         let Reply { reply } = serde_json::from_str(raw).ok()?;
+        self.card(turn, &reply)
+    }
+
+    fn card(&self, turn: Turn, reply: &str) -> Option<Card> {
         // A constrained decoder can close the JSON string at maxLength
         // halfway through the next sentence. Never forward that fragment.
         let body = reply.trim();
@@ -508,7 +587,7 @@ mod tests {
         let d: Dialogue = serde_json::from_value(json!({"scene":cast(),
             "lines":lines[21..].iter().map(|l|&l.body).collect::<Vec<_>>()}))
         .unwrap();
-        let turn = d.turn_with_memory("Рейс", 25, 0, 9, &lines).unwrap();
+        let turn = d.turn_with_memory("Рейс", 25, 0, 9, &lines, None).unwrap();
         let user: Value = serde_json::from_str(&turn.user).unwrap();
         assert_eq!(user["говоришь"], "玛丽");
         assert_eq!(user["твоя роль"], "Капитан");
@@ -536,7 +615,7 @@ mod tests {
                 .is_none()
         );
         lines[23].name = "Самозванец".into();
-        assert!(d.turn_with_memory("Рейс", 25, 0, 9, &lines).is_none());
+        assert!(d.turn_with_memory("Рейс", 25, 0, 9, &lines, None).is_none());
     }
 
     #[test]

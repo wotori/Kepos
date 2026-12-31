@@ -12,6 +12,7 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]
+members = ["npc"]
 
 # The test profile inherits dev. Keep debug assertions and overflow checks,
 # but avoid per-test incremental caches and full debug symbols by default.
@@ -69,6 +70,7 @@ path = "src/bin/kepos-writer.rs"
 required-features = ["sdk-tools", "sqlite"]
 
 [dependencies]
+kepos-npc = {path = "npc", version = "0.1.0"}
 base64 = { version = "0.22.1", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }

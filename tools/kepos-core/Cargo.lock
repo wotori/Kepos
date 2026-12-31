@@ -637,6 +637,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kepos-npc",
  "regex",
  "reqwest",
  "ring",
@@ -650,6 +651,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-normalization",
+]
+
+[[package]]
+name = "kepos-npc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

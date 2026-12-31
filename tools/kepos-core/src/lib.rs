@@ -20,7 +20,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
-pub mod actors;
+pub use kepos_npc as actors;
 pub mod admission;
 pub mod art;
 pub mod batch;

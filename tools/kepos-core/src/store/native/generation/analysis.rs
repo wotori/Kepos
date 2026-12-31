@@ -216,7 +216,7 @@ impl Host {
             {
                 return Err(Error::Invalid.into());
             }
-            let history = self.dialogue_memory(&req, &dialogue)?;
+            let (history, session) = self.dialogue_memory(&req, &dialogue)?;
             let turn = dialogue
                 .turn_with_memory(
                     req.topic.as_deref().ok_or(Error::Invalid)?,
@@ -224,12 +224,13 @@ impl Host {
                     req.attempt,
                     req.seed,
                     &history,
+                    session,
                 )
                 .ok_or(Error::Invalid)?;
             (
                 turn.system.clone(),
                 turn.user.clone(),
-                dialogue::schema(),
+                turn.schema(),
                 Reading::Dialogue(dialogue, turn),
             )
         } else {
@@ -382,14 +383,15 @@ impl Host {
         let mut result = match reading {
             Reading::Dialogue(d, turn) => {
                 let delivery = turn.delivery;
-                let context = turn.context.clone();
+                let (card, context, snapshot) =
+                    d.complete(turn, raw).ok_or(local_http::Error::Generation)?;
                 let interaction = context.interaction;
-                let card = d.finish(turn, raw).ok_or(local_http::Error::Generation)?;
                 if d.archive_id.is_some() {
                     self.append_dialogue(
                         &req,
                         &d,
                         crate::store::native::art_dialogues::Completed {
+                            snapshot,
                             delivery,
                             card: &card,
                             context,

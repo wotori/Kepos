@@ -7,7 +7,7 @@ use super::{Error, Failure, Host, background::uuid_key, now};
 use crate::actors::{Participant, Scene};
 use crate::art::{
     Card,
-    dialogue::{ContextSources, Delivery, Dialogue, MemoryLine, POLICY},
+    dialogue::{ContextSources, Delivery, Dialogue, MemoryLine, POLICY, ParticipantExt, SceneExt},
     live,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -30,6 +30,10 @@ pub(super) fn initialize(db: &Connection) -> Result<(), Error> {
             dialogue TEXT NOT NULL REFERENCES art_dialogues(id) ON DELETE CASCADE,
             number INTEGER NOT NULL, data TEXT NOT NULL, search TEXT NOT NULL,
             UNIQUE(dialogue,number)
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS art_npc_states(
+            dialogue TEXT PRIMARY KEY REFERENCES art_dialogues(id) ON DELETE CASCADE,
+            data TEXT NOT NULL
          ) STRICT;
          CREATE TABLE IF NOT EXISTS art_dialogue_retired(digest BLOB PRIMARY KEY) STRICT;",
     )?;
@@ -87,6 +91,7 @@ struct Saved {
 }
 
 pub(super) struct Completed<'a> {
+    pub snapshot: Option<String>,
     pub card: &'a Card,
     pub context: ContextSources,
     pub delivery: Delivery,
@@ -157,9 +162,12 @@ impl Host {
         &self,
         req: &live::Request,
         d: &Dialogue,
-    ) -> Result<Vec<MemoryLine>, Failure> {
+    ) -> Result<(Vec<MemoryLine>, Option<kepos_npc::Session>), Failure> {
         let Some(id) = d.archive_id.as_deref() else {
-            return Ok(Vec::new());
+            if d.scene.as_ref().is_some_and(|s| s.controller.is_some()) {
+                return Err(Error::Invalid.into());
+            }
+            return Ok((Vec::new(), None));
         };
         let scene = d.scene.as_ref().ok_or(Error::Invalid)?;
         let topic = req
@@ -189,15 +197,35 @@ impl Host {
         {
             return Err(Failure::DialogueChanged);
         }
-        Ok(turns
-            .into_iter()
-            .map(|t| MemoryLine {
-                number: t.number,
-                name: t.card.title,
-                body: t.card.body,
-                cue: t.cue,
-            })
-            .collect())
+        let session = if scene.controller.is_none() {
+            None
+        } else if req.index == 0 {
+            Some(kepos_npc::Session::new(scene.clone()).map_err(|_| Error::Invalid)?)
+        } else {
+            let data: String = tx
+                .query_row(
+                    "SELECT data FROM art_npc_states WHERE dialogue=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or(Failure::DialogueChanged)?;
+            let session =
+                kepos_npc::Session::restore(&data).map_err(|_| Failure::DialogueChanged)?;
+            Some(session)
+        };
+        Ok((
+            turns
+                .into_iter()
+                .map(|t| MemoryLine {
+                    number: t.number,
+                    name: t.card.title,
+                    body: t.card.body,
+                    cue: t.cue,
+                })
+                .collect(),
+            session,
+        ))
     }
 
     pub(super) fn append_dialogue(
@@ -234,7 +262,9 @@ impl Host {
             thinking: req.thinking,
             fallback: done.fallback,
             attempt: req.attempt,
-            policy: if done.context.interaction.is_some() {
+            policy: if done.snapshot.is_some() {
+                "npc-v1"
+            } else if done.context.interaction.is_some() {
                 "encounter-v1"
             } else {
                 POLICY
@@ -258,6 +288,13 @@ impl Host {
             "UPDATE art_dialogues SET latest=?2,count=?3 WHERE id=?1",
             params![id, db.last_insert_rowid(), number],
         )?;
+        if let Some(snapshot) = done.snapshot {
+            db.execute(
+                "INSERT INTO art_npc_states(dialogue,data) VALUES(?1,?2)
+                ON CONFLICT(dialogue) DO UPDATE SET data=excluded.data",
+                params![id, snapshot],
+            )?;
+        }
         // Acquiring the writer may have waited behind a user action.
         if !active() {
             return Err(Failure::Busy);
