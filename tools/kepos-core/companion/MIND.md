@@ -23,6 +23,14 @@
 
 В эпизоде остаются действие, доступная реакция, настроение, вывод и ближайшая цель. В модель возвращаются до трёх последних выводов из соответствующей области. При нулевой глубине движок исключает предшествующие реплики, выводы, сводку и цитаты, отключает предложения новых цитат. Настроенные свойства и числовой характер остаются. В поле личная переписка и цитаты не передаются. Персональный разговор может учитывать обобщённое действие последнего шага мира без текста полевой реплики.
 
+## Decision history
+
+A source identifies who chose an action. The engine computes the resulting traits, mood, trust, lesson and next goal. Check the history entry for the before and after values. A bond records only the latest encounter. A quote keeps the source that proposed it through owner approval. Compacted counters lose individual sources.
+
+The SDK leaves these labels out of prompts, public characters, world events and Graphify exports. Private snapshots retain them for episodes, bonds and approved quotes. Local checkpoints keep labels for the field experience they carry. Review model names before sharing any private copy.
+
+For older field turns, Kepos checks its experiment journal for a unique matching speaker, revision advance and action. It accepts local rules, an Ollama ID or a llama.cpp ID that includes both a hash and a name. Ambiguous matches remain unknown. Recovery annotates the displayed view and its private export without rewriting the companion database. The standalone SDK has no host journal.
+
 ## Встраивание
 
 ```rust

@@ -398,3 +398,139 @@ fn blueprint_includes_only_its_authored_outlook_while_legacy_omits_it() {
         assert!(Character::parse(bad).is_err());
     }
 }
+
+#[test]
+fn switching_models_and_approving_a_quote_keep_its_origin_even_after_history_rolls_over() {
+    use kepos_companion::Source;
+    let f = Fixture::new("source");
+    let db = f.create();
+    let digest = "a".repeat(64);
+    let first = Source::inference("ollama:gemma4:26b", Some(&digest), false).unwrap();
+    let next = Source::model("openrouter:example/other").unwrap();
+    let quote = "Люблю акварель";
+    let raw = json!({"target":1,"signal":"ask","action":"help","reply":"Расскажи о красках.","memory":quote}).to_string();
+    let v = db
+        .commit_from(db.prepare(0, quote).unwrap(), &raw, first.clone())
+        .unwrap();
+    let v = db
+        .commit_from(db.prepare(v.revision, quote).unwrap(), &raw, next.clone())
+        .unwrap();
+    assert_eq!(v.history[0].source, first);
+    assert_eq!(v.history[1].source, next);
+    assert_eq!(v.mind.episodes.last().unwrap().source, next);
+    assert_eq!(v.memories.len(), 1);
+    let v = db.approve(v.revision, v.memories[0].id).unwrap();
+    assert_eq!(v.memories[0].source, first);
+    for text in [
+        json!(v.template(true)).to_string(),
+        v.graph(true).to_string(),
+        db.prepare(v.revision, "Что ты помнишь?")
+            .unwrap()
+            .prompt
+            .user,
+        prepare(&v, &[], 2.0).prompt.user,
+    ] {
+        assert!(
+            !text.contains("gemma4") && !text.contains(&digest) && !text.contains("example/other")
+        );
+    }
+    let v = db.tune(v.revision, v.config).unwrap();
+    assert_eq!(v.history.last().unwrap().source, Source::Owner);
+    for i in 0..31 {
+        db.tick(v.revision + i, &[]).unwrap();
+    }
+    let db = Companion::open(f.0.join("ivy")).unwrap();
+    let v = db.view().unwrap();
+    assert!(v.history.iter().all(|e| e.source == Source::Simulation));
+    assert_eq!(v.memories[0].source, first);
+    let backup = json!(db.private_snapshot(v.revision).unwrap());
+    assert_eq!(backup["memorySources"], json!([first]));
+    let restored = PrivateSnapshot::parse(backup)
+        .unwrap()
+        .instantiate(f.0.join("copy"), "copy", "Ива")
+        .unwrap()
+        .view()
+        .unwrap();
+    assert_eq!(restored.memories[0].source, first);
+    assert_eq!(restored.mind.episodes[0].source, first);
+    assert_eq!(restored.mind.episodes[1].source, next);
+}
+
+#[test]
+fn only_the_latest_encounter_labels_the_bond_and_each_episode_keeps_its_own_source() {
+    use kepos_companion::Source;
+    let f = Fixture::new("bondsource");
+    let db = f.create();
+    let raw = json!({"target":"old-ray","action":"ask","signal":"help","gesture":"nod","dx":0,"dz":0,"reply":"Сейчас?"}).to_string();
+    let model = Source::model("ollama:actor").unwrap();
+    let out = prepare(&db.view().unwrap(), &[line()], 2.0)
+        .finish_from(&raw, model.clone())
+        .unwrap();
+    assert!(!json!(out).to_string().contains("ollama:actor"));
+    let v = db.apply_world(0, &out).unwrap();
+    assert_eq!(v.history[0].source, model);
+    assert_eq!(v.mind.bonds[0].source, model);
+    assert!(
+        !prepare(&v, &[line()], 2.0)
+            .prompt
+            .user
+            .contains("ollama:actor")
+    );
+    let peers = BTreeMap::from([("old-ray".into(), "new-ray".into())]);
+    let fork = db
+        .checkpoint(v.revision, &["old-ray".into()])
+        .unwrap()
+        .fork(f.0.join("fork"), "copy", "Тина", &peers)
+        .unwrap()
+        .view()
+        .unwrap();
+    assert_eq!(fork.mind.bonds[0].source, model);
+    assert_eq!(fork.mind.episodes[0].source, model);
+    let rules = prepare(&v, &[line()], 2.0).finish(None).unwrap();
+    let v = db.apply_world(v.revision, &rules).unwrap();
+    assert_eq!(v.history[1].source, Source::Rules);
+    assert_eq!(v.mind.episodes[0].source, model);
+    assert_eq!(v.mind.episodes[1].source, Source::Rules);
+    assert_eq!(v.mind.bonds[0].source, Source::Rules);
+}
+
+#[test]
+fn untrusted_model_output_cannot_annotate_itself_and_legacy_sources_stay_unknown() {
+    use kepos_companion::Source;
+    let f = Fixture::new("unknown");
+    let db = f.create();
+    for invalid in [
+        "",
+        "http://example.org",
+        "ollama:/home/a",
+        "llama:abc:/Users/a",
+        "openrouter:a/sk-secret",
+        "a:b?token=value",
+    ] {
+        assert!(Source::model(invalid).is_err());
+    }
+    assert!(Source::inference("ollama:example", Some("abcdef"), false).is_err());
+    let fake = json!({"target":1,"action":"help","reply":"Я здесь","source":{"kind":"model","model":"ollama:fake"}});
+    assert!(
+        db.commit_from(
+            db.prepare(0, "Привет").unwrap(),
+            &fake.to_string(),
+            Source::Rules
+        )
+        .is_err()
+    );
+    assert_eq!(db.view().unwrap().revision, 0);
+    let v = test_quote(&db);
+    let mut backup = json!(db.private_snapshot(v.revision).unwrap());
+    assert!(backup.get("memorySources").is_none());
+    let old = PrivateSnapshot::parse(backup.clone()).unwrap();
+    assert_eq!(old.mind.episodes[0].source, Source::Unknown);
+    for invalid in [
+        json!([]),
+        json!([{"kind":"owner"}]),
+        json!([{"kind":"model","model":"ollama:fake","token":"oops"}]),
+    ] {
+        backup["memorySources"] = invalid;
+        assert!(PrivateSnapshot::parse(backup.clone()).is_err());
+    }
+}

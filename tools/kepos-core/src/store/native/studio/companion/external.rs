@@ -2,9 +2,12 @@
 //! There is no user-provided origin, implicit fallback, retry or persistence.
 //! The caller is the local Studio owner. Reuse SDK prompts and output checks.
 use super::{Deserialize, Failure, Host, Value, json};
+use kepos_companion::Source;
 use kepos_npc::Prompt;
 use reqwest::{blocking::Client, redirect::Policy};
 use std::{io::Read, time::Duration};
+
+type Reply = (String, Source);
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,7 +55,7 @@ fn body(model: &str, prompt: &Prompt) -> Option<Value> {
     }))
 }
 
-fn decode(reader: impl Read) -> Result<String, &'static str> {
+fn decode(reader: impl Read, requested: &str, access: &Access) -> Result<Reply, &'static str> {
     const MAX: u64 = 128 * 1024;
     let mut buf = vec![];
     reader
@@ -70,7 +73,18 @@ fn decode(reader: impl Read) -> Result<String, &'static str> {
     if text.len() > 16384 {
         return Err("model");
     }
-    Ok(text.to_owned())
+    // Provider metadata only. The generated JSON cannot claim a different source.
+    let reported = data["model"]
+        .as_str()
+        .map(|name| format!("openrouter:{name}"))
+        .filter(|id| access.valid_for(id));
+    let source = Source::inference(
+        reported.as_deref().unwrap_or(requested),
+        None,
+        reported.is_none(),
+    )
+    .map_err(|_| "provider")?;
+    Ok((text.to_owned(), source))
 }
 
 fn send(
@@ -78,7 +92,7 @@ fn send(
     model: &str,
     prompt: &Prompt,
     timeout: Duration,
-) -> Result<String, &'static str> {
+) -> Result<Reply, &'static str> {
     let body = body(model, prompt).ok_or("provider")?;
     if !access.valid_for(model) {
         return Err("credential");
@@ -98,15 +112,18 @@ fn complete(
     request: reqwest::blocking::RequestBuilder,
     access: Access,
     body: Value,
-) -> Result<String, &'static str> {
+) -> Result<Reply, &'static str> {
     let response = request
-        .bearer_auth(access.token)
+        .bearer_auth(&access.token)
         .header("Content-Type", "application/json")
         .body(body.to_string())
         .send()
         .map_err(|_| "provider")?;
     match response.status().as_u16() {
-        200 => decode(response),
+        200 => {
+            let name = body["model"].as_str().ok_or("provider")?;
+            decode(response, &format!("openrouter:{name}"), &access)
+        }
         401 | 403 => Err("credential"),
         402 | 429 => Err("quota"),
         _ => Err("provider"),
@@ -120,7 +137,7 @@ pub(super) fn decide(
     prompt: &Prompt,
     timeout: Duration,
     connected: &dyn Fn() -> bool,
-) -> Result<Result<String, &'static str>, Failure> {
+) -> Result<Result<Reply, &'static str>, Failure> {
     if !host.studio_allowed() || !connected() {
         return Err(Failure::Disconnected);
     }
@@ -160,13 +177,37 @@ mod tests {
             prompt.schema
         );
         assert!(payload.get("token").is_none());
+        let access = Access {
+            token: "sample-not-a-key".into(),
+        };
+        let requested = "openrouter:a/b:free";
+        let parse = |bytes: &[u8]| decode(bytes, requested, &access);
+        for id in [
+            "",
+            "provider/sample-not-a-key",
+            "https://private.org",
+            "model",
+        ] {
+            let reply = json!({"model":id,"choices":[{"message":{"content":"{}"}}]});
+            assert_eq!(
+                parse(reply.to_string().as_bytes()),
+                Ok((
+                    "{}".into(),
+                    Source::inference(requested, None, true).unwrap()
+                ))
+            );
+        }
+        let reply = json!({"model":"vendor/report","choices":[{"message":{"content":"{}"}}]});
         assert_eq!(
-            decode(br#"{"choices":[{"message":{"content":"{}"}}]}"#.as_slice()),
-            Ok("{}".to_owned())
+            parse(reply.to_string().as_bytes()),
+            Ok((
+                "{}".into(),
+                Source::model("openrouter:vendor/report").unwrap()
+            ))
         );
-        assert_eq!(decode(vec![0; 131073].as_slice()), Err("provider"));
+        assert_eq!(parse(&vec![0; 131073]), Err("provider"));
         assert_eq!(
-            decode(br#"{"error":{"message":"private"}}"#.as_slice()),
+            parse(br#"{"error":{"message":"private"}}"#),
             Err("provider")
         );
     }
@@ -178,7 +219,13 @@ mod tests {
             net::TcpListener,
         };
         for (status, expected) in [
-            (200, Ok("{}".to_owned())),
+            (
+                200,
+                Ok((
+                    "{}".to_owned(),
+                    Source::inference("openrouter:sample/test", None, true).unwrap(),
+                )),
+            ),
             (401, Err("credential")),
             (429, Err("quota")),
             (503, Err("provider")),

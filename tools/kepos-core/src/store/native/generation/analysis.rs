@@ -677,7 +677,7 @@ impl Host {
         model: String,
         prompt: &kepos_npc::Prompt,
         connected: &dyn Fn() -> bool,
-    ) -> Result<String, Failure> {
+    ) -> Result<(String, kepos_companion::Source), Failure> {
         if !self.studio_allowed() || !connected() {
             return Err(Failure::Disconnected);
         }
@@ -697,13 +697,32 @@ impl Host {
             progress: None,
         };
         let mut output = Output::default();
+        let input = task.input();
+        let Pin::Local(identity) = input.pin.clone() else {
+            return Err(Failure::Forbidden);
+        };
+        let ollama = input.model.starts_with("ollama:");
         infer_for(
-            task.input(),
+            input,
             &mut output,
             &mut |_| connected(),
             Purpose::Use,
             connected,
         )?;
-        Ok(output.text)
+        // infer_for pins the verified server identity on this very request.
+        // Never consult a later inventory or save a raw llama.cpp file path.
+        let (actual, digest) = identity.get().ok_or(Error::Invalid)?;
+        let id = if ollama {
+            format!("ollama:{actual}")
+        } else {
+            local_http::catalog::llama_descriptor(actual).id
+        };
+        let digest = digest.as_deref().and_then(|d| {
+            let hash = d.strip_prefix("sha256:").unwrap_or(d);
+            (hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit())).then_some(hash)
+        });
+        // An unusual filename must not discard a valid turn or enter the journal.
+        let source = kepos_companion::Source::inference(&id, digest, false).unwrap_or_default();
+        Ok((output.text, source))
     }
 }

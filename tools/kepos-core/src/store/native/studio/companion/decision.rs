@@ -3,6 +3,7 @@
 //! The caller commits the proposed result with its original revision only
 //! after all checks pass. Neither polling nor replay invokes a provider.
 use super::{Failure, Host, Value, external, json};
+use kepos_companion::Source;
 use kepos_npc::{
     Prompt,
     graph::{Cycle, Graph, Visit},
@@ -39,6 +40,7 @@ pub(super) fn status(host: &Host, id: &str) -> Value {
 
 pub(super) struct Decision {
     pub raw: Option<String>,
+    pub source: Source,
     pub trace: Vec<Visit>,
     pub wait: u8,
 }
@@ -60,7 +62,7 @@ impl Route<'_> {
     ) -> Result<Result<Decision, &'static str>, Failure> {
         let start = Instant::now();
         let mut reserved = 0;
-        let raw = if cycle.uses_model() {
+        let (raw, source) = if cycle.uses_model() {
             let Some(model) = self.model else {
                 return Ok(Err("graph"));
             };
@@ -129,11 +131,11 @@ impl Route<'_> {
                 return Ok(Err("budget"));
             }
             match result? {
-                Ok(raw) => Some(raw),
+                Ok((raw, source)) => (Some(raw), source),
                 Err(code) => return Ok(Err(code)),
             }
         } else {
-            None
+            (None, Source::Rules)
         };
         if !connected() {
             return Err(Failure::Disconnected);
@@ -142,6 +144,11 @@ impl Route<'_> {
         let Ok((trace, wait)) = cycle.finish(reserved, start.elapsed().as_millis() as u64) else {
             return Ok(Err("budget"));
         };
-        Ok(Ok(Decision { raw, trace, wait }))
+        Ok(Ok(Decision {
+            raw,
+            source,
+            trace,
+            wait,
+        }))
     }
 }

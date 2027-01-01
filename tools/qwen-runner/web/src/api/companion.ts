@@ -12,7 +12,12 @@ export type Config = {
   base: Traits
   plasticity: number
 }
+// The source of a decision at the time of the turn, independent of the current binding.
+export type Source =
+  | { kind: 'model'; model: string; digest?: string; requested?: boolean }
+  | { kind: 'rules' | 'simulation' | 'owner' | 'unknown' }
 export type Entry = {
+  source?: Source
   step: number
   kind: 'talk' | 'tick' | 'tune'
   message: string
@@ -31,15 +36,22 @@ export type MindState = {
   compacted: number
   summary: string
   episodes: {
+    source?: Source
     step: number
     channel: 'field' | 'simulation' | 'talk'
     lesson: string
     mood: number
     focus: string
   }[]
-  bonds: { peer: string; name: string; trust: number; tension: number; encounters: number }[]
+  bonds: { peer: string; name: string; trust: number; tension: number; encounters: number; source?: Source }[]
 }
-export type Backup = { format: 'kepos.private/1'; character: Character; mind: MindState; memories: string[] }
+export type Backup = {
+  format: 'kepos.private/1'
+  character: Character
+  mind: MindState
+  memories: string[]
+  memorySources?: Source[]
+}
 export type Harness = {
   graph?: Graph
   name: string
@@ -67,7 +79,7 @@ export type Companion = Appearance & {
   trust: number
   stress: number
   history: Entry[]
-  memories: { id: number; step: number; text: string; approved: boolean }[]
+  memories: { id: number; step: number; text: string; approved: boolean; source?: Source }[]
 }
 type Target = Pick<Companion, 'id' | 'revision'>
 export type CompanionCommand =

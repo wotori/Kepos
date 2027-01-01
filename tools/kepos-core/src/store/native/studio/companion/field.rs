@@ -160,7 +160,11 @@ pub(super) fn run(
         wait = decision.wait;
         let raw = decision.raw;
         model_used = raw.is_some();
-        let outcome = match turn.finish(raw.as_deref()) {
+        let finished = match raw {
+            Some(raw) => turn.finish_from(&raw, decision.source),
+            None => turn.finish(None),
+        };
+        let outcome = match finished {
             Ok(outcome) => outcome,
             Err(e) => return Ok(issue(e)),
         };
@@ -172,8 +176,8 @@ pub(super) fn run(
                 .and_then(|c| c.apply_world(step.revision, &outcome))
             {
                 Ok(updated) => {
-                    if model_used && let Some(model) = step.model {
-                        tested::record(host, updated.harness.as_ref(), &model, tested::Kind::Field);
+                    if let Some(model) = updated.history.last().and_then(|e| e.source.model_id()) {
+                        tested::record(host, updated.harness.as_ref(), model, tested::Kind::Field);
                     }
                     view = Some(updated);
                 }
@@ -191,6 +195,7 @@ pub(super) fn run(
     // The local inspector only needs the selected configuration and revision.
     // Leave the personal transcript and quotes in the companion room.
     if let Some(person) = &mut view {
+        super::origins::recover(host, person);
         person.history.clear();
         person.memories.clear();
         person.mind.redact_for_field();

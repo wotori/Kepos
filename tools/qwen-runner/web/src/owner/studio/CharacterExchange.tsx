@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../i18n'
 import { Experience } from './Mind'
+import { SourceLabel } from './SourceLabel'
 import type { Character, Backup } from '../../api/companion'
 import { drives, traits } from '../behavior'
 import { downloadGraph } from './graph'
@@ -179,7 +180,12 @@ export function Transfer({
           <Experience mind={backup.mind} />
           <ul>
             {backup.memories.map((quote, i) => (
-              <li key={i}>{quote}</li>
+              <li key={i}>
+                {quote}
+                <small>
+                  <SourceLabel source={backup.memorySources?.[i]} proposal />
+                </small>
+              </li>
             ))}
           </ul>
           <label>
@@ -207,7 +213,7 @@ export function Transfer({
               if (
                 window.confirm(
                   tr(
-                    'Файл содержит подтверждённые цитаты, опыт и имена знакомых. Храните его у себя. Скачать личную копию?',
+                    'Файл содержит подтверждённые цитаты, опыт, имена знакомых и названия моделей. Храните его у себя. Скачать личную копию?',
                   ),
                 )
               )

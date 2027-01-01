@@ -1,13 +1,13 @@
 //! Standalone terminal host. Only an explicit message with a selected model
 //! starts curl. Neither the library nor a world step opens a socket.
-use kepos_companion::{Companion, Config, Error, Prompt, View};
+use kepos_companion::{Companion, Config, Error, Prompt, Source, View};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn ollama(model: &str, prompt: &Prompt) -> Result<String> {
+fn ollama(model: &str, prompt: &Prompt) -> Result<(String, Source)> {
     let request = json!({"model":model,"stream":false,"think":false,"format":prompt.schema,
         "messages":[{"role":"system","content":prompt.system},{"role":"user","content":prompt.user}],
         "options":{"num_predict":640}});
@@ -41,10 +41,12 @@ fn ollama(model: &str, prompt: &Prompt) -> Result<String> {
         return Err("Проверьте локальную Ollama и имя модели".into());
     }
     let body: Value = serde_json::from_slice(&response.stdout)?;
-    Ok(body["message"]["content"]
-        .as_str()
-        .ok_or(Error::Decision)?
-        .into())
+    let raw = body["message"]["content"].as_str().ok_or(Error::Decision)?;
+    let source = match body["model"].as_str() {
+        Some(id) => Source::model(&format!("ollama:{id}"))?,
+        None => Source::inference(&format!("ollama:{model}"), None, true)?,
+    };
+    Ok((raw.into(), source))
 }
 
 fn step(pet: &Companion, model: Option<&str>, line: &str) -> Result<View> {
@@ -67,10 +69,11 @@ fn step(pet: &Companion, model: Option<&str>, line: &str) -> Result<View> {
         "/memory" => {
             for memory in &view.memories {
                 println!(
-                    "{} {} · {}",
+                    "{} {} · {} · {}",
                     memory.id,
                     if memory.approved { "✓" } else { "?" },
-                    memory.text
+                    memory.text,
+                    memory.source.model_id().unwrap_or("—")
                 );
             }
             return Ok(view);
@@ -80,8 +83,8 @@ fn step(pet: &Companion, model: Option<&str>, line: &str) -> Result<View> {
         _ => {
             let model = model.ok_or("Для разговора укажите имя локальной модели при запуске")?;
             let turn = pet.prepare(rev, line)?;
-            let raw = ollama(model, &turn.prompt)?;
-            pet.commit(turn, &raw)?
+            let (raw, source) = ollama(model, &turn.prompt)?;
+            pet.commit_from(turn, &raw, source)?
         }
     };
     if let Some(e) = next.history.last().filter(|e| e.step == next.revision) {

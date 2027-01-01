@@ -367,6 +367,17 @@
   padding-block: 9px;
   border-bottom: 1px solid var(--line);
 }
+.cp-source {
+  color: var(--dim);
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
+.lab-backup li > small {
+  display: block;
+}
+.lab-bond small {
+  grid-column: 1 / -1;
+}
 .lab-bond strong {
   color: var(--ink);
 }

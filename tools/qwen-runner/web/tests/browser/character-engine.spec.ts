@@ -74,14 +74,14 @@ test('character graph and identity survive private backup, public template omits
     page.once('dialog', (d) => void d.accept())
     const backup = await download('Личная копия с памятью')
     expect(backup.format).toBe('kepos.private/1')
-    expect(backup.mind.episodes.length).toBeGreaterThan(0)
+    expect(backup.mind.episodes.at(-1).source).toMatchObject({ kind: 'model', model: 'ollama:fixture' })
     await button('Новый спутник').click()
     await studio.getByLabel('Файл персонажа').setInputFiles({
       name: 'copy.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(backup)),
     })
-    await expect(studio.locator('.lab-backup')).toBeVisible()
+    await expect(studio.locator('.lab-backup')).toContainText('Последний вывод · ollama:fixture')
     await expect(studio.getByText('Ekza Space')).not.toBeVisible()
     await studio.getByLabel('Новое имя').fill('Рея')
     await expect(button('Создать из шаблона')).toBeDisabled()
@@ -90,6 +90,7 @@ test('character graph and identity survive private backup, public template omits
     await expect(studio.getByLabel('Выбрать спутника').locator('option:checked')).toHaveText('Рея')
     await button('Опыт').click()
     await expect(studio.locator('.lab-experience')).toContainText('Эпизоды')
+    await expect(studio.locator('.lab-experience')).toContainText('Последний вывод · ollama:fixture')
     await expect(studio.getByLabel('Темперамент')).toHaveValue('Живая')
     await button('Архив').click()
     page.once('dialog', (d) => void d.accept())

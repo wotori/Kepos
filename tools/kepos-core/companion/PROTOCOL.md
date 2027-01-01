@@ -148,6 +148,16 @@
 
 В личной беседе числовой адресат всегда равен 1. `reply` в обоих режимах занимает 1…560 символов. `memory` содержит пустую строку или точную непрерывную цитату из текущего сообщения до 160 символов. Цитату необходимо подтвердить через `approve`. Личное окно содержит до 12 реплик и до 6 подтверждённых цитат. `context = 0` выключает подстановку предыдущих реплик, воспоминаний и новые предложения цитат. Он сохраняет настроенные свойства героя.
 
+## Decision sources
+
+Since SDK 0.5.0 the host supplies `source` separately from the model's JSON. History entries, proposed quotes, episodes and bonds may carry this object. Omit an unknown source on individual records.
+
+- `{"kind":"model","model":"ollama:gemma4:26b"}` identifies the model. Use a single-line `provider:id` up to 512 bytes, without paths, URLs or credentials. `Source::inference(id, digest, requested)` accepts an optional verified digest of 64 hex digits. If the provider only confirms the requested name, set `"requested":true` and omit the digest. Omit `requested` when false.
+- `{"kind":"rules"}` records a rule-based decision. Only numerical simulation uses `{"kind":"simulation"}`. Owner tuning uses `{"kind":"owner"}` in history.
+- In `kepos.private/1`, optional `memorySources` has one entry per approved string in `memories`, in the same order. Use `{"kind":"unknown"}` for missing entries in a mixed list. Omit the array when all are unknown. Quotes and bonds accept only model, rules or unknown.
+
+SDK 0.5.0 reads older snapshots with missing sources. Older strict readers reject the extra fields even though the format remains version 1. For a legacy reader, remove `memorySources` and each episode's and bond's `source` from a separate export copy. This loses the labels. Keep the original file and use the newer SDK for its database.
+
 ## Личный снимок с памятью
 
 ```json
@@ -173,6 +183,7 @@
     "bonds": [],
     "episodes": [
       {
+        "source":{"kind":"model","model":"ollama:gemma4:26b"},
         "step":1, "channel":"talk", "action":"help", "signal":"ask", "mood":10,
         "lesson":"Я предлагаю помощь. Важно узнать, полезна ли она.",
         "focus":"Проверить результат и скорректировать помощь"
@@ -186,7 +197,8 @@
       {"cooperation":0,"questions":0,"friction":0}
     ]
   },
-  "memories": ["Я люблю ходить в походы."]
+  "memories": ["Я люблю ходить в походы."],
+  "memorySources": [{"kind":"model","model":"ollama:gemma4:26b"}]
 }
 ```
 

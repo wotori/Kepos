@@ -1,5 +1,6 @@
 import { CompanionArchive } from './CompanionArchive'
 import { Mind } from './Mind'
+import { SourceLabel } from './SourceLabel'
 import { LiveVisit, Path } from './LiveVisit'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
@@ -126,17 +127,28 @@ function Create({ busy, send, cancel }: { busy: boolean; send: Send; cancel?: ()
 
 function Past({ entry, name }: { entry: Entry; name: string }) {
   const { step, message, reply, kind, before, after, action } = entry
-  const label = kind === 'talk' ? tr('Вы') : kind === 'tick' ? tr('Симуляция') : tr('Настройки характера')
+  const label = kind === 'talk' ? tr('Вы') : kind === 'tick' ? tr('Шаг мира') : tr('Настройки характера')
   return (
     <div className="cp-turn" data-kind={kind}>
       <small>
         {String(step).padStart(3, '0')} / {label}
+        {kind !== 'talk' && (
+          <>
+            {' '}
+            · <SourceLabel source={entry.source} />
+          </>
+        )}
       </small>
       {kind !== 'tune' && <p>{kind === 'tick' ? uiText(message) : message}</p>}
       {action !== 'tune' && (
         <small className="cp-name">
           {name}
-          {kind === 'talk' && ' · ' + tr(actions[action])}
+          {kind === 'talk' && (
+            <>
+              {' '}
+              · {tr(actions[action])} · <SourceLabel source={entry.source} />
+            </>
+          )}
         </small>
       )}
       {reply && <p>{kind === 'tick' ? uiText(reply) : reply}</p>}
@@ -173,7 +185,8 @@ function Memories({ person, send, busy }: { person: Companion; send: Send; busy:
       {person.memories.map((item) => (
         <div className="cp-note" key={item.id}>
           <small>
-            {item.approved ? tr('Запомнено') : tr('На проверке')} · {tr('Шаг')} {item.step}
+            {item.approved ? tr('Запомнено') : tr('На проверке')} · {tr('Шаг')} {item.step} ·{' '}
+            <SourceLabel source={item.source} proposal />
           </small>
           <p>{item.text}</p>
           <div className="sg-actions">

@@ -208,13 +208,23 @@ impl Job {
                     .ok_or(Problem("storage"))?
                     .to_owned();
                 let used = scene["modelUsed"].as_bool().ok_or(Problem("storage"))?;
-                let model = s.models.get(&actor);
-                if model.is_some() && !used {
+                let selected = s.models.get(&actor);
+                let source = reply["companion"]["mind"]["episodes"]
+                    .as_array()
+                    .and_then(|list| list.last())
+                    .map(|e| &e["source"])
+                    .unwrap_or(&Value::Null);
+                let actual = source["model"].as_str();
+                let model = actual.or_else(|| selected.map(String::as_str));
+                if selected.is_some() && !used {
                     s.used_calls = s.used_calls.saturating_sub(1);
                 }
                 let mut frame = json!({"action":event["action"],"target":event["target"],
                     "gesture":event["gesture"],"trace":scene["trace"],"modelUsed":used,
-                    "model":if used {model.map(String::as_str).unwrap_or_default()} else {"rules"}});
+                    "model":if used {model.unwrap_or_default()} else {"rules"}});
+                if used && (actual.is_none() || source["requested"] == true) {
+                    frame["modelRequested"] = json!(true);
+                }
                 // Record only the field mood and trust in this visible target.
                 // Never copy the mind, other bonds or private recollections into a replay.
                 let mind = &reply["companion"]["mind"];
@@ -366,6 +376,9 @@ fn reservations_precede_dispatch_and_only_confirmed_rule_decisions_refund() {
         assert!(matches!(job.reserve().unwrap(), Work::Stop));
         let reply = journal::report(&host, Some(id), Some(0)).unwrap();
         assert!(!reply.to_string().contains(dummy));
+        assert_eq!(reply["life"]["events"][1]["model"], "rules");
+        assert!(reply["life"]["events"][1].get("modelRequested").is_none());
+        assert_eq!(reply["life"]["events"][2]["modelRequested"], true);
         host.reader.life_worker.lock().unwrap().take();
         assert!(!job.alive());
     });

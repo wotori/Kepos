@@ -1,7 +1,7 @@
 //! Evidence-driven, bounded memory. A lesson summarises a tactic and an
 //! observed response. No free-form model text or attributed quote is stored
 //! here. The next decision sees its own channel and visible relationships only.
-use super::{Action, Companion, Error, Result, View, world::line};
+use super::{Action, Companion, Error, Result, Source, View, world::line};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -23,6 +23,9 @@ const CHANNELS: [Channel; 3] = [Channel::Talk, Channel::Field, Channel::Simulati
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bond {
+    /// Source of the latest encounter only, not of the entire relationship.
+    #[serde(default, skip_serializing_if = "Source::unknown")]
+    pub source: Source,
     pub peer: String,
     pub name: String,
     pub trust: i16,
@@ -33,6 +36,8 @@ pub struct Bond {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Episode {
+    #[serde(default, skip_serializing_if = "Source::unknown")]
+    pub source: Source,
     pub step: u64,
     pub channel: Channel,
     pub action: Action,
@@ -197,6 +202,7 @@ impl Mind {
             return Err(Error::Invalid);
         }
         for (i, b) in self.bonds.iter().enumerate() {
+            b.source.decision()?;
             if !(valid_id(&b.peer)
                 || b.peer.strip_prefix('#').is_some_and(|id| {
                     id.parse::<usize>()
@@ -214,6 +220,15 @@ impl Mind {
         let mut lengths = [0; 3];
         let mut previous = 0;
         for e in &self.episodes {
+            match e.channel {
+                Channel::Simulation
+                    if !matches!(e.source, Source::Simulation | Source::Unknown) =>
+                {
+                    return Err(Error::Invalid);
+                }
+                Channel::Simulation => (),
+                _ => e.source.decision()?,
+            }
             lengths[e.channel as usize] += 1;
             if e.step <= previous
                 || e.step > MAX_COUNT
@@ -274,6 +289,7 @@ impl Mind {
         name: &str,
         signal: Option<Action>,
         action: Action,
+        source: &Source,
     ) {
         let mut b = self
             .bonds
@@ -281,6 +297,7 @@ impl Mind {
             .position(|b| b.peer == peer)
             .map(|i| self.bonds.remove(i))
             .unwrap_or_else(|| Bond {
+                source: Source::Unknown,
                 peer: peer.into(),
                 name: name.into(),
                 trust: 50,
@@ -288,6 +305,7 @@ impl Mind {
                 encounters: 0,
             });
         b.name = name.into();
+        b.source = source.clone();
         let (trust, tension) = match signal {
             Some(Action::Help) => (9, -8),
             Some(Action::Reconcile) => (7, -18),
@@ -318,6 +336,7 @@ impl Mind {
         signal: Option<Action>,
         action: Action,
         continuing: bool,
+        source: Source,
     ) {
         use Action::*;
         let mut recent = self.episodes.iter().rev().filter(|e| e.channel == channel);
@@ -353,6 +372,7 @@ impl Mind {
             self.digests[channel as usize].absorb(old.action);
         }
         self.episodes.push(Episode {
+            source,
             step,
             channel,
             action,

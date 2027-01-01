@@ -223,6 +223,8 @@ impl Companion {
             || s.ticks > revision
             || v.history.len() > 30
             || v.memories.len() > 48
+            || v.history.iter().any(|e| e.source.validate().is_err())
+            || v.memories.iter().any(|m| m.source.decision().is_err())
             || v.mind.validate().is_err()
             || v.mind.episodes.last().is_some_and(|e| e.step > revision)
             || !v.traits.within(v.config.base)

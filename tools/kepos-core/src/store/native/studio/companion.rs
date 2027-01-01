@@ -5,6 +5,7 @@ pub(super) mod autonomy;
 mod decision;
 mod external;
 mod field;
+mod origins;
 use super::{Failure, Host, tested, uuid};
 use kepos_companion::{Avatar, Character, Companion, Config, Error, Member, Style, View};
 use serde::Deserialize;
@@ -338,9 +339,14 @@ impl Roster {
         Ok(roster.reply(restore.then_some(view)))
     }
 
+    #[cfg(test)]
     fn apply(&self, command: Command) -> Result<Value> {
+        self.apply_with(command, |_| {})
+    }
+
+    fn apply_with(&self, command: Command, annotate: impl FnOnce(&mut View)) -> Result<Value> {
         use Command::*;
-        let view = match command {
+        let mut view = match command {
             List => return Ok(self.reply(None)),
             Archived => return self.archived(),
             Archive { .. } => return Err(Error::Invalid),
@@ -351,9 +357,13 @@ impl Roster {
                 values,
             } => self.open(&id)?.outlook(revision, temperament, values)?,
             Backup { id, revision } => {
-                let pet = self.open(&id)?;
-                let snapshot = pet.private_snapshot(revision)?;
-                let mut reply = self.reply(Some(pet.view()?));
+                let mut view = self.open(&id)?.view()?;
+                if view.revision != revision {
+                    return Err(Error::Stale);
+                }
+                annotate(&mut view);
+                let snapshot = kepos_companion::PrivateSnapshot::from_view(view.clone())?;
+                let mut reply = self.reply(Some(view));
                 reply["backup"] = json!(snapshot);
                 return Ok(reply);
             }
@@ -450,6 +460,8 @@ impl Roster {
                     return Err(Error::Stale);
                 }
                 let graph = view.graph(include_memories);
+                let mut view = view;
+                annotate(&mut view);
                 let mut value = self.reply(Some(view));
                 value["graph"] = graph;
                 return Ok(value);
@@ -458,6 +470,7 @@ impl Roster {
                 return Err(Error::Invalid);
             }
         };
+        annotate(&mut view);
         Ok(self.reply(Some(view)))
     }
 }
@@ -537,7 +550,9 @@ pub(super) fn run(
         message,
     } = command
     else {
-        return Ok(roster.apply(command).unwrap_or_else(issue));
+        return Ok(roster
+            .apply_with(command, |v| origins::recover(host, v))
+            .unwrap_or_else(issue));
     };
     let _turn = InFlight::enter(&roster.dir)?;
     drop(guard);
@@ -582,10 +597,11 @@ pub(super) fn run(
         };
         json!({"target":1,"action":action,"reply":reply}).to_string()
     });
-    Ok(c.commit(turn, &raw)
-        .map(|view| {
-            if model_used {
-                tested::record(host, view.harness.as_ref(), &model, tested::Kind::Talk);
+    Ok(c.commit_from(turn, &raw, result.source)
+        .map(|mut view| {
+            origins::recover(host, &mut view);
+            if let Some(model) = view.history.last().and_then(|e| e.source.model_id()) {
+                tested::record(host, view.harness.as_ref(), model, tested::Kind::Talk);
             }
             let mut reply = roster.reply(Some(view));
             reply["trace"] = json!(result.trace);

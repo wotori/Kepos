@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Companion, MindState } from '../../api/companion'
 import { tr } from '../../i18n'
 import type { Send } from './Lab'
+import { SourceLabel } from './SourceLabel'
 
 export function Experience({ mind }: { mind: MindState }) {
   const channels = { field: tr('Поле'), talk: tr('Разговор'), simulation: tr('Шаг мира') }
@@ -15,7 +16,9 @@ export function Experience({ mind }: { mind: MindState }) {
       )}
       {mind.reflection && (
         <div>
-          <small>{tr('Последний вывод')}</small>
+          <small>
+            {tr('Последний вывод')} · <SourceLabel source={mind.episodes.at(-1)?.source} />
+          </small>
           <p>{mind.reflection}</p>
         </div>
       )}
@@ -37,6 +40,9 @@ export function Experience({ mind }: { mind: MindState }) {
               <span>
                 {tr('Напряжение')} · {b.tension}
               </span>
+              <small>
+                {tr('Последний ход')} · <SourceLabel source={b.source} />
+              </small>
             </div>
           ))}
         </div>
@@ -57,12 +63,17 @@ export function Experience({ mind }: { mind: MindState }) {
           {[...mind.episodes].reverse().map((e) => (
             <div className="lab-episode" key={e.step}>
               <small>
-                {channels[e.channel]} · {e.step}
+                {channels[e.channel]} · {e.step} · <SourceLabel source={e.source} />
               </small>
               <p>{e.lesson}</p>
             </div>
           ))}
         </details>
+      )}
+      {!!mind.episodes.length && (
+        <small>
+          {tr('Указан источник действия. Выводы, отношения и изменения черт рассчитывает движок.')}
+        </small>
       )}
     </div>
   )

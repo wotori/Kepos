@@ -296,7 +296,13 @@ const Line = memo(
           {event.action ? ' · ' + tr(actions[event.action]) : ''}
         </code>
         <span>{event.text || tr('Начало эксперимента')}</span>
-        {model && <small>{[event.harness, model].filter(Boolean).join(' · ')}</small>}
+        {model && (
+          <small>
+            {[event.harness, event.modelRequested ? tr('Запрошена модель') + ' ' + model : model]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        )}
         {event.mood !== undefined && (
           <small className="lf-mood">
             {tr('Настроение')} {event.mood > 0 ? '+' : ''}

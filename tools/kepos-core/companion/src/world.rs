@@ -4,7 +4,7 @@
 //! Keep debug transcripts separate from the public dialogue.
 use super::{
     Action, Avatar, Channel, Companion, Config, Error, Harness, Initiative, Mind, Prompt, Result,
-    Style, Traits, View,
+    Source, Style, Traits, View,
     character::{default_style, speaking_style, valid_about},
 };
 use kepos_npc::{Encounter, Profile};
@@ -91,6 +91,8 @@ struct Decision {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
+    #[serde(skip)]
+    source: Source,
     pub world: World,
     pub action: Action,
     pub gesture: String,
@@ -477,6 +479,18 @@ fn rules(
 }
 
 impl Turn {
+    /// A named inference is validated just like an unnamed SDK response.
+    /// The source stays private to the companion, not in the public event.
+    pub fn finish_from(self, raw: &str, source: Source) -> Result<Outcome> {
+        source.decision()?;
+        if source == Source::Rules {
+            return Err(Error::Invalid);
+        }
+        let mut outcome = self.finish(Some(raw))?;
+        outcome.source = source;
+        Ok(outcome)
+    }
+
     /// None selects the offline rules explicitly. Invalid model output never
     /// advances the map or falls back to a simulated response silently.
     pub fn finish(mut self, raw: Option<&str>) -> Result<Outcome> {
@@ -505,6 +519,11 @@ impl Turn {
         }
         self.world.advance(self.actor, target, d.dx, d.dz)?;
         Ok(Outcome {
+            source: if raw.is_none() {
+                Source::Rules
+            } else {
+                Source::Unknown
+            },
             signal: d
                 .signal
                 .filter(|_| contact.as_ref().is_some_and(|p| p.heard)),
@@ -593,7 +612,13 @@ impl Companion {
             .as_ref()
             .is_some_and(|id| mind.bonds.first().is_some_and(|b| &b.peer == id));
         if let (Some(peer), Some(contact)) = (&outcome.target, &outcome.contact) {
-            mind.encounter(peer, &contact.name, outcome.signal, outcome.action);
+            mind.encounter(
+                peer,
+                &contact.name,
+                outcome.signal,
+                outcome.action,
+                &outcome.source,
+            );
         }
         mind.learn(
             revision + 1,
@@ -601,15 +626,13 @@ impl Companion {
             outcome.signal,
             outcome.action,
             continuing,
+            outcome.source.clone(),
         );
         // Where no signal was heard, only the actor's stance drives change.
         state.evolve(
             &mut session,
-            "tick",
             "Прогулка в общем мире".into(),
             description.into(),
-            outcome.signal.unwrap_or(outcome.action),
-            outcome.action,
         )?;
         self.save(state)
     }

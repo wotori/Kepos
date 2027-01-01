@@ -141,6 +141,23 @@ test('only visible speech reaches the selected local model, debug is ephemeral',
     expect(JSON.stringify(second.companion)).not.toContain('Каким был твой путь?')
     expect(second.scene.world.actors[1].x).toBeCloseTo(first.scene.world.actors[1].x + 0.2)
     await expect(field.getByRole('log')).toContainText('Каким был твой путь?')
+    await field.locator('.lf-mind > summary').click()
+    await expect(field.locator('.lab-bond .cp-source')).toContainText('ollama:fixture')
+    await field.getByLabel('Управление спутниками').selectOption('')
+    await turn()
+    await expect(field.locator('.lab-bond .cp-source')).toHaveText('Правила · без модели')
+    await page.reload()
+    await page.locator('#openStudio').click()
+    const studio = page.locator('#agentStudio')
+    await studio.getByRole('button', { name: 'Спутники' }).click()
+    await studio.getByRole('button', { name: 'Опыт', exact: true }).click()
+    await studio.locator('.lab-experience summary').click()
+    await expect(studio.locator('.lab-episode .cp-source')).toHaveText([
+      'Правила · без модели',
+      /ollama:fixture/,
+    ])
+    await expect(studio.locator('.lab-bond .cp-source')).toHaveText('Правила · без модели')
+    expect(inputs).toHaveLength(2)
   } finally {
     await app.stop()
     rmSync(home, { recursive: true, force: true })

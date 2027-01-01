@@ -1,7 +1,10 @@
 //! Local rules work on a snapshot of the neighbourhood. No polling, hidden
 //! inference or clock. For a synchronous world, gather traits first, then
 //! apply one step per member using those frozen inputs.
-use super::{Action, Companion, Drive, Entry, Error, Result, Session, Traits, View, store::State};
+use super::{
+    Action, Channel, Companion, Drive, Entry, Error, Result, Session, Source, Traits, View,
+    store::State,
+};
 use kepos_npc::{Encounter, growth::Growth};
 
 impl Companion {
@@ -73,34 +76,34 @@ impl Companion {
         state.ticks += 1;
         state.view.mind.learn(
             revision + 1,
-            super::Channel::Simulation,
+            Channel::Simulation,
             Some(signal),
             action,
             false,
+            Source::Simulation,
         );
-        state.evolve(
-            &mut session,
-            "tick",
-            situation.into(),
-            reaction.into(),
-            signal,
-            action,
-        )?;
+        state.evolve(&mut session, situation.into(), reaction.into())?;
         self.save(state)
     }
 }
 
 impl State {
-    pub fn evolve(
-        &mut self,
-        session: &mut Session,
-        kind: &str,
-        message: String,
-        reply: String,
-        signal: Action,
-        action: Action,
-    ) -> Result<()> {
+    pub fn evolve(&mut self, session: &mut Session, message: String, reply: String) -> Result<()> {
         let v = &mut self.view;
+        // The same observation determines both the reflection and the trait change.
+        let episode = v
+            .mind
+            .episodes
+            .last()
+            .filter(|e| e.step == v.revision + 1)
+            .ok_or(Error::Storage)?;
+        let action = episode.action;
+        let signal = episode.signal.unwrap_or(action);
+        let kind = if episode.channel == Channel::Talk {
+            "talk"
+        } else {
+            "tick"
+        };
         let before = v.traits;
         let next = Growth {
             base: v.config.base,
@@ -118,6 +121,7 @@ impl State {
         v.trust = session.world().trust(0, 1).ok_or(Error::Storage)?;
         v.stress = session.world().stress(0).ok_or(Error::Storage)?;
         v.history.push(Entry {
+            source: episode.source.clone(),
             step: v.revision + 1,
             kind: kind.into(),
             message,

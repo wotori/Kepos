@@ -36,6 +36,7 @@ export type LifeEvent = {
   target?: string | null
   model?: string | null
   modelUsed?: boolean
+  modelRequested?: boolean
   mood?: number
   trust?: number
   gesture?: Gesture | null

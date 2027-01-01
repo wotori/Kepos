@@ -1,6 +1,6 @@
 # kepos-companion
 
-### SDK 0.4.0
+### SDK 0.5.0
 
 См. [форматы, примеры JSON и границы доступа](PROTOCOL.md) и [правила развития](MIND.md). Модули `kepos_npc::graph` и `kepos_npc::growth` доступны и без SQLite. Владелец задаёт ценности, темперамент и долгосрочную цель. Движок пересматривает ближайшую задачу после реакции на поле или в разговоре.
 
@@ -20,7 +20,7 @@
 
 ## Вынести из Kepos
 
-В корне репозитория выполните `make kepos-companion-package`. Распакуйте `tools/kepos-core/target/package/kepos-companion-0.4.0.tar.gz`. Внутри находятся два локальных Rust-пакета, Cargo.lock, тесты и примеры. Данные и веса моделей в архив не входят. Для сборки нужны Rust 1.88+, Cargo, компилятор C для SQLite и доступ к зависимостям Cargo при первой сборке.
+В корне репозитория выполните `make kepos-companion-package`. Распакуйте `tools/kepos-core/target/package/kepos-companion-0.5.0.tar.gz`. Внутри находятся два локальных Rust-пакета, Cargo.lock, тесты и примеры. Данные и веса моделей в архив не входят. Для сборки нужны Rust 1.88+, Cargo, компилятор C для SQLite и доступ к зависимостям Cargo при первой сборке.
 
 В корне распакованного архива или в `tools/kepos-core` запустите любой пример.
 
@@ -43,19 +43,21 @@ cargo run --locked -p kepos-companion --example pet -- ./ivy.sqlite gemma4:26b
 
 ```toml
 [dependencies]
-kepos-companion = { path = "../kepos-companion-0.4.0/companion" }
+kepos-companion = { path = "../kepos-companion-0.5.0/companion" }
 ```
 
 ```rust
-use kepos_companion::{Companion, Error, Prompt, View};
+use kepos_companion::{Companion, Error, Prompt, Source, View};
 
 fn answer(pet: &Companion, text: &str,
-          infer: impl FnOnce(&Prompt) -> Result<String, Error>) -> Result<View, Error> {
+          infer: impl FnOnce(&Prompt) -> Result<(String, String), Error>) -> Result<View, Error> {
     let turn = pet.prepare(pet.view()?.revision, text)?;
-    let raw = infer(&turn.prompt)?;
-    pet.commit(turn, &raw)
+    let (raw, model_id) = infer(&turn.prompt)?;
+    pet.commit_from(turn, &raw, Source::model(&model_id)?)
 }
 ```
+
+**Track the model per turn.** The host returns the reply and the model ID that served it, for example `ollama:gemma4:26b`. Switching models keeps the same companion database and earlier [source labels](MIND.md#decision-history). For a world turn, use `let outcome = turn.finish_from(&raw, source)?;`, then `companion.apply_world(revision, &outcome)?`. Use `turn.finish(None)?` for local rules. The original `commit` and `finish(Some(&raw))` still work and leave the source unknown. See the [wire format](PROTOCOL.md#decision-sources) for routed models and private transfers.
 
 Вызовите `Companion::create(path, unique_id, Config::new("Ива"))` один раз. Для продолжения используйте `Companion::open(path)`. Генерируйте уникальный идентификатор на стороне хоста. Внешней модели передавайте только `prompt.system`, `prompt.user` и `prompt.schema`. Системное сообщение содержит правила речи. В запросе находятся профиль, цель, последние шесть пар реплик, последнее доступное событие мира и до шести подтверждённых цитат. Сначала подбираются цитаты с общими словами. Лимит времени ответа и доступ к модели задаёт хост.
 

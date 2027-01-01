@@ -8,6 +8,7 @@ mod harness;
 mod life;
 mod mind;
 mod snapshot;
+mod source;
 mod store;
 pub mod world;
 
@@ -20,6 +21,7 @@ pub use mind::{Bond, Channel, Episode, Mind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use snapshot::{Checkpoint, PrivateSnapshot};
+pub use source::Source;
 pub use store::{Companion, Member};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +117,8 @@ impl Config {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entry {
+    #[serde(default, skip_serializing_if = "Source::unknown")]
+    pub source: Source,
     pub step: u64,
     pub kind: String,
     pub message: String,
@@ -125,6 +129,8 @@ pub struct Entry {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Memory {
+    #[serde(default, skip_serializing_if = "Source::unknown")]
+    pub source: Source,
     pub id: i64,
     pub step: u64,
     pub text: String,
@@ -286,6 +292,13 @@ impl Companion {
     /// The provider can propose a verbatim memory. Only the host can approve
     /// it. A malformed suggestion is discarded without losing a valid answer.
     pub fn commit(&self, turn: Turn, raw: &str) -> Result<View> {
+        self.commit_from(turn, raw, Source::Unknown)
+    }
+
+    /// Persist the host's decision source atomically with the reply, trait
+    /// changes and any suggested quote. Approval never changes this stamp.
+    pub fn commit_from(&self, turn: Turn, raw: &str, source: Source) -> Result<View> {
+        source.decision()?;
         if raw.len() > 8192 {
             return Err(Error::Decision);
         }
@@ -320,6 +333,7 @@ impl Companion {
             list.insert(
                 0,
                 Memory {
+                    source: source.clone(),
                     id: step as i64,
                     step,
                     text: quote.into(),
@@ -330,15 +344,8 @@ impl Companion {
         state
             .view
             .mind
-            .learn(step, Channel::Talk, Some(signal), d.action, true);
-        state.evolve(
-            &mut session,
-            "talk",
-            turn.message,
-            event.reply,
-            signal,
-            d.action,
-        )?;
+            .learn(step, Channel::Talk, Some(signal), d.action, true, source);
+        state.evolve(&mut session, turn.message, event.reply)?;
         self.save(state)
     }
 
@@ -358,6 +365,7 @@ impl Companion {
         state.snapshot = session.save();
         v.config = config;
         v.history.push(Entry {
+            source: Source::Owner,
             step: revision + 1,
             kind: "tune".into(),
             action: "tune".into(),

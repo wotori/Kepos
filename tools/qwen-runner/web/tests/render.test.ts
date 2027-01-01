@@ -1,10 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { SourceLabel } from '../src/owner/studio/SourceLabel'
 import { inline } from '../src/markdown/Inline'
 import { curve } from '../src/math/curve'
 import { tableAt, cells, markdownParts, parse } from '../src/markdown/parser'
 import { readAnswer, InterruptedTurnError } from '../src/api/transport'
+
+test('attribution distinguishes stored decisions from requests and records with no evidence', () => {
+  const digest = 'bc87d524'.repeat(8)
+  const source = { kind: 'model', model: 'ollama:fixture', digest } as const
+  const label = renderToStaticMarkup(createElement(SourceLabel, { source }))
+  assert.ok(label.includes('title="' + digest + '"'))
+  assert.match(label, /ollama:fixture<\/bdi> · bc87d524</)
+  const requested = renderToStaticMarkup(
+    createElement(SourceLabel, {
+      source: { kind: 'model', model: 'openrouter:vendor/engine', requested: true },
+      proposal: true,
+    }),
+  )
+  assert.match(requested, /Запрошена модель .*openrouter:vendor\/engine/)
+  assert.doesNotMatch(requested, /предложила/)
+  assert.match(renderToStaticMarkup(createElement(SourceLabel, {})), /Источник неизвестен/)
+})
 
 test('live Markdown recognizes split bold delimiters and leaves literal code alone', () => {
   const render = (value: string, live = true) =>

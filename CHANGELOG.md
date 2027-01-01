@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.193.0 — 2027-01-01
+
+- See which model supplied each new decision in a companion’s history, lessons, proposed quotes and latest encounter with a peer. Manual tuning, simulation and local rules have separate labels. The engine still computes trait and trust changes.
+- Kepos Core 0.63.0 captures the local model identity and an available Ollama digest at inference time. The Studio distinguishes a requested external model from one reported by its provider. Old field turns can be attributed from unambiguous replay evidence while the journal is available.
+- kepos-companion 0.5.0 keeps sources across model switches, forks and personal backups. Public character files, Graphify exports and inference prompts omit these labels. Older strict readers may reject new private files. Compacted summaries do not retain individual attributions.
+
 ## 0.192.0 — 2027-01-01
 
 - Character Studio now lets an owner tune values and temperament, edit a companion’s visual cycle, follow a live decision, save versions and inspect how experience affects mood, short-term goals and relationships.
