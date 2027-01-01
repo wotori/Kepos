@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.188.0 — 2027-01-01
+
+- Build, validate, compare and activate local assistant graphs in Agent Studio. Reopen earlier revisions as drafts, import or export JSON, and inspect live node visits in the existing React Flow client.
+- Opt in to a personal assistant per browser tab. Review preferences suggested from a saved user turn, edit their scope and revoke them. A paused extraction can resume on the original graph without replaying the reply.
+- Trace single-file agent repairs and saved model-driven NPC encounters. Replay is read-only. Trials can fork at a pre-answer step and recheck source revisions without updating personal memory.
+- Kepos Core 0.58.0 adds a bounded Rust interpreter and a separate kepos-graph bridge for private NPC encounters. Personal graphs stay on the local owner host. No public deployment is included.
+
 ## 0.187.1 — 2026-12-31
 
 - Add a short kepos-npc guide covering the playground, a two-turn Ollama demo and game server integration.

@@ -43,6 +43,7 @@ export function useModels(
   const launcher = entries.find((m) => m.load === 'launcher')
   const models = useMemo(() => entries.filter((m) => m.load !== 'launcher'), [entries])
   const [capabilities, setCapabilities] = useState<{
+    studio: boolean
     protocol: boolean
     agent: boolean
     projectReview: boolean
@@ -117,6 +118,7 @@ export function useModels(
         computer,
         core: catalog.core,
         attachments: catalog.attachments?.version === 1 ? catalog.attachments : undefined,
+        studio: catalog.studio === true,
         protocol: catalog.turnProtocol === 1,
         artStream: catalog.artStream === true,
         tasks: catalog.ownerTasks === 1,

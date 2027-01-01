@@ -1,7 +1,7 @@
 import { DeleteTurnButton } from './DeleteTurnButton'
 import { tr, useLanguage } from '../i18n'
 import { Usage, LiveUsage } from '../components/Energy'
-import { memo, useRef, useState } from 'react'
+import { createContext, useContext, memo, useRef, useState } from 'react'
 import type { Anchor } from '../api/owner'
 import { canContinue, type Pending, type Threads } from '../state/threads'
 import { CopyAnswer } from '../components/CopyAnswer'
@@ -12,6 +12,11 @@ import type { Actions } from './Editor'
 import { actionIntent } from '../../../client/action-intent.mjs'
 import { ExecutionBadge } from './ExecutionBadge'
 
+export const RunLink = createContext<((turn: string) => React.ReactNode) | undefined>(undefined)
+function ShowRun({ turn }: { turn: string }) {
+  const link = useContext(RunLink)
+  return link?.(turn) ?? null
+}
 type Props = {
   insights?: Anchor[]
   turn: Pending
@@ -209,6 +214,7 @@ function Message({
             {tr('Продолжить ответ')}
           </button>
         )}
+        {!user && !turn.stream && <ShowRun turn={turn.id} />}
         {!user && !turn.stream && turn.id !== 'unsaved' && turn.answer && <CopyAnswer text={turn.answer} />}
       </div>
     </article>

@@ -112,6 +112,10 @@ export async function start(personal = false, sensors = false) {
       )
       return
     }
+    if (schema?.properties.key && schema.properties.value) {
+      emit(JSON.stringify({ key: 'Язык примеров', value: 'Rust' }))
+      return
+    }
     if (schema?.properties.tool) {
       if (request === 'Попробуй ещё раз') broken = false
       emit(

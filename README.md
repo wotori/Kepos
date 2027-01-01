@@ -165,6 +165,10 @@ to the parent, `h` to toggle reasoning and `b` to browse both paths. Reasoning
 requires a compatible model and a budget of at least 1,024 tokens. Drafts last
 for the current tab or terminal session.
 
+## Agent Studio
+
+Open **Студия агентов** in the local owner tab to edit behavior graphs, test two revisions and inspect a run. Choose **Мой ассистент** in the composer to opt in to cross-chat preferences. You review every suggested record. The [walkthrough](docs/evolution/kepos-studio.md) also covers replay and exporting NPC graphs.
+
 ## Kepos Core on Rust
 
 The local Rust agent parses single-file requests in Russian and English before

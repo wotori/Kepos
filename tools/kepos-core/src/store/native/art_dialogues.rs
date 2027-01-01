@@ -91,6 +91,7 @@ struct Saved {
 }
 
 pub(super) struct Completed<'a> {
+    pub trace: Option<&'a mut super::studio::Trace>,
     pub snapshot: Option<String>,
     pub card: &'a Card,
     pub context: ContextSources,
@@ -298,6 +299,10 @@ impl Host {
         // Acquiring the writer may have waited behind a user action.
         if !active() {
             return Err(Failure::Busy);
+        }
+        if let Some(trace) = done.trace {
+            trace.finish_in(db, "saved", None, None, &[])?;
+            super::studio::complete(db, &trace.id)?;
         }
         guard.finish()?;
         Ok(())

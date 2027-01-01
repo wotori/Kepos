@@ -427,6 +427,7 @@ impl Server {
         if !matches!(
             url,
             "/catalog"
+                | "/studio"
                 | "/guest"
                 | "/voice/status"
                 | "/voice"

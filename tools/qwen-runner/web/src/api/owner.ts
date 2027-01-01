@@ -1,4 +1,5 @@
 import { nativeHost } from './native'
+import type { StudioRequest, StudioResponse } from './studio'
 import { tr } from '../i18n'
 import type { Attachment } from '../state/attachment'
 import { taskClient } from './tasks'
@@ -177,6 +178,7 @@ export function availableEdits(core?: CoreCapabilities): readonly string[] {
   return core.editMemory ? ['classic-v1', 'precise-v1', 'memory-v1'] : ['classic-v1', 'precise-v1']
 }
 type Catalog = {
+  studio?: boolean
   core?: CoreCapabilities
   attachments?: { version: number; pdf: boolean }
   models: Model[]
@@ -253,6 +255,7 @@ export type SendRequest = Target &
     | { protocol: 1; requestId: string; thinking: boolean; selection: Selection; file?: never }
     | {
         protocol?: never
+        assistant?: true
         attachment?: Attachment
         file?: Pick<DiskFile, 'name' | 'version'>
         selection?: never
@@ -349,6 +352,7 @@ export type DialogueEvent =
   { stage: 'generating'; speaker: number } | { stage: 'fallback' } | { thinking: string; truncated: boolean }
 export type DialogueResult = Omit<ArtResult, 'stride' | 'trail'> & { interaction?: Interaction }
 export type Routes = {
+  '/studio': [StudioRequest, StudioResponse]
   '/art/dialogues': [
     (
       | { action: 'characters' }
@@ -511,7 +515,7 @@ export function ownerApi(token: string, remote = false) {
       const version = path === '/catalog' ? ++listing : undefined
       const body = nativeHost && path === '/sessions' ? { includeArchive: true } : args[0]
       const result = await (await request(path, token, body, args[1])).json()
-      if (result.error) throw Error(result.error)
+      if (result.error && !(path === '/studio' && result.issue)) throw Error(result.error)
       if (path === '/catalog' && (!local || !supportsAgentCore(result.core))) delete result.core
       if (path === '/graph' && !local && !remoteShape) delete result.treeShape
       if (version === listing) {

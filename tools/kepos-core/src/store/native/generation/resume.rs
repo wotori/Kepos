@@ -114,6 +114,8 @@ impl Host {
             .to_owned();
         let model = row["model"].as_str().ok_or(Error::Incompatible)?.to_owned();
         let plan = Send {
+            #[cfg(feature = "web-host")]
+            assistant: false,
             prepared_meter: None,
             file: None,
             budget,

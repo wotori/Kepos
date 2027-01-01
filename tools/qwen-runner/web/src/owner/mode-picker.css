@@ -93,3 +93,16 @@
     width: 30px;
   }
 }
+.turn-picker[data-mode='assistant'] {
+  --selected: var(--curve);
+}
+.turn-picker[data-mode='assistant'] select {
+  max-width: 130px;
+}
+@container (max-width:325px) {
+  .turn-picker[data-mode='assistant'] select {
+    max-width: 111px;
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}

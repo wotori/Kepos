@@ -230,6 +230,9 @@ pub struct Reader {
     // Informational only. All clients and workers of one profile share
     // this indicator. The directory lease still authorizes each operation.
     model_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    // At most one local foreground answer is streaming per model slot.
+    #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
+    live_reply: std::sync::Arc<std::sync::Mutex<Option<native::LiveReply>>>,
 }
 
 impl Reader {
@@ -242,6 +245,8 @@ impl Reader {
             directory,
             expected,
             model_busy: Default::default(),
+            #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
+            live_reply: Default::default(),
         })
     }
 

@@ -7,6 +7,8 @@ mod editor;
 pub(in crate::store::native) use editor::EditorConfig;
 mod game;
 pub(super) mod sdk_test;
+#[cfg(feature = "web-host")]
+mod tracing;
 pub(in crate::store::native) use game::available as supports_probe;
 pub(in crate::store::native) mod set;
 #[cfg(test)]
@@ -340,6 +342,8 @@ impl Task<'_> {
         };
         let name = &file.name;
         let create = intent.operation() == Operation::Create;
+        #[cfg(feature = "web-host")]
+        let mut trace = tracing::FileTrace::start(self.host, output, self.branch, &input.model)?;
         let prior = match selected {
             Some(s) => self.host.snapshot_file(&scope, s),
             None if create => self.host.snapshot_file(
@@ -442,7 +446,19 @@ impl Task<'_> {
                 _ => return Err(Error::Invalid.into()),
             };
             next = workflow.handle(workflow::Request::ObservedStep { seq, observation });
+            #[cfg(feature = "web-host")]
+            if let Some(trace) = &mut trace {
+                trace.advance(
+                    self.host,
+                    next.as_ref().ok_or(Error::Invalid)?,
+                    draft.driver.usage.tokens,
+                )?;
+            }
         };
+        #[cfg(feature = "web-host")]
+        {
+            output.file_trace = trace.map(|t| t.trace);
+        }
         output.tokens = draft.driver.usage.tokens;
         let mut execution = json!({"mode":"agent","operation":operation,"outcome":outcome});
         if let Some(check) = &verdict {

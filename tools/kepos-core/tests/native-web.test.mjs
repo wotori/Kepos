@@ -505,6 +505,11 @@ test('home mode shares history but isolates personal sessions and survives offli
     assert.equal((await post(local.origin, '/sessions', token)).status, 403)
     assert.equal((await post(remote, '/sessions', local.hash.slice(1))).status, 403)
     assert.equal((await post(remote, '/files', token)).status, 403)
+    assert.equal((await post(remote, '/studio', token, { action: 'overview' })).status, 403)
+    assert.equal((await post(remote, '/send', token, {
+      requestId: randomUUID(), model: 'ollama:fixture', path: [], question: 'test', assistant: true,
+    })).status, 403)
+    assert.equal((await post(local.origin, '/studio', token, { action: 'overview' })).status, 403)
     const gallery = { action: 'card', seed: 42, index: 0 }
     assert.equal((await post(remote, '/art/stream', '', gallery)).status, 403)
     const { card } = await (await post(remote, '/art/stream', token, gallery)).json()
@@ -975,6 +980,50 @@ test('character catalogue survives restart and dialogue replays the simulated in
   assert.deepEqual(archived.turns.map(t=>t.context.interaction),simulation.slice(0,3))
 })
 
+test('studio records each visit of a single-file repair and receipt replay runs no model', async t => {
+  const home = mkdtempSync('/tmp/kp-')
+  const checkOutput = process.platform === 'darwin'
+  const replies = [
+    { tool: 'create' },
+    { source: checkOutput ? 'print(41)' : 'print(' },
+    { source: 'print(42)' },
+  ]
+  let calls = 0
+  const owner = await browser(home, async (_, messages, signal, emit) => {
+    emit(JSON.stringify(replies[calls++]))
+  })
+  t.after(async () => { await owner.stop(); rmSync(home, { recursive:true, force:true }) })
+  owner.resident()
+  const request = {
+    question: checkOutput ? 'Создай и запусти файл test.py на Python\nОжидаемый вывод: 42' :
+      'Создай файл example.py на Python без запуска',
+    model:'ollama:fixture', id:'', path:[], branch:'root', requestId:randomUUID(),
+    protocol:1, thinking:false,
+    selection:{ mode:'agent', strategy:'repair', maxRepairs:1, checkSeconds:2 },
+  }
+  const result = (await owner.post('/turn', request)).at(-1)
+  assert.equal(result.execution.outcome, 'completed')
+  const overview = async () => (await owner.post('/studio', { action:'overview' }))[0]
+  const [run] = (await overview()).runs
+  assert.equal(run.kind, 'file')
+  assert.equal(run.status, 'completed')
+  assert.equal(run.turn, result.turn)
+  assert.equal(run.chat, result.id)
+  const trace = async () => (await owner.post('/studio', { action:'trace', runId:run.id }))[0]
+  const {events} = await trace()
+  const done = events.filter(event => event.type === 'finished')
+  assert.deepEqual(done.map(e => e.nodeId), checkOutput
+    ? ['bind','draft','verify','compare','draft','verify','compare','receipt']
+    : ['bind','draft','draft','receipt'])
+  assert.deepEqual(done.filter(e => e.nodeId === 'draft').map(e => e.visit), [1,2])
+  assert.equal(done.find(e => e.outcome === 'repair').next, 'draft')
+  assert.doesNotMatch(JSON.stringify(events), /print|test[.]py|example[.]py/)
+  assert.equal((await owner.post('/turn', request)).at(-1).turn, result.turn)
+  assert.equal((await overview()).runs.length, 1)
+  assert.deepEqual((await trace()).events, events)
+  assert.equal(calls, 3)
+})
+
 test('model NPC commits its actual decision with the dialogue and restores it across restart', async t => {
   const home = mkdtempSync('/tmp/kp-')
   const calls = []
@@ -1014,4 +1063,17 @@ test('model NPC commits its actual decision with the dialogue and restores it ac
   const [record] = await owner.post('/art/dialogues',{action:'read',id})
   assert.deepEqual(record.turns.map(t=>t.policy),['npc-v1','npc-v1'])
   assert.deepEqual(record.turns.map(t=>t.context.interaction),[first.interaction,second.interaction])
+  const [overview] = await owner.post('/studio', {action:'overview'})
+  assert.deepEqual(overview.runs.map(r=>r.kind),['npc','npc','npc'])
+  const trace = async run => (await owner.post('/studio',{action:'trace',runId:run.id}))[0]
+  const failed = overview.runs.find(r=>r.status==='failed')
+  const invalid = (await trace(failed)).events.at(-1)
+  assert.equal(invalid.nodeId,'validate')
+  assert.equal(invalid.type,'failed')
+  for (const run of overview.runs.filter(r=>r.status==='completed')) {
+    const {events} = await trace(run)
+    assert.deepEqual(events.filter(e=>e.type==='finished').map(e=>e.nodeId),['prepare','decide','validate','commit'])
+    assert.doesNotMatch(JSON.stringify(events),/Снег|Передай сигнал|Мира|Лин/)
+  }
+  assert.equal(calls.length,3)
 })

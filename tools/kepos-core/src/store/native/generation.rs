@@ -1,5 +1,7 @@
 mod agent;
 mod analysis;
+#[cfg(feature = "web-host")]
+pub(super) mod assistant;
 mod continuation;
 mod guest;
 mod injected;
@@ -73,6 +75,9 @@ impl Budget {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Send {
+    #[cfg(feature = "web-host")]
+    #[serde(skip)]
+    pub(super) assistant: bool,
     // Active preparation intervals, supplied only by the two-step file review.
     #[serde(skip)]
     prepared_meter: Option<Value>,
@@ -154,6 +159,12 @@ pub(super) struct Output {
     // auxiliary tokens in text, a checkpoint, a tool or a replay.
     preview_left: usize,
     chat_id: String,
+    #[cfg(feature = "web-host")]
+    pub(super) turn_id: String,
+    #[cfg(feature = "web-host")]
+    pub(super) live_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    #[cfg(feature = "web-host")]
+    pub(super) file_trace: Option<super::studio::Trace>,
     artifact: Option<agent::Artifact>,
     execution: Option<Value>,
     text: String,
@@ -644,34 +655,61 @@ impl Host {
             turn: turn.clone(),
             create,
         };
-        let result = run(
-            Input {
-                pin: self.pin(),
-                multiple: request.allow_multiple,
-                budget,
-                checkpoint: identity
-                    .as_ref()
-                    .and_then(|i| i.checkpoint(self, &target, &data)),
-                history: (!path.is_empty()).then(|| memory::Source {
-                    reader: self.reader.clone(),
-                    id: id.clone(),
-                    branch: branch.clone(),
-                    path: path.clone(),
-                    question: question.clone(),
-                }),
-                schema: None,
-                auto_continue: auto_continue.unwrap_or(true),
-                model: model.clone(),
-                plan,
-                context,
-                start,
-            },
-            &mut output,
-            &mut |event| match &meter {
+        #[cfg(feature = "web-host")]
+        {
+            output.turn_id = turn.clone();
+        }
+        let input = Input {
+            pin: self.pin(),
+            multiple: request.allow_multiple,
+            budget,
+            checkpoint: identity
+                .as_ref()
+                .and_then(|i| i.checkpoint(self, &target, &data)),
+            history: (!path.is_empty()).then(|| memory::Source {
+                reader: self.reader.clone(),
+                id: id.clone(),
+                branch: branch.clone(),
+                path: path.clone(),
+                question: question.clone(),
+            }),
+            schema: None,
+            auto_continue: auto_continue.unwrap_or(true),
+            model: model.clone(),
+            plan,
+            context,
+            start,
+        };
+        #[cfg(feature = "web-host")]
+        let (input, mut execution) = if request.assistant {
+            match assistant::Execution::begin(self, (&id, &branch, &turn), &question, input) {
+                Ok((input, execution)) => (input, Some(execution)),
+                Err(error) => {
+                    if let Some(identity) = identity {
+                        identity.restore(self)?;
+                    }
+                    return Err(error.into());
+                }
+            }
+        } else {
+            (input, None)
+        };
+        #[cfg(feature = "web-host")]
+        if let Some(exec) = &execution {
+            output.live_stop = Some(exec.trace.open_stream()?);
+        }
+        let result = run(input, &mut output, &mut |event| {
+            #[cfg(feature = "web-host")]
+            if let Some(exec) = &execution
+                && !exec.trace.delta(&event)
+            {
+                return false;
+            }
+            match &meter {
                 Some(meter) => meter.report(power, emit, event),
                 None => emit(event),
-            },
-        );
+            }
+        });
         if result.is_err() || !output.complete {
             if let Some(identity) = identity {
                 identity.restore(self)?;
@@ -694,6 +732,16 @@ impl Host {
             artifact.prepare(self, key)?;
         }
         let mut pending = self.writer.begin()?;
+        #[cfg(feature = "web-host")]
+        if let Some(exec) = execution.as_mut()
+            && let Err(error) = exec.deliver(pending.journal(), output.tokens)
+        {
+            drop(pending);
+            if let Some(identity) = identity {
+                identity.restore(self)?;
+            }
+            return Err(error.into());
+        }
         let chat_execution = identity
             .as_ref()
             .filter(|id| id.plain_chat())
@@ -715,6 +763,12 @@ impl Host {
         } else {
             None
         };
+        #[cfg(feature = "web-host")]
+        if let Some(trace) = output.file_trace.as_mut() {
+            let outcome = data["execution"]["outcome"].as_str().unwrap_or("done");
+            trace.finish_in(pending.journal(), outcome, None, None, &[])?;
+            super::studio::complete(pending.journal(), &trace.id)?;
+        }
         let deferred = output.artifact.is_some().then(|| data["answer"].clone());
         let data = data.to_string();
         pending.prepare_turn(target).map_err(|e| match e {
@@ -737,6 +791,14 @@ impl Host {
                 Ok(())
             },
         )?;
+        #[cfg(feature = "web-host")]
+        if let Some(trace) = output.file_trace.as_mut() {
+            trace.disarm();
+        }
+        #[cfg(feature = "web-host")]
+        if let Some(exec) = execution {
+            exec.schedule(self);
+        }
         let mut result = json!({"id":id,"turn":turn,"energy":energy});
         if let Some((scope, saved)) = file {
             result["activeFile"] = self.bind_file(scope, &turn, saved)?;

@@ -81,7 +81,7 @@ export type ThreadState = {
   revision: number
   temporary: Temporary[]
 }
-type SendOptions = { power?: PowerMode; model: string; allowMultiple: boolean }
+type SendOptions = { assistant?: true; power?: PowerMode; model: string; allowMultiple: boolean }
 
 type Local = Pick<
   ThreadState,
@@ -1172,6 +1172,12 @@ export class Threads {
       delivery === 'queue' && this.state.paused
         ? this.state.paused
         : this.jobs.filter((j) => key(j.target) === key(target))
+    // A queued job snapshots opt-in only for an ordinary, text-only turn.
+    // Re-check the current attachment state in case the composer just changed.
+    if (options.assistant && (!nativeHost || attachment || this.state.file || this.state.mode !== 'chat')) {
+      options = { ...options }
+      delete options.assistant
+    }
     const job: Job = {
       autoContinue: nativeHost ? this.state.autoContinue : undefined,
       budget: nativeHost && this.state.mode === 'chat' ? this.state.budget : undefined,

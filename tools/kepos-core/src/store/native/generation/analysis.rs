@@ -19,18 +19,18 @@ use std::sync::{
 /// remains held until inference returns, even when cancellation is slow.
 #[derive(Clone, Default)]
 pub(in crate::store::native) struct Analysis(Arc<Mutex<Weak<AtomicBool>>>);
-struct Slot {
+pub(super) struct Slot {
     _file: ModelSlot,
     cancel: Arc<AtomicBool>,
 }
 impl Slot {
-    fn cancelled(&self) -> bool {
+    pub(super) fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
     }
 }
 
 impl Analysis {
-    fn try_start(&self, host: &Host) -> Result<Slot, Failure> {
+    pub(super) fn try_start(&self, host: &Host) -> Result<Slot, Failure> {
         let mut current = self.0.lock().map_err(|_| Failure::Busy)?;
         let slot = host.try_slot()?;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -205,9 +205,10 @@ impl Host {
     ) -> Result<Value, Failure> {
         use crate::art::{dialogue, live};
         enum Reading {
-            Dialogue(dialogue::Dialogue, dialogue::Turn),
+            Dialogue(dialogue::Dialogue, Box<dialogue::Turn>),
             Fact(live::Prompt),
         }
+        let mut trace = None;
         let (system, user, schema, reading) = if let Some(dialogue) = req.dialogue.take() {
             if req.follow.is_some()
                 || req.discovery.is_some()
@@ -217,6 +218,24 @@ impl Host {
                 return Err(Error::Invalid.into());
             }
             let (history, session) = self.dialogue_memory(&req, &dialogue)?;
+            // Only model-directed encounters with a validated archive have
+            // a durable identity. Temporary dialogue and gallery stay private.
+            if let Some(id) = dialogue.archive_id.as_deref()
+                && session.is_some()
+                && self.studio_allowed()
+            {
+                let mut run = super::super::studio::Trace::start(
+                    self,
+                    "npc",
+                    1,
+                    &req.model,
+                    None,
+                    Some(id),
+                    None,
+                )?;
+                run.start_node(self, "prepare", 1)?;
+                trace = Some(run);
+            }
             let turn = dialogue
                 .turn_with_memory(
                     req.topic.as_deref().ok_or(Error::Invalid)?,
@@ -231,7 +250,7 @@ impl Host {
                 turn.system.clone(),
                 turn.user.clone(),
                 turn.schema(),
-                Reading::Dialogue(dialogue, turn),
+                Reading::Dialogue(dialogue, Box::new(turn)),
             )
         } else {
             if req.discovery.is_some() && req.topic.is_some() {
@@ -298,9 +317,15 @@ impl Host {
             Reading::Dialogue(_, turn) => Some(turn.voice),
             Reading::Fact(_) => None,
         };
+        if let Some(trace) = &mut trace {
+            trace.finish_node(self, "prepared", Some("decide"), None, &[])?;
+        }
         let out = loop {
             if !active() {
                 return Err(Failure::Busy);
+            }
+            if let Some(trace) = &mut trace {
+                trace.start_node(self, "decide", 1 + u16::from(fallback))?;
             }
             let thinking = req.thinking && !fallback;
             let mut request = task.clone();
@@ -361,6 +386,9 @@ impl Host {
                 truncated = out.preview_left == 0;
                 if result == Err(Failure::EmptyBudget) || (result.is_ok() && !complete) {
                     fallback = true;
+                    if let Some(trace) = &mut trace {
+                        trace.finish_node(self, "retry", Some("decide"), out.tokens, &[])?;
+                    }
                     if let Some(emit) = progress.as_deref_mut() {
                         event(emit, json!({"stage":"fallback"}))?;
                     }
@@ -373,6 +401,10 @@ impl Host {
             }
             break out;
         };
+        if let Some(trace) = &mut trace {
+            trace.finish_node(self, "chosen", Some("validate"), out.tokens, &[])?;
+            trace.start_node(self, "validate", 1)?;
+        }
         let raw = out.text.trim();
         let raw = raw
             .strip_prefix("```json")
@@ -383,14 +415,20 @@ impl Host {
         let mut result = match reading {
             Reading::Dialogue(d, turn) => {
                 let delivery = turn.delivery;
-                let (card, context, snapshot) =
-                    d.complete(turn, raw).ok_or(local_http::Error::Generation)?;
+                let (card, context, snapshot) = d
+                    .complete(*turn, raw)
+                    .ok_or(local_http::Error::Generation)?;
                 let interaction = context.interaction;
                 if d.archive_id.is_some() {
+                    if let Some(trace) = &mut trace {
+                        trace.finish_node(self, "valid", Some("commit"), None, &[])?;
+                        trace.start_node(self, "commit", 1)?;
+                    }
                     self.append_dialogue(
                         &req,
                         &d,
                         crate::store::native::art_dialogues::Completed {
+                            trace: trace.as_mut(),
                             snapshot,
                             delivery,
                             card: &card,
@@ -401,6 +439,9 @@ impl Host {
                         },
                         &active,
                     )?;
+                    if let Some(trace) = &mut trace {
+                        trace.disarm();
+                    }
                 }
                 let mut output = json!({"card":card});
                 if let Some(event) = interaction {

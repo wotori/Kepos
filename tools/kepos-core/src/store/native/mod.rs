@@ -2,11 +2,17 @@
 //! command execution or implicit job replay. A send holds the cooperating
 //! hosts' model slot, never a SQLite transaction, while awaiting inference.
 #[cfg(feature = "web-host")]
+mod agent_memory;
+#[cfg(feature = "web-host")]
 mod art_box;
 #[cfg(feature = "web-host")]
 mod art_dialogues;
 #[cfg(feature = "web-host")]
 mod art_history;
+#[cfg(feature = "web-host")]
+mod studio;
+#[cfg(feature = "web-host")]
+pub(super) use studio::LiveReply;
 mod background;
 mod edits;
 mod generation;
@@ -232,6 +238,8 @@ impl Host {
         Bootstrap::open(&reader.directory, reader.expected.clone())?.initialize()?;
         let host = Self::open(reader)?;
         requests::parts::recover(&host)?;
+        #[cfg(feature = "web-host")]
+        studio::recover(&host)?;
         Ok(host)
     }
 
@@ -241,14 +249,26 @@ impl Host {
         let host = Self::attach(reader)?;
         requests::initialize(&host)?;
         #[cfg(feature = "web-host")]
-        host.initialize_art()?;
+        {
+            host.initialize_art()?;
+            studio::initialize(&host)?;
+        }
         Ok(host)
     }
 
     /// Connection to an already initialized owner. HTTP and background work
     /// never run migrations or acquire an extra write lock at request time.
     fn attach(reader: Reader) -> Result<Self, Error> {
-        let writer = Writer::open(&reader.directory, reader.expected.clone())?;
+        let open = || Writer::open(&reader.directory, reader.expected.clone());
+        // A rollback sidecar can disappear while opening a second
+        // connection. Retry only the unopened host, never its request.
+        let writer = match open() {
+            Err(Error::Unavailable) => {
+                std::thread::sleep(std::time::Duration::from_millis(8));
+                open()?
+            }
+            result => result?,
+        };
         Ok(Self {
             reader,
             writer,
@@ -302,6 +322,15 @@ impl Host {
         }
         let chat =
             |input, output: &mut generation::Output, delta: &mut dyn FnMut(Value) -> bool| {
+                #[cfg(feature = "web-host")]
+                let stop = output.live_stop.clone();
+                #[cfg(feature = "web-host")]
+                let connected = || {
+                    connected()
+                        && !stop
+                            .as_ref()
+                            .is_some_and(|s| s.load(std::sync::atomic::Ordering::Acquire))
+                };
                 generation::infer_for(
                     input,
                     output,
@@ -311,6 +340,8 @@ impl Host {
                 )
             };
         match route.as_str() {
+            #[cfg(feature = "web-host")]
+            "/studio" if self.studio_allowed() => self.studio_request(data, &connected),
             #[cfg(feature = "web-host")]
             "/art" if self.terminal && self.relay.is_none() => self.art_card(
                 serde_json::from_value(data).map_err(|_| Error::Invalid)?,
@@ -394,6 +425,7 @@ impl Host {
                         "fileSets":true,"gameProbe":generation::supports_probe(),"draftProfiles":true,"editProfiles":true,"editMemory":true,"editVariants":["classic-v1","precise-v1","memory-v1","plan-v1"],
                         "conditionalRepair":cfg!(target_os="macos"),"outputCheck":cfg!(target_os="macos")});
                     if cfg!(feature = "web-host") && self.relay.is_none() {
+                        catalog["studio"] = json!(true);
                         catalog["core"]["siteRead"] = json!(true);
                     }
                     if cfg!(target_os = "macos") && self.relay.is_none() {
@@ -471,10 +503,24 @@ impl Host {
                         .transpose()
                         .map_err(|_| Error::Invalid)?
                 };
+                #[cfg(feature = "web-host")]
+                let assistant = data.as_object_mut().unwrap().remove("assistant");
                 let mut input: generation::Send =
                     serde_json::from_value(data).map_err(|_| Error::Invalid)?;
                 input.file = file;
                 input.identity = identity;
+                #[cfg(feature = "web-host")]
+                if let Some(flag) = assistant {
+                    if flag != true
+                        || !self.studio_allowed()
+                        || input.identity.is_none()
+                        || input.file.is_some()
+                        || attachment.is_some()
+                    {
+                        return Err(Failure::Forbidden);
+                    }
+                    input.assistant = true;
+                }
                 if self.terminal && input.allow_multiple {
                     return Err(Error::Invalid.into());
                 }

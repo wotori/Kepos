@@ -36,6 +36,7 @@ import { Diagram } from './Diagram'
 import { ProjectBadge } from '../owner/Projects'
 import { MessageSearch } from './MessageSearch'
 import { History } from './History'
+import { RunLink } from './Exchange'
 import { Feed, type Navigation } from './Feed'
 import { Notebook } from './Notebook'
 import { Editor, useActions, type Edit } from './Editor'
@@ -54,6 +55,7 @@ import { questionRecovery } from '../state/questionRecovery'
 import '../style.css'
 import './style.css'
 
+const Studio = lazy(() => import('./studio/Studio'))
 const ConversationMap = lazy(() => import('./ConversationMap'))
 const start = new URLSearchParams(location.search).get('view')
 const privateGpu = document.documentElement.dataset.privateGpu === 'true'
@@ -115,6 +117,7 @@ function useAppearance(threads: Threads) {
 }
 
 type Panel =
+  | 'studio'
   | 'temporary'
   | 'temporary-memory'
   | 'map'
@@ -208,6 +211,56 @@ function Kepos({ credential }: { credential: string }) {
   // The catalog already verifies the transport's scope. A branch-only
   // relay can run an agent without permission to inspect a local project.
   const canAct = !!agent && !!hub.capabilities?.agent
+  const studio = localOwner && nativeHost && hub.capabilities?.studio === true
+  const [initialRun, showRun] = useState<string>()
+  const [runLinks, setRunLinks] = useState<{ chat: string; turn: string; id: string }[]>([])
+  const runLink = useCallback(
+    (turn: string) => {
+      const match = runLinks.find((item) => item.chat === chat.id && item.turn === turn)
+      return match ? (
+        <button
+          className="studio-link"
+          onClick={() => {
+            showRun(match.id)
+            setPanel('studio')
+          }}
+        >
+          {tr('Ход агента')} ↗
+        </button>
+      ) : null
+    },
+    [runLinks, chat.id],
+  )
+  const [assistant, setAssistant] = useState(false)
+  const [suggestions, setSuggestions] = useState(0)
+  const eligible = studio && !file && !attachment
+  useEffect(() => {
+    if (!eligible || mode !== 'chat') setAssistant(false)
+  }, [eligible, mode])
+  const personal = eligible && assistant && mode === 'chat'
+  const personalOptions = personal ? { assistant: true as const } : {}
+  useEffect(() => {
+    if (!studio || panel === 'studio' || working) return
+    const controller = new AbortController()
+    async function count() {
+      try {
+        const response = await api.call('/studio', { action: 'pending' }, controller.signal)
+        if ('pending' in response && !controller.signal.aborted) {
+          setSuggestions(response.pending)
+          setRunLinks(response.turns ?? [])
+        }
+      } catch {
+        /* The indicator is optional when the local host is busy. */
+      }
+    }
+    void count()
+    // Suggestions may arrive just after the answer was delivered.
+    const timers = personal ? [1500, 6000, 20000].map((delay) => window.setTimeout(count, delay)) : []
+    return () => {
+      controller.abort()
+      timers.forEach((id) => clearTimeout(id))
+    }
+  }, [api, studio, working, panel, personal])
   const hasTasks = (nativeHost || (localFiles && canAct)) && !!hub.capabilities?.tasks
   const taskGroup = useMemo(
     () => (hasTasks && !chat.id ? crypto.randomUUID() : undefined),
@@ -253,7 +306,7 @@ function Kepos({ credential }: { credential: string }) {
       : undefined,
   )
   function sendMessage() {
-    void threads.send({ model, allowMultiple })
+    void threads.send({ model, allowMultiple, ...personalOptions })
   }
   const visuals = useMemo(
     () => ({
@@ -371,6 +424,35 @@ function Kepos({ credential }: { credential: string }) {
             ☰<span className="kepos-mark" aria-hidden />
           </button>
           <div className="spacer" />
+          {studio && (
+            <button
+              id="openStudio"
+              aria-haspopup="dialog"
+              aria-label={tr('Студия агентов')}
+              title={tr('Студия агентов')}
+              onClick={() => {
+                showRun(undefined)
+                setPanel('studio')
+              }}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden
+              >
+                <path d="M5 10h3c3 0 1-6 4-6h2M8 10c3 0 1 6 4 6h2" />
+                <circle cx="3" cy="10" r="2" />
+                <circle cx="16" cy="4" r="2" />
+                <circle cx="16" cy="16" r="2" />
+              </svg>
+              <span>{tr('Студия')}</span>
+              {suggestions > 0 && <b title={tr('На проверке')}>{suggestions}</b>}
+            </button>
+          )}
           {hasTasks && (
             <button
               id="openTasks"
@@ -400,8 +482,26 @@ function Kepos({ credential }: { credential: string }) {
               {!!(queue.pending || queue.attention) && <b>{queue.pending || '!'}</b>}
             </button>
           )}
-          <button hidden={privateGpu} id="memory" onClick={() => memory()}>
-            {tr('Память') + ' '}
+          <button
+            hidden={privateGpu}
+            id="memory"
+            title={tr('Модели в памяти')}
+            aria-label={tr('Модели в памяти')}
+            onClick={() => memory()}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden
+            >
+              <rect x="2" y="5" width="16" height="10" rx="1.5" />
+              <path d="M5 8v4m3-4v4m4-4v4m3-4v4m-9 3v2m4-2v2m4-2v2" />
+            </svg>
+            <span className="header-text">{tr('Память') + ' '}</span>
             <span id="loaded">{hub.scanError ? '?' : loaded(hub.memory)}</span>
           </button>
           <button
@@ -453,12 +553,30 @@ function Kepos({ credential }: { credential: string }) {
                 <circle cx="15" cy="16" r="2.2" />
                 <path d="M5 6v8M5 7c0 5 10 0 10 7" />
               </svg>
-              {tr('Карта')}
+              <span className="header-text">{tr('Карта')}</span>
             </button>
           )}
           {chat.id && <CopyLink action={links.copy} branch={chat.branch !== 'root'} />}
-          <button id="notes" aria-controls="notebook" aria-expanded={notes} onClick={() => notebook(!notes)}>
-            {tr('Заметки') + ' '}
+          <button
+            id="notes"
+            title={tr('Заметки')}
+            aria-label={tr('Заметки')}
+            aria-controls="notebook"
+            aria-expanded={notes}
+            onClick={() => notebook(!notes)}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden
+            >
+              <path d="M5 2h10q2 0 2 2v9l-5 5H5q-2 0-2-2V4q0-2 2-2ZM12 18v-5h5M6 6h8m-8 4h6" />
+            </svg>
+            <span className="header-text">{tr('Заметки') + ' '}</span>
             <span id="count">{chat.notes.length + temporary.length}</span>
           </button>
           <ReadingControls
@@ -493,17 +611,19 @@ function Kepos({ credential }: { credential: string }) {
         </header>
         <BookmarkContext.Provider value={chat.id ? links.copy : null}>
           <WriteCode.Provider value={localOwner && !busy && chat.id && !pending ? writeCode : undefined}>
-            <Feed
-              key={revision}
-              ref={navigation}
-              chat={chat}
-              pending={pending}
-              actions={actions}
-              traceFor={threads.traceFor}
-              continueAnswer={
-                nativeHost && !working && !pending && !uncertain ? threads.continueAnswer : undefined
-              }
-            />
+            <RunLink.Provider value={studio ? runLink : undefined}>
+              <Feed
+                key={revision}
+                ref={navigation}
+                chat={chat}
+                pending={pending}
+                actions={actions}
+                traceFor={threads.traceFor}
+                continueAnswer={
+                  nativeHost && !working && !pending && !uncertain ? threads.continueAnswer : undefined
+                }
+              />
+            </RunLink.Provider>
           </WriteCode.Provider>
         </BookmarkContext.Provider>
         <Composer
@@ -587,13 +707,37 @@ function Kepos({ credential }: { credential: string }) {
               <button type="button" className="minor" onClick={() => threads.setMode('chat')}>
                 {tr('Выбрать «Чат»')}
               </button>
-            ) : canAct && !manual ? (
+            ) : (canAct || eligible) && !manual ? (
               <ModePicker
+                chatOnly={!canAct}
+                assistant={
+                  eligible
+                    ? {
+                        active: personal,
+                        enable: () => {
+                          if (
+                            !assistant &&
+                            !window.confirm(
+                              tr(
+                                'Включить ассистента в обычных чатах этой вкладки? Он сможет использовать подтверждённую память и предлагать новые записи. Подтверждение и удаление доступны в Студии.',
+                              ),
+                            )
+                          )
+                            return
+                          threads.setMode('chat')
+                          setAssistant(true)
+                        },
+                      }
+                    : undefined
+                }
                 showFileHints={canAct}
                 outputCheck={localOwner && hub.capabilities?.core?.outputCheck}
                 conditionalRepair={localOwner && hub.capabilities?.core?.conditionalRepair}
                 mode={mode}
-                change={threads.setMode}
+                change={(next) => {
+                  setAssistant(false)
+                  threads.setMode(next)
+                }}
                 draft={draft}
                 file={file?.name}
                 computer={ekza ? computer || tr('Личный компьютер') : undefined}
@@ -644,7 +788,7 @@ function Kepos({ credential }: { credential: string }) {
           value={draft}
           change={threads.type}
           send={sendMessage}
-          addToQueue={() => void threads.send({ model, allowMultiple }, 'queue')}
+          addToQueue={() => void threads.send({ model, allowMultiple, ...personalOptions }, 'queue')}
           stop={threads.stop}
           notice={hub.loading ? tr('Загрузка ·') + ' ' + hub.loading + '…' : notice || missing}
           sendDisabled={!model || !!incompatible || unavailable || (!!attachment && !attachment.content)}
@@ -727,6 +871,17 @@ function Kepos({ credential }: { credential: string }) {
           pick={guard.pick}
           edit={editor}
         />
+      )}
+      {panel === 'studio' && studio && (
+        <Suspense fallback={null}>
+          <Studio
+            {...{ api, model, models, close, projects, initialRun }}
+            visit={(dest) => {
+              close()
+              links.visit(dest)
+            }}
+          />
+        </Suspense>
       )}
       {panel === 'tasks' && hasTasks && (
         <TaskCenter

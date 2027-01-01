@@ -76,7 +76,7 @@ impl Host {
                     return Err(Error::Incompatible);
                 }
                 if fresh(&card) {
-                    if round % 2 == 0 {
+                    if round.is_multiple_of(2) {
                         return Ok(card);
                     }
                     saved = Some(card);
