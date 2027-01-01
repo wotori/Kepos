@@ -83,3 +83,21 @@ fn async_model_is_replaceable() {
     .unwrap();
     assert_eq!(e.interaction.action, Action::Press);
 }
+
+#[test]
+fn retuning_preserves_encounter_and_rejects_old_tickets() {
+    let mut scene = room();
+    scene.observe(1, 0, Action::Help, "Привет").unwrap();
+    let pending = scene.prepare(0, "").unwrap();
+    let mut actor = scene.scene().participants[0].clone();
+    actor.name = "Лея".into();
+    scene.retune(0, actor.clone()).unwrap();
+    assert_eq!(scene.commit(&pending, VALID), Err(Error::Stale));
+    let restored = Session::restore(&scene.save()).unwrap();
+    assert_eq!(restored.scene().participants[0], actor);
+    assert_eq!(restored.world().trust(0, 1), scene.world().trust(0, 1));
+    assert_eq!(restored.recent(), scene.recent());
+    actor.name.clear();
+    assert_eq!(scene.retune(0, actor), Err(Error::Scene));
+    assert_eq!(scene.save(), restored.save());
+}

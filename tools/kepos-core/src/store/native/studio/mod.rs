@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod companion;
 mod trace;
 use std::sync::{
     Arc,
@@ -55,6 +56,9 @@ pub(super) fn recover(host: &Host) -> Result<(), Error> {
     deny_unknown_fields
 )]
 enum Request {
+    Companion {
+        command: companion::Command,
+    },
     Overview,
     Pending,
     Validate {
@@ -259,6 +263,9 @@ impl Host {
     }
 
     fn studio_action(&self, req: Request, connected: &dyn Fn() -> bool) -> Result<Value, Failure> {
+        if let Request::Companion { command } = req {
+            return companion::run(self, command, connected);
+        }
         if matches!(req, Request::Trace { .. } | Request::Pending) {
             let db = self.reader.connect(false)?;
             let tx = db.unchecked_transaction().map_err(Error::from)?;

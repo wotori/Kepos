@@ -145,6 +145,9 @@
   border: 1px solid transparent;
   color: var(--dim);
 }
+.sg-compact {
+  display: none;
+}
 #agentStudio .sg-nav b {
   font: 12px var(--mono);
   color: var(--tangent);
@@ -650,6 +653,20 @@
   }
   #agentStudio .sg-source {
     max-width: 100%;
+  }
+}
+@media (max-width: 515px) {
+  #agentStudio .sg-nav {
+    gap: 0;
+  }
+  #agentStudio .sg-nav button {
+    padding: 4px 3px;
+  }
+  .sg-nav .sg-full {
+    display: none;
+  }
+  .sg-nav .sg-compact {
+    display: inline;
   }
 }
 @media (max-height: 540px) {

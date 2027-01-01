@@ -144,11 +144,14 @@ export function readGraph(text: string, catalog: NodeDefinition[]): Graph {
   return data
 }
 export function exportGraph(graph: Graph) {
+  downloadGraph(graph, graph.id + '.graph.json')
+}
+export function downloadGraph(graph: object, filename: string) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(
     new Blob([JSON.stringify(graph, null, 2) + '\n'], { type: 'application/json' }),
   )
-  link.download = graph.id + '.graph.json'
+  link.download = filename
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }

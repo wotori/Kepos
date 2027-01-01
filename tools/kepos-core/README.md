@@ -515,7 +515,7 @@ KEPOS_EDITOR_PACK=tools/kepos-core/packs/code.json make kepos
 
 ## Подключить библиотеку в другой проект
 
-Чтобы перенести ядро вместе с локальным пакетом [kepos-npc](npc/README.md), запустите `make kepos-core-package` из корня. Скрипт на Python 3 собирает и проверяет `target/package/kepos-core-<версия>.tar.gz` с обоими манифестами, Rust-тестами и общим Cargo.lock. При первой сборке Cargo берёт внешние зависимости из кеша или скачивает их. Для сборки распакованного ядра достаточно Rust 1.88+ и Cargo. Для отдельной поставки персонажей используйте `make kepos-npc-package`. Обе команды работают локально.
+Чтобы перенести ядро вместе с локальным пакетом [kepos-npc](npc/README.md), запустите `make kepos-core-package` из корня. Скрипт на Python 3 собирает и проверяет `target/package/kepos-core-<версия>.tar.gz` с локальными манифестами, Rust-тестами и общим Cargo.lock. При первой сборке Cargo берёт внешние зависимости из кеша или скачивает их. Для сборки распакованного ядра достаточно Rust 1.88+ и Cargo. Для отдельной поставки персонажей используйте `make kepos-npc-package`. Обе команды работают локально.
 
 Распакуйте архив как tar.gz в папку `kepos-core` рядом с приложением или скопируйте этот каталог без `target`. Для встроенного варианта в `[dependencies]` приложения добавьте `kepos-core = { path = "../kepos-core" }`. Из приложения вызывайте функции библиотеки напрямую. [Пример выбора ветки и расчёта лимита](src/lib.rs) проверяется командой `cargo test --locked --doc` из каталога ядра. Сборка приложения использует его собственный Cargo.lock.
 
@@ -696,3 +696,5 @@ printf '%s\n' '{"v":1,"seq":1,"event":{"type":"ping"}}' | target/release/kepos-c
 - Для проверки из корня выполните `make kepos-core-test`. В тестах используются настоящий бинарник, тестовые провайдеры, временные файлы и SQLite. Команды `cargo fmt --check` и `cargo clippy --locked --features sqlite,local-http --all-targets -- -D warnings` запускаются из папки модуля.
 
 [План переноса и критерии переключения](../../docs/evolution/kepos-core.md)
+
+Для [спутников с памятью](companion/README.md) используйте `make kepos-companion-package`. Минимальный архив содержит только пакеты `kepos-companion` и `kepos-npc`, примеры и тесты.

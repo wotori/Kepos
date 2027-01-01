@@ -9,6 +9,7 @@ import { Monitor } from './Monitor'
 import { Memory } from './Memory'
 import { Trials, type TrialState } from './Trials'
 import './studio.css'
+import { Companions } from './Companions'
 
 type Props = {
   api: OwnerApi
@@ -19,7 +20,7 @@ type Props = {
   close: () => void
   visit: (target: Source) => void
 }
-type Tab = 'editor' | 'runs' | 'trial' | 'memory'
+type Tab = 'editor' | 'runs' | 'trial' | 'memory' | 'companions'
 type Draft = { graph: Graph; base: number; past: Graph[]; future: Graph[] }
 
 function problem({ issue, error }: Extract<StudioResponse, { issue: string }>) {
@@ -56,6 +57,7 @@ export default function Studio({ api, model, models, projects, close, visit, ini
   const [draft, setDraft] = useState<Draft>()
   const [chosen, select] = useState(initialRun)
   const [busy, working] = useState(false)
+  const [companionBusy, setCompanionBusy] = useState(false)
   const [problemText, error] = useState('')
   const [notice, info] = useState('')
   const [trial, setTrial] = useState<TrialState>({ model, question: '', answers: [] })
@@ -141,7 +143,9 @@ export default function Studio({ api, model, models, projects, close, visit, ini
     runs: tr('Запуски'),
     trial: tr('Испытание'),
     memory: tr('Личная память'),
+    companions: tr('Спутники'),
   }
+  const compact = { ...tabs, editor: tr('Граф'), trial: tr('Тест'), memory: tr('Запомнено') }
   const pending = data?.memory.filter((m) => m.status === 'pending').length ?? 0
   const version = data?.versions[0]?.revision
   return (
@@ -155,7 +159,8 @@ export default function Studio({ api, model, models, projects, close, visit, ini
             {(Object.keys(tabs) as Tab[]).map((name) => (
               <button
                 key={name}
-                disabled={busy}
+                aria-label={tabs[name]}
+                disabled={busy || companionBusy}
                 aria-pressed={tab === name}
                 onClick={() => {
                   open(name)
@@ -163,23 +168,27 @@ export default function Studio({ api, model, models, projects, close, visit, ini
                   error('')
                 }}
               >
-                {tabs[name]} {name === 'memory' && pending > 0 && <b>{pending}</b>}
+                <span className="sg-full">{tabs[name]}</span>
+                <span className="sg-compact">{compact[name]}</span>{' '}
+                {name === 'memory' && pending > 0 && <b>{pending}</b>}
               </button>
             ))}
           </div>
-          {version != null && (
+          {tab !== 'companions' && version != null && (
             <code className="sg-version">
               {tr('Активная')} · v{version}
             </code>
           )}
-          <button
-            aria-label={tr('Обновить данные')}
-            title={tr('Обновить данные')}
-            disabled={busy}
-            onClick={() => void refresh({ action: 'overview' })}
-          >
-            ↻
-          </button>
+          {(tab !== 'companions' || !data) && (
+            <button
+              aria-label={tr('Обновить данные')}
+              title={tr('Обновить данные')}
+              disabled={busy}
+              onClick={() => void refresh({ action: 'overview' })}
+            >
+              ↻
+            </button>
+          )}
         </>
       }
     >
@@ -251,6 +260,7 @@ export default function Studio({ api, model, models, projects, close, visit, ini
               }}
             />
           )}
+          {tab === 'companions' && <Companions {...{ api, model, models }} working={setCompanionBusy} />}
           {tab === 'memory' && (
             <Memory
               items={data.memory}

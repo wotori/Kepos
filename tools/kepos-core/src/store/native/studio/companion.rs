@@ -1,0 +1,311 @@
+//! Local owner adapter. The browser can select an existing roster ID, never
+//! supply a database path or provider URL. Only numeric traits cross between
+//! companions. Each turn runs through the normal foreground model slot.
+use super::{Failure, Host, uuid};
+use kepos_companion::{Companion, Config, Error, Traits, View};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "op",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum Command {
+    List,
+    Open {
+        id: String,
+    },
+    Create {
+        name: String,
+    },
+    Talk {
+        id: String,
+        revision: u64,
+        model: String,
+        message: String,
+    },
+    Tune {
+        id: String,
+        revision: u64,
+        config: Config,
+    },
+    Tick {
+        id: String,
+        revision: u64,
+    },
+    Approve {
+        id: String,
+        revision: u64,
+        memory_id: i64,
+    },
+    Forget {
+        id: String,
+        revision: u64,
+        memory_id: i64,
+    },
+    Graph {
+        id: String,
+        revision: u64,
+        include_memories: bool,
+    },
+}
+
+type Result<T> = std::result::Result<T, Error>;
+struct Member {
+    id: String,
+    name: String,
+    traits: Traits,
+}
+struct Roster {
+    dir: PathBuf,
+    members: Vec<Member>,
+    unavailable: usize,
+}
+const MAX_MEMBERS: usize = 32;
+static EDIT: Mutex<()> = Mutex::new(());
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+impl Roster {
+    fn read(root: &Path) -> Result<Self> {
+        let dir = root.join("companions");
+        if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&dir)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(Error::Storage);
+        }
+        let info = fs::symlink_metadata(&dir).map_err(|_| Error::Storage)?;
+        if !info.is_dir()
+            || info.uid() != rustix::process::getuid().as_raw()
+            || info.mode() & 0o077 != 0
+        {
+            return Err(Error::Storage);
+        }
+        let mut members = vec![];
+        let mut unavailable = 0;
+        for entry in fs::read_dir(&dir).map_err(|_| Error::Storage)? {
+            let path = entry.map_err(|_| Error::Storage)?.path();
+            let Some(id) = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_suffix(".sqlite"))
+                .filter(|id| valid_id(id))
+            else {
+                continue;
+            };
+            // An unreadable or partially created database must not hide
+            // the rest of the roster. Leave the file untouched for recovery.
+            let Ok((stored_id, name, traits)) = Companion::open(&path).and_then(|c| c.summary())
+            else {
+                unavailable += 1;
+                continue;
+            };
+            if stored_id != id || members.len() >= MAX_MEMBERS {
+                unavailable += 1;
+                continue;
+            }
+            members.push(Member {
+                id: stored_id,
+                name,
+                traits,
+            });
+        }
+        members.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(Self {
+            dir,
+            members,
+            unavailable,
+        })
+    }
+    fn open(&self, id: &str) -> Result<Companion> {
+        if !self.members.iter().any(|m| m.id == id) {
+            return Err(Error::Invalid);
+        }
+        Companion::open(self.dir.join(format!("{id}.sqlite")))
+    }
+    fn reply(&self, view: Option<View>) -> Value {
+        let mut list = self
+            .members
+            .iter()
+            .map(|m| (&m.id, &m.name))
+            .collect::<Vec<_>>();
+        if let Some(v) = view.as_ref() {
+            list.retain(|(id, _)| **id != v.id);
+            list.push((&v.id, &v.config.name));
+        }
+        list.sort_by_key(|(_, name)| name.to_lowercase());
+        let companions = list
+            .into_iter()
+            .map(|(id, name)| json!({"id":id,"name":name}))
+            .collect::<Vec<_>>();
+        json!({"companions":companions,"companion":view,"unavailable":self.unavailable})
+    }
+    fn check_name(&self, name: &str, except: &str) -> Result<()> {
+        if self
+            .members
+            .iter()
+            .any(|m| m.id != except && m.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+    fn apply(&self, command: Command) -> Result<Value> {
+        use Command::*;
+        let view = match command {
+            List => return Ok(self.reply(None)),
+            Open { id } => self.open(&id)?.view()?,
+            Create { name } => {
+                if self.members.len() + self.unavailable >= MAX_MEMBERS {
+                    return Err(Error::Limit);
+                }
+                self.check_name(&name, "")?;
+                let id = uuid().map_err(|_| Error::Storage)?;
+                Companion::create(
+                    self.dir.join(format!("{id}.sqlite")),
+                    &id,
+                    Config::new(name),
+                )?
+                .view()?
+            }
+            Tune {
+                id,
+                revision,
+                config,
+            } => {
+                self.check_name(&config.name, &id)?;
+                self.open(&id)?.tune(revision, config)?
+            }
+            Tick { id, revision } => {
+                let neighbours = self
+                    .members
+                    .iter()
+                    .filter(|m| m.id != id)
+                    .map(|m| m.traits)
+                    .collect::<Vec<_>>();
+                self.open(&id)?.tick(revision, &neighbours)?
+            }
+            Approve {
+                id,
+                revision,
+                memory_id,
+            } => self.open(&id)?.approve(revision, memory_id)?,
+            Forget {
+                id,
+                revision,
+                memory_id,
+            } => self.open(&id)?.forget(revision, memory_id)?,
+            Graph {
+                id,
+                revision,
+                include_memories,
+            } => {
+                let view = self.open(&id)?.view()?;
+                if view.revision != revision {
+                    return Err(Error::Stale);
+                }
+                let graph = view.graph(include_memories);
+                let mut value = self.reply(Some(view));
+                value["graph"] = graph;
+                return Ok(value);
+            }
+            Talk { .. } => return Err(Error::Invalid),
+        };
+        Ok(self.reply(Some(view)))
+    }
+}
+
+fn issue(err: Error) -> Value {
+    json!({"issue":match err {
+        Error::Decision=>"model",Error::Storage=>"storage",Error::Limit=>"limit",
+        Error::Stale=>"revision",Error::Invalid=>"invalid"
+    }})
+}
+
+pub(super) fn run(
+    host: &Host,
+    command: Command,
+    connected: &dyn Fn() -> bool,
+) -> std::result::Result<Value, Failure> {
+    if !host.studio_allowed() {
+        return Err(Failure::Forbidden);
+    }
+    host.reader.check()?;
+    // Serialize discovery with file creation and renames. Never hold a
+    // critical section or a SQLite transaction while the model is running.
+    let guard = EDIT.lock().map_err(|_| Failure::Busy)?;
+    let roster = match Roster::read(&host.reader.directory) {
+        Ok(v) => v,
+        Err(e) => return Ok(issue(e)),
+    };
+    let Command::Talk {
+        id,
+        revision,
+        model,
+        message,
+    } = command
+    else {
+        return Ok(roster.apply(command).unwrap_or_else(issue));
+    };
+    drop(guard);
+    let c = match roster.open(&id) {
+        Ok(v) => v,
+        Err(e) => return Ok(issue(e)),
+    };
+    let turn = match c.prepare(revision, &message) {
+        Ok(v) => v,
+        Err(e) => return Ok(issue(e)),
+    };
+    let raw = host.companion_decision(model, &turn.prompt, connected)?;
+    if !connected() {
+        return Err(Failure::Disconnected);
+    }
+    host.reader.check()?;
+    Ok(c.commit(turn, &raw)
+        .map(|view| roster.reply(Some(view)))
+        .unwrap_or_else(issue))
+}
+
+#[test]
+fn unavailable_databases_are_isolated_and_clients_cannot_pick_a_path() {
+    let root = tempfile::tempdir().unwrap();
+    let roster = Roster::read(root.path()).unwrap();
+    let created = roster
+        .apply(Command::Create {
+            name: "Лён".into()
+        })
+        .unwrap();
+    let invalid = roster.dir.join(format!("{}.sqlite", uuid().unwrap()));
+    fs::write(&invalid, b"unavailable").unwrap();
+    let roster = Roster::read(root.path()).unwrap();
+    assert!(matches!(roster.open("../kepos"), Err(Error::Invalid)));
+    assert!(matches!(
+        roster.apply(Command::Create {
+            name: "лён".into()
+        }),
+        Err(Error::Invalid)
+    ));
+    let id = created["companion"]["id"].as_str().unwrap().to_owned();
+    let result = roster.apply(Command::Open { id }).unwrap();
+    assert_eq!(result["unavailable"], 1);
+    assert_eq!(result["companion"]["config"]["name"], "Лён");
+    assert_eq!(fs::read(&invalid).unwrap(), b"unavailable");
+}

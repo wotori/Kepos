@@ -669,3 +669,41 @@ impl Host {
         }
     }
 }
+
+#[cfg(feature = "web-host")]
+impl Host {
+    pub(in crate::store::native) fn companion_decision(
+        &self,
+        model: String,
+        prompt: &kepos_npc::Prompt,
+        connected: &dyn Fn() -> bool,
+    ) -> Result<String, Failure> {
+        if !self.studio_allowed() || !connected() {
+            return Err(Failure::Disconnected);
+        }
+        if model.len() > 512
+            || !(model.starts_with("ollama:") || model.starts_with("llama:") || model == "llama")
+        {
+            return Err(Error::Invalid.into());
+        }
+        let _slot = self.acquire_slot()?;
+        let task = Task {
+            model,
+            system: prompt.system.clone(),
+            prompt: prompt.user.clone(),
+            schema: Some(prompt.schema.clone()),
+            limit: 640,
+            automatic: false,
+            progress: None,
+        };
+        let mut output = Output::default();
+        infer_for(
+            task.input(),
+            &mut output,
+            &mut |_| connected(),
+            Purpose::Use,
+            connected,
+        )?;
+        Ok(output.text)
+    }
+}

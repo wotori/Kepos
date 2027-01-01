@@ -144,6 +144,19 @@ impl Session {
         })
     }
 
+    /// Change one participant in place, preserving relationships and events.
+    /// Only the host can retune. A pending decision used a different profile
+    /// and must be requested again, even if the actor has the same name.
+    pub fn retune(&mut self, actor: usize, profile: super::Participant) -> Result<(), Error> {
+        let mut scene = self.scene.clone();
+        *scene.participants.get_mut(actor).ok_or(Error::Actor)? = profile;
+        let validated = Self::new(scene)?;
+        self.scene = validated.scene;
+        self.world.cast = validated.world.cast;
+        self.epoch = Arc::new(());
+        Ok(())
+    }
+
     pub fn scene(&self) -> &Scene {
         &self.scene
     }

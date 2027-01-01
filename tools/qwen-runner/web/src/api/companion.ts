@@ -1,0 +1,49 @@
+import type { Behavior, Interaction } from './owner'
+
+export type Traits = Omit<Behavior, 'drive'>
+export type Config = {
+  name: string
+  role: string
+  goal: string
+  drive: Behavior['drive']
+  base: Traits
+  plasticity: number
+}
+export type Entry = {
+  step: number
+  kind: 'talk' | 'tick' | 'tune'
+  message: string
+  reply: string
+  action: Interaction['action'] | 'tune'
+  before: Traits
+  after: Traits
+}
+export type Companion = {
+  id: string
+  revision: number
+  config: Config
+  traits: Traits
+  trust: number
+  stress: number
+  history: Entry[]
+  memories: { id: number; step: number; text: string; approved: boolean }[]
+}
+type Target = Pick<Companion, 'id' | 'revision'>
+export type CompanionCommand =
+  | { op: 'list' }
+  | { op: 'open'; id: string }
+  | { op: 'create'; name: string }
+  | (Target &
+      (
+        | { op: 'talk'; message: string; model: string }
+        | { op: 'tick' }
+        | { op: 'tune'; config: Config }
+        | { op: 'approve' | 'forget'; memoryId: number }
+        | { op: 'graph'; includeMemories: boolean }
+      ))
+export type CompanionResult = {
+  companions: { id: string; name: string }[]
+  companion: Companion | null
+  unavailable: number
+  graph?: object
+}

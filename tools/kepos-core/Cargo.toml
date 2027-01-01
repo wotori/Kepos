@@ -1,7 +1,7 @@
 [package]
 name = "kepos-core"
 default-run = "kepos-core"
-version = "0.58.0"
+version = "0.59.0"
 rust-version = "1.88"
 edition = "2024"
 publish = false
@@ -12,7 +12,7 @@ include = ["/sandbox/*.py", "/sandbox/*.js", "/sandbox/*.sb", "/src/**/*.rs", "/
 
 # Independent lockfile and target directory. The core can be built outside DEV/OS.
 [workspace]
-members = ["npc"]
+members = ["npc", "companion"]
 
 # The test profile inherits dev. Keep debug assertions and overflow checks,
 # but avoid per-test incremental caches and full debug symbols by default.
@@ -23,7 +23,7 @@ incremental = false
 [features]
 sdk-tools = []
 browser-fixtures = ["web-host"]
-web-host = ["sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:subtle",
+web-host = ["dep:kepos-companion", "sqlite", "local-http", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:subtle",
     "reqwest/rustls-tls", "dep:ring", "dep:tempfile", "dep:scraper"]
 local-http = ["dep:tokio", "dep:reqwest", "dep:sha2", "dep:base64"]
 library = ["dep:regex", "dep:unicode-normalization"]
@@ -70,7 +70,8 @@ path = "src/bin/kepos-writer.rs"
 required-features = ["sdk-tools", "sqlite"]
 
 [dependencies]
-kepos-npc = {path = "npc", version = "0.1.0"}
+kepos-npc = {path = "npc", version = "0.2.0"}
+kepos-companion = {path = "companion", version = "0.1.0", optional = true}
 base64 = { version = "0.22.1", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }

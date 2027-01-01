@@ -630,13 +630,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "kepos-companion"
+version = "0.1.0"
+dependencies = [
+ "kepos-npc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kepos-core"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "base64 0.22.1",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kepos-companion",
  "kepos-npc",
  "regex",
  "reqwest",
@@ -655,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "kepos-npc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

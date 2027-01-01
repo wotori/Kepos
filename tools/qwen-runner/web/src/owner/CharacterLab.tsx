@@ -11,17 +11,9 @@ import type {
 import { describe } from '../api/transport'
 import { tr } from '../i18n'
 import { cleanScene, downloadScene, sceneIssue, styles, validTopic } from './dialogueScene'
+import { actions, drives, traits } from './behavior'
 import './character-lab.css'
 
-const drives = { bond: 'Сближение', lead: 'Влияние', learn: 'Познание' } as const
-const traits = { empathy: 'Эмпатия', resolve: 'Напор', curiosity: 'Любопытство' } as const
-const actions = {
-  ask: 'Уточнить',
-  help: 'Поддержать',
-  press: 'Настоять',
-  resist: 'Обозначить границу',
-  reconcile: 'Примириться',
-} as const
 const colors = ['#9de0c4', '#f8b77d', '#a9bdfa', '#efa4cf']
 const samples: Character[] = [
   {

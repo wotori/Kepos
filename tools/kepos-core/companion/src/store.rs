@@ -1,0 +1,189 @@
+//! A bounded snapshot per private companion. SQLite owns the atomic write
+//! and checks the expected version even across separate hosts/processes.
+//! The caller supplies an authorized path in a trusted, private directory.
+use super::{Config, Error, Result, Session, View};
+use rusqlite::{Connection, OpenFlags, limits::Limit, params};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub struct Companion {
+    db: Connection,
+}
+#[derive(Serialize, Deserialize)]
+pub(crate) struct State {
+    pub view: View,
+    pub snapshot: String,
+    pub carry: [i16; 3],
+    pub ticks: u64,
+}
+impl State {
+    pub fn session(&self) -> Result<Session> {
+        Session::restore(&self.snapshot).map_err(|_| Error::Storage)
+    }
+}
+const MAX_REVISION: u64 = 9_007_199_254_740_991;
+
+// Normalize the trusted directory (e.g. /var on macOS), never the leaf.
+fn resolve(path: &Path) -> Result<PathBuf> {
+    let parent = path.parent().ok_or(Error::Invalid)?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    Ok(parent
+        .canonicalize()
+        .map_err(|_| Error::Storage)?
+        .join(path.file_name().ok_or(Error::Invalid)?))
+}
+
+impl Companion {
+    /// Create a new file, never overwrite a database. The stable id must
+    /// be unique per companion in the host (for example a random UUID).
+    pub fn create(path: impl AsRef<Path>, id: &str, config: Config) -> Result<Self> {
+        if id.is_empty()
+            || id.len() > 64
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        {
+            return Err(Error::Invalid);
+        }
+        let session = config.session()?;
+        let state = State {
+            view: View {
+                id: id.into(),
+                revision: 0,
+                traits: config.base,
+                config,
+                trust: session.world().trust(0, 1).ok_or(Error::Invalid)?,
+                stress: session.world().stress(0).ok_or(Error::Invalid)?,
+                history: vec![],
+                memories: vec![],
+            },
+            snapshot: session.save(),
+            carry: [0; 3],
+            ticks: 0,
+        };
+        let path = &resolve(path.as_ref())?;
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|_| Error::Storage)?;
+        let mut c = Self::connect(path)?;
+        let tx = c.db.transaction()?;
+        tx.execute_batch(
+            "PRAGMA user_version=1;
+            CREATE TABLE companion(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            revision INTEGER NOT NULL, state TEXT NOT NULL) STRICT;",
+        )?;
+        tx.execute(
+            "INSERT INTO companion VALUES(1,0,?)",
+            [serde_json::to_string(&state)?],
+        )?;
+        tx.commit()?;
+        Ok(c)
+    }
+
+    fn connect(path: &Path) -> Result<Self> {
+        let meta = std::fs::symlink_metadata(path).map_err(|_| Error::Storage)?;
+        if !meta.is_file() {
+            return Err(Error::Storage);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 || meta.mode() & 0o077 != 0 {
+                return Err(Error::Storage);
+            }
+        }
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE,
+        )?;
+        db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+        db.set_limit(Limit::SQLITE_LIMIT_LENGTH, 1_048_576)?;
+        db.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;",
+        )?;
+        Ok(Self { db })
+    }
+
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let c = Self::connect(&resolve(path.as_ref())?)?;
+        if c.db
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))?
+            != 1
+        {
+            return Err(Error::Storage);
+        }
+        Ok(c)
+    }
+
+    /// Minimal neighbourhood projection. No speech, quotes or NPC snapshot
+    /// leaves SQLite while listing other companions.
+    pub fn summary(&self) -> Result<(String, String, super::Traits)> {
+        let (id,name,traits):(String,String,String)=self.db.query_row(
+            "SELECT state->>'$.view.id',state->>'$.view.config.name',state->>'$.view.traits' FROM companion WHERE singleton=1",
+            [],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        Ok((id, name, serde_json::from_str(&traits)?))
+    }
+
+    pub fn view(&self) -> Result<View> {
+        Ok(self.load(None)?.view)
+    }
+
+    pub(crate) fn load(&self, expected: Option<u64>) -> Result<State> {
+        let (revision, raw): (u64, String) = self.db.query_row(
+            "SELECT revision,state FROM companion WHERE singleton=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if expected.is_some_and(|v| v != revision) {
+            return Err(Error::Stale);
+        }
+        let s: State = serde_json::from_str(&raw)?;
+        let v = &s.view;
+        if v.revision != revision
+            || revision > MAX_REVISION
+            || s.ticks > revision
+            || v.history.len() > 30
+            || v.memories.len() > 48
+            || !v.traits.profile(v.config.drive).valid()
+            || s.carry.iter().any(|&n| !(-99..=99).contains(&n))
+            || v.config.session().is_err()
+            || s.session()?.scene().participants.first() != Some(&v.config.actor(v.traits))
+        {
+            return Err(Error::Storage);
+        }
+        Ok(s)
+    }
+
+    pub(crate) fn save(&self, mut s: State) -> Result<View> {
+        let previous = s.view.revision;
+        if previous >= MAX_REVISION {
+            return Err(Error::Limit);
+        }
+        s.view.revision += 1;
+        if s.view.history.len() > 30 {
+            s.view.history.remove(0);
+        }
+        let changed = self.db.execute(
+            "UPDATE companion SET revision=?,state=? WHERE singleton=1 AND revision=?",
+            params![s.view.revision, serde_json::to_string(&s)?, previous],
+        )?;
+        if changed != 1 {
+            return Err(Error::Stale);
+        }
+        Ok(s.view)
+    }
+}

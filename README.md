@@ -169,6 +169,8 @@ for the current tab or terminal session.
 
 Open **Студия агентов** in the local owner tab to edit behavior graphs, test two revisions and inspect a run. Choose **Мой ассистент** in the composer to opt in to cross-chat preferences. You review every suggested record. The [walkthrough](docs/evolution/kepos-studio.md) also covers replay and exporting NPC graphs.
 
+Choose **Студия → Спутники** to create a persistent companion with a private SQLite file. Chat, tune its personality, inspect simulated changes and approve individual memories. Use `make kepos-companion-package` for the [standalone Rust kit](tools/kepos-core/companion/README.md) with terminal and world examples.
+
 ## Kepos Core on Rust
 
 The local Rust agent parses single-file requests in Russian and English before

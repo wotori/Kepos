@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.189.0 — 2027-01-01
+
+- Create and talk to persistent companions in the local owner Studio. Tune personality and plasticity, watch six simulated steps, and inspect how a conversation or a neighbour changes traits. World steps run without model calls.
+- Each companion has a private SQLite file, a bounded recent history and an independent list of quotes. Review a proposed quote before it can enter long-term recall. Forgetting a quote leaves the recent conversation intact.
+- Download a Graphify-compatible graph of recent actions and changes. Including approved quotes requires a separate opt-in. The export works locally and does not install or run Graphify.
+- Kepos Core 0.59.0 integrates kepos-companion 0.1.0 and kepos-npc 0.2.0. Use `make kepos-companion-package` for the portable Rust sources and the terminal and multi-agent examples. No public deployment or background simulation is included.
+
 ## 0.188.0 — 2027-01-01
 
 - Build, validate, compare and activate local assistant graphs in Agent Studio. Reopen earlier revisions as drafts, import or export JSON, and inspect live node visits in the existing React Flow client.

@@ -1,3 +1,5 @@
+import type { CompanionCommand, CompanionResult } from './companion'
+
 export type NodeDefinition = {
   kind: string
   on: string
@@ -79,6 +81,7 @@ export type Overview = {
   trial?: Cost & { runId: string; reply: string }
 }
 export type StudioRequest =
+  | { action: 'companion'; command: CompanionCommand }
   | { action: 'overview' | 'pending' }
   | { action: 'validate'; graph: Graph }
   | { action: 'publish'; graph: Graph; baseRevision: number }
@@ -88,6 +91,7 @@ export type StudioRequest =
   | { action: 'approve' | 'reject' | 'forget'; id: number; revision: number }
   | { action: 'edit'; id: number; revision: number; key: string; value: string; project: string | null }
 export type StudioResponse =
+  | CompanionResult
   | Overview
   | Trace
   | { pending: number; turns?: { chat: string; turn: string; id: string }[] }

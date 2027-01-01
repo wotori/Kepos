@@ -1,1 +1,6 @@
 /target/
+
+# Personal state created by the standalone companion examples
+*.sqlite
+*.sqlite-*
+graph.json

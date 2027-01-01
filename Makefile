@@ -20,6 +20,7 @@ help:
 	  '  make kepos-core-skills  Показать инструменты правки и их схемы JSON' \
 	  '  make kepos-npc             Собрать движок персонажей и адаптер для игрового сервера' \
 	  '  make kepos-npc-package     Подготовить автономный пакет kepos-npc для игры' \
+	  '  make kepos-companion-package  Собрать отдельный SDK спутников с SQLite и примерами' \
 	  '  make kepos-core-package    Собрать переносимый архив исходников Rust без веб-клиента' \
 	  '  make kepos-core-test    Проверить Rust, протокол и работу агента на тестовых файлах' \
 	  '  make kepos-clean-debug  Очистить сборки разработки и тестов Kepos Core, сохранив release' \
@@ -115,7 +116,10 @@ kepos-art-core:
 kepos-core-package:
 	@python3 -B tools/kepos-core/source_package.py
 
-.PHONY: kepos-npc kepos-npc-package
+.PHONY: kepos-npc kepos-npc-package kepos-companion-package
+kepos-companion-package:
+	@python3 -B tools/kepos-core/source_package.py --companion
+
 kepos-npc:
 	@cd tools/kepos-core && cargo build --locked -p kepos-npc --release --target-dir target
 
