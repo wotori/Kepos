@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.190.0 — 2027-01-01
+
+- In the local Agent Studio, bring a companion from its profile to a shared field. Add up to seven companions alongside one player, change their appearance, edit public biographies, speak and run one turn or a six-turn rotation with explicit local inference or offline rules.
+- With a compatible Ekza Space checkout, `make kepos-space` installs the optional, sandboxed 3D renderer for walking, waving and nodding. The built-in plan works without Space. No public room is joined.
+- Kepos Core 0.60.0 and kepos-companion 0.2.0 validate maps, visibility, model actions and collisions. Debug neighbours reveal personality within range and debug actions skip persistence. Local map files reference roster IDs and exclude memory, dialogue and private profiles.
+
 ## 0.189.0 — 2027-01-01
 
 - Create and talk to persistent companions in the local owner Studio. Tune personality and plasticity, watch six simulated steps, and inspect how a conversation or a neighbour changes traits. World steps run without model calls.

@@ -9,6 +9,8 @@ import { Monitor } from './Monitor'
 import { Memory } from './Memory'
 import { Trials, type TrialState } from './Trials'
 import './studio.css'
+import { Field } from './Field'
+import type { World } from '../../api/field'
 import { Companions } from './Companions'
 
 type Props = {
@@ -20,7 +22,7 @@ type Props = {
   close: () => void
   visit: (target: Source) => void
 }
-type Tab = 'editor' | 'runs' | 'trial' | 'memory' | 'companions'
+type Tab = 'editor' | 'runs' | 'trial' | 'memory' | 'companions' | 'field'
 type Draft = { graph: Graph; base: number; past: Graph[]; future: Graph[] }
 
 function problem({ issue, error }: Extract<StudioResponse, { issue: string }>) {
@@ -57,6 +59,8 @@ export default function Studio({ api, model, models, projects, close, visit, ini
   const [draft, setDraft] = useState<Draft>()
   const [chosen, select] = useState(initialRun)
   const [busy, working] = useState(false)
+  const scene = useRef<World | null>(null)
+  const [visitor, place] = useState<string>()
   const [companionBusy, setCompanionBusy] = useState(false)
   const [problemText, error] = useState('')
   const [notice, info] = useState('')
@@ -144,6 +148,7 @@ export default function Studio({ api, model, models, projects, close, visit, ini
     trial: tr('Испытание'),
     memory: tr('Личная память'),
     companions: tr('Спутники'),
+    field: tr('Поле'),
   }
   const compact = { ...tabs, editor: tr('Граф'), trial: tr('Тест'), memory: tr('Запомнено') }
   const pending = data?.memory.filter((m) => m.status === 'pending').length ?? 0
@@ -163,6 +168,7 @@ export default function Studio({ api, model, models, projects, close, visit, ini
                 disabled={busy || companionBusy}
                 aria-pressed={tab === name}
                 onClick={() => {
+                  place(undefined)
                   open(name)
                   info('')
                   error('')
@@ -174,12 +180,12 @@ export default function Studio({ api, model, models, projects, close, visit, ini
               </button>
             ))}
           </div>
-          {tab !== 'companions' && version != null && (
+          {tab !== 'companions' && tab !== 'field' && version != null && (
             <code className="sg-version">
               {tr('Активная')} · v{version}
             </code>
           )}
-          {(tab !== 'companions' || !data) && (
+          {((tab !== 'companions' && tab !== 'field') || !data) && (
             <button
               aria-label={tr('Обновить данные')}
               title={tr('Обновить данные')}
@@ -260,7 +266,19 @@ export default function Studio({ api, model, models, projects, close, visit, ini
               }}
             />
           )}
-          {tab === 'companions' && <Companions {...{ api, model, models }} working={setCompanionBusy} />}
+          {tab === 'field' && (
+            <Field {...{ api, model, models }} working={setCompanionBusy} saved={scene} visitor={visitor} />
+          )}
+          {tab === 'companions' && (
+            <Companions
+              {...{ api, model, models }}
+              working={setCompanionBusy}
+              enter={(id) => {
+                place(id)
+                open('field')
+              }}
+            />
+          )}
           {tab === 'memory' && (
             <Memory
               items={data.memory}

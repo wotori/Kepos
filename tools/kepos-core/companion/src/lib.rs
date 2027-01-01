@@ -5,6 +5,7 @@
 mod export;
 mod life;
 mod store;
+pub mod world;
 
 pub use kepos_npc::{Action, Drive, Prompt};
 use kepos_npc::{Participant, Profile, Scene, Session};

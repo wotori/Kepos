@@ -1,3 +1,4 @@
+import type { FieldRequest, Scene } from './field'
 import type { Behavior, Interaction } from './owner'
 
 export type Traits = Omit<Behavior, 'drive'>
@@ -31,6 +32,7 @@ export type Companion = {
 type Target = Pick<Companion, 'id' | 'revision'>
 export type CompanionCommand =
   | { op: 'list' }
+  | { op: 'field'; request: FieldRequest }
   | { op: 'open'; id: string }
   | { op: 'create'; name: string }
   | (Target &
@@ -46,4 +48,5 @@ export type CompanionResult = {
   companion: Companion | null
   unavailable: number
   graph?: object
+  scene?: Scene
 }

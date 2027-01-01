@@ -171,6 +171,8 @@ Open **Студия агентов** in the local owner tab to edit behavior gra
 
 Choose **Студия → Спутники** to create a persistent companion with a private SQLite file. Chat, tune its personality, inspect simulated changes and approve individual memories. Use `make kepos-companion-package` for the [standalone Rust kit](tools/kepos-core/companion/README.md) with terminal and world examples.
 
+Open **Студия → Поле** for the local shared field. Choose an avatar, bring existing companions, give them a public description and play one turn or a six-turn rotation. Offline rules are the default. Select a local model to generate movement, gestures and speech. Import and export local map layouts as `kepos.world/1` JSON. For 3D use `make kepos-space SPACE_DIR=/path/to/space` with an Ekza Space checkout that includes the optional `field:build` script and its installed development tools. Without it Kepos shows an interactive plan. [Field guide](README.ru.md#поле-и-ekza-space).
+
 ## Kepos Core on Rust
 
 The local Rust agent parses single-file requests in Russian and English before

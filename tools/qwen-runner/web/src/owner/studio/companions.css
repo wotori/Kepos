@@ -375,3 +375,19 @@
     min-height: 320px;
   }
 }
+
+#agentStudio .cp-tabs .cp-field {
+  margin-left: auto;
+  color: var(--studio-accent);
+  white-space: nowrap;
+}
+@media (max-width: 380px) {
+  #agentStudio .cp-tabs {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  #agentStudio .cp-tabs button {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+}

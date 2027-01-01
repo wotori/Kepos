@@ -74,3 +74,23 @@ pub(super) async fn first(mut rx: Receiver<Reply>) -> Response<Body> {
         None => problem(503),
     }
 }
+
+/// Only a visual frame crosses a MessagePort. An opaque sandbox prevents
+/// the optional renderer from sharing the owner's DOM and session storage.
+pub(super) fn field_frame(origin: &str) -> Response<Body> {
+    use hyper::header::{CONTENT_SECURITY_POLICY, HeaderValue};
+    let html = r#"<!doctype html><meta charset="utf-8"><style>html,body,#field{margin:0;width:100%;height:100%;overflow:hidden;background:white}</style><div id="field"></div><script src="/field/field.js"></script>"#;
+    let mut reply = answer(
+        200,
+        "text/html",
+        Body::one(Bytes::from_static(html.as_bytes())),
+    );
+    let policy = format!(
+        "default-src 'none'; sandbox allow-scripts; script-src {origin}/field/field.js; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
+    );
+    reply.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&policy).expect("fixed server origin"),
+    );
+    reply
+}

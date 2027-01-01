@@ -8,6 +8,7 @@ help:
 	@printf '%s\n' 'Kepos · локальные модели, беседы и визуализации' '' \
 	  '  make          Открыть локальный Kepos и личный вход через Tailscale' \
 	  '  make kepos    Открыть Kepos на 127.0.0.1:8788 с выбором модели (также make chat)' \
+	  '  make kepos-space   Собрать модуль Space и открыть Kepos с полем 3D' \
 	  '  make kepos-art     Коллекция · L живая модель · Enter спросить · S сохранить · ART_THEME=oled' \
 	  '  make kepos-art-live  Новые карточки от локальной модели · MODEL=ollama:имя' \
 	  '  make kepos-art-dialogue  Диалог · TOPIC="Тема" · свои роли в ART_SCENE=scene.json · I вмешаться · T размышления' \
@@ -74,8 +75,21 @@ help:
 kepos chat:
 	@./Kepos.command
 
-.PHONY: kepos-switch-test
-.PHONY: kepos-browser-fixture
+# Optional local renderer. Never execute another checkout in a normal build.
+SPACE_DIR ?= $(HOME)/git/ekza/space
+FIELD_BUILD := tools/qwen-runner/web/build/field
+.PHONY: kepos-space kepos-space-build
+kepos-space-build:
+	@cd "$(SPACE_DIR)" && npm run field:build
+	@mkdir -p "$(FIELD_BUILD)"
+	@cp "$(SPACE_DIR)/build/field/ATTRIBUTION.md" "$(FIELD_BUILD)/"
+	@cp "$(SPACE_DIR)/build/field/field.js" "$(FIELD_BUILD)/field.js.tmp"
+	@mv "$(FIELD_BUILD)/field.js.tmp" "$(FIELD_BUILD)/field.js"
+
+kepos-space: kepos-space-build
+	@./Kepos.command
+
+.PHONY: kepos-switch-test kepos-browser-fixture
 kepos-browser-fixture:
 	@cd tools/kepos-core && cargo test --locked --release --no-run --features browser-fixtures --bin kepos-web-host
 

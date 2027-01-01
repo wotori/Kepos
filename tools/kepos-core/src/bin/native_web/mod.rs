@@ -378,6 +378,19 @@ impl Server {
             return problem(400);
         };
         if parts.method == Method::GET {
+            if url.starts_with("/field/") {
+                if self.remote.is_some() {
+                    return problem(404);
+                }
+                let Some((mime, bytes)) = self.assets.get("/field/field.js") else {
+                    return problem(404);
+                };
+                return match url {
+                    "/field/index.html" => response::field_frame(&self.origin),
+                    "/field/field.js" => answer(200, mime, Body::one(bytes)),
+                    _ => problem(404),
+                };
+            }
             if url == "/diagram" || url.starts_with("/mermaid/") {
                 let diagrams = self
                     .diagrams

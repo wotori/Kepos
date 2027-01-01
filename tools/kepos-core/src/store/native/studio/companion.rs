@@ -1,6 +1,7 @@
 //! Local owner adapter. The browser can select an existing roster ID, never
-//! supply a database path or provider URL. Only numeric traits cross between
-//! companions. Each turn runs through the normal foreground model slot.
+//! supply a database path or provider URL. Field observations use the SDK's
+//! visibility rules. Inference uses the normal foreground model slot.
+mod field;
 use super::{Failure, Host, uuid};
 use kepos_companion::{Companion, Config, Error, Traits, View};
 use serde::Deserialize;
@@ -21,6 +22,9 @@ use std::{
 )]
 pub(super) enum Command {
     List,
+    Field {
+        request: field::Request,
+    },
     Open {
         id: String,
     },
@@ -227,7 +231,7 @@ impl Roster {
                 value["graph"] = graph;
                 return Ok(value);
             }
-            Talk { .. } => return Err(Error::Invalid),
+            Talk { .. } | Field { .. } => return Err(Error::Invalid),
         };
         Ok(self.reply(Some(view)))
     }
@@ -256,6 +260,10 @@ pub(super) fn run(
         Ok(v) => v,
         Err(e) => return Ok(issue(e)),
     };
+    if let Command::Field { request } = command {
+        drop(guard);
+        return field::run(host, &roster, request, connected);
+    }
     let Command::Talk {
         id,
         revision,

@@ -13,11 +13,12 @@ type Props = {
   model: string
   models: Model[]
   working: (busy: boolean) => void
+  enter: (id: string) => void
 }
 
 type Send = (command: CompanionCommand) => Promise<boolean>
 
-function problem(issue: string) {
+export function companionProblem(issue: string) {
   const hints: Record<string, string> = {
     busy: tr('Модель занята. Повторите позже.'),
     model: tr('Проверьте выбранную модель и доступность сервера.'),
@@ -211,7 +212,8 @@ function Room({
   pending,
   companions,
   create,
-}: Pick<Props, 'model' | 'models'> & {
+  enter,
+}: Pick<Props, 'model' | 'models' | 'enter'> & {
   person: Companion
   send: Send
   pending?: CompanionCommand['op']
@@ -355,6 +357,17 @@ function Room({
             {tr('Воспоминания')}
             {count > 0 && <b> · {count}</b>}
           </button>
+          <button
+            type="button"
+            className="cp-field"
+            disabled={busy || panel === 'tune'}
+            onClick={() => {
+              stop()
+              enter(person.id)
+            }}
+          >
+            {tr('На поле')} ↗
+          </button>
         </div>
         {panel === 'tune' && (
           <div className="cp-scroll">
@@ -449,7 +462,7 @@ function Room({
   )
 }
 
-export function Companions({ api, model, models, working }: Props) {
+export function Companions({ api, model, models, working, enter }: Props) {
   const [data, update] = useState<CompanionResult>()
   const [creating, create] = useState(false)
   const [pending, setPending] = useState<CompanionCommand['op']>()
@@ -465,7 +478,7 @@ export function Companions({ api, model, models, working }: Props) {
       showIssue('')
       const query = async (command: CompanionCommand) => {
         const result = await api.call('/studio', { action: 'companion', command }, controller.signal)
-        if ('issue' in result) throw Error(problem(result.issue))
+        if ('issue' in result) throw Error(companionProblem(result.issue))
         if (!('companions' in result)) throw Error(tr('Операция не выполнена.'))
         return result
       }
@@ -536,7 +549,7 @@ export function Companions({ api, model, models, working }: Props) {
           key={data.companion.id}
           person={data.companion}
           companions={data.companions}
-          {...{ model, models, send, pending }}
+          {...{ model, models, send, pending, enter }}
           create={() => {
             showIssue('')
             create(true)

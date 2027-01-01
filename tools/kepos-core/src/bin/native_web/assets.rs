@@ -95,6 +95,22 @@ impl Assets {
         if guest {
             return Ok(Self { page, files });
         }
+        // Only a locally built, explicitly installed Space module can be loaded.
+        // No path from a scene or URL participates in locating it.
+        let module = dir.join("../../build/field");
+        let page = if module.symlink_metadata().is_ok_and(|d| d.is_dir())
+            && let Ok(bytes) = read(&module.join("field.js"))
+            && !bytes.is_empty()
+        {
+            files.insert("/field/field.js".into(), ("text/javascript", bytes));
+            Bytes::from(html.replacen(
+                "<html ",
+                "<html data-native=\"true\" data-field=\"true\" ",
+                1,
+            ))
+        } else {
+            page
+        };
         files.insert(
             "/diagram.js".into(),
             ("text/javascript", read(&dir.join("../frame/diagram.js"))?),
@@ -108,7 +124,10 @@ impl Assets {
         Ok(Self { page, files })
     }
     pub fn personal(&mut self, cloud: bool) {
-        let html = std::str::from_utf8(&self.page).expect("validated index");
+        let html = std::str::from_utf8(&self.page)
+            .expect("validated index")
+            .replace(" data-field=\"true\"", "");
+        self.files.remove("/field/field.js");
         let tag = if cloud {
             "<html data-remote=\"true\" data-cloudflare=\"true\" "
         } else {
