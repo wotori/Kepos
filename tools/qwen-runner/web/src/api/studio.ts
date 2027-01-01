@@ -1,4 +1,4 @@
-import type { CompanionCommand, CompanionResult } from './companion'
+import type { ModelCheck, Harness, CompanionCommand, CompanionResult } from './companion'
 
 export type NodeDefinition = {
   kind: string
@@ -75,6 +75,7 @@ export type Overview = {
   catalog: NodeDefinition[]
   personal: Graph
   npc: Graph
+  harnesses?: { id: number; harness: Harness; tested?: ModelCheck[] }[]
   versions: Graph[]
   runs: Run[]
   memory: MemoryRecord[]
@@ -83,6 +84,8 @@ export type Overview = {
 export type StudioRequest =
   | { action: 'companion'; command: CompanionCommand }
   | { action: 'overview' | 'pending' }
+  | { action: 'saveHarness'; harness: Harness }
+  | { action: 'removeHarness'; id: number }
   | { action: 'validate'; graph: Graph }
   | { action: 'publish'; graph: Graph; baseRevision: number }
   | { action: 'trace'; runId: string; after?: number }

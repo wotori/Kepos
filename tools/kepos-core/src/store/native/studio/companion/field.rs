@@ -1,6 +1,6 @@
 //! An owner-supplied map can reference existing roster members only.
 //! Project each peer before inference. No provider or renderer gets a View.
-use super::{Deserialize, Error, Failure, Host, Result, Roster, Value, View, issue, json};
+use super::{Deserialize, Error, Failure, Host, Result, Roster, Value, View, issue, json, tested};
 use kepos_companion::world::{Line, Person, World};
 
 #[derive(Deserialize)]
@@ -18,6 +18,7 @@ struct Step {
     revision: u64,
     recent: Vec<Line>,
     model: Option<String>,
+    external: Option<super::external::Access>,
 }
 
 impl Request {
@@ -64,14 +65,29 @@ pub(super) fn run(
         if person.revision != step.revision {
             return Ok(issue(Error::Stale));
         }
-        let turn = match world.prepare(&selected, &people, debug, &step.recent) {
+        let turn = match world.prepare_with_behavior(
+            &selected,
+            &people,
+            debug,
+            &step.recent,
+            person.style,
+            person.harness.as_ref(),
+        ) {
             Ok(turn) => turn,
             Err(e) => return Ok(issue(e)),
         };
-        let raw = step
-            .model
-            .map(|model| host.companion_decision(model, &turn.prompt, connected))
-            .transpose()?;
+        let raw = match (&step.model, step.external) {
+            (None, None) => None,
+            (None, Some(_)) => return Ok(issue(Error::Invalid)),
+            (Some(_), Some(_)) if debug => return Ok(json!({"issue":"private"})),
+            (Some(model), access) => {
+                match super::external::decide(host, model.clone(), access, &turn.prompt, connected)?
+                {
+                    Ok(text) => Some(text),
+                    Err(code) => return Ok(json!({"issue":code})),
+                }
+            }
+        };
         if !connected() {
             return Err(Failure::Disconnected);
         }
@@ -87,7 +103,12 @@ pub(super) fn run(
                 .open(&selected)
                 .and_then(|c| c.apply_world(step.revision, &outcome))
             {
-                Ok(updated) => view = Some(updated),
+                Ok(updated) => {
+                    if let Some(model) = step.model {
+                        tested::record(host, updated.harness.as_ref(), &model, tested::Kind::Field);
+                    }
+                    view = Some(updated);
+                }
                 Err(e) => return Ok(issue(e)),
             }
         }

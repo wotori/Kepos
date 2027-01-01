@@ -271,3 +271,44 @@ fn simulation_changes_only_the_matching_companion_and_keeps_chat_private() {
     drop(c);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn world_accepts_new_avatars_and_gestures_and_honours_the_actors_policy() {
+    use kepos_companion::{Harness, Initiative, Style};
+    let (mut w, people) = fixture();
+    w.actors[0].avatar = "orbit".into();
+    w.actors[1].avatar = "kitten".into();
+    let h = Harness {
+        name: "Тишина".into(),
+        instruction: "Присмотрись".into(),
+        context: 1,
+        initiative: Initiative::Observe,
+    };
+    let recent = [line("ivy", "Раз"), line("ray", "Два"), line("eve", "Три")];
+    let turn = || {
+        w.prepare_with_behavior("ivy", &people, false, &recent, Style::Concise, Some(&h))
+            .unwrap()
+    };
+    let t = turn();
+    let data: Value = serde_json::from_str(&t.prompt.user).unwrap();
+    assert_eq!(data["recent"], json!([recent[1]]));
+    assert_eq!(data["self"]["style"], "concise");
+    assert_eq!(data["self"]["harness"]["initiative"], "observe");
+    assert!(
+        !w.perceive("ray", &people, true)
+            .unwrap()
+            .to_string()
+            .contains("Присмотрись")
+    );
+    let event = t.finish(None).unwrap();
+    assert_eq!(event.gesture, "nod");
+    assert_eq!(event.world.actors[1].x, 0.0);
+    for gesture in ["idle", "nod", "wave", "happy", "surprised"] {
+        let mut raw = decision(Some("ray"), 0.0, 0.0);
+        raw["gesture"] = json!(gesture);
+        assert_eq!(
+            turn().finish(Some(&raw.to_string())).unwrap().gesture,
+            gesture
+        );
+    }
+}

@@ -1,7 +1,9 @@
 //! A bounded snapshot per private companion. SQLite owns the atomic write
 //! and checks the expected version even across separate hosts/processes.
 //! The caller supplies an authorized path in a trusted, private directory.
-use super::{Config, Error, Result, Session, View};
+use super::{
+    Avatar, Character, Config, Error, Result, Session, Traits, View, character::valid_about,
+};
 use rusqlite::{Connection, OpenFlags, limits::Limit, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -9,6 +11,16 @@ use std::path::{Path, PathBuf};
 pub struct Companion {
     db: Connection,
 }
+/// Roster entry for the trusted host. Expose only name, id, avatar and about
+/// to the public renderer. Numeric traits are for the neighbour simulation.
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub traits: Traits,
+    pub avatar: Avatar,
+    pub about: String,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct State {
     pub view: View,
@@ -41,6 +53,10 @@ impl Companion {
     /// Create a new file, never overwrite a database. The stable id must
     /// be unique per companion in the host (for example a random UUID).
     pub fn create(path: impl AsRef<Path>, id: &str, config: Config) -> Result<Self> {
+        Self::from_character(path.as_ref(), id, Character::new(config))
+    }
+
+    pub(crate) fn from_character(path: &Path, id: &str, character: Character) -> Result<Self> {
         if id.is_empty()
             || id.len() > 64
             || !id
@@ -49,12 +65,31 @@ impl Companion {
         {
             return Err(Error::Invalid);
         }
-        let session = config.session()?;
+        let Character {
+            config,
+            avatar,
+            about,
+            style,
+            harness,
+            traits,
+            ..
+        } = character;
+        let mut session = config.session()?;
+        let traits = traits.unwrap_or(config.base);
+        if traits != config.base {
+            session
+                .retune(0, config.actor(traits))
+                .map_err(|_| Error::Invalid)?;
+        }
         let state = State {
             view: View {
                 id: id.into(),
                 revision: 0,
-                traits: config.base,
+                traits,
+                avatar,
+                about,
+                style,
+                harness,
                 config,
                 trust: session.world().trust(0, 1).ok_or(Error::Invalid)?,
                 stress: session.world().stress(0).ok_or(Error::Invalid)?,
@@ -65,7 +100,7 @@ impl Companion {
             carry: [0; 3],
             ticks: 0,
         };
-        let path = &resolve(path.as_ref())?;
+        let path = &resolve(path)?;
         let mut options = std::fs::OpenOptions::new();
         #[cfg(unix)]
         {
@@ -131,11 +166,32 @@ impl Companion {
 
     /// Minimal neighbourhood projection. No speech, quotes or NPC snapshot
     /// leaves SQLite while listing other companions.
-    pub fn summary(&self) -> Result<(String, String, super::Traits)> {
-        let (id,name,traits):(String,String,String)=self.db.query_row(
-            "SELECT state->>'$.view.id',state->>'$.view.config.name',state->>'$.view.traits' FROM companion WHERE singleton=1",
-            [],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-        Ok((id, name, serde_json::from_str(&traits)?))
+    pub fn summary(&self) -> Result<(String, String, Traits)> {
+        let m = self.listing()?;
+        Ok((m.id, m.name, m.traits))
+    }
+
+    pub fn listing(&self) -> Result<Member> {
+        let (id, name, traits, avatar, about): (String, String, String, Option<String>, String) =
+            self.db.query_row(
+                "SELECT state->>'$.view.id', state->>'$.view.config.name',
+                        state->>'$.view.traits', state->'$.view.avatar', coalesce(state->>'$.view.about', '')
+                 FROM companion WHERE singleton=1",
+                [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        if !valid_about(&about) {
+            return Err(Error::Storage);
+        }
+        Ok(Member {
+            id,
+            name,
+            traits: serde_json::from_str(&traits)?,
+            avatar: avatar
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?
+                .unwrap_or_default(),
+            about,
+        })
     }
 
     pub fn view(&self) -> Result<View> {
@@ -158,7 +214,9 @@ impl Companion {
             || s.ticks > revision
             || v.history.len() > 30
             || v.memories.len() > 48
-            || !v.traits.profile(v.config.drive).valid()
+            || !v.traits.within(v.config.base)
+            || !valid_about(&v.about)
+            || v.harness.as_ref().is_some_and(|h| h.validate().is_err())
             || s.carry.iter().any(|&n| !(-99..=99).contains(&n))
             || v.config.session().is_err()
             || s.session()?.scene().participants.first() != Some(&v.config.actor(v.traits))

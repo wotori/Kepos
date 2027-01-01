@@ -388,6 +388,12 @@ impl Server {
                 return match url {
                     "/field/index.html" => response::field_frame(&self.origin),
                     "/field/field.js" => answer(200, mime, Body::one(bytes)),
+                    path if path.starts_with("/field/thumbs/") => {
+                        self.assets.get(path).map_or_else(
+                            || problem(404),
+                            |(mime, bytes)| answer(200, mime, Body::one(bytes)),
+                        )
+                    }
                     _ => problem(404),
                 };
             }

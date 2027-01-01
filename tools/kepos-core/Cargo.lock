@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "kepos-companion"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kepos-npc",
  "rusqlite",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "kepos-core"
-version = "0.60.0"
+version = "0.61.0"
 dependencies = [
  "base64 0.22.1",
  "http-body-util",

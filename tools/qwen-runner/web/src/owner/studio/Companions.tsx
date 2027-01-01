@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Companion, CompanionCommand, CompanionResult, Entry, Traits } from '../../api/companion'
+import type {
+  Character,
+  Companion,
+  CompanionCommand,
+  CompanionResult,
+  Entry,
+  Traits,
+} from '../../api/companion'
 import type { OwnerApi, Model } from '../../api/owner'
 import { describe } from '../../api/transport'
 import { tr, uiText } from '../../i18n'
@@ -7,6 +14,10 @@ import { actions, traits } from '../behavior'
 import { Bloom, Profile, Tune } from './CompanionProfile'
 import { downloadGraph } from './graph'
 import './companions.css'
+import { useLab, type Library, type Send } from './Lab'
+import { Import, Transfer } from './CharacterExchange'
+import { Wardrobe } from './Avatar'
+import { Policies, ConnectionPanel, Samples } from './Harness'
 
 type Props = {
   api: OwnerApi
@@ -14,12 +25,16 @@ type Props = {
   models: Model[]
   working: (busy: boolean) => void
   enter: (id: string) => void
+  library: Library
+  fromField: boolean
 }
-
-type Send = (command: CompanionCommand) => Promise<boolean>
 
 export function companionProblem(issue: string) {
   const hints: Record<string, string> = {
+    credential: tr('Проверьте токен OpenRouter.'),
+    quota: tr('Проверьте баланс и ограничения OpenRouter.'),
+    provider: tr('Не удалось получить ответ API. Проверьте сеть и поддержку JSON Schema моделью.'),
+    private: tr('Отключите отладку для использования внешней модели.'),
     busy: tr('Модель занята. Повторите позже.'),
     model: tr('Проверьте выбранную модель и доступность сервера.'),
     source: tr('Исходные данные изменились или удалены.'),
@@ -33,6 +48,13 @@ export function companionProblem(issue: string) {
 
 function Create({ busy, send, cancel }: { busy: boolean; send: Send; cancel?: () => void }) {
   const [name, set] = useState('')
+  const [template, open] = useState<Character>()
+  if (template)
+    return (
+      <div className="cp-shell cp-start">
+        <Transfer blueprint={template} {...{ send, busy }} imported cancel={() => open(undefined)} />
+      </div>
+    )
   return (
     <div className="cp-shell cp-start">
       <form
@@ -64,12 +86,14 @@ function Create({ busy, send, cancel }: { busy: boolean; send: Send; cancel?: ()
           <button type="submit" className="sg-primary" disabled={busy || !name.trim()}>
             {tr('Создать спутника')}
           </button>
+          <Import {...{ send, busy, open }} />
           {cancel && (
             <button type="button" disabled={busy} onClick={cancel}>
               {tr('Отмена')}
             </button>
           )}
         </div>
+        <Samples busy={busy} load={(character) => void send({ op: 'preview', character }, open)} />
       </form>
     </div>
   )
@@ -213,14 +237,23 @@ function Room({
   companions,
   create,
   enter,
-}: Pick<Props, 'model' | 'models' | 'enter'> & {
+  library,
+  fromField,
+  tested,
+}: Pick<Props, 'model' | 'models' | 'enter' | 'library' | 'fromField'> & {
   person: Companion
   send: Send
   pending?: CompanionCommand['op']
+  tested: CompanionResult['tested']
   companions: CompanionResult['companions']
   create: () => void
 }) {
-  const [panel, show] = useState<'talk' | 'tune' | 'memory'>('talk')
+  const [panel, show] = useState<
+    'talk' | 'tune' | 'memory' | 'avatar' | 'harness' | 'connection' | 'transfer'
+  >(fromField ? 'harness' : 'talk')
+  const [blueprint, prepare] = useState<Character>()
+  const { bindings } = useLab()
+  const connection = bindings.get(person.id)
   const [message, set] = useState('')
   const [selected, select] = useState(model)
   const log = useRef<HTMLDivElement>(null)
@@ -357,6 +390,33 @@ function Room({
             {tr('Воспоминания')}
             {count > 0 && <b> · {count}</b>}
           </button>
+          {(
+            [
+              ['avatar', 'Аватар'],
+              ['harness', 'Харнес'],
+              ['connection', 'Модель'],
+              ['transfer', 'Перенос'],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              disabled={busy}
+              aria-pressed={panel === v}
+              onClick={() => {
+                stop()
+                expand(false)
+                if (v === 'transfer') {
+                  void send({ op: 'template', ...target, experience: true }, (c) => {
+                    prepare(c)
+                    show(v)
+                  })
+                } else show(v)
+              }}
+            >
+              {tr(label)}
+              {v === 'connection' && connection && ' •'}
+            </button>
+          ))}
           <button
             type="button"
             className="cp-field"
@@ -369,6 +429,26 @@ function Room({
             {tr('На поле')} ↗
           </button>
         </div>
+        {panel === 'avatar' && (
+          <div className="cp-scroll">
+            <Wardrobe {...{ person, send, busy }} />
+          </div>
+        )}
+        {panel === 'harness' && (
+          <div className="cp-scroll">
+            <Policies {...{ person, send, busy, library, tested }} />
+          </div>
+        )}
+        {panel === 'connection' && (
+          <div className="cp-scroll">
+            <ConnectionPanel id={person.id} {...{ models, busy }} />
+          </div>
+        )}
+        {panel === 'transfer' && blueprint && (
+          <div className="cp-scroll">
+            <Transfer {...{ blueprint, send, busy }} />
+          </div>
+        )}
         {panel === 'tune' && (
           <div className="cp-scroll">
             <Tune
@@ -418,9 +498,14 @@ function Room({
                 stop()
                 if (
                   !busy &&
-                  active &&
+                  (connection || active) &&
                   message.trim() &&
-                  (await send({ op: 'talk', ...target, message: message.trim(), model: active }))
+                  (await send({
+                    op: 'talk',
+                    ...target,
+                    message: message.trim(),
+                    ...(connection ?? { model: active }),
+                  }))
                 )
                   set('')
               }}
@@ -436,21 +521,36 @@ function Room({
                 onChange={(e) => set(e.target.value)}
               />
               <div className="cp-controls">
-                <select
-                  aria-label={tr('Модель спутника')}
-                  disabled={busy}
-                  value={active}
-                  onChange={(e) => select(e.target.value)}
-                >
-                  <option value="">{tr('Выберите модель')}</option>
-                  {eligible.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                {connection ? (
+                  <button
+                    type="button"
+                    className="lab-bound"
+                    disabled={busy}
+                    onClick={() => show('connection')}
+                  >
+                    {connection.model} ▾
+                  </button>
+                ) : (
+                  <select
+                    aria-label={tr('Модель спутника')}
+                    disabled={busy}
+                    value={active}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    <option value="">{tr('Выберите модель')}</option>
+                    {eligible.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {message.length > 500 && <code>{message.length}/560</code>}
-                <button type="submit" className="sg-primary" disabled={busy || !active || !message.trim()}>
+                <button
+                  type="submit"
+                  className="sg-primary"
+                  disabled={busy || !(connection || active) || !message.trim()}
+                >
                   {tr('Отправить')}
                 </button>
               </div>
@@ -462,14 +562,16 @@ function Room({
   )
 }
 
-export function Companions({ api, model, models, working, enter }: Props) {
+export function Companions({ api, model, models, working, enter, library, fromField }: Props) {
+  const { last, visit } = useLab()
+  const initial = useRef(last)
   const [data, update] = useState<CompanionResult>()
   const [creating, create] = useState(false)
   const [pending, setPending] = useState<CompanionCommand['op']>()
   const [issue, showIssue] = useState('')
   const request = useRef<AbortController | null>(null)
   const send = useCallback<Send>(
-    async (command) => {
+    async (command, receive) => {
       if (request.current) return false
       const controller = new AbortController()
       request.current = controller
@@ -485,8 +587,17 @@ export function Companions({ api, model, models, working, enter }: Props) {
       try {
         let result = await query(command)
         if (command.op === 'list' && result.companions.length && !controller.signal.aborted)
-          result = await query({ op: 'open', id: result.companions[0].id })
+          result = await query({
+            op: 'open',
+            id: result.companions.find((c) => c.id === initial.current)?.id ?? result.companions[0].id,
+          })
         if (controller.signal.aborted) return false
+        if (receive) {
+          if (!result.character) throw Error(tr('Операция не выполнена.'))
+          receive(result.character)
+          return true
+        }
+        if (result.companion) visit(result.companion.id)
         if (command.op === 'graph' && result.graph) downloadGraph(result.graph, 'graph.json')
         update(result)
         create(false)
@@ -502,7 +613,7 @@ export function Companions({ api, model, models, working, enter }: Props) {
         }
       }
     },
-    [api, working],
+    [api, working, visit],
   )
   useEffect(() => {
     void send({ op: 'list' })
@@ -549,7 +660,8 @@ export function Companions({ api, model, models, working, enter }: Props) {
           key={data.companion.id}
           person={data.companion}
           companions={data.companions}
-          {...{ model, models, send, pending, enter }}
+          tested={data.tested}
+          {...{ model, models, send, pending, enter, library, fromField }}
           create={() => {
             showIssue('')
             create(true)

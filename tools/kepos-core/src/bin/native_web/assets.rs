@@ -102,6 +102,12 @@ impl Assets {
             && let Ok(bytes) = read(&module.join("field.js"))
             && !bytes.is_empty()
         {
+            for avatar in ["astronaut", "jennifer", "david", "kate", "orbit", "kitten"] {
+                let name = format!("thumbs/{avatar}.webp");
+                if let Ok(bytes) = read(&module.join(&name)) {
+                    files.insert(format!("/field/{name}"), ("image/webp", bytes));
+                }
+            }
             files.insert("/field/field.js".into(), ("text/javascript", bytes));
             Bytes::from(html.replacen(
                 "<html ",
@@ -127,7 +133,7 @@ impl Assets {
         let html = std::str::from_utf8(&self.page)
             .expect("validated index")
             .replace(" data-field=\"true\"", "");
-        self.files.remove("/field/field.js");
+        self.files.retain(|name, _| !name.starts_with("/field/"));
         let tag = if cloud {
             "<html data-remote=\"true\" data-cloudflare=\"true\" "
         } else {

@@ -173,6 +173,8 @@ Choose **Студия → Спутники** to create a persistent companion wi
 
 Open **Студия → Поле** for the local shared field. Choose an avatar, bring existing companions, give them a public description and play one turn or a six-turn rotation. Offline rules are the default. Select a local model to generate movement, gestures and speech. Import and export local map layouts as `kepos.world/1` JSON. For 3D use `make kepos-space SPACE_DIR=/path/to/space` with an Ekza Space checkout that includes the optional `field:build` script and its installed development tools. Without it Kepos shows an interactive plan. [Field guide](README.ru.md#поле-и-ekza-space).
 
+Try **Ива** and **Ясень** under **Спутники → ＋**. Combine a portable personality with a reusable behavior policy, a speaking style and an avatar. Preview a local VRM, compare conversations and export characters with original or evolved traits. Personal memories and API credentials stay outside the template. The optional OpenRouter binding is per character, lasts until Studio closes and sends its context to an external provider on each paid turn. [Experiment, privacy and local Space handoff](README.ru.md#лаборатория-персонажей).
+
 ## Kepos Core on Rust
 
 The local Rust agent parses single-file requests in Russian and English before

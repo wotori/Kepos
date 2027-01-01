@@ -9,6 +9,7 @@ import { Monitor } from './Monitor'
 import { Memory } from './Memory'
 import { Trials, type TrialState } from './Trials'
 import './studio.css'
+import { Lab } from './Lab'
 import { Field } from './Field'
 import type { World } from '../../api/field'
 import { Companions } from './Companions'
@@ -53,13 +54,21 @@ function problem({ issue, error }: Extract<StudioResponse, { issue: string }>) {
     .join(' · ')
 }
 
-export default function Studio({ api, model, models, projects, close, visit, initialRun }: Props) {
+export default function Studio(props: Props) {
+  return (
+    <Lab>
+      <Workspace {...props} />
+    </Lab>
+  )
+}
+function Workspace({ api, model, models, projects, close, visit, initialRun }: Props) {
   const [tab, open] = useState<Tab>(initialRun ? 'runs' : 'editor')
   const [data, update] = useState<Overview>()
   const [draft, setDraft] = useState<Draft>()
   const [chosen, select] = useState(initialRun)
   const [busy, working] = useState(false)
   const scene = useRef<World | null>(null)
+  const [fromField, link] = useState(false)
   const [visitor, place] = useState<string>()
   const [companionBusy, setCompanionBusy] = useState(false)
   const [problemText, error] = useState('')
@@ -169,6 +178,7 @@ export default function Studio({ api, model, models, projects, close, visit, ini
                 aria-pressed={tab === name}
                 onClick={() => {
                   place(undefined)
+                  link(false)
                   open(name)
                   info('')
                   error('')
@@ -267,12 +277,24 @@ export default function Studio({ api, model, models, projects, close, visit, ini
             />
           )}
           {tab === 'field' && (
-            <Field {...{ api, model, models }} working={setCompanionBusy} saved={scene} visitor={visitor} />
+            <Field
+              profile={() => {
+                place(undefined)
+                link(true)
+                open('companions')
+              }}
+              {...{ api, model, models }}
+              working={setCompanionBusy}
+              saved={scene}
+              visitor={visitor}
+            />
           )}
           {tab === 'companions' && (
             <Companions
               {...{ api, model, models }}
               working={setCompanionBusy}
+              fromField={fromField}
+              library={{ harnesses: data.harnesses ?? [], refresh, busy }}
               enter={(id) => {
                 place(id)
                 open('field')

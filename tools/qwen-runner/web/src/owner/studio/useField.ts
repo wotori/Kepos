@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useLab } from './Lab'
 import { tr } from '../../i18n'
 import type { CompanionCommand, CompanionResult, Config } from '../../api/companion'
 import {
@@ -16,7 +17,7 @@ import { companionProblem } from './Companions'
 import type { Frame } from './FieldStage'
 
 type Data = CompanionResult & { scene: Scene }
-type Speech = Line & { audience: string[] }
+export type Speech = Line & { audience: string[]; model?: string; harness?: string; gesture?: Gesture }
 export type Session = {
   visitor?: string
   api: OwnerApi
@@ -27,17 +28,20 @@ export type Session = {
 function start(): World {
   return {
     format: 'kepos.world/1',
-    title: tr('Белое поле'),
+    title: tr('Общее поле'),
     radius: 8,
     actors: [{ id: 'human', avatar: 'astronaut', x: 0, z: 0, yaw: 0, about: '' }],
   }
 }
 
-function spawn(world: World, id: string): World {
+function spawn(world: World, id: string, roster?: CompanionResult['companions']): World {
   const { actors } = world
   const anchor = actors.find((a) => a.id === 'human')!
+  const member = roster?.find((c) => c.id === id)
   const avatar =
-    avatars.find((a) => !actors.some((p) => p.avatar === a)) ?? avatars[actors.length % avatars.length]
+    member?.avatar ??
+    avatars.find((a) => !actors.some((p) => p.avatar === a)) ??
+    avatars[actors.length % avatars.length]
   // Search successive rings, including at the boundary of the editable map.
   for (let i = 0; i < 80; i++) {
     const angle = ([1, 3, 5, 7, 0, 4, 2, 6][i % 8] * Math.PI) / 4
@@ -48,7 +52,10 @@ function spawn(world: World, id: string): World {
       continue
     return {
       ...world,
-      actors: [...actors, { id, avatar, x, z, yaw: Math.atan2(anchor.x - x, anchor.z - z), about: '' }],
+      actors: [
+        ...actors,
+        { id, avatar, x, z, yaw: Math.atan2(anchor.x - x, anchor.z - z), about: member?.about ?? '' },
+      ],
     }
   }
   throw Error(tr('Нет свободного места рядом.'))
@@ -66,16 +73,22 @@ function heard(world: World, actor: string, text: string): Speech {
 }
 
 export function useField({ api, saved, working, visitor }: Session) {
+  const { bindings, lines: normalLines, log: normalLog } = useLab()
   const [data, set] = useState<Data>()
   const [error, warn] = useState('')
   const [busy, wait] = useState(false)
   const [debug, reveal] = useState(false)
   const [focus, centre] = useState(0)
-  const [lines, log] = useState<Speech[]>([])
+  const [privateLines, privateLog] = useState<Speech[]>([])
+  const [acting, perform] = useState('')
+  const lines = debug ? privateLines : normalLines
+  const log = debug ? privateLog : normalLog
   const [cue, signal] = useState({ actor: '', gesture: 'idle' as Gesture, n: 0 })
   const [remaining, play] = useState(0)
-  const [model, choose] = useState('')
+  const [model, choose] = useState(bindings.size ? 'personal' : '')
   const active = useRef<AbortController | null>(null)
+  // Keep the command dispatcher stable when switching visibility. A debug
+  // exchange must never seed the next real or cloud-backed conversation.
   const request = useCallback(
     async (task: (send: (cmd: CompanionCommand) => Promise<CompanionResult>) => Promise<CompanionResult>) => {
       if (active.current) return false
@@ -85,7 +98,13 @@ export function useField({ api, saved, working, visitor }: Session) {
       working(true)
       warn('')
       try {
+        let sourceDebug = false
+        let source: string | undefined
         const reply = await task(async (command) => {
+          if (command.op === 'field') {
+            source = command.request.step?.model
+            sourceDebug = command.request.debug
+          }
           const reply = await api.call('/studio', { action: 'companion', command }, controller.signal)
           if (controller.signal.aborted) throw Error()
           if ('issue' in reply)
@@ -105,7 +124,16 @@ export function useField({ api, saved, working, visitor }: Session) {
         if (event) {
           const actor = perception.self.id
           signal((c) => ({ actor, gesture: event.gesture, n: c.n + 1 }))
-          log((l) => [...l.slice(-29), heard(world, actor, event.reply)])
+          const append = sourceDebug ? privateLog : normalLog
+          append((l) => [
+            ...l.slice(-29),
+            {
+              ...heard(world, actor, event.reply),
+              model: source ?? 'rules',
+              harness: reply.companion?.harness?.name,
+              gesture: event.gesture,
+            },
+          ])
         }
         return true
       } catch (e) {
@@ -122,7 +150,7 @@ export function useField({ api, saved, working, visitor }: Session) {
         }
       }
     },
-    [api, saved, working],
+    [api, saved, working, normalLog],
   )
   const inspect = useCallback(
     (requestData: FieldRequest) => request((send) => send({ op: 'field', request: requestData })),
@@ -130,13 +158,25 @@ export function useField({ api, saved, working, visitor }: Session) {
   )
   const reset = useCallback(async () => {
     const world = saved.current ?? start()
-    if (!visitor || world.actors.some((a) => a.id === visitor))
-      return inspect({ world, selected: visitor ?? 'human', debug: false })
-    if (world.actors.length < 8)
-      return inspect({ world: spawn(world, visitor), selected: visitor, debug: false })
+    if (!visitor) return inspect({ world, selected: 'human', debug: false })
+    if (world.actors.length < 8 || world.actors.some((a) => a.id === visitor))
+      return request(async (send) => {
+        const { companions } = await send({ op: 'list' })
+        const person = companions.find((c) => c.id === visitor)
+        if (!person) throw Error(tr('Исходные данные изменились или удалены.'))
+        const next = world.actors.some((a) => a.id === visitor)
+          ? {
+              ...world,
+              actors: world.actors.map((a) =>
+                a.id === visitor ? { ...a, about: person.about, avatar: person.avatar } : a,
+              ),
+            }
+          : spawn(world, visitor, companions)
+        return send({ op: 'field', request: { world: next, selected: visitor, debug: false } })
+      })
     if (await inspect({ world, selected: 'human', debug: false }))
       warn(tr('Поле заполнено. Уберите одного спутника и добавьте другого.'))
-  }, [inspect, saved, visitor])
+  }, [inspect, saved, visitor, request])
   useEffect(() => {
     void reset()
     return () => {
@@ -171,6 +211,7 @@ export function useField({ api, saved, working, visitor }: Session) {
   const step = useCallback(
     async (id: string) => {
       if (!world || id === 'human') return false
+      perform(id)
       return request(async (send) => {
         const base = { world, selected: id, debug }
         const person =
@@ -182,11 +223,18 @@ export function useField({ api, saved, working, visitor }: Session) {
           .map(({ actor, text }) => ({ actor, text }))
         return send({
           op: 'field',
-          request: { ...base, step: { revision: person.revision, model: model || undefined, recent } },
+          request: {
+            ...base,
+            step: {
+              revision: person.revision,
+              ...(model === 'personal' ? bindings.get(id) : { model: model || undefined }),
+              recent,
+            },
+          },
         })
-      })
+      }).finally(() => perform(''))
     },
-    [request, world, debug, selected, data, lines, model],
+    [request, world, debug, selected, data, lines, model, bindings],
   )
   useEffect(() => {
     if (!remaining || busy || !world) return
@@ -224,7 +272,10 @@ export function useField({ api, saved, working, visitor }: Session) {
     if (!world || world.actors.length >= 8) return false
     return request(async (send) => {
       if (name) id = (await send({ op: 'create', name })).companion!.id
-      return send({ op: 'field', request: { world: spawn(world, id), selected: id, debug } })
+      return send({
+        op: 'field',
+        request: { world: spawn(world, id, data?.companions), selected: id, debug },
+      })
     })
   }
   async function tune(config: Config) {
@@ -237,7 +288,8 @@ export function useField({ api, saved, working, visitor }: Session) {
   }
   async function changeDebug(enabled: boolean) {
     if (!world) return
-    log([])
+    privateLog([])
+    normalLog([])
     reveal(enabled)
     signal({ actor: '', gesture: 'idle', n: 0 })
     if (!(await inspect({ world, selected, debug: enabled }))) reveal(!enabled)
@@ -266,7 +318,8 @@ export function useField({ api, saved, working, visitor }: Session) {
     }
     if (await inspect({ world: map, selected: 'human', debug: false })) {
       reveal(false)
-      log([])
+      normalLog([])
+      privateLog([])
       focusOn()
       signal({ actor: '', gesture: 'idle', n: 0 })
     }
@@ -311,6 +364,7 @@ export function useField({ api, saved, working, visitor }: Session) {
     model,
     choose,
     remaining,
+    acting,
     play,
     stop,
     step,

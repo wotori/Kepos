@@ -1,0 +1,38 @@
+{
+  "scenario": "river",
+  "options": {
+    "num_ctx": 8192,
+    "num_predict": 640,
+    "temperature": 0.45,
+    "seed": 2401,
+    "think": false
+  },
+  "policies": [
+    {
+      "name": "Полевой исследователь",
+      "initiative": "ask",
+      "context": 6,
+      "instruction": "Замечай противоречия и проверяй догадки. Опирайся на одну деталь из последней реплики."
+    },
+    {
+      "name": "Первооткрыватель",
+      "initiative": "act",
+      "context": 3,
+      "instruction": "Предложи маленький совместный эксперимент. Меняй план, когда замечаешь сопротивление."
+    }
+  ],
+  "models": [
+    {
+      "id": "gemma4:26b",
+      "turnsPerPolicy": 3,
+      "durationMs": [8705, 1541, 1953, 1575, 1837, 2271],
+      "outputTokens": [70, 46, 72, 46, 65, 48]
+    },
+    {
+      "id": "gemma3:4b",
+      "turnsPerPolicy": 3,
+      "durationMs": [3326, 1679, 3424, 2469, 3577, 2522],
+      "outputTokens": [120, 48, 171, 92, 161, 92]
+    }
+  ]
+}

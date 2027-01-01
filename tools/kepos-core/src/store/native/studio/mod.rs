@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod companion;
+mod tested;
 mod trace;
 use std::sync::{
     Arc,
@@ -29,6 +30,12 @@ pub(super) fn initialize(host: &Host) -> Result<(), Error> {
     let db = guard.journal();
     memory::initialize(db)?;
     trace::initialize(db)?;
+    tested::initialize(db)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS studio_harnesses(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, policy TEXT NOT NULL UNIQUE
+    )",
+    )?;
     db.execute(
         "INSERT OR IGNORE INTO studio_versions VALUES(1,?,?)",
         params![serde_json::to_string(&graph::personal())?, now()?],
@@ -58,6 +65,12 @@ pub(super) fn recover(host: &Host) -> Result<(), Error> {
 enum Request {
     Companion {
         command: companion::Command,
+    },
+    SaveHarness {
+        harness: Value,
+    },
+    RemoveHarness {
+        id: i64,
     },
     Overview,
     Pending,
@@ -130,6 +143,16 @@ pub(super) fn active(db: &Connection) -> Result<Graph, Error> {
 }
 
 fn overview(db: &Connection) -> Result<Value, Error> {
+    let mut policies = db.prepare("SELECT id,policy FROM studio_harnesses ORDER BY id DESC")?;
+    let library = policies
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .map(|pair| {
+            let (id, policy) = pair?;
+            let harness: kepos_companion::Harness = serde_json::from_str(&policy)?;
+            let tested = tested::list(db, &harness).unwrap_or_default();
+            Ok(json!({"id":id, "harness":harness, "tested":tested}))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
     let mut stmt = db.prepare("SELECT graph FROM studio_versions ORDER BY revision DESC")?;
     let versions = stmt
         .query_map([], |r| r.get::<_, String>(0))?
@@ -137,7 +160,7 @@ fn overview(db: &Connection) -> Result<Value, Error> {
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(
         json!({"catalog":graph::catalog(),"personal":graph::personal(),"npc":graph::npc(),"versions":versions,
-        "runs":trace::list(db)?,"memory":memory::list(db,PERSONAL)?}),
+        "harnesses":library,"runs":trace::list(db)?,"memory":memory::list(db,PERSONAL)?}),
     )
 }
 fn pending(db: &Connection) -> Result<Value, Error> {
@@ -264,7 +287,9 @@ impl Host {
 
     fn studio_action(&self, req: Request, connected: &dyn Fn() -> bool) -> Result<Value, Failure> {
         if let Request::Companion { command } = req {
-            return companion::run(self, command, connected);
+            let mut response = companion::run(self, command, connected)?;
+            tested::attach(self, &mut response);
+            return Ok(response);
         }
         if matches!(req, Request::Trace { .. } | Request::Pending) {
             let db = self.reader.connect(false)?;
@@ -339,6 +364,28 @@ impl Host {
                     "INSERT INTO studio_versions VALUES(?,?,?)",
                     params![graph.revision, serde_json::to_string(&graph)?, now()?],
                 )?;
+            }
+            Request::SaveHarness { harness } => {
+                let policy =
+                    kepos_companion::Harness::parse(harness).map_err(|_| Error::Invalid)?;
+                let encoded = serde_json::to_string(&policy)?;
+                if db.query_row(
+                    "SELECT count(*) FROM studio_harnesses WHERE policy<>?",
+                    [&encoded],
+                    |r| r.get::<_, i64>(0),
+                )? >= 64
+                {
+                    return Err(Error::Limit);
+                }
+                db.execute(
+                    "INSERT OR IGNORE INTO studio_harnesses(policy) VALUES (?)",
+                    [encoded],
+                )?;
+            }
+            Request::RemoveHarness { id } => {
+                if db.execute("DELETE FROM studio_harnesses WHERE id=?", [id])? != 1 {
+                    return Err(Error::Stale);
+                }
             }
             Request::Approve { id, revision } => decide(db, id, revision, true)?,
             Request::Reject { id, revision } => decide(db, id, revision, false)?,

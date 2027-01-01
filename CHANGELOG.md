@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.191.0 — 2027-01-01
+
+- Agent Studio adds two starter characters, a persistent library of behavior policies and a per-character model choice. Compare up to six turns on the shared field and save conversations separately from map layouts. See which models completed turns on each exact policy version.
+- Kepos Core 0.61.0 and kepos-companion 0.3.0 share checked `kepos.character/1` blueprints with the local Ekza Space workshop. Choose original or learned traits. Copies start with new identities, relationships and memories.
+- With a compatible local Space build, preview six avatars or try a self-contained VRM in the sandbox. The field and preview share a night setting. The local draft handoff sends only the selected blueprint. Placement in Portal Hall requires confirmation.
+- Opt in to a session-only OpenRouter token for one companion. External inference shares the selected context, can be billed per turn and is unavailable in field debug mode.
+
 ## 0.190.0 — 2027-01-01
 
 - In the local Agent Studio, bring a companion from its profile to a shared field. Add up to seven companions alongside one player, change their appearance, edit public biographies, speak and run one turn or a six-turn rotation with explicit local inference or offline rules.

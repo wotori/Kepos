@@ -1,7 +1,7 @@
 import type { Config, Traits } from './companion'
 import type { Interaction } from './owner'
 
-export const avatars = ['astronaut', 'jennifer', 'david', 'kate'] as const
+export const avatars = ['astronaut', 'jennifer', 'david', 'kate', 'orbit', 'kitten'] as const
 export type Actor = {
   id: string
   avatar: (typeof avatars)[number]
@@ -12,7 +12,7 @@ export type Actor = {
 }
 export type World = { format: 'kepos.world/1'; title: string; radius: number; actors: Actor[] }
 export type Line = { actor: string; text: string }
-export type Gesture = 'wave' | 'nod' | 'idle'
+export type Gesture = 'wave' | 'nod' | 'idle' | 'happy' | 'surprised'
 type Nearby = Actor & {
   name: string
   distance: number
@@ -30,5 +30,5 @@ export type FieldRequest = {
   world: World
   selected: string
   debug: boolean
-  step?: { revision: number; recent: Line[]; model?: string }
+  step?: { revision: number; recent: Line[]; model?: string; external?: { token: string } }
 }

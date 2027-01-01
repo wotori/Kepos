@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { avatars, type Actor, type World } from '../../api/field'
 import type { Model } from '../../api/owner'
+import { Lighting, useLab, looks } from './Lab'
 import { tr } from '../../i18n'
 import { actions, drives, traits } from '../behavior'
 import { downloadGraph } from './graph'
@@ -10,7 +11,6 @@ import { useField, type Session } from './useField'
 import './field.css'
 
 type Control = ReturnType<typeof useField>
-const looks = { astronaut: 'Космонавт', jennifer: 'Дженнифер', david: 'Дэвид', kate: 'Кейт' } as const
 
 function Add({ field, close }: { field: Control; close: () => void }) {
   const [name, type] = useState('')
@@ -188,6 +188,8 @@ function Sight({ field: f }: { field: Control }) {
 }
 
 function Play({ field: f, models, model }: { field: Control; models: Model[]; model: string }) {
+  const { bindings } = useLab()
+  const cloud = f.model === 'personal' && f.world!.actors.some((a) => bindings.get(a.id)?.external)
   const [text, type] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const eligible = models.filter((m) => !m.load)
@@ -203,6 +205,7 @@ function Play({ field: f, models, model }: { field: Control; models: Model[]; mo
         onChange={(e) => f.choose(e.target.value)}
       >
         <option value="">{tr('Правила · без модели')}</option>
+        {!!bindings.size && <option value="personal">{tr('По персонажам')}</option>}
         {eligible.map((m) => (
           <option key={m.id} value={m.id}>
             {m.name}
@@ -210,15 +213,32 @@ function Play({ field: f, models, model }: { field: Control; models: Model[]; mo
           </option>
         ))}
       </select>
+      {f.model === 'personal' && (
+        <small>
+          {f
+            .world!.actors.filter((a) => a.id !== 'human')
+            .map((a) => f.names.get(a.id) + ' · ' + (bindings.get(a.id)?.model ?? tr('Правила · без модели')))
+            .join(' / ')}
+        </small>
+      )}
+      {cloud && (
+        <small>
+          {f.debug
+            ? tr('Отключите отладку для использования внешней модели.')
+            : tr('Включён OpenRouter. До шести платных вызовов за цикл.')}
+        </small>
+      )}
       <div className="sg-actions">
         <button
           className="sg-primary"
-          disabled={f.selected === 'human'}
+          disabled={f.selected === 'human' || (cloud && f.debug)}
           onClick={() => void f.step(f.selected)}
         >
           {tr('Сделать ход')}
         </button>
-        <button onClick={() => f.play(6)}>▶ {tr('6 ходов по очереди')}</button>
+        <button disabled={cloud && f.debug} onClick={() => f.play(6)}>
+          ▶ {tr('6 ходов по очереди')}
+        </button>
       </div>
       {f.scene?.event && (
         <small>
@@ -231,9 +251,34 @@ function Play({ field: f, models, model }: { field: Control; models: Model[]; mo
           {f.lines.map((l, i) => (
             <p key={i}>
               <strong>{f.names.get(l.actor)}</strong> {l.text}
+              {l.model && <small>{[l.harness, l.model].filter(Boolean).join(' · ')}</small>}
             </p>
           ))}
         </div>
+      )}
+      {!!f.lines.length && (
+        <button
+          onClick={() => {
+            if (confirm(tr('Скачать последние 30 реплик с именами, моделями и названиями харнесов?')))
+              downloadGraph(
+                {
+                  format: 'kepos.encounter/1',
+                  title: f.world!.title,
+                  debug: f.debug,
+                  lines: f.lines.map(({ actor, text, gesture, model, harness }) => ({
+                    name: f.names.get(actor),
+                    text,
+                    gesture,
+                    model,
+                    harness,
+                  })),
+                },
+                'kepos.encounter.json',
+              )
+          }}
+        >
+          {tr('Скачать диалог')}
+        </button>
       )}
       <form
         onSubmit={(e) => {
@@ -258,7 +303,8 @@ function Play({ field: f, models, model }: { field: Control; models: Model[]; mo
   )
 }
 
-export function Field(props: Session & { models: Model[]; model: string }) {
+export function Field(props: Session & { models: Model[]; model: string; profile: () => void }) {
+  const { dark, visit } = useLab()
   const f = useField(props)
   const { world, actor, data } = f
   const [panel, show] = useState<'main' | 'add' | 'settings' | 'tune'>('main')
@@ -280,7 +326,7 @@ export function Field(props: Session & { models: Model[]; model: string }) {
   const main = panel === 'main'
   const guard = main && !blocked
   return (
-    <div className="sf-shell">
+    <div className="sf-shell" data-night={dark}>
       <div className="sf-space">
         <FieldStage
           frame={f.frame}
@@ -296,7 +342,10 @@ export function Field(props: Session & { models: Model[]; model: string }) {
             <i />
             {world.title}
           </span>
-          <button onClick={f.focusOn}>{tr('В центр')} ◎</button>
+          <div className="sf-light">
+            <Lighting />
+            <button onClick={f.focusOn}>{tr('В центр')} ◎</button>
+          </div>
         </div>
         <div className="sf-dock">
           <select
@@ -340,11 +389,13 @@ export function Field(props: Session & { models: Model[]; model: string }) {
         )}
         {!!f.remaining && (
           <div className="sf-live" role="status">
-            {tr('Ход')} {7 - f.remaining} / 6<button onClick={f.stop}>{tr('Стоп')}</button>
+            {f.acting ? f.names.get(f.acting) : tr('Ход')} · {7 - f.remaining} / 6
+            <button onClick={f.stop}>{tr('Стоп')}</button>
           </div>
         )}
         {f.busy && !f.remaining && (
           <div className="sf-busy" role="status">
+            {f.acting && f.names.get(f.acting) + ' · '}
             {tr('Выполняю…')}
           </div>
         )}
@@ -391,6 +442,16 @@ export function Field(props: Session & { models: Model[]; model: string }) {
                   {tr(looks[actor.avatar])} · x {actor.x.toFixed(1)} / z {actor.z.toFixed(1)}
                 </code>
                 <h4>{f.names.get(actor.id)}</h4>
+                {person && (
+                  <button
+                    onClick={() => {
+                      visit(actor.id)
+                      props.profile()
+                    }}
+                  >
+                    {tr('Харнес')} · {person.harness?.name ?? tr('Базовое поведение')} ↗
+                  </button>
+                )}
                 {actor.about && <p>{actor.about}</p>}
                 {person ? (
                   <p>

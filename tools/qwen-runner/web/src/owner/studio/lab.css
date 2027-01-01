@@ -1,0 +1,314 @@
+#agentStudio .cp-tabs {
+  flex-wrap: wrap;
+  padding: 12px clamp(12px, 2vw, 32px);
+  gap: 4px;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+#agentStudio .cp-tabs button:not(.cp-field):not([aria-pressed='true']) {
+  border-color: transparent;
+  color: var(--dim);
+}
+#agentStudio .cp-scroll:has(.lab) {
+  container-type: inline-size;
+}
+#agentStudio .lab {
+  width: min(100%, 680px);
+  margin: clamp(10px, 4vh, 44px) auto 48px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+#agentStudio :is(.lab, .lab fieldset, .lab-space, .lab-preview) {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+#agentStudio .lab fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+#agentStudio .lab :is(p, h3, h4, dl) {
+  margin: 0;
+  text-align: left;
+}
+#agentStudio .lab :is(p, dt, .lab-stats, span) {
+  color: var(--dim);
+  font-size: 13px;
+}
+#agentStudio .lab header small {
+  color: var(--studio-accent);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#agentStudio .lab h3 {
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -0.03em;
+  line-height: 1.22;
+  margin: 6px 0;
+}
+#agentStudio .lab h4 {
+  font-size: 16px;
+}
+#agentStudio .lab textarea {
+  resize: vertical;
+  min-height: 76px;
+  font: inherit;
+  line-height: 1.5;
+}
+#agentStudio .lab :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  min-height: 40px;
+}
+#agentStudio .lab input[type='range'] {
+  padding-inline: 0;
+  accent-color: var(--studio-accent);
+}
+#agentStudio .lab :is(.lab-stats, .lab-identity, .lab-check) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#agentStudio .lab .lab-check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex-shrink: 0;
+  accent-color: var(--studio-accent);
+}
+#agentStudio .lab-space {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  gap: 10px;
+}
+#agentStudio .lab-space .sg-actions :is(select, input) {
+  flex: 1 0 170px;
+}
+#agentStudio .lab-stats {
+  flex-wrap: wrap;
+}
+#agentStudio .lab-stats strong {
+  color: var(--ink);
+  font: 14px var(--mono);
+}
+#agentStudio .lab dl {
+  display: grid;
+  grid-template-columns: minmax(64px, 18%) 1fr;
+  gap: 10px;
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+}
+.lab dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.lab-pair,
+.lab-shelf,
+.lab-looks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.lab-pair {
+  grid-template-columns: 1fr 1fr;
+}
+.lab-shelf > div {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+#agentStudio .lab-shelf button:first-child {
+  display: grid;
+  text-align: left;
+  gap: 6px;
+  flex: 1;
+  padding: 13px 10px;
+  overflow-wrap: anywhere;
+  align-content: start;
+}
+#agentStudio .lab-shelf button span {
+  font: 11px/1.35 var(--mono);
+}
+.lab-saved {
+  max-height: 206px;
+  overflow: auto;
+  grid-template-columns: 1fr 1fr;
+}
+#agentStudio .lab-wardrobe {
+  width: min(100%, 900px);
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr);
+  gap: clamp(16px, 3vw, 40px);
+}
+.lab-preview {
+  align-self: start;
+  position: sticky;
+  top: 10px;
+}
+.lab-model {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  isolation: isolate;
+  height: clamp(260px, 48vh, 520px);
+}
+.lab-model .sf-help {
+  bottom: 12px;
+  color: #42564f;
+  display: block;
+}
+.lab-model .sf-stage {
+  display: grid;
+  place-items: center;
+  color: #42564f;
+}
+.lab-model .sf-stage > b {
+  font: 80px var(--mono);
+}
+#agentStudio .lab-looks button {
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 5px 3px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.lab-looks :is(img, b),
+.lab-identity :is(img, b) {
+  display: block;
+  border-radius: 50%;
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  background: #edf1ee;
+  color: #42564f;
+  text-align: center;
+  font: 26px/58px var(--mono);
+}
+.lab-identity :is(img, b) {
+  flex-shrink: 0;
+}
+#agentStudio .lab-bound {
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--studio-accent);
+}
+#agentStudio .sf-log p small {
+  display: block;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+@container (max-width:640px) {
+  #agentStudio .lab-wardrobe {
+    grid-template-columns: 1fr;
+  }
+  .lab-preview {
+    position: static;
+  }
+  .lab-model {
+    height: clamp(212px, 36vh, 340px);
+  }
+}
+@container (max-width:480px) {
+  .lab-pair,
+  .lab-shelf {
+    grid-template-columns: 1fr;
+  }
+  #agentStudio .lab-shelf button:first-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #agentStudio .lab .lab-stats {
+    gap: 4px 12px;
+  }
+}
+@media (max-width: 810px) {
+  #agentStudio .cp-tabs {
+    padding: 6px 10px;
+    gap: 3px;
+  }
+  #agentStudio .cp-tabs button {
+    font-size: 12px;
+    padding: 4px 7px;
+    min-height: 31px;
+  }
+  #agentStudio .lab {
+    margin-top: 8px;
+  }
+  #agentStudio .cp-shell input[hidden] {
+    display: none;
+  }
+}
+#agentStudio .lab header {
+  display: grid;
+  padding: 0;
+  gap: 3px;
+  border: 0;
+}
+#agentStudio .lab header h3 {
+  color: var(--ink);
+  font: 500 clamp(23px, 3vw, 34px)/1.14 var(--serif);
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+#agentStudio .cp-shell .lab h4 {
+  font-size: 16px;
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+#agentStudio .lab label {
+  margin: 0;
+}
+#agentStudio .lab fieldset {
+  gap: 14px;
+}
+.lab-samples {
+  margin-top: 25px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.lab-samples > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+#agentStudio .lab-samples button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  color: var(--dim);
+}
+.lab-samples strong {
+  display: block;
+  color: var(--ink);
+}
+.lab-samples :is(img, b) {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #edf1ee;
+  color: #42564f;
+  text-align: center;
+  line-height: 40px;
+}
+.lab-tested {
+  border-left: 2px solid var(--studio-line);
+  padding: 3px 12px;
+}
+#agentStudio .lab .lab-tested small {
+  color: var(--studio-accent);
+}
+.lab-tested strong {
+  color: var(--ink);
+  font: 500 13px var(--mono);
+}

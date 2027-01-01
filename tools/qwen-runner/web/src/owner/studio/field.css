@@ -338,3 +338,87 @@
     display: none;
   }
 }
+/* Avoid a white flash before the sandbox's first frame. */
+.sf-stage[data-mode='loading'] iframe {
+  opacity: 0;
+}
+#agentStudio:has(.sf-shell[data-night='true']) {
+  --ink: #cddbd6;
+  --dim: #91a69e;
+  --soft: #6e8680;
+  --line: #21312d;
+  --bg: #050707;
+  --panel: #090e0d;
+  --card: #0d1412;
+  --hover: #15221e;
+  --studio-accent: #6cdebb;
+  --studio-soft: #122b23;
+  --studio-line: #285444;
+  --tangent: #e6a18a;
+  background: var(--bg);
+  color-scheme: dark;
+}
+.sf-stage[data-night='true'],
+.sf-stage[data-night='true'] iframe {
+  background: #050707;
+}
+.sf-stage[data-night='true'] .sf-plan {
+  background: radial-gradient(#25332e 1px, transparent 1px) center / 26px 26px;
+}
+.sf-stage[data-night='true'] .sf-help,
+.lab-model .sf-stage[data-night='true'] .sf-help {
+  color: #8ba299;
+}
+.sf-shell[data-night='true'] aside {
+  background: var(--panel);
+}
+#agentStudio .sf-shell[data-night='true'] :is(.sf-top button, .sf-cast button, .sf-plan button, .sf-dock) {
+  background: var(--card);
+  border-color: var(--line);
+}
+#agentStudio .sf-shell[data-night='true'] button[aria-pressed='true'] {
+  background: var(--studio-soft);
+  border-color: var(--studio-line);
+  color: var(--studio-accent);
+}
+.sf-shell[data-night='true'] .sf-error {
+  color: var(--tangent);
+}
+.sf-light,
+#agentStudio .lab-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#agentStudio .lab-model .lab-light {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border-radius: 22px;
+  border-color: #dde4df;
+  background: #ffffffdf;
+  color: #192522;
+}
+#agentStudio .lab-model .lab-light[aria-pressed='true'] {
+  color: #87d4bb;
+  border-color: #294c41;
+  background: #0a1a14e6;
+}
+.sf-cast i[data-look='kitten'] {
+  background: #ad83db;
+}
+.sf-cast i[data-look='orbit'] {
+  background: #5cad9f;
+}
+@media (max-width: 780px) {
+  #agentStudio .sf-top button {
+    padding-inline: 9px;
+  }
+  .sf-top span {
+    font-size: 11px;
+    max-height: 3em;
+    overflow: hidden;
+  }
+}

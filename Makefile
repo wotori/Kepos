@@ -81,7 +81,8 @@ FIELD_BUILD := tools/qwen-runner/web/build/field
 .PHONY: kepos-space kepos-space-build
 kepos-space-build:
 	@cd "$(SPACE_DIR)" && npm run field:build
-	@mkdir -p "$(FIELD_BUILD)"
+	@mkdir -p "$(FIELD_BUILD)/thumbs"
+	@cp "$(SPACE_DIR)/build/field/thumbs/"*.webp "$(FIELD_BUILD)/thumbs/"
 	@cp "$(SPACE_DIR)/build/field/ATTRIBUTION.md" "$(FIELD_BUILD)/"
 	@cp "$(SPACE_DIR)/build/field/field.js" "$(FIELD_BUILD)/field.js.tmp"
 	@mv "$(FIELD_BUILD)/field.js.tmp" "$(FIELD_BUILD)/field.js"

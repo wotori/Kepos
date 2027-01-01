@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLab, Portrait } from './Lab'
 import { tr } from '../../i18n'
-import type { Gesture } from '../../api/field'
+import type { Actor, Gesture } from '../../api/field'
 
 // This is the entire surface exposed to the optional Space renderer. In
 // particular, never spread an owner response, observation or profile here.
 export type Frame = {
+  dark?: boolean
+  preview?: boolean
   actors: {
     id: string
     name: string
-    avatar: string
+    avatar: Actor['avatar']
     x: number
     z: number
     yaw: number
@@ -57,15 +60,53 @@ export function FieldStage(props: Props) {
   const [mode, setMode] = useState<'loading' | 'vrm' | 'plan' | 'local'>(() =>
     document.documentElement.dataset.field === 'true' ? 'loading' : 'local',
   )
+  const { dark, files, attach: drop } = useLab()
+  const [rejected, reject] = useState('')
+  const sent = useRef(new Map<string, { file: File; avatar: string }>())
   const port = useRef<MessagePort | null>(null)
   const latest = useRef(props)
   latest.current = props
   useEffect(() => {
-    port.current?.postMessage(props.frame)
-  }, [props.frame])
+    port.current?.postMessage({ ...props.frame, dark })
+  }, [props.frame, dark])
+  useEffect(() => {
+    const channel = port.current
+    if (mode !== 'vrm' || !channel) return
+    const present = new Set(props.frame.actors.map((a) => a.id))
+    for (const id of sent.current.keys()) if (!present.has(id)) sent.current.delete(id)
+    for (const { id, avatar } of props.frame.actors) {
+      const previous = sent.current.get(id),
+        file = files.get(id)
+      if (!file) {
+        if (previous) {
+          sent.current.delete(id)
+          channel.postMessage({ type: 'avatar', id, bytes: null })
+        }
+        continue
+      }
+      if (previous?.file === file && previous.avatar === avatar) continue
+      const request = { file, avatar }
+      reject('')
+      sent.current.set(id, request)
+      void file
+        .arrayBuffer()
+        .then((bytes) => {
+          if (port.current === channel && sent.current.get(id) === request)
+            channel.postMessage({ type: 'avatar', id, bytes }, [bytes])
+        })
+        .catch(() => {
+          if (sent.current.get(id) === request) {
+            reject(id)
+            drop(id)
+          }
+        })
+    }
+  }, [mode, files, props.frame, drop])
   useEffect(
     () => () => {
       port.current?.close()
+      port.current = null
+      sent.current.clear()
     },
     [],
   )
@@ -78,11 +119,16 @@ export function FieldStage(props: Props) {
     if (!win) return
     port.current?.close()
     const { port1, port2 } = new MessageChannel()
+    sent.current.clear()
     port.current = port1
     port1.onmessage = ({ data }) => {
       const { select, move, frame } = latest.current
       if (port.current !== port1) return
       if (data?.type === 'ready' && (data.mode === 'plan' || data.mode === 'vrm')) setMode(data.mode)
+      if (data?.type === 'avatar' && data.ok === false && sent.current.has(data.id)) {
+        reject(data.id)
+        drop(data.id)
+      }
       if (data?.type === 'error') setMode('local')
       if (data?.type === 'select' && frame.actors.some((a) => a.id === data.id)) select(data.id)
       if (data?.type === 'move' && Number.isFinite(data.x) && Number.isFinite(data.z)) move(data.x, data.z)
@@ -90,12 +136,16 @@ export function FieldStage(props: Props) {
     // The sandbox has a unique opaque origin. Only the addressed child
     // receives this capability. No global message listener accepts actions.
     win.postMessage({ type: 'kepos.field/1' }, '*', [port2])
-    port1.postMessage(latest.current.frame)
+    port1.postMessage({ ...latest.current.frame, dark })
   }
   return (
-    <div className="sf-stage" data-mode={mode}>
+    <div className="sf-stage" data-mode={mode} data-night={dark}>
       {mode === 'local' ? (
-        <Plan {...props} />
+        props.frame.preview ? (
+          <Portrait avatar={props.frame.actors[0].avatar} />
+        ) : (
+          <Plan {...props} />
+        )
       ) : (
         <iframe
           sandbox="allow-scripts"
@@ -105,13 +155,19 @@ export function FieldStage(props: Props) {
         />
       )}
       <div className="sf-help">
-        {mode === 'loading'
-          ? tr('Загрузка…')
-          : mode === 'vrm'
-            ? tr('Тяните для вращения · Двойное нажатие по полу — идти')
-            : mode === 'plan' || document.documentElement.dataset.field
-              ? tr('Схема · Двойное нажатие — идти')
-              : tr('Схема · Двойное нажатие — идти · Для 3D выполните make kepos-space')}
+        {rejected && props.frame.actors.some((a) => a.id === rejected)
+          ? tr('Не удалось открыть VRM. Восстановлен базовый облик.')
+          : mode === 'loading'
+            ? tr('Загрузка…')
+            : mode === 'vrm'
+              ? props.frame.preview
+                ? tr('Тяните для вращения')
+                : tr('Тяните для вращения · Двойное нажатие по полу — идти')
+              : props.frame.preview
+                ? tr('Для примерки в 3D выполните make kepos-space')
+                : mode === 'plan' || document.documentElement.dataset.field
+                  ? tr('Схема · Двойное нажатие — идти')
+                  : tr('Схема · Двойное нажатие — идти · Для 3D выполните make kepos-space')}
       </div>
     </div>
   )

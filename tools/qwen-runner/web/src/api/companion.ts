@@ -1,4 +1,4 @@
-import type { FieldRequest, Scene } from './field'
+import type { Actor, FieldRequest, Scene } from './field'
 import type { Behavior, Interaction } from './owner'
 
 export type Traits = Omit<Behavior, 'drive'>
@@ -19,7 +19,23 @@ export type Entry = {
   before: Traits
   after: Traits
 }
-export type Companion = {
+export type Harness = {
+  name: string
+  instruction: string
+  context: number
+  initiative: 'observe' | 'ask' | 'act' | 'adapt'
+}
+export type Appearance = Pick<Actor, 'avatar' | 'about'> & {
+  style: 'concise' | 'reflective' | 'expressive' | 'storyteller'
+}
+export type Character = Appearance & {
+  format: 'kepos.character/1'
+  config: Config
+  traits?: Traits
+  harness?: Harness
+}
+export type Companion = Appearance & {
+  harness?: Harness
   id: string
   revision: number
   config: Config
@@ -32,19 +48,27 @@ export type Companion = {
 type Target = Pick<Companion, 'id' | 'revision'>
 export type CompanionCommand =
   | { op: 'list' }
+  | { op: 'preview'; character: unknown }
+  | { op: 'instantiate'; character: Character; name: string; experience: boolean }
+  | (Target & Appearance & { op: 'appearance' })
+  | (Target & { op: 'harness'; harness: Harness | null })
+  | (Target & { op: 'template'; experience: boolean })
   | { op: 'field'; request: FieldRequest }
   | { op: 'open'; id: string }
   | { op: 'create'; name: string }
   | (Target &
       (
-        | { op: 'talk'; message: string; model: string }
+        | { op: 'talk'; message: string; model: string; external?: { token: string } }
         | { op: 'tick' }
         | { op: 'tune'; config: Config }
         | { op: 'approve' | 'forget'; memoryId: number }
         | { op: 'graph'; includeMemories: boolean }
       ))
+export type ModelCheck = { model: string; turns: number; lastAt: number; kind: 'talk' | 'field' }
 export type CompanionResult = {
-  companions: { id: string; name: string }[]
+  tested?: ModelCheck[]
+  character?: Character
+  companions: (Pick<Actor, 'avatar' | 'about' | 'id'> & { name: string })[]
   companion: Companion | null
   unavailable: number
   graph?: object
