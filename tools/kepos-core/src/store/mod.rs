@@ -233,6 +233,10 @@ pub struct Reader {
     // At most one local foreground answer is streaming per model slot.
     #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
     live_reply: std::sync::Arc<std::sync::Mutex<Option<native::LiveReply>>>,
+    // Requests share one local autonomy controller. The background owner
+    // downgrades this handle so it cannot keep its own permission alive.
+    #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
+    life_worker: std::sync::Arc<std::sync::Mutex<Option<native::LifeWorker>>>,
 }
 
 impl Reader {
@@ -247,6 +251,8 @@ impl Reader {
             model_busy: Default::default(),
             #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
             live_reply: Default::default(),
+            #[cfg(all(feature = "web-host", any(target_os = "linux", target_os = "macos")))]
+            life_worker: Default::default(),
         })
     }
 

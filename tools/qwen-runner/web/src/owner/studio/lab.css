@@ -312,3 +312,135 @@
   color: var(--ink);
   font: 500 13px var(--mono);
 }
+
+.lab-live,
+.lab-route,
+.lab-mind,
+.lab-experience {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.lab-live,
+.lab-route,
+.lab-mind:not(.lab) {
+  font: 12px/1.5 var(--mono);
+  padding: 12px 0;
+  color: var(--dim);
+  border-top: 1px solid var(--line);
+}
+.lab-live strong,
+.lab-route code,
+.lab-experience small {
+  color: var(--studio-accent);
+}
+.lab-route summary,
+.lab-experience summary {
+  cursor: pointer;
+}
+.lab-route div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.lab-mood {
+  height: 3px;
+  background: var(--line);
+  margin: 12px 4px;
+  position: relative;
+}
+.lab-mood i {
+  width: 9px;
+  height: 9px;
+  position: absolute;
+  top: -3px;
+  border-radius: 50%;
+  background: var(--studio-accent);
+  transform: translateX(-50%);
+}
+.lab-bond {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.lab-bond strong {
+  color: var(--ink);
+}
+.lab-experience p {
+  margin: 4px 0;
+  line-height: 1.55;
+}
+.lab-episode {
+  margin-block: 12px;
+}
+#currentCycle[open],
+#characterGraph[open] {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--panel);
+  color: var(--ink);
+  border: 0;
+  border-radius: 0;
+}
+#currentCycle > .sg-board {
+  flex: 1;
+}
+.lab-live > button {
+  justify-self: start;
+}
+#currentCycle > .row,
+#characterGraph > .row {
+  display: flex;
+  align-items: center;
+  padding: 12px 20px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.lab-cycle {
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
+  display: grid;
+  gap: 12px;
+}
+.lab-cycle > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lab-cycle strong {
+  margin-right: auto;
+}
+.lab-cycle ol {
+  padding-left: 18px;
+  margin-block: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.lab-cycle li {
+  margin-top: 7px;
+}
+.lab-cycle pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+#agentStudio .lab-backup input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--studio-accent);
+}
+.lab-backup li {
+  overflow-wrap: anywhere;
+}

@@ -28,7 +28,7 @@ node tools/kepos-core/npc/examples/demo.mjs ./tools/kepos-core/target/release/ke
 
 Создайте одну [комнату](examples/space-host.mjs) на встречу. Передайте ей сцену и функцию вызова LLM. Вызывайте `room.turn(0, "Погас свет.")` для решения первого персонажа и `room.observe(1, 0, "help", "Держи фонарь.")` для действия игрока. Оба вызова асинхронные. Сохраняйте снимок через `await room.save()` на сервере. Ниже приведены примеры для Rust и Node.js.
 
-`make kepos-npc-package` собирает переносимый `tools/kepos-core/target/package/kepos-npc-0.2.0.crate`. Это tar.gz с исходниками, примерами, тестами и Cargo.lock. После распаковки выполните `cargo build --release --locked` в папке пакета, затем `node examples/demo.mjs ./target/release/kepos-npc gemma3:4b`. Публикация в реестр не требуется.
+`make kepos-npc-package` собирает переносимый `tools/kepos-core/target/package/kepos-npc-0.3.0.crate`. Это tar.gz с исходниками, примерами, тестами и Cargo.lock. После распаковки выполните `cargo build --release --locked` в папке пакета, затем `node examples/demo.mjs ./target/release/kepos-npc gemma3:4b`. Публикация в реестр не требуется.
 
 ## Встроить в Rust
 

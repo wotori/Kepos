@@ -279,6 +279,7 @@ fn world_accepts_new_avatars_and_gestures_and_honours_the_actors_policy() {
     w.actors[0].avatar = "orbit".into();
     w.actors[1].avatar = "kitten".into();
     let h = Harness {
+        graph: None,
         name: "Тишина".into(),
         instruction: "Присмотрись".into(),
         context: 1,

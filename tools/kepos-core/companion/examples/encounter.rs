@@ -9,9 +9,14 @@ use kepos_companion::{
     Avatar, Character, Companion, Config, Harness, Initiative, Style,
     world::{Line, Person, World},
 };
+use kepos_npc::graph::{self, Cycle};
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
+use std::time::Instant;
+
+// The external host must enforce this ceiling before calling its provider.
+const CALL_LIMIT: u32 = 4096;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = PathBuf::from(std::env::args().nth(1).ok_or("encounter NEW_DIRECTORY")?);
@@ -47,7 +52,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         character.config.goal = "Перейти ручей вместе с собеседником, не намочив ноги".into();
         character.style = Style::Concise;
         character.avatar = avatar;
+        let mut route = graph::npc();
+        route.id = format!("{id}-river");
+        route.budget.tokens = Some(CALL_LIMIT);
         character.harness = Some(Harness {
+            graph: Some(route),
             name: format!("Переправа · {name}"),
             instruction: instruction.into(),
             initiative,
@@ -74,26 +83,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 traits: v.traits,
             });
         }
-        let turn = world.prepare_with_behavior(
+        // A fresh copy of the pinned graph is valid for this revision only.
+        // This graph has no text branches. With branch.contains use only
+        // speech within this actor's perception and memory budget.
+        let mut policy = actor.harness.ok_or("missing policy")?;
+        let route = policy.graph.take().ok_or("missing graph")?;
+        let mut cycle = Cycle::start(&route, "", true)?;
+        policy.context = policy.context.min(cycle.context());
+        let mut turn = world.prepare_with_mind(
             &actor.id,
             &people,
             false,
             &recent,
             actor.style,
-            actor.harness.as_ref(),
+            Some(&policy),
+            &actor.mind,
         )?;
-        println!(
-            "{}",
-            json!({"type":"prompt","actor":actor.id,"prompt":turn.prompt})
-        );
-        std::io::stdout().flush()?;
+        cycle.guide(&mut turn.prompt)?;
+        let started = Instant::now();
         let mut raw = String::new();
-        let n = stdin.by_ref().take(8194).read_line(&mut raw)?;
-        if n == 0 || !raw.ends_with('\n') {
-            return Err("Expected one newline-terminated JSON decision, at most 8192 bytes".into());
+        if cycle.uses_model() {
+            println!(
+                "{}",
+                json!({"type":"prompt","actor":actor.id,"prompt":turn.prompt})
+            );
+            std::io::stdout().flush()?;
+            let n = stdin.by_ref().take(8194).read_line(&mut raw)?;
+            if n == 0 || !raw.ends_with('\n') {
+                return Err(
+                    "Expected one newline-terminated JSON decision, at most 8192 bytes".into(),
+                );
+            }
+            if raw.trim() == "null" {
+                // Explicit opt-out. The built-in online and offline branches
+                // share the same preparation node and context.
+                cycle = Cycle::start(&route, "", false)?;
+            }
         }
         let decision = raw.trim_end_matches(['\r', '\n']);
-        let event = turn.finish((decision != "null").then_some(decision))?;
+        let online = cycle.uses_model();
+        let event = turn.finish(online.then_some(decision))?;
+        // Reserve the entire call ceiling when actual usage is unknown.
+        // Validate the route before writing any state or publishing a frame.
+        let charge = if online { CALL_LIMIT } else { 0 };
+        let (_visits, _wait) = cycle.finish(charge, started.elapsed().as_millis() as u64)?;
         let next = db.apply_world(actor.revision, &event)?;
         let public: Value =
             json!({"type":"event","actor":actor.id,"revision":next.revision,"event":event});

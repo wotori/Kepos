@@ -10,6 +10,8 @@ export function nodeTitle(kind: string) {
     'memory.write': tr('Запомнить'),
     'branch.contains': tr('Условие'),
     'loop.limit': tr('Повтор'),
+    'npc.guide': tr('Задать направление'),
+    'npc.wait': tr('Пауза после хода'),
     'npc.restore': tr('Восстановить встречу'),
     'npc.observe': tr('Ход игрока'),
     'npc.prepare': tr('Собрать контекст'),
@@ -71,7 +73,7 @@ export function newNode(definition: NodeDefinition, nodes: GraphNode[]): GraphNo
     kind,
     ...(params.includes('limit') && { limit: kind === 'loop.limit' ? 2 : 4 }),
     ...(kind === 'chat.reply' && { prompt: 'assistant.v1' }),
-    ...(kind === 'branch.contains' && { text: '' }),
+    ...(params.includes('text') && { text: '' }),
     ...(kind === 'memory.propose' && { source: 'current_user_turn' as const }),
   }
 }
@@ -142,6 +144,18 @@ export function readGraph(text: string, catalog: NodeDefinition[]): Graph {
       throw bad()
   }
   return data
+}
+// Incoming JSON may reorder keys. Node order is significant for the editor.
+export function graphKey(graph?: Graph) {
+  return JSON.stringify(graph, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  )
 }
 export function exportGraph(graph: Graph) {
   downloadGraph(graph, graph.id + '.graph.json')

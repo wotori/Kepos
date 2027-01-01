@@ -6,17 +6,27 @@ use kepos_npc::Prompt;
 use reqwest::{blocking::Client, redirect::Policy};
 use std::{io::Read, time::Duration};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in super::super) struct Access {
     token: String,
 }
 
+impl Access {
+    pub(super) fn valid_for(&self, model: &str) -> bool {
+        (12..=512).contains(&self.token.len())
+            && self.token.bytes().all(|b| b.is_ascii_graphic())
+            && !model.contains(self.token.as_str())
+            && valid_model(model).is_some()
+    }
+}
 const URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 
-fn body(model: &str, prompt: &Prompt) -> Option<Value> {
+fn valid_model(model: &str) -> Option<&str> {
     let name = model.strip_prefix("openrouter:")?;
     if name.len() > 160
+        || name.contains("sk-")
+        || name.contains("://")
         || !name
             .split_once('/')
             .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
@@ -26,6 +36,11 @@ fn body(model: &str, prompt: &Prompt) -> Option<Value> {
     {
         return None;
     }
+    Some(name)
+}
+
+fn body(model: &str, prompt: &Prompt) -> Option<Value> {
+    let name = valid_model(model)?;
     Some(json!({
         "model": name,
         "messages":[{"role":"system","content":prompt.system},{"role":"user","content":prompt.user}],
@@ -58,20 +73,22 @@ fn decode(reader: impl Read) -> Result<String, &'static str> {
     Ok(text.to_owned())
 }
 
-fn send(access: Access, model: &str, prompt: &Prompt) -> Result<String, &'static str> {
+fn send(
+    access: Access,
+    model: &str,
+    prompt: &Prompt,
+    timeout: Duration,
+) -> Result<String, &'static str> {
     let body = body(model, prompt).ok_or("provider")?;
-    if !(12..=512).contains(&access.token.len())
-        || !access.token.bytes().all(|b| b.is_ascii_graphic())
-        || model.contains(access.token.as_str())
-    {
+    if !access.valid_for(model) {
         return Err("credential");
     }
     let client = Client::builder()
         .https_only(true)
         .no_proxy()
         .redirect(Policy::none())
-        .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(60))
+        .connect_timeout(timeout.min(Duration::from_secs(8)))
+        .timeout(timeout.min(Duration::from_secs(60)))
         .build()
         .map_err(|_| "provider")?;
     complete(client.post(URL), access, body)
@@ -101,6 +118,7 @@ pub(super) fn decide(
     model: String,
     access: Option<Access>,
     prompt: &Prompt,
+    timeout: Duration,
     connected: &dyn Fn() -> bool,
 ) -> Result<Result<String, &'static str>, Failure> {
     if !host.studio_allowed() || !connected() {
@@ -111,7 +129,7 @@ pub(super) fn decide(
         None => host.companion_decision(model, prompt, connected).map(Ok),
         Some(access) => {
             let _slot = host.acquire_slot()?;
-            Ok(send(access, &model, prompt))
+            Ok(send(access, &model, prompt, timeout))
         }
     }
 }

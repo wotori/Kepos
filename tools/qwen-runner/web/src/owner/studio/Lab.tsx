@@ -1,13 +1,18 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import type { Speech } from './useField'
-import type { Character, CompanionCommand, Harness } from '../../api/companion'
-import type { Overview, StudioRequest } from '../../api/studio'
+import type { Backup, Character, CompanionCommand, Harness } from '../../api/companion'
+import type { Overview, StudioRequest, Graph } from '../../api/studio'
 import { tr } from '../../i18n'
 import './lab.css'
 
-export type Send = (command: CompanionCommand, receive?: (character: Character) => void) => Promise<boolean>
+export type Send = (
+  command: CompanionCommand,
+  receive?: (character: Character, backup?: Backup) => void,
+) => Promise<boolean>
 export type Connection = { model: string; external?: { token: string } }
 export type Library = {
+  data: Overview
+  draft?: Graph
   harnesses: NonNullable<Overview['harnesses']>
   refresh: (request: StudioRequest) => Promise<Overview | undefined>
   busy: boolean

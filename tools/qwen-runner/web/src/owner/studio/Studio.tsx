@@ -294,7 +294,13 @@ function Workspace({ api, model, models, projects, close, visit, initialRun }: P
               {...{ api, model, models }}
               working={setCompanionBusy}
               fromField={fromField}
-              library={{ harnesses: data.harnesses ?? [], refresh, busy }}
+              library={{
+                data,
+                draft: graph.on === 'npc.turn' ? graph : undefined,
+                harnesses: data.harnesses ?? [],
+                refresh,
+                busy,
+              }}
               enter={(id) => {
                 place(id)
                 open('field')

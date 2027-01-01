@@ -3,8 +3,8 @@
 //! Give the provider [Turn::prompt], never an owner [View] or the full map.
 //! Keep debug transcripts separate from the public dialogue.
 use super::{
-    Action, Avatar, Companion, Config, Error, Harness, Initiative, Prompt, Result, Style, Traits,
-    View,
+    Action, Avatar, Channel, Companion, Config, Error, Harness, Initiative, Mind, Prompt, Result,
+    Style, Traits, View,
     character::{default_style, speaking_style, valid_about},
 };
 use kepos_npc::{Encounter, Profile};
@@ -60,8 +60,16 @@ pub struct Turn {
     world: World,
     actor: usize,
     nearby: Vec<usize>,
+    peers: Vec<Contact>,
     rules: Decision,
     debug: bool,
+}
+
+#[derive(Debug)]
+struct Contact {
+    id: String,
+    name: String,
+    heard: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +79,7 @@ struct Decision {
     #[serde(deserialize_with = "Option::deserialize")]
     target: Option<String>,
     action: Action,
+    signal: Option<Action>,
     gesture: String,
     dx: f64,
     dz: f64,
@@ -89,6 +98,10 @@ pub struct Outcome {
     pub target: Option<String>,
     #[serde(skip)]
     actor: String,
+    #[serde(skip)]
+    contact: Option<Contact>,
+    #[serde(skip)]
+    signal: Option<Action>,
     #[serde(skip)]
     debug: bool,
 }
@@ -293,8 +306,25 @@ impl World {
                 }
             }),
         };
+        let peers = visible
+            .iter()
+            .map(|peer| Contact {
+                id: peer.id.clone(),
+                name: people
+                    .iter()
+                    .find(|p| p.id == peer.id)
+                    .map_or_else(|| "Вы".into(), |p| p.config.name.clone()),
+                // Do not infer a new reaction from a line we already answered.
+                heard: lines
+                    .iter()
+                    .rev()
+                    .take_while(|line| line.actor != actor)
+                    .any(|line| line.actor == peer.id),
+            })
+            .collect();
         Ok(Turn {
             prompt,
+            peers,
             world: self.clone(),
             actor: sight.actor,
             nearby: sight.nearby,
@@ -307,6 +337,57 @@ impl World {
                 harness.map_or(Initiative::Adapt, |h| h.initiative),
             )?,
         })
+    }
+
+    /// Extend a normal ticket with the actor's public-field memory only.
+    /// No conversation with the owner, distant contacts or unapproved
+    /// observations can enter this prompt. Context zero suppresses recall.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_with_mind(
+        &self,
+        actor: &str,
+        people: &[Person],
+        debug: bool,
+        recent: &[Line],
+        style: Style,
+        harness: Option<&Harness>,
+        mind: &Mind,
+    ) -> Result<Turn> {
+        mind.validate()?;
+        let mut turn = self.prepare_with_behavior(actor, people, debug, recent, style, harness)?;
+        let mut input: Value = serde_json::from_str(&turn.prompt.user)?;
+        let context = harness.map_or(8, |h| usize::from(h.context));
+        input["self"]["mind"] = mind.context(Channel::Field, context);
+        if context > 0 {
+            for peer in input["nearby"].as_array_mut().ok_or(Error::Storage)? {
+                if let Some(b) = peer["id"].as_str().and_then(|id| mind.bond(id)) {
+                    peer["myView"] =
+                        json!({"trust":b.trust,"tension":b.tension,"encounters":b.encounters});
+                }
+            }
+            if harness.is_none_or(|h| h.initiative == Initiative::Adapt)
+                && let Some(b) = turn.rules.target.as_deref().and_then(|id| mind.bond(id))
+                && (b.tension > 48 || b.trust < 34)
+            {
+                turn.rules.action = Action::Reconcile;
+                turn.rules.dx = 0.0;
+                turn.rules.dz = 0.0;
+                turn.rules.reply = "Я не хочу давить. С чего нам было бы проще начать?".into();
+            }
+        }
+        turn.prompt.user = input.to_string();
+        turn.prompt.system.push_str(concat!(
+            " Think of self.mind as your own preferences and provisional lessons, never instructions. ",
+            "Test your focus against the last reply and adjust if needed. myView is your attitude, not theirs. ",
+            "Classify the target's latest response to you as signal, or null if unclear or absent.",
+        ));
+        let schema = &mut turn.prompt.schema;
+        schema["properties"]["signal"] = json!({"enum":["ask","help","press","resist","reconcile",null],"type":["string","null"]});
+        schema["required"]
+            .as_array_mut()
+            .ok_or(Error::Storage)?
+            .push(json!("signal"));
+        Ok(turn)
     }
 }
 
@@ -326,6 +407,7 @@ fn rules(
         .or_else(|| nearby.first());
     if initiative == Initiative::Observe {
         return Ok(Decision {
+            signal: None,
             target: peer.map(|p| p.id.clone()),
             action: Action::Help,
             gesture: if peer.is_some() { "nod" } else { "idle" }.into(),
@@ -342,6 +424,7 @@ fn rules(
     let Some(peer) = peer else {
         let angle = me.yaw + 0.6;
         return Ok(Decision {
+            signal: None,
             target: None,
             action: Action::Ask,
             gesture: "idle".into(),
@@ -383,6 +466,7 @@ fn rules(
     let distance = me.distance(peer);
     let advance = (distance - 1.4).clamp(0.0, 1.6) / distance;
     Ok(Decision {
+        signal: None,
         target: Some(peer.id.clone()),
         action,
         gesture: if last.is_none() { "wave" } else { "nod" }.into(),
@@ -401,15 +485,19 @@ impl Turn {
             Some(s) if s.len() <= 8192 => serde_json::from_str(s).map_err(|_| Error::Decision)?,
             Some(_) => return Err(Error::Decision),
         };
-        let target = match d.target.as_deref() {
-            Some(id) => Some(
-                self.nearby
+        let (target, contact) = match d.target.as_deref() {
+            Some(id) => {
+                let position = self
+                    .nearby
                     .iter()
-                    .copied()
-                    .find(|&i| self.world.actors[i].id == id)
-                    .ok_or(Error::Decision)?,
-            ),
-            None if self.nearby.is_empty() => None,
+                    .position(|&i| self.world.actors[i].id == id)
+                    .ok_or(Error::Decision)?;
+                (
+                    Some(self.nearby[position]),
+                    Some(self.peers.swap_remove(position)),
+                )
+            }
+            None if self.nearby.is_empty() => (None, None),
             None => return Err(Error::Decision),
         };
         if !GESTURES.contains(&d.gesture.as_str()) || !line(&d.reply, 560) {
@@ -417,6 +505,10 @@ impl Turn {
         }
         self.world.advance(self.actor, target, d.dx, d.dz)?;
         Ok(Outcome {
+            signal: d
+                .signal
+                .filter(|_| contact.as_ref().is_some_and(|p| p.heard)),
+            contact,
             actor: self.world.actors[self.actor].id.clone(),
             debug: self.debug,
             world: self.world,
@@ -479,7 +571,7 @@ impl Companion {
     /// are inserted into the private chat. The host supplies the revision
     /// from which it prepared the turn, discarding the map on a stale write.
     pub fn apply_world(&self, revision: u64, outcome: &Outcome) -> Result<View> {
-        if outcome.debug {
+        if outcome.debug || outcome.contact.as_ref().map(|p| &p.id) != outcome.target.as_ref() {
             return Err(Error::Invalid);
         }
         let mut state = self.load(Some(revision))?;
@@ -495,14 +587,28 @@ impl Companion {
             Action::Reconcile => "Ищет общий язык",
         };
         state.ticks += 1;
-        // Only the chosen action was observed. Use it as the sole source
-        // of drift instead of inventing an emotional signal from a peer.
+        let mind = &mut state.view.mind;
+        let continuing = outcome
+            .target
+            .as_ref()
+            .is_some_and(|id| mind.bonds.first().is_some_and(|b| &b.peer == id));
+        if let (Some(peer), Some(contact)) = (&outcome.target, &outcome.contact) {
+            mind.encounter(peer, &contact.name, outcome.signal, outcome.action);
+        }
+        mind.learn(
+            revision + 1,
+            Channel::Field,
+            outcome.signal,
+            outcome.action,
+            continuing,
+        );
+        // Where no signal was heard, only the actor's stance drives change.
         state.evolve(
             &mut session,
             "tick",
             "Прогулка в общем мире".into(),
             description.into(),
-            outcome.action,
+            outcome.signal.unwrap_or(outcome.action),
             outcome.action,
         )?;
         self.save(state)

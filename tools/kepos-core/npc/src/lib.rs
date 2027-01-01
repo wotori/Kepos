@@ -15,6 +15,8 @@
 //! ```
 #![forbid(unsafe_code)]
 use serde::{Deserialize, Serialize};
+pub mod graph;
+pub mod growth;
 mod session;
 pub use session::{Error, Event, Prompt, Session, Ticket, TurnError};
 

@@ -1,5 +1,5 @@
 //! A portable blueprint, deliberately separate from a database snapshot.
-//! Exported role, goal and about are visible to the recipient. No identity,
+//! Role, goal, outlook and about are visible to the recipient. No identity,
 //! chat, memory, relationship or model settings can be attached to a blueprint.
 use super::{Companion, Config, Error, Harness, Result, Style, Traits, View, world::line};
 use serde::{Deserialize, Serialize};
@@ -45,14 +45,20 @@ pub(crate) fn valid_about(text: &str) -> bool {
     text.is_empty() || line(text, 120)
 }
 
-impl Traits {
-    pub(crate) fn within(self, base: Self) -> bool {
-        self.empathy <= 100
-            && self.empathy.abs_diff(base.empathy) <= 20
-            && self.resolve <= 100
-            && self.resolve.abs_diff(base.resolve) <= 20
-            && self.curiosity <= 100
-            && self.curiosity.abs_diff(base.curiosity) <= 20
+/// Only author-defined values and temperament, never inferred experience.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Outlook {
+    pub temperament: String,
+    pub values: String,
+}
+
+impl super::Mind {
+    pub(crate) fn outlook(&self) -> Option<Outlook> {
+        (!self.temperament.is_empty() || !self.values.is_empty()).then(|| Outlook {
+            temperament: self.temperament.clone(),
+            values: self.values.clone(),
+        })
     }
 }
 
@@ -69,6 +75,8 @@ pub struct Character {
     /// Absolute trait scores, bounded by the same drift as a living companion.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traits: Option<Traits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outlook: Option<Outlook>,
 }
 
 pub(crate) fn strict_wire<T: serde::de::DeserializeOwned + Serialize>(value: Value) -> Result<T> {
@@ -89,6 +97,7 @@ impl Character {
             style: default_style(),
             harness: None,
             traits: None,
+            outlook: None,
         }
     }
 
@@ -105,6 +114,10 @@ impl Character {
         if self.format != FORMAT
             || !valid_about(&self.about)
             || self.traits.is_some_and(|t| !t.within(self.config.base))
+            || self.outlook.as_ref().is_some_and(|o| {
+                (o.temperament.is_empty() && o.values.is_empty())
+                    || !super::mind::valid_outlook(&o.temperament, &o.values)
+            })
         {
             return Err(Error::Invalid);
         }
@@ -145,6 +158,7 @@ impl View {
             style: self.style,
             harness: self.harness.clone(),
             traits: experience.then_some(self.traits),
+            outlook: self.mind.outlook(),
         }
     }
 }

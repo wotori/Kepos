@@ -109,16 +109,18 @@ export function useField({ api, saved, working, visitor }: Session) {
           if (controller.signal.aborted) throw Error()
           if ('issue' in reply)
             throw Error(
-              command.op === 'field' && ['invalid', 'graph'].includes(reply.issue)
-                ? tr('Проверьте карту, расстояние и наличие спутников в каталоге.')
-                : companionProblem(reply.issue),
+              command.op === 'field' && reply.issue === 'graph'
+                ? tr('Не удалось проверить граф.')
+                : command.op === 'field' && reply.issue === 'invalid'
+                  ? tr('Проверьте карту, расстояние и наличие спутников в каталоге.')
+                  : companionProblem(reply.issue),
             )
           if (!('companions' in reply)) throw Error(tr('Операция не выполнена.'))
           return reply
         })
         if (controller.signal.aborted) return false
         if (!reply.scene) throw Error(tr('Операция не выполнена.'))
-        const { world, event, perception } = reply.scene
+        const { world, event, perception, modelUsed } = reply.scene
         saved.current = world
         set({ ...reply, scene: reply.scene })
         if (event) {
@@ -129,7 +131,7 @@ export function useField({ api, saved, working, visitor }: Session) {
             ...l.slice(-29),
             {
               ...heard(world, actor, event.reply),
-              model: source ?? 'rules',
+              model: modelUsed === false ? 'rules' : (source ?? 'rules'),
               harness: reply.companion?.harness?.name,
               gesture: event.gesture,
             },
@@ -157,26 +159,38 @@ export function useField({ api, saved, working, visitor }: Session) {
     [request],
   )
   const reset = useCallback(async () => {
-    const world = saved.current ?? start()
-    if (!visitor) return inspect({ world, selected: 'human', debug: false })
-    if (world.actors.length < 8 || world.actors.some((a) => a.id === visitor))
-      return request(async (send) => {
-        const { companions } = await send({ op: 'list' })
-        const person = companions.find((c) => c.id === visitor)
-        if (!person) throw Error(tr('Исходные данные изменились или удалены.'))
-        const next = world.actors.some((a) => a.id === visitor)
-          ? {
-              ...world,
-              actors: world.actors.map((a) =>
-                a.id === visitor ? { ...a, about: person.about, avatar: person.avatar } : a,
-              ),
-            }
-          : spawn(world, visitor, companions)
-        return send({ op: 'field', request: { world: next, selected: visitor, debug: false } })
-      })
-    if (await inspect({ world, selected: 'human', debug: false }))
-      warn(tr('Поле заполнено. Уберите одного спутника и добавьте другого.'))
-  }, [inspect, saved, visitor, request])
+    const previous = saved.current ?? start()
+    if (!visitor && previous.actors.length === 1)
+      return inspect({ world: previous, selected: 'human', debug: false })
+    return request(async (send) => {
+      const { companions } = await send({ op: 'list' })
+      // A saved layout may refer to a character archived in another tab.
+      const world = {
+        ...previous,
+        actors: previous.actors.filter((a) => a.id === 'human' || companions.some((c) => c.id === a.id)),
+      }
+      if (world.actors.length !== previous.actors.length) {
+        const ids = new Set(world.actors.map((a) => a.id))
+        normalLog((items) => items.filter((line) => ids.has(line.actor)))
+      }
+      const person = companions.find((c) => c.id === visitor)
+      if (!visitor || !person)
+        return send({ op: 'field', request: { world, selected: 'human', debug: false } })
+      if (world.actors.length >= 8 && !world.actors.some((a) => a.id === visitor)) {
+        warn(tr('Поле заполнено. Уберите одного спутника и добавьте другого.'))
+        return send({ op: 'field', request: { world, selected: 'human', debug: false } })
+      }
+      const next = world.actors.some((a) => a.id === visitor)
+        ? {
+            ...world,
+            actors: world.actors.map((a) =>
+              a.id === visitor ? { ...a, about: person.about, avatar: person.avatar } : a,
+            ),
+          }
+        : spawn(world, visitor, companions)
+      return send({ op: 'field', request: { world: next, selected: visitor, debug: false } })
+    })
+  }, [inspect, saved, visitor, request, normalLog])
   useEffect(() => {
     void reset()
     return () => {
@@ -218,7 +232,7 @@ export function useField({ api, saved, working, visitor }: Session) {
           id === selected ? data?.companion : (await send({ op: 'field', request: base })).companion
         if (!person) throw Error(tr('Проверьте карту, расстояние и наличие спутников в каталоге.'))
         const recent = lines
-          .filter((l) => l.audience.includes(id))
+          .filter((l) => l.audience.includes(id) && world.actors.some((a) => a.id === l.actor))
           .slice(-8)
           .map(({ actor, text }) => ({ actor, text }))
         return send({
@@ -253,13 +267,13 @@ export function useField({ api, saved, working, visitor }: Session) {
       () => {
         void step(next.id).then((ok) => play((n) => (ok ? Math.max(0, n - 1) : 0)))
       },
-      remaining === 6 ? 30 : 3000,
+      remaining === 6 ? 30 : Math.max(3000, (scene?.waitSeconds ?? 0) * 1000),
     )
     return () => {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', pause)
     }
-  }, [remaining, world, busy, selected, step])
+  }, [remaining, world, busy, selected, step, scene?.waitSeconds])
 
   function stop() {
     play(0)

@@ -1,5 +1,13 @@
 # kepos-companion
 
+### SDK 0.4.0
+
+См. [форматы, примеры JSON и границы доступа](PROTOCOL.md) и [правила развития](MIND.md). Модули `kepos_npc::graph` и `kepos_npc::growth` доступны и без SQLite. Владелец задаёт ценности, темперамент и долгосрочную цель. Движок пересматривает ближайшую задачу после реакции на поле или в разговоре.
+
+В игре подготовьте `Cycle::start` по видимому входящему событию и выбранному графу. Ограничьте доступную историю, подготовьте запрос через `prepare_with_mind`, примените `Cycle::guide`. Вызывайте свою модель только при `uses_model()` и в пределах бюджета. Проверьте решение и выполните `Cycle::finish` до изменения мира. Вручную примените подтверждённый результат ровно один раз. Хост отвечает за часы, лимиты провайдера и сохранение карты. Пример `encounter` демонстрирует этот порядок.
+
+Для обмена между приложениями используйте `Character`. За перенос подтверждённых цитат и личного опыта отвечает отдельный `PrivateSnapshot`. Это незашифрованный JSON. Не отправляйте его в игровой мир. Для точной копии всей личной базы используйте SQLite после закрытия соединений.
+
 Один спутник живёт в одном файле SQLite. Его характер меняется при общении и в симуляции. Rust-пакет работает отдельно от веб-сервера Kepos. Внутри используются движок `kepos-npc`, SQLite и Serde. Сеть и время контролирует приложение.
 
 ## Попробовать в Kepos
@@ -12,7 +20,7 @@
 
 ## Вынести из Kepos
 
-В корне репозитория выполните `make kepos-companion-package`. Распакуйте `tools/kepos-core/target/package/kepos-companion-0.3.0.tar.gz`. Внутри находятся два локальных Rust-пакета, Cargo.lock, тесты и примеры. Данные и веса моделей в архив не входят. Для сборки нужны Rust 1.88+, Cargo, компилятор C для SQLite и доступ к зависимостям Cargo при первой сборке.
+В корне репозитория выполните `make kepos-companion-package`. Распакуйте `tools/kepos-core/target/package/kepos-companion-0.4.0.tar.gz`. Внутри находятся два локальных Rust-пакета, Cargo.lock, тесты и примеры. Данные и веса моделей в архив не входят. Для сборки нужны Rust 1.88+, Cargo, компилятор C для SQLite и доступ к зависимостям Cargo при первой сборке.
 
 В корне распакованного архива или в `tools/kepos-core` запустите любой пример.
 
@@ -35,7 +43,7 @@ cargo run --locked -p kepos-companion --example pet -- ./ivy.sqlite gemma4:26b
 
 ```toml
 [dependencies]
-kepos-companion = { path = "../kepos-companion-0.3.0/companion" }
+kepos-companion = { path = "../kepos-companion-0.4.0/companion" }
 ```
 
 ```rust
@@ -112,7 +120,7 @@ fn step(map: &World, ivy: &Companion, recent: &[Line]) -> Result<Outcome, Error>
     map.validate()?;
     let v = ivy.view()?;
     let people = [Person { id: v.id.clone(), config: v.config, traits: v.traits }];
-    let turn = map.prepare_with_behavior(&v.id, &people, false, recent, v.style, v.harness.as_ref())?;
+    let turn = map.prepare_with_mind(&v.id, &people, false, recent, v.style, v.harness.as_ref(), &v.mind)?;
     let outcome = turn.finish(None)?; // Локальные правила без вызова модели
     ivy.apply_world(v.revision, &outcome)?;
     Ok(outcome)

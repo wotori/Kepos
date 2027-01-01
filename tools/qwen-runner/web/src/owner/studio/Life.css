@@ -1,0 +1,231 @@
+/* Playback shares the field's day/night palette. Simulator events are
+   explicitly separate from the controls that actually spend model calls. */
+#agentStudio .lf-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--card);
+  margin-bottom: 18px;
+}
+#agentStudio .lf-nav button {
+  min-width: 0;
+  position: relative;
+  padding-inline: 3px;
+  font-size: 12px;
+  border-color: transparent;
+  white-space: normal;
+}
+.lf-nav i {
+  display: inline-block;
+  background: var(--studio-accent);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 4px 2px 0;
+}
+#agentStudio .lf-ongoing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  background: var(--studio-soft);
+  color: var(--studio-accent);
+  width: 100%;
+  margin-bottom: 16px;
+  gap: 6px;
+}
+.lf-ongoing code {
+  white-space: nowrap;
+}
+.lf-title {
+  margin-bottom: 15px;
+}
+#agentStudio .lf-title button {
+  padding: 0;
+  margin-left: 12px;
+  border: 0;
+  color: var(--studio-accent);
+  font-size: 12px;
+}
+.lf-roles {
+  padding: 2px 0;
+  border-block: 1px solid var(--line);
+}
+#agentStudio .lf-roles label {
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  align-items: center;
+  color: var(--ink);
+  gap: 10px;
+}
+#agentStudio .lf-roles select {
+  font-size: 12px;
+}
+.lf-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin: 14px 0;
+}
+#agentStudio .lf-limits label {
+  margin: 0;
+  align-items: end;
+  font-size: 12px;
+}
+.lf-consent {
+  color: var(--tangent);
+  margin-top: 12px;
+  border-left: 2px solid currentColor;
+  padding-left: 10px;
+  font-size: 13px;
+}
+#agentStudio .lf-consent small {
+  color: inherit;
+}
+#agentStudio .lf-setup .sg-actions {
+  margin-top: 16px;
+}
+.lf-setup .sg-primary {
+  flex: 1;
+}
+.lf-list {
+  display: grid;
+  gap: 8px;
+}
+#agentStudio .lf-list button,
+#agentStudio .lf-timeline button {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 11px 12px;
+  width: 100%;
+  white-space: normal;
+}
+.lf-list span {
+  color: var(--dim);
+  font-size: 12px;
+}
+.lf-control {
+  background: var(--studio-soft);
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.lf-control strong {
+  font-size: 13px;
+  color: var(--studio-accent);
+}
+.lf-control progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 0;
+  appearance: none;
+  background: var(--line);
+  margin-top: 9px;
+  accent-color: var(--studio-accent);
+}
+.lf-control progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.lf-control progress::-webkit-progress-value {
+  background: var(--studio-accent);
+}
+.lf-control progress::-moz-progress-bar {
+  background: var(--studio-accent);
+}
+#agentStudio .lf-control .sg-actions button:not(.sg-primary) {
+  border-color: var(--studio-line);
+}
+#agentStudio .sf-shell .lf-say {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.lf-timeline {
+  max-height: max(175px, 35dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0;
+}
+#agentStudio .lf-timeline button {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 103px;
+  border-color: transparent;
+}
+#agentStudio .lf-timeline [aria-current='true'] {
+  background: var(--card);
+  border-color: var(--studio-line);
+}
+.lf-timeline strong,
+.lf-reference strong {
+  color: var(--studio-accent);
+}
+.lf-timeline span,
+.lf-reference span {
+  line-height: 1.5;
+}
+#agentStudio .lf-timeline small,
+.lf-reference small {
+  margin: 0;
+  color: var(--dim);
+  font: 11px/1.5 var(--mono);
+}
+.lf-reference {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  background: var(--card);
+  border: 1px dashed var(--studio-line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+#agentStudio .lf-reference h3 {
+  margin: 0 0 5px;
+}
+.sf-shell:not([data-life='manual']) .sf-help {
+  display: none;
+}
+#agentStudio .lf-dock {
+  bottom: 24px;
+  width: min(94%, 520px);
+}
+.lf-dock input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--studio-accent);
+}
+.lf-dock code {
+  margin-inline: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 780px) {
+  #agentStudio .lf-dock {
+    bottom: 10px;
+    gap: 2px;
+  }
+  #agentStudio .lf-dock button {
+    padding: 5px;
+    min-width: 30px;
+    font-size: 12px;
+  }
+  #agentStudio .lf-nav {
+    margin-bottom: 12px;
+  }
+  .lf-timeline {
+    max-height: 27dvh;
+  }
+}
+
+.lf-mind {
+  margin: 10px 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+.sf-live {
+  flex-wrap: wrap;
+  gap: 6px;
+}

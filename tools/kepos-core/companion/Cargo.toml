@@ -1,15 +1,15 @@
 [package]
 name = "kepos-companion"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 publish = false
 description = "A persistent companion with bounded personality drift and owner-approved recall"
 repository = "https://github.com/wotori/Kepos"
-include = ["src/*.rs", "examples/*.rs", "tests/*.rs", "README.md", "GRAPHIFY.md", "Cargo.toml"]
+include = ["src/*.rs", "examples/*.rs", "tests/*.rs", "README.md", "GRAPHIFY.md", "MIND.md", "PROTOCOL.md", "Cargo.toml"]
 
 [dependencies]
-kepos-npc = {path = "../npc", version = "0.2.0"}
+kepos-npc = {path = "../npc", version = "0.3.0"}
 rusqlite = { version = "0.37", features = ["bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

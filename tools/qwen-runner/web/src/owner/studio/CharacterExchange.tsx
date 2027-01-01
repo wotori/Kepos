@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../i18n'
-import type { Character } from '../../api/companion'
+import { Experience } from './Mind'
+import type { Character, Backup } from '../../api/companion'
 import { drives, traits } from '../behavior'
 import { downloadGraph } from './graph'
 import { looks, Portrait, styles, type Send } from './Lab'
@@ -74,27 +75,34 @@ function Space({ character }: { character: Character }) {
 
 export function Transfer({
   blueprint,
+  backup,
+  target,
   send,
   busy,
   imported,
   cancel,
 }: {
   blueprint: Character
+  backup?: Backup
+  target?: { id: string; revision: number }
   send: Send
   busy: boolean
   imported?: boolean
   cancel?: () => void
 }) {
   const [name, rename] = useState(imported ? blueprint.config.name : '')
-  const [keep, toggle] = useState(false)
+  const [keep, toggle] = useState(!!backup)
+  const [agreed, agree] = useState(false)
   const { traits: grown, ...clean } = blueprint
-  const character: Character = keep ? blueprint : clean
+  const character: Character = keep || backup ? blueprint : clean
   const { config, avatar, style, harness, about } = character
   const levels = character.traits ?? config.base
   return (
     <div className="lab lab-transfer">
       <header>
-        <small>{imported ? tr('Импорт') : tr('Перенос')} / kepos.character/1</small>
+        <small>
+          {imported ? tr('Импорт') : tr('Перенос')} / {backup?.format ?? character.format}
+        </small>
         <div className="lab-identity">
           <Portrait avatar={avatar} />
           <div>
@@ -116,6 +124,14 @@ export function Transfer({
             <dd>{about}</dd>
           </>
         )}
+        {character.outlook && (
+          <>
+            <dt>{tr('Темперамент')}</dt>
+            <dd>{character.outlook.temperament || '—'}</dd>
+            <dt>{tr('Ценности')}</dt>
+            <dd>{character.outlook.values || '—'}</dd>
+          </>
+        )}
         <dt>{tr('Харнес')}</dt>
         <dd>
           {harness ? (
@@ -127,7 +143,17 @@ export function Transfer({
           )}
         </dd>
       </dl>
-      {grown && (
+      {harness?.graph && (
+        <details>
+          <summary>
+            {tr('Цикл персонажа')} · v{harness.graph.revision}
+          </summary>
+          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {JSON.stringify(harness.graph, null, 2)}
+          </pre>
+        </details>
+      )}
+      {!backup && grown && (
         <div className="sg-actions">
           <button aria-pressed={!keep} onClick={() => toggle(false)}>
             {tr('Исходные черты')}
@@ -147,15 +173,50 @@ export function Transfer({
           {tr('Пластичность')} <strong>{config.plasticity}</strong>
         </span>
       </div>
-      <p>
-        {tr(
-          'Имя, роль, цель, облик, публичное описание, черты и харнес видны получателю. Воспоминания, переписка, отношения, VRM и ключи остаются у вас.',
-        )}
-      </p>
+      {backup ? (
+        <div className="lab-backup">
+          <h4>{tr('Личная копия')}</h4>
+          <Experience mind={backup.mind} />
+          <ul>
+            {backup.memories.map((quote, i) => (
+              <li key={i}>{quote}</li>
+            ))}
+          </ul>
+          <label>
+            <input type="checkbox" checked={agreed} onChange={(e) => agree(e.target.checked)} />{' '}
+            {tr('Я проверил воспоминания и разрешаю использовать их в новых разговорах.')}
+          </label>
+        </div>
+      ) : (
+        <p>
+          {tr(
+            'Имя, роль, цель, облик, публичное описание, черты и харнес видны получателю. Воспоминания, переписка, отношения, VRM и ключи остаются у вас.',
+          )}
+        </p>
+      )}
       <div className="sg-actions">
-        <button className="sg-primary" onClick={() => downloadGraph(character, 'kepos.character.json')}>
-          {tr('Скачать персонажа')}
-        </button>
+        {!backup && (
+          <button className="sg-primary" onClick={() => downloadGraph(character, 'kepos.character.json')}>
+            {tr('Скачать персонажа')}
+          </button>
+        )}
+        {target && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  tr(
+                    'Файл содержит подтверждённые цитаты, опыт и имена знакомых. Храните его у себя. Скачать личную копию?',
+                  ),
+                )
+              )
+                void send({ op: 'backup', ...target })
+            }}
+          >
+            {tr('Личная копия с памятью')}
+          </button>
+        )}
         {cancel && (
           <button onClick={cancel} disabled={busy}>
             {tr('Отмена')}
@@ -174,14 +235,20 @@ export function Transfer({
             maxLength={24}
           />
           <button
-            disabled={busy || !name.trim()}
-            onClick={() => void send({ op: 'instantiate', character, name: name.trim(), experience: keep })}
+            disabled={busy || !name.trim() || (!!backup && !agreed)}
+            onClick={() =>
+              void send(
+                backup
+                  ? { op: 'restore', snapshot: backup, name: name.trim() }
+                  : { op: 'instantiate', character, name: name.trim(), experience: keep },
+              )
+            }
           >
             {imported ? tr('Создать из шаблона') : tr('Создать копию')}
           </button>
         </div>
       </div>
-      <Space key={String(keep)} character={character} />
+      {!backup && <Space key={String(keep)} character={character} />}
     </div>
   )
 }
@@ -193,7 +260,7 @@ export function Import({
 }: {
   send: Send
   busy: boolean
-  open: (template: Character) => void
+  open: (template: Character, backup?: Backup) => void
 }) {
   const file = useRef<HTMLInputElement>(null)
   const [invalid, warn] = useState(false)
@@ -211,8 +278,16 @@ export function Import({
           if (!f) return
           warn(false)
           try {
-            if (f.size > 32768) throw Error()
-            warn(!(await send({ op: 'preview', character: JSON.parse(await f.text()) }, open)))
+            if (f.size > 196608) throw Error()
+            const data = JSON.parse(await f.text())
+            warn(
+              !(await send(
+                data?.format === 'kepos.private/1'
+                  ? { op: 'previewBackup', snapshot: data }
+                  : { op: 'preview', character: data },
+                open,
+              )),
+            )
           } catch {
             warn(true)
           }
@@ -221,7 +296,7 @@ export function Import({
       <button type="button" disabled={busy} onClick={() => file.current?.click()}>
         {tr('Импорт персонажа')}
       </button>
-      {invalid && <p role="alert">{tr('Ожидается kepos.character/1 до 32 КБ. Проверьте поля и формат.')}</p>}
+      {invalid && <p role="alert">{tr('Ожидается kepos.character/1 или kepos.private/1 до 192 КБ.')}</p>}
     </>
   )
 }

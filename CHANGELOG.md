@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.192.0 — 2027-01-01
+
+- Character Studio now lets an owner tune values and temperament, edit a companion’s visual cycle, follow a live decision, save versions and inspect how experience affects mood, short-term goals and relationships.
+- Start a bounded experiment on the local field, close the tab, intervene and replay it later. Branch from a recorded event to compare different choices on independent copies. A server restart pauses an idle experiment and closes an interrupted turn without replaying it.
+- Carry a public character into a compatible local Ekza Space workshop, or explicitly download a separate personal JSON backup with approved memories. Archive inactive companions to free roster slots.
+- Kepos Core 0.62.0, kepos-companion 0.4.0 and kepos-npc 0.3.0 share the graph interpreter and bounded trait evolution. The portable Rust kit includes the wire formats, examples and tests. No public release of Space or hosted inference is required.
+
 ## 0.191.0 — 2027-01-01
 
 - Agent Studio adds two starter characters, a persistent library of behavior policies and a per-character model choice. Compare up to six turns on the shared field and save conversations separately from map layouts. See which models completed turns on each exact policy version.

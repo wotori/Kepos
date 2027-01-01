@@ -194,6 +194,7 @@ fn database_is_private_and_never_opens_links() {
 
 fn harness(context: u8) -> kepos_companion::Harness {
     kepos_companion::Harness {
+        graph: None,
         name: "Следопыт".into(),
         instruction: "Найди одну ускользнувшую деталь".into(),
         context,

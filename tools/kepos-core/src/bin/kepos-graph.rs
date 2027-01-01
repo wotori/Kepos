@@ -3,7 +3,10 @@
 //! decides whether a provider is permitted. Rust alone walks the graph and
 //! owns the SDK ticket. No socket, file access or model invocation here.
 #![forbid(unsafe_code)]
-use kepos_core::actors::{Action, Scene, Session};
+use kepos_core::actors::{
+    Action, Scene, Session,
+    growth::{Growth, Traits},
+};
 use kepos_core::graph::{self, Graph};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,6 +19,7 @@ struct Open {
     graph: Graph,
     scene: Scene,
     snapshot: Option<String>,
+    growth: Option<Growth>,
     action: Action,
     message: String,
     online: bool,
@@ -45,6 +49,7 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
         graph,
         scene,
         snapshot,
+        growth,
         action,
         message,
         online,
@@ -53,6 +58,19 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
     if graph.on != graph::NPC || scene.participants.len() != 2 {
         return Err("invalid scene".into());
     }
+    // A resident can change between visits. Growth is supplied exclusively
+    // by the trusted host and must be valid before we expose a prompt.
+    let resident = &scene.participants[0];
+    let growth = if let Some(policy) = growth {
+        let current = resident.behavior.ok_or("missing profile")?;
+        if !policy.valid(Traits::from(current)) {
+            return Err("invalid growth".into());
+        }
+        Some((policy, current))
+    } else {
+        None
+    };
+    let mut evolved = None;
     let mut cursor = graph.start()?;
     let mut state = None::<Session>;
     let mut seen = None;
@@ -61,6 +79,8 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
     let mut reply = None;
     let mut saved = None;
     let mut trace = vec![];
+    let mut guides = Vec::new();
+    let mut wait = 0u8;
     loop {
         let started = Instant::now();
         let node = cursor.current(&graph)?;
@@ -68,14 +88,21 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
         let outcome = match node.kind.as_str() {
             "npc.restore" => {
                 let room = if let Some(raw) = &snapshot {
-                    let room = Session::restore(raw)?;
-                    // The visitor's display label and setting may change with
-                    // locale. The host binds visitor identity, the SDK binds
-                    // the resident's complete profile and two stable slots.
-                    if room.scene().participants.len() != 2
-                        || room.scene().participants[0] != scene.participants[0]
-                    {
+                    let mut room = Session::restore(raw)?;
+                    // Keep the visitor's relationship and events. Only the
+                    // three evolving traits may differ from this checkpoint.
+                    if room.scene().participants.len() != 2 {
                         return Err("stale scene".into());
+                    }
+                    let mut previous = room.scene().participants[0].clone();
+                    if &previous != resident {
+                        let (_, current) = growth.ok_or("stale scene")?;
+                        let old = previous.behavior.ok_or("stale scene")?;
+                        previous.behavior = Some(Traits::from(current).profile(old.drive));
+                        if &previous != resident {
+                            return Err("stale scene".into());
+                        }
+                        room.retune(0, previous)?;
                     }
                     room
                 } else {
@@ -95,6 +122,14 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
             "branch.contains" => cursor
                 .automatic(&graph, &message)?
                 .ok_or("invalid condition")?,
+            "npc.guide" => {
+                guides.push(node.text.as_deref().ok_or("guide required")?);
+                "ready"
+            }
+            "npc.wait" => {
+                wait = wait.max(node.limit.ok_or("wait required")?);
+                "ready"
+            }
             "npc.prepare" => {
                 let mut ticket = state.as_ref().ok_or("restore required")?.prepare(0, "")?;
                 let mut user: Value = serde_json::from_str(&ticket.prompt.user)?;
@@ -108,6 +143,7 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
                         .saturating_sub(usize::from(node.limit.ok_or("missing limit")?)),
                 );
                 ticket.prompt.user = user.to_string();
+                graph::add_guides(&mut ticket.prompt, &guides)?;
                 pending = Some(ticket);
                 // The Space host can spend at most 8192 input + 320 output
                 // tokens. Reserve that ceiling before exposing a prompt.
@@ -138,12 +174,18 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
             "npc.commit" => {
                 let ticket = pending.take().ok_or("ticket required")?;
                 let decision = chosen.as_deref().unwrap_or(&rules);
-                reply = Some(
-                    state
-                        .as_mut()
-                        .ok_or("restore required")?
-                        .commit(&ticket, decision)?,
-                );
+                let room = state.as_mut().ok_or("restore required")?;
+                let event = room.commit(&ticket, decision)?;
+                if let Some((policy, current)) = growth {
+                    let next = policy
+                        .evolve(current.into(), action, event.interaction.action)
+                        .ok_or("invalid growth")?;
+                    let mut updated = resident.clone();
+                    updated.behavior = Some(next.traits.profile(current.drive));
+                    room.retune(0, updated)?;
+                    evolved = Some(next);
+                }
+                reply = Some(event);
                 "applied"
             }
             "npc.save" => {
@@ -155,13 +197,17 @@ fn encounter(input: &mut impl BufRead, output: &mut impl Write) -> Result<Value>
             "end" => {
                 trace.push(json!({"seq":cursor.steps+1,"graphRevision":graph.revision,
                     "nodeId":node.id,"visit":cursor.visit,"type":"finished","outcome":"end"}));
-                return Ok(json!({
+                let mut result = json!({
                     "type":"result","event":reply.ok_or("missing event")?,
                     "seen":seen.ok_or("missing observation")?,
                     "snapshot":saved.ok_or("missing snapshot")?,
                     "engine":if chosen.is_some(){"kepos"}else{"rules"},
-                    "trace":trace
-                }));
+                    "waitSeconds":wait,"trace":trace
+                });
+                if let Some(next) = evolved {
+                    result["growth"] = json!(next);
+                }
+                return Ok(result);
             }
             _ => return Err("unexpected node".into()),
         };
@@ -211,6 +257,7 @@ mod tests {
         let decision = json!({"raw":json!({"target":1,"action":"help","reply":"Take this map!"}).to_string(),"tokens":37});
         let first = encounter(&mut format!("{msg}\n{decision}\n").as_bytes(), &mut out).unwrap();
         assert_eq!(first["engine"], "kepos");
+        assert!(first.get("growth").is_none());
         assert_eq!(first["event"]["reply"], "Take this map!");
         assert_eq!(
             serde_json::from_slice::<Value>(&out).unwrap()["type"],
@@ -246,5 +293,73 @@ mod tests {
         let answer = json!({"raw":json!({"target":0,"action":"press","reply":"No!"}).to_string()});
         assert!(encounter(&mut format!("{msg}\n{answer}\n").as_bytes(), &mut out).is_err());
         assert!(!String::from_utf8(out).unwrap().contains("snapshot"));
+    }
+    fn growing() -> Value {
+        let mut msg = open();
+        msg["growth"] = json!({"base":{"empathy":65,"curiosity":90,"resolve":70},"plasticity":50,"carry":[0,0,0]});
+        msg
+    }
+    #[test]
+    fn growth_retunes_an_old_visitors_session_without_losing_trust() {
+        let mut msg = growing();
+        let mut out = Vec::new();
+        let first = encounter(&mut format!("{msg}\n").as_bytes(), &mut out).unwrap();
+        assert_eq!(
+            first["growth"],
+            json!({"traits":{"empathy":65,"resolve":70,"curiosity":91},"carry":[50,0,0]})
+        );
+        let resident = Session::restore(first["snapshot"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            resident.scene().participants[0].behavior.unwrap().curiosity,
+            91
+        );
+        msg["snapshot"] = first["snapshot"].clone();
+        msg["growth"]["carry"] = first["growth"]["carry"].clone();
+        // Another visitor changed the resident before this private scene resumed.
+        msg["scene"]["participants"][0]["behavior"]["curiosity"] = json!(94);
+        msg["online"] = json!(true);
+        let decision = json!({"raw":json!({"target":1,"action":"help","reply":"This way!"}).to_string(),"tokens":20});
+        let second = encounter(&mut format!("{msg}\n{decision}\n").as_bytes(), &mut out).unwrap();
+        assert_eq!(second["seen"]["priorTrust"], first["seen"]["trust"]);
+        assert_eq!(
+            second["growth"],
+            json!({"traits":{"empathy":67,"resolve":70,"curiosity":94},"carry":[0,0,0]})
+        );
+        let prompt = serde_json::from_slice::<Value>(&out).unwrap();
+        let user: Value = serde_json::from_str(prompt["prompt"]["user"].as_str().unwrap()).unwrap();
+        assert_eq!(user["self"]["profile"]["behavior"]["curiosity"], 94);
+        assert!(user.get("growth").is_none());
+        for (field, new) in [
+            ("goal", "another"),
+            ("style", "concise"),
+            ("role", "Chef"),
+            ("name", "Mira II"),
+        ] {
+            let mut other = msg.clone();
+            other["scene"]["participants"][0][field] = json!(new);
+            out.clear();
+            assert!(encounter(&mut format!("{other}\n{decision}\n").as_bytes(), &mut out).is_err());
+            assert!(out.is_empty());
+        }
+        msg["scene"]["participants"][0]["behavior"]["drive"] = json!("lead");
+        assert!(encounter(&mut format!("{msg}\n{decision}\n").as_bytes(), &mut out).is_err());
+        assert!(out.is_empty());
+    }
+    #[test]
+    fn invalid_growth_is_rejected_before_provider_admission() {
+        for (field, value) in [
+            ("plasticity", json!(101)),
+            ("carry", json!([-100, 0, 0])),
+            ("carry", json!([0, 32767, 0])),
+            ("base", json!({"empathy":101,"resolve":70,"curiosity":90})),
+            ("base", json!({"empathy":44,"resolve":70,"curiosity":90})),
+        ] {
+            let mut msg = growing();
+            msg["online"] = json!(true);
+            msg["growth"][field] = value;
+            let mut out = Vec::new();
+            assert!(encounter(&mut format!("{msg}\n").as_bytes(), &mut out).is_err());
+            assert!(out.is_empty());
+        }
     }
 }

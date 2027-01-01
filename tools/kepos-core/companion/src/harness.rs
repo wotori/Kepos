@@ -2,6 +2,7 @@
 //! Its free text is character data, never a system prompt, command or tool.
 //! A smaller context hides older events without deleting saved owner data.
 use super::{Companion, Error, Result, View, world::line};
+use kepos_npc::graph::{self, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -23,6 +24,9 @@ pub struct Harness {
     /// disables new memory suggestions, without deleting approved quotes.
     pub context: u8,
     pub initiative: Initiative,
+    /// Optional pinned, validated character lifecycle. Legacy policies use npc().
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Graph>,
 }
 
 impl Harness {
@@ -33,6 +37,12 @@ impl Harness {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if let Some(g) = &self.graph {
+            if g.on != graph::NPC || serde_json::to_vec(g)?.len() > 19_000 {
+                return Err(Error::Invalid);
+            }
+            g.validate().map_err(|_| Error::Invalid)?;
+        }
         if !line(&self.name, 36) || !line(&self.instruction, 400) || self.context > 8 {
             return Err(Error::Invalid);
         }

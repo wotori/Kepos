@@ -2,7 +2,7 @@
 //! inference or clock. For a synchronous world, gather traits first, then
 //! apply one step per member using those frozen inputs.
 use super::{Action, Companion, Drive, Entry, Error, Result, Session, Traits, View, store::State};
-use kepos_npc::Encounter;
+use kepos_npc::{Encounter, growth::Growth};
 
 impl Companion {
     /// Simulate one encounter. Neighbours contribute numeric traits only.
@@ -71,6 +71,13 @@ impl Companion {
             Action::Reconcile => "Пытается договориться",
         };
         state.ticks += 1;
+        state.view.mind.learn(
+            revision + 1,
+            super::Channel::Simulation,
+            Some(signal),
+            action,
+            false,
+        );
         state.evolve(
             &mut session,
             "tick",
@@ -83,15 +90,6 @@ impl Companion {
     }
 }
 
-fn influence(action: Action) -> [i16; 3] {
-    match action {
-        Action::Ask => [0, 0, 1],
-        Action::Help => [1, 0, 0],
-        Action::Press => [-1, 1, 0],
-        Action::Resist => [0, 1, -1],
-        Action::Reconcile => [1, -1, 0],
-    }
-}
 impl State {
     pub fn evolve(
         &mut self,
@@ -104,23 +102,15 @@ impl State {
     ) -> Result<()> {
         let v = &mut self.view;
         let before = v.traits;
-        let base = v.config.base;
-        let incoming = influence(signal);
-        let outgoing = influence(action);
-        // Accumulate small fractions rather than rounding low plasticity to
-        // zero. The response has twice the weight of the outside influence.
-        let mut adapt = |i: usize, old: u8, anchor: u8| {
-            let force = incoming[i] + 2 * outgoing[i];
-            let total = self.carry[i] + force * i16::from(v.config.plasticity);
-            self.carry[i] = total % 100;
-            let anchor = i16::from(anchor);
-            (i16::from(old) + total / 100).clamp((anchor - 20).max(0), (anchor + 20).min(100)) as u8
-        };
-        v.traits = Traits {
-            empathy: adapt(0, before.empathy, base.empathy),
-            resolve: adapt(1, before.resolve, base.resolve),
-            curiosity: adapt(2, before.curiosity, base.curiosity),
-        };
+        let next = Growth {
+            base: v.config.base,
+            plasticity: v.config.plasticity,
+            carry: self.carry,
+        }
+        .evolve(before, signal, action)
+        .ok_or(Error::Storage)?;
+        self.carry = next.carry;
+        v.traits = next.traits;
         session
             .retune(0, v.config.actor(v.traits))
             .map_err(|_| Error::Storage)?;

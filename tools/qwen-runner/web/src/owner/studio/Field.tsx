@@ -9,6 +9,10 @@ import { Tune } from './CompanionProfile'
 import { FieldStage } from './FieldStage'
 import { useField, type Session } from './useField'
 import './field.css'
+import { LifeDock, LifeNav, LifePanel } from './Life'
+import { recordingFrame, useLife } from './LifeSession'
+import { Mind } from './Mind'
+import { LiveVisit, Path } from './LiveVisit'
 
 type Control = ReturnType<typeof useField>
 
@@ -251,11 +255,18 @@ function Play({ field: f, models, model }: { field: Control; models: Model[]; mo
           {f.lines.map((l, i) => (
             <p key={i}>
               <strong>{f.names.get(l.actor)}</strong> {l.text}
-              {l.model && <small>{[l.harness, l.model].filter(Boolean).join(' · ')}</small>}
+              {l.model && (
+                <small>
+                  {[l.harness, l.model === 'rules' ? tr('Правила · без модели') : l.model]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              )}
             </p>
           ))}
         </div>
       )}
+      {!!f.scene?.trace?.length && <Path visits={f.scene.trace} model={f.scene.modelUsed} />}
       {!!f.lines.length && (
         <button
           onClick={() => {
@@ -307,14 +318,31 @@ export function Field(props: Session & { models: Model[]; model: string; profile
   const { dark, visit } = useLab()
   const f = useField(props)
   const { world, actor, data } = f
+  const life = useLife(props.api)
+  const recording = recordingFrame(life, f.frame.focus)
+  const manual = life.mode === 'manual'
+  const inUse =
+    (life.ongoing?.status === 'running' || !!life.ongoing?.acting) &&
+    world?.actors.some((a) => a.id !== 'human' && Object.hasOwn(life.ongoing!.names, a.id))
+
   const [panel, show] = useState<'main' | 'add' | 'settings' | 'tune'>('main')
   const close = () => show('main')
   const file = useRef<HTMLInputElement>(null)
   const side = useRef<HTMLElement>(null)
-  const blocked = f.busy || !!f.remaining
+  const blocked = f.busy || !!f.remaining || life.pending
+  const intervene = useRef(false)
+  useEffect(() => {
+    if (!blocked && intervene.current) {
+      intervene.current = false
+      side.current?.querySelector<HTMLInputElement>('.sf-play input')?.focus()
+    }
+  }, [blocked])
   useEffect(() => {
     side.current?.scrollTo(0, 0)
-  }, [panel])
+  }, [panel, life.mode, life.id, life.branching])
+  useEffect(() => {
+    if (inUse) show('main')
+  }, [inUse])
   if (!world || !actor || !data)
     return (
       <div className="sg-empty">
@@ -324,12 +352,12 @@ export function Field(props: Session & { models: Model[]; model: string; profile
     )
   const person = data.companion
   const main = panel === 'main'
-  const guard = main && !blocked
+  const guard = manual && main && !blocked && !inUse
   return (
-    <div className="sf-shell" data-night={dark}>
+    <div className="sf-shell" data-night={dark} data-life={life.mode}>
       <div className="sf-space">
         <FieldStage
-          frame={f.frame}
+          frame={recording ?? f.frame}
           select={(id) => {
             if (guard) f.select(id)
           }}
@@ -340,167 +368,206 @@ export function Field(props: Session & { models: Model[]; model: string; profile
         <div className="sf-top">
           <span>
             <i />
-            {world.title}
+            {life.event?.world.title ?? world.title}
           </span>
           <div className="sf-light">
             <Lighting />
             <button onClick={f.focusOn}>{tr('В центр')} ◎</button>
           </div>
         </div>
-        <div className="sf-dock">
-          <select
-            aria-label={tr('На поле')}
-            value={f.selected}
-            disabled={!guard}
-            onChange={(e) => f.select(e.target.value)}
-          >
-            {world.actors.map((a) => (
-              <option key={a.id} value={a.id}>
-                {f.names.get(a.id)}
-              </option>
-            ))}
-          </select>
-          <button disabled={!guard} onClick={() => f.gesture('wave')}>
-            {tr('Помахать')}
-          </button>
-          <button disabled={!guard} onClick={() => f.gesture('nod')}>
-            {tr('Кивнуть')}
-          </button>
-        </div>
-      </div>
-      <aside ref={side}>
-        {f.error && (
-          <div className="sf-error" role="alert">
-            {f.error}{' '}
-            <button
-              onClick={() => {
-                close()
-                f.select(f.selected)
-              }}
+        {manual ? (
+          <div className="sf-dock">
+            <select
+              aria-label={tr('На поле')}
+              value={f.selected}
+              disabled={!guard}
+              onChange={(e) => f.select(e.target.value)}
             >
-              {tr('Обновить данные')}
+              {world.actors.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {f.names.get(a.id)}
+                </option>
+              ))}
+            </select>
+            <button disabled={!guard} onClick={() => f.gesture('wave')}>
+              {tr('Помахать')}
+            </button>
+            <button disabled={!guard} onClick={() => f.gesture('nod')}>
+              {tr('Кивнуть')}
             </button>
           </div>
+        ) : (
+          <LifeDock life={life} />
         )}
-        {!!data.unavailable && (
-          <small>
-            {tr('Недоступные базы спутников пропущены')} · {data.unavailable}
-          </small>
+      </div>
+      <aside ref={side}>
+        {main && (
+          <LifeNav
+            life={life}
+            disabled={blocked}
+            manual={() => {
+              if (!manual) {
+                life.go('manual')
+                f.select(f.selected)
+              }
+            }}
+          />
         )}
-        {!!f.remaining && (
-          <div className="sf-live" role="status">
-            {f.acting ? f.names.get(f.acting) : tr('Ход')} · {7 - f.remaining} / 6
-            <button onClick={f.stop}>{tr('Стоп')}</button>
-          </div>
-        )}
-        {f.busy && !f.remaining && (
-          <div className="sf-busy" role="status">
-            {f.acting && f.names.get(f.acting) + ' · '}
-            {tr('Выполняю…')}
-          </div>
-        )}
-        <fieldset disabled={blocked}>
-          {panel === 'add' ? (
-            <Add field={f} close={close} />
-          ) : panel === 'settings' ? (
-            <Settings actor={actor} world={world} field={f} close={close} />
-          ) : panel === 'tune' && person ? (
-            <Tune
-              person={person}
-              busy={blocked}
-              cancel={close}
-              save={(config) => {
-                void f.tune(config).then((ok) => {
-                  if (ok) close()
-                })
-              }}
-            />
-          ) : (
-            <>
-              <div className="sf-row">
-                <h3>
-                  {tr('Участники')} · {world.actors.length}/8
-                </h3>
+        {!manual ? (
+          <LifePanel life={life} field={f} api={props.api} available={props.models} />
+        ) : (
+          <>
+            {f.error && (
+              <div className="sf-error" role="alert">
+                {f.error}{' '}
                 <button
-                  className="sg-primary"
-                  disabled={world.actors.length >= 8}
-                  onClick={() => show('add')}
+                  onClick={() => {
+                    close()
+                    f.select(f.selected)
+                  }}
                 >
-                  ＋ {tr('Добавить')}
+                  {tr('Обновить данные')}
                 </button>
               </div>
-              <div className="sf-cast">
-                {world.actors.map((a) => (
-                  <button key={a.id} aria-pressed={a.id === actor.id} onClick={() => f.select(a.id)}>
-                    <i data-look={a.avatar} />
-                    {f.names.get(a.id)}
-                  </button>
-                ))}
+            )}
+            {!!data.unavailable && (
+              <small>
+                {tr('Недоступные базы спутников пропущены')} · {data.unavailable}
+              </small>
+            )}
+            {!!f.remaining && (
+              <div className="sf-live" role="status">
+                {f.acting ? f.names.get(f.acting) : tr('Ход')} · {7 - f.remaining} / 6
+                <button
+                  onClick={() => {
+                    intervene.current = true
+                    f.stop()
+                  }}
+                >
+                  {tr('Вмешаться')}
+                </button>
+                <button onClick={f.stop}>{tr('Стоп')}</button>
               </div>
-              <section className="sf-who">
-                <code>
-                  {tr(looks[actor.avatar])} · x {actor.x.toFixed(1)} / z {actor.z.toFixed(1)}
-                </code>
-                <h4>{f.names.get(actor.id)}</h4>
-                {person && (
-                  <button
-                    onClick={() => {
-                      visit(actor.id)
-                      props.profile()
-                    }}
-                  >
-                    {tr('Харнес')} · {person.harness?.name ?? tr('Базовое поведение')} ↗
-                  </button>
-                )}
-                {actor.about && <p>{actor.about}</p>}
-                {person ? (
-                  <p>
-                    {person.config.role} · {person.config.goal}
-                  </p>
-                ) : (
-                  world.actors.length === 1 && (
-                    <p>
-                      {tr(
-                        'Добавьте спутника из каталога или создайте нового. Выберите его на поле, чтобы дать ему ход.',
-                      )}
-                    </p>
-                  )
-                )}
-                <div className="sg-actions">
-                  {person && <button onClick={() => show('tune')}>{tr('Характер')}</button>}
-                  <button onClick={() => show('settings')}>{tr('Облик и карта')}</button>
-                  {person && <button onClick={() => void f.remove()}>{tr('Убрать с поля')}</button>}
-                </div>
-              </section>
-              {world.actors.length > 1 && <Play field={f} model={props.model} models={props.models} />}
-              <Sight field={f} />
-              <section className="sf-files">
-                <div className="sg-actions">
-                  <button onClick={() => downloadGraph(world, 'kepos.world.json')}>
-                    {tr('Скачать карту')}
-                  </button>
-                  <button onClick={() => file.current?.click()}>{tr('Открыть карту')}</button>
-                  <input
-                    hidden
-                    ref={file}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => {
-                      const map = e.target.files?.[0]
-                      e.target.value = ''
-                      if (map) void f.load(map)
-                    }}
-                  />
-                </div>
-                <small>
-                  {tr(
-                    'Карта живёт до закрытия Студии. JSON хранит расстановку и описания без памяти и реплик.',
+            )}
+            {f.busy && !f.remaining && (
+              <div className="sf-busy" role="status">
+                {f.acting && f.names.get(f.acting) + ' · '}
+                {tr('Выполняю…')}
+              </div>
+            )}
+            {f.acting && <LiveVisit id={f.acting} api={props.api} />}
+            <fieldset disabled={blocked || inUse}>
+              {panel === 'add' ? (
+                <Add field={f} close={close} />
+              ) : panel === 'settings' ? (
+                <Settings actor={actor} world={world} field={f} close={close} />
+              ) : panel === 'tune' && person ? (
+                <Tune
+                  person={person}
+                  busy={blocked}
+                  cancel={close}
+                  save={(config) => {
+                    void f.tune(config).then((ok) => {
+                      if (ok) close()
+                    })
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="sf-row">
+                    <h3>
+                      {tr('Участники')} · {world.actors.length}/8
+                    </h3>
+                    <button
+                      className="sg-primary"
+                      disabled={world.actors.length >= 8}
+                      onClick={() => show('add')}
+                    >
+                      ＋ {tr('Добавить')}
+                    </button>
+                  </div>
+                  <div className="sf-cast">
+                    {world.actors.map((a) => (
+                      <button key={a.id} aria-pressed={a.id === actor.id} onClick={() => f.select(a.id)}>
+                        <i data-look={a.avatar} />
+                        {f.names.get(a.id)}
+                      </button>
+                    ))}
+                  </div>
+                  <section className="sf-who">
+                    <code>
+                      {tr(looks[actor.avatar])} · x {actor.x.toFixed(1)} / z {actor.z.toFixed(1)}
+                    </code>
+                    <h4>{f.names.get(actor.id)}</h4>
+                    {person && (
+                      <button
+                        onClick={() => {
+                          visit(actor.id)
+                          props.profile()
+                        }}
+                      >
+                        {tr('Харнес')} · {person.harness?.name ?? tr('Базовое поведение')} ↗
+                      </button>
+                    )}
+                    {actor.about && <p>{actor.about}</p>}
+                    {person ? (
+                      <p>
+                        {person.config.role} · {person.config.goal}
+                      </p>
+                    ) : (
+                      world.actors.length === 1 && (
+                        <p>
+                          {tr(
+                            'Добавьте спутника из каталога или создайте нового. Выберите его на поле, чтобы дать ему ход.',
+                          )}
+                        </p>
+                      )
+                    )}
+                    <div className="sg-actions">
+                      {person && <button onClick={() => show('tune')}>{tr('Характер')}</button>}
+                      <button onClick={() => show('settings')}>{tr('Облик и карта')}</button>
+                      {person && <button onClick={() => void f.remove()}>{tr('Убрать с поля')}</button>}
+                    </div>
+                  </section>
+                  {person && (
+                    <details className="lf-mind">
+                      <summary>
+                        {tr('Настроение')} · {person.mind.mood} · {tr('Отношения')}
+                      </summary>
+                      <Mind key={person.id} person={person} />
+                    </details>
                   )}
-                </small>
-              </section>
-            </>
-          )}
-        </fieldset>
+                  {world.actors.length > 1 && <Play field={f} model={props.model} models={props.models} />}
+                  <Sight field={f} />
+                  <section className="sf-files">
+                    <div className="sg-actions">
+                      <button onClick={() => downloadGraph(world, 'kepos.world.json')}>
+                        {tr('Скачать карту')}
+                      </button>
+                      <button onClick={() => file.current?.click()}>{tr('Открыть карту')}</button>
+                      <input
+                        hidden
+                        ref={file}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => {
+                          const map = e.target.files?.[0]
+                          e.target.value = ''
+                          if (map) void f.load(map)
+                        }}
+                      />
+                    </div>
+                    <small>
+                      {tr(
+                        'Карта живёт до закрытия Студии. JSON хранит расстановку и описания без памяти и реплик.',
+                      )}
+                    </small>
+                  </section>
+                </>
+              )}
+            </fieldset>
+          </>
+        )}
       </aside>
     </div>
   )

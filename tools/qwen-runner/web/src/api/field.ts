@@ -1,4 +1,4 @@
-import type { Config, Traits } from './companion'
+import type { Config, Traits, Visit } from './companion'
 import type { Interaction } from './owner'
 
 export const avatars = ['astronaut', 'jennifer', 'david', 'kate', 'orbit', 'kitten'] as const
@@ -22,6 +22,9 @@ type Nearby = Actor & {
   traits?: Traits
 }
 export type Scene = {
+  trace?: Visit[]
+  modelUsed?: boolean
+  waitSeconds?: number
   world: World
   perception: { self: Actor & { name: string }; nearby: Nearby[] }
   event: null | { action: Interaction['action']; target: string | null; gesture: Gesture; reply: string }

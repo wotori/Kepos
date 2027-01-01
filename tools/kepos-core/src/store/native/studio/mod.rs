@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod companion;
+pub(in crate::store) use companion::autonomy::LifeWorker;
 mod tested;
 mod trace;
 use std::sync::{
@@ -31,6 +32,7 @@ pub(super) fn initialize(host: &Host) -> Result<(), Error> {
     memory::initialize(db)?;
     trace::initialize(db)?;
     tested::initialize(db)?;
+    companion::autonomy::initialize(db)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS studio_harnesses(
         id INTEGER PRIMARY KEY AUTOINCREMENT, policy TEXT NOT NULL UNIQUE
@@ -51,6 +53,7 @@ pub(super) fn initialize(host: &Host) -> Result<(), Error> {
 }
 pub(super) fn recover(host: &Host) -> Result<(), Error> {
     let guard = host.writer.begin()?;
+    companion::autonomy::recover(guard.journal())?;
     guard.journal().execute("UPDATE studio_runs SET status=CASE WHEN kind='assistant' AND cursor IS NOT NULL THEN 'paused' ELSE 'failed' END WHERE status='running'",[])?;
     guard.finish()
 }

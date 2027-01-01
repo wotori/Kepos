@@ -1,3 +1,5 @@
+import type { LifeRequest, LifeSnapshot } from './life'
+import type { Graph } from './studio'
 import type { Actor, FieldRequest, Scene } from './field'
 import type { Behavior, Interaction } from './owner'
 
@@ -19,7 +21,27 @@ export type Entry = {
   before: Traits
   after: Traits
 }
+export type Visit = { nodeId: string; kind: string; outcome: string; ms: number }
+export type MindState = {
+  temperament: string
+  values: string
+  mood: number
+  focus: string
+  reflection: string
+  compacted: number
+  summary: string
+  episodes: {
+    step: number
+    channel: 'field' | 'simulation' | 'talk'
+    lesson: string
+    mood: number
+    focus: string
+  }[]
+  bonds: { peer: string; name: string; trust: number; tension: number; encounters: number }[]
+}
+export type Backup = { format: 'kepos.private/1'; character: Character; mind: MindState; memories: string[] }
 export type Harness = {
+  graph?: Graph
   name: string
   instruction: string
   context: number
@@ -30,11 +52,13 @@ export type Appearance = Pick<Actor, 'avatar' | 'about'> & {
 }
 export type Character = Appearance & {
   format: 'kepos.character/1'
+  outlook?: Pick<MindState, 'temperament' | 'values'>
   config: Config
   traits?: Traits
   harness?: Harness
 }
 export type Companion = Appearance & {
+  mind: MindState
   harness?: Harness
   id: string
   revision: number
@@ -48,6 +72,14 @@ export type Companion = Appearance & {
 type Target = Pick<Companion, 'id' | 'revision'>
 export type CompanionCommand =
   | { op: 'list' }
+  | { op: 'archived' }
+  | (Target & { op: 'archive'; name: string; restore: boolean; confirm: true })
+  | { op: 'life'; request: LifeRequest }
+  | { op: 'progress'; id: string }
+  | { op: 'previewBackup'; snapshot: unknown }
+  | { op: 'restore'; snapshot: Backup; name: string }
+  | (Target & { op: 'backup' })
+  | (Target & { op: 'outlook'; temperament: string; values: string })
   | { op: 'preview'; character: unknown }
   | { op: 'instantiate'; character: Character; name: string; experience: boolean }
   | (Target & Appearance & { op: 'appearance' })
@@ -66,6 +98,19 @@ export type CompanionCommand =
       ))
 export type ModelCheck = { model: string; turns: number; lastAt: number; kind: 'talk' | 'field' }
 export type CompanionResult = {
+  archived?: (Target & { name: string })[]
+  archiveUnavailable?: number
+  life?: LifeSnapshot
+  trace?: Visit[]
+  modelUsed?: boolean
+  progress?: {
+    visits: Visit[]
+    current: string
+    revision: number
+    topology: Graph['nodes']
+    entry: string
+  } | null
+  backup?: Backup
   tested?: ModelCheck[]
   character?: Character
   companions: (Pick<Actor, 'avatar' | 'about' | 'id'> & { name: string })[]

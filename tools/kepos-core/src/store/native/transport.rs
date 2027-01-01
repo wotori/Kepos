@@ -207,6 +207,10 @@ impl Service {
     /// The supervisor closes its private pipe before exiting. Shut down only
     /// the provider we spawned. Never signal other desktop applications.
     pub fn stop_models(&self) {
+        #[cfg(feature = "web-host")]
+        if let Ok(mut worker) = self.profile.life_worker.lock() {
+            worker.take();
+        }
         self.models.stop()
     }
 

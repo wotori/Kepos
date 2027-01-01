@@ -57,12 +57,11 @@ impl Companion {
     }
 
     pub(crate) fn from_character(path: &Path, id: &str, character: Character) -> Result<Self> {
-        if id.is_empty()
-            || id.len() > 64
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-        {
+        Self::create_with_state(path, Self::initial(id, character)?)
+    }
+
+    pub(crate) fn initial(id: &str, character: Character) -> Result<State> {
+        if !super::mind::valid_id(id) {
             return Err(Error::Invalid);
         }
         let Character {
@@ -72,8 +71,14 @@ impl Companion {
             style,
             harness,
             traits,
+            outlook,
             ..
         } = character;
+        let mut mind = super::Mind::default();
+        if let Some(o) = outlook {
+            mind.temperament = o.temperament;
+            mind.values = o.values;
+        }
         let mut session = config.session()?;
         let traits = traits.unwrap_or(config.base);
         if traits != config.base {
@@ -81,7 +86,7 @@ impl Companion {
                 .retune(0, config.actor(traits))
                 .map_err(|_| Error::Invalid)?;
         }
-        let state = State {
+        Ok(State {
             view: View {
                 id: id.into(),
                 revision: 0,
@@ -95,11 +100,15 @@ impl Companion {
                 stress: session.world().stress(0).ok_or(Error::Invalid)?,
                 history: vec![],
                 memories: vec![],
+                mind,
             },
             snapshot: session.save(),
             carry: [0; 3],
             ticks: 0,
-        };
+        })
+    }
+
+    pub(crate) fn create_with_state(path: &Path, state: State) -> Result<Self> {
         let path = &resolve(path)?;
         let mut options = std::fs::OpenOptions::new();
         #[cfg(unix)]
@@ -120,8 +129,8 @@ impl Companion {
             revision INTEGER NOT NULL, state TEXT NOT NULL) STRICT;",
         )?;
         tx.execute(
-            "INSERT INTO companion VALUES(1,0,?)",
-            [serde_json::to_string(&state)?],
+            "INSERT INTO companion VALUES(1,?,?)",
+            params![state.view.revision, serde_json::to_string(&state)?],
         )?;
         tx.commit()?;
         Ok(c)
@@ -214,6 +223,8 @@ impl Companion {
             || s.ticks > revision
             || v.history.len() > 30
             || v.memories.len() > 48
+            || v.mind.validate().is_err()
+            || v.mind.episodes.last().is_some_and(|e| e.step > revision)
             || !v.traits.within(v.config.base)
             || !valid_about(&v.about)
             || v.harness.as_ref().is_some_and(|h| h.validate().is_err())

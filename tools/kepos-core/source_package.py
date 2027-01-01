@@ -53,7 +53,7 @@ def main():
             # Prune unrelated packages using the pinned workspace versions.
             subprocess.run(["cargo", "metadata", "--format-version=1"],
                            check=True, stdout=subprocess.DEVNULL, cwd=bundle)
-            for doc in ("README.md", "GRAPHIFY.md"):
+            for doc in ("README.md", "GRAPHIFY.md", "MIND.md", "PROTOCOL.md"):
                 shutil.copyfile(bundle / "companion" / doc, bundle / doc)
         archive = Path(tmp) / (bundle.name + ".tar.gz")
         with tarfile.open(archive, "w:gz") as tar:

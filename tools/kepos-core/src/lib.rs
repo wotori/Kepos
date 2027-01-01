@@ -31,7 +31,7 @@ pub mod control;
 pub mod edit;
 pub mod edit_memory;
 pub mod generation;
-pub mod graph;
+pub use kepos_npc::graph;
 pub mod handoff;
 pub mod inference;
 #[cfg(feature = "library")]

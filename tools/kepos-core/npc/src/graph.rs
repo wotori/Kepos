@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
+mod cycle;
 mod presets;
+pub use cycle::{Cycle, Visit, add_guides};
 pub use presets::{npc, personal};
 #[cfg(test)]
 mod tests;
@@ -146,6 +148,8 @@ fn specs(on: &str) -> impl Iterator<Item = Spec> {
             "encounter.read",
             false,
         ),
+        spec("npc.guide", &["ready"], &["text"], "encounter.read", false),
+        spec("npc.wait", &["ready"], &["limit"], "", false),
         spec("npc.decide", &["chosen", "unavailable"], &[], "model", true),
         spec("npc.rules", &["chosen"], &[], "encounter.rules", false),
         spec("npc.commit", &["applied"], &[], "encounter.commit", false),
@@ -275,6 +279,8 @@ impl Phase {
             (Question | Delivered | Observed | Online, "branch.contains", _) => self,
             (New, "npc.restore", "ready") => Restored,
             (Restored, "npc.observe", "seen") => Observed,
+            (Observed, "npc.guide", "ready") => Observed,
+            (Applied, "npc.wait", "ready") => Applied,
             (Observed, "npc.prepare", "online") => Online,
             (Observed, "npc.prepare", "offline") => Offline,
             (Online, "npc.decide", "chosen") => Chosen,

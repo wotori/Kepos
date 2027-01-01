@@ -22,6 +22,27 @@ struct Step {
 }
 
 impl Request {
+    pub(super) fn autonomous(
+        world: World,
+        selected: String,
+        revision: u64,
+        recent: Vec<Line>,
+        model: Option<String>,
+        external: Option<super::external::Access>,
+    ) -> Self {
+        Self {
+            world,
+            selected,
+            debug: false,
+            step: Some(Step {
+                revision,
+                recent,
+                model,
+                external,
+            }),
+        }
+    }
+
     fn bind(&self, roster: &Roster) -> Result<(Vec<Person>, Option<View>)> {
         self.world.validate()?;
         let mut selected = None;
@@ -58,6 +79,9 @@ pub(super) fn run(
         step,
     } = request;
     let mut event = None;
+    let mut trace = Vec::new();
+    let mut wait = 0;
+    let mut model_used = false;
     if let Some(step) = step {
         let Some(person) = &view else {
             return Ok(issue(Error::Invalid));
@@ -65,33 +89,77 @@ pub(super) fn run(
         if person.revision != step.revision {
             return Ok(issue(Error::Stale));
         }
-        let turn = match world.prepare_with_behavior(
+        if debug && step.external.is_some() {
+            return Ok(json!({"issue":"private"}));
+        }
+        if step.model.is_none() && step.external.is_some() {
+            return Ok(issue(Error::Invalid));
+        }
+        // Branch on the same visible incoming speech the character is allowed
+        // to use. Hidden lines must not affect paths or trigger paid calls.
+        let sight = match world.perceive(&selected, &people, debug) {
+            Ok(v) => v,
+            Err(e) => return Ok(issue(e)),
+        };
+        // Consume an incoming signal only once. A participant who has
+        // spoken since then must not keep processing a previous instruction.
+        let heard = step
+            .recent
+            .iter()
+            .rev()
+            .take_while(|l| l.actor != selected)
+            .find(|l| {
+                sight["nearby"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|p| p["id"] == l.actor))
+            })
+            .map_or("", |l| l.text.as_str());
+        let harness = person.harness.as_ref();
+        let graph = harness
+            .and_then(|h| h.graph.clone())
+            .unwrap_or_else(crate::graph::npc);
+        let cycle = match crate::graph::Cycle::start(
+            &graph,
+            if harness.is_some_and(|h| h.context == 0) {
+                ""
+            } else {
+                heard
+            },
+            step.model.is_some(),
+        ) {
+            Ok(c) => c,
+            Err(_) => return Ok(json!({"issue":"graph"})),
+        };
+        let narrowed = harness.cloned().map(|mut h| {
+            h.context = h.context.min(cycle.context());
+            h
+        });
+        let mut turn = match world.prepare_with_mind(
             &selected,
             &people,
             debug,
             &step.recent,
             person.style,
-            person.harness.as_ref(),
+            narrowed.as_ref(),
+            &person.mind,
         ) {
             Ok(turn) => turn,
             Err(e) => return Ok(issue(e)),
         };
-        let raw = match (&step.model, step.external) {
-            (None, None) => None,
-            (None, Some(_)) => return Ok(issue(Error::Invalid)),
-            (Some(_), Some(_)) if debug => return Ok(json!({"issue":"private"})),
-            (Some(model), access) => {
-                match super::external::decide(host, model.clone(), access, &turn.prompt, connected)?
-                {
-                    Ok(text) => Some(text),
-                    Err(code) => return Ok(json!({"issue":code})),
-                }
-            }
+        let route = super::decision::Route {
+            actor: &selected,
+            graph: &graph,
+            model: step.model.as_deref(),
+            access: step.external,
         };
-        if !connected() {
-            return Err(Failure::Disconnected);
-        }
-        host.reader.check()?;
+        let decision = match route.decide(host, cycle, &mut turn.prompt, connected)? {
+            Ok(d) => d,
+            Err(code) => return Ok(json!({"issue":code})),
+        };
+        trace = decision.trace;
+        wait = decision.wait;
+        let raw = decision.raw;
+        model_used = raw.is_some();
         let outcome = match turn.finish(raw.as_deref()) {
             Ok(outcome) => outcome,
             Err(e) => return Ok(issue(e)),
@@ -104,7 +172,7 @@ pub(super) fn run(
                 .and_then(|c| c.apply_world(step.revision, &outcome))
             {
                 Ok(updated) => {
-                    if let Some(model) = step.model {
+                    if model_used && let Some(model) = step.model {
                         tested::record(host, updated.harness.as_ref(), &model, tested::Kind::Field);
                     }
                     view = Some(updated);
@@ -125,8 +193,17 @@ pub(super) fn run(
     if let Some(person) = &mut view {
         person.history.clear();
         person.memories.clear();
+        person.mind.redact_for_field();
+        person
+            .mind
+            .bonds
+            .retain(|b| world.actors.iter().any(|a| a.id == b.peer));
     }
     let mut reply = roster.reply(view);
-    reply["scene"] = json!({"world":world,"perception":perception,"event":event});
+    if let Some(person) = reply["companion"].as_object_mut() {
+        person.remove("trust");
+        person.remove("stress");
+    }
+    reply["scene"] = json!({"world":world,"perception":perception,"event":event,"trace":trace,"modelUsed":model_used,"waitSeconds":wait});
     Ok(reply)
 }

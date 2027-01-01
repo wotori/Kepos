@@ -5,6 +5,7 @@ import { Canvas } from './Canvas'
 import { connect, exportGraph, newNode, nodeTitle, portTitle, readGraph, withoutNode } from './graph'
 
 type Props = {
+  character?: boolean
   data: Overview
   graph: Graph
   change: (graph: Graph) => void
@@ -67,6 +68,7 @@ function Budget({ graph, change }: Pick<Props, 'graph' | 'change'>) {
   )
 }
 export function Editor({
+  character,
   data,
   graph,
   change,
@@ -108,38 +110,40 @@ export function Editor({
   return (
     <div className="sg-edit" inert={busy}>
       <div className="sg-bar">
-        <select
-          aria-label={tr('Шаблон или версия')}
-          value=""
-          onChange={(e) => {
-            const choice = e.target.value
-            const copy =
-              choice === 'personal'
-                ? data.personal
-                : choice === 'npc'
-                  ? data.npc
-                  : data.versions.find((v) => v.revision === Number(choice))
-            if (copy) replace(copy)
-          }}
-        >
-          <option value="" disabled>
-            {personal ? tr('Мой ассистент') : tr('Персонаж')} ·{' '}
-            {dirty ? tr('Черновик') : 'v' + graph.revision}
-          </option>
-          <optgroup label={tr('Шаблоны')}>
-            <option value="personal">{tr('Мой ассистент')}</option>
-            <option value="npc">{tr('Персонаж')}</option>
-          </optgroup>
-          {data.versions.length > 0 && (
-            <optgroup label={tr('Версии')}>
-              {data.versions.map((v, i) => (
-                <option value={v.revision} key={v.revision}>
-                  v{v.revision} · {i === 0 ? tr('Активная') : tr('Восстановить как черновик')}
-                </option>
-              ))}
+        {!character && (
+          <select
+            aria-label={tr('Шаблон или версия')}
+            value=""
+            onChange={(e) => {
+              const choice = e.target.value
+              const copy =
+                choice === 'personal'
+                  ? data.personal
+                  : choice === 'npc'
+                    ? data.npc
+                    : data.versions.find((v) => v.revision === Number(choice))
+              if (copy) replace(copy)
+            }}
+          >
+            <option value="" disabled>
+              {personal ? tr('Мой ассистент') : tr('Персонаж')} ·{' '}
+              {dirty ? tr('Черновик') : 'v' + graph.revision}
+            </option>
+            <optgroup label={tr('Шаблоны')}>
+              <option value="personal">{tr('Мой ассистент')}</option>
+              <option value="npc">{tr('Персонаж')}</option>
             </optgroup>
-          )}
-        </select>
+            {data.versions.length > 0 && (
+              <optgroup label={tr('Версии')}>
+                {data.versions.map((v, i) => (
+                  <option value={v.revision} key={v.revision}>
+                    v{v.revision} · {i === 0 ? tr('Активная') : tr('Восстановить как черновик')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        )}
         <button
           title={tr('Отменить правку')}
           aria-label={tr('Отменить правку')}
@@ -175,6 +179,11 @@ export function Editor({
         <button disabled={busy} onClick={validate}>
           {tr('Проверить')}
         </button>
+        {character && (
+          <button className="sg-primary" onClick={publish}>
+            {tr('Вставить в харнес')}
+          </button>
+        )}
         {personal && (
           <>
             <button disabled={busy} onClick={test}>
@@ -239,7 +248,11 @@ export function Editor({
               )}
               {def.params.includes('limit') && (
                 <label>
-                  {selected.kind === 'loop.limit' ? tr('Предел повторов') : tr('Сколько записей читать')}
+                  {selected.kind === 'npc.wait'
+                    ? tr('Минимальная пауза, с')
+                    : selected.kind === 'loop.limit'
+                      ? tr('Предел повторов')
+                      : tr('Сколько записей читать')}
                   <input
                     type="number"
                     min={1}
@@ -262,7 +275,7 @@ export function Editor({
               )}
               {def.params.includes('text') && (
                 <label>
-                  {tr('Сообщение содержит')}
+                  {selected.kind === 'npc.guide' ? tr('Подсказка персонажу') : tr('Сообщение содержит')}
                   <input
                     type="text"
                     maxLength={120}

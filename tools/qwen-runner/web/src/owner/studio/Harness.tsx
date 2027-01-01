@@ -1,3 +1,5 @@
+import { graphKey } from './graph'
+import { CharacterGraph } from './CharacterGraph'
 import { useState } from 'react'
 import { tr, locale } from '../../i18n'
 import type { ModelCheck, Companion, Harness, Character } from '../../api/companion'
@@ -46,6 +48,7 @@ export function Policies({
   library: Library
 }) {
   const options = presets()
+  const [editing, edit] = useState(false)
   const [draft, set] = useState<Harness>(person.harness ?? options[0])
   const [note, notify] = useState('')
   const update = (patch: Partial<Harness>) => {
@@ -59,9 +62,16 @@ export function Policies({
     h.name === policy.name &&
     h.instruction === policy.instruction &&
     h.initiative === policy.initiative &&
-    h.context === policy.context
+    h.context === policy.context &&
+    graphKey(h.graph) === graphKey(policy.graph)
   const saved = library.harnesses.find((p) => same(p.harness))
   const stored = !!saved
+  const versions = library.harnesses.filter((p) => p.harness.name === policy.name).reverse()
+  const graph = policy.graph ?? library.data.npc
+  function select(h: Harness) {
+    set(h)
+    notify('')
+  }
   const checks = (same(person.harness) ? tested : saved?.tested) ?? []
   const verified = river.policies.some((h) => same(h as Harness))
   const equip = async (harness: Harness | null) => {
@@ -71,10 +81,11 @@ export function Policies({
   function tile(h: Harness, id?: number) {
     return (
       <div key={id ?? h.name}>
-        <button aria-pressed={same(h)} onClick={() => update(h)}>
+        <button aria-pressed={same(h)} onClick={() => select(h)}>
           <strong>{h.name}</strong>
           <span>
             {tr(modes[h.initiative])} · {h.context}
+            {id !== undefined && ' · #' + id}
           </span>
         </button>
         {id !== undefined && (
@@ -116,6 +127,52 @@ export function Policies({
             </div>
           </>
         )}
+        <div className="lab-cycle">
+          <div>
+            <strong>
+              {tr('Цикл персонажа')} · v{graph.revision}
+            </strong>
+            <button onClick={() => edit(true)}>{tr('Открыть граф')}</button>
+            {library.draft && (
+              <button onClick={() => update({ graph: library.draft })}>{tr('Взять из конструктора')}</button>
+            )}
+            {policy.graph && (
+              <button onClick={() => update({ graph: undefined })}>{tr('Стандартный цикл')}</button>
+            )}
+          </div>
+          <p>
+            {graph.nodes.length} {tr('узлов')} · {tr('Вызовы модели')} ≤ {graph.budget.modelCalls} ·{' '}
+            {tr('Шаги')} ≤ {graph.budget.steps}
+          </p>
+          {versions.length > 0 && (
+            <details>
+              <summary>
+                {tr('Сравнить версии')} · {versions.length}
+              </summary>
+              <ol>
+                {versions.map(({ id, harness: h }) => (
+                  <li key={id}>
+                    <b>
+                      #{id} · {tr(modes[h.initiative])} · {h.context}
+                    </b>
+                    <p>{h.instruction}</p>
+                    {h.graph && (
+                      <details>
+                        <summary>
+                          {tr('Цикл персонажа')} · v{h.graph.revision}
+                        </summary>
+                        <pre>{JSON.stringify(h.graph, null, 2)}</pre>
+                      </details>
+                    )}
+                    <button disabled={same(h)} onClick={() => select(h)}>
+                      {tr('Восстановить как черновик')}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
         <div className="lab-tested" aria-live="polite">
           <small>{tr('Проверки этой версии')}</small>
           {verified && (
@@ -201,6 +258,18 @@ export function Policies({
         </div>
         {note && <small role="status">{note}</small>}
       </fieldset>
+      {editing && (
+        <CharacterGraph
+          library={library}
+          initial={graph}
+          close={() => edit(false)}
+          apply={(v) => {
+            edit(false)
+            update({ graph: v })
+            notify(tr('Граф добавлен в черновик. Примените харнес к спутнику.'))
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -280,7 +349,7 @@ export function ConnectionPanel({ id, models, busy }: { id: string; models: Mode
             </label>
             <p>
               {tr(
-                'Kepos хранит токен в памяти до закрытия студии. OpenRouter и провайдер получат профиль, харнес и контекст. В личном разговоре он может включать одобренные воспоминания. На поле передаются слышимые реплики. Возможна плата за каждый ход.',
+                'При закрытии студии привязка снимается. Отдельно разрешённый фоновый сеанс хранит ключ в памяти до паузы или завершения. OpenRouter и провайдер получат профиль, харнес и контекст. В личном разговоре он может включать одобренные воспоминания. На поле передаются слышимые реплики. Возможна плата за каждый ход.',
               )}
             </p>
             <label className="lab-check">

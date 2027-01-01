@@ -1,5 +1,9 @@
+import { CompanionArchive } from './CompanionArchive'
+import { Mind } from './Mind'
+import { LiveVisit, Path } from './LiveVisit'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
+  Backup,
   Character,
   Companion,
   CompanionCommand,
@@ -31,7 +35,11 @@ type Props = {
 
 export function companionProblem(issue: string) {
   const hints: Record<string, string> = {
+    archiveBusy: tr('Завершите автономный эксперимент и дождитесь окончания текущего хода.'),
+    nameConflict: tr('Имя уже занято. Переименуйте одноимённого спутника в каталоге и повторите.'),
     credential: tr('Проверьте токен OpenRouter.'),
+    graph: tr('Проверьте узлы и переходы графа.'),
+    budget: tr('Достигнут лимит графа. Проверьте время и резерв токенов.'),
     quota: tr('Проверьте баланс и ограничения OpenRouter.'),
     provider: tr('Не удалось получить ответ API. Проверьте сеть и поддержку JSON Schema моделью.'),
     private: tr('Отключите отладку для использования внешней модели.'),
@@ -49,10 +57,17 @@ export function companionProblem(issue: string) {
 function Create({ busy, send, cancel }: { busy: boolean; send: Send; cancel?: () => void }) {
   const [name, set] = useState('')
   const [template, open] = useState<Character>()
+  const [backup, keep] = useState<Backup>()
   if (template)
     return (
       <div className="cp-shell cp-start">
-        <Transfer blueprint={template} {...{ send, busy }} imported cancel={() => open(undefined)} />
+        <Transfer
+          backup={backup}
+          blueprint={template}
+          {...{ send, busy }}
+          imported
+          cancel={() => open(undefined)}
+        />
       </div>
     )
   return (
@@ -86,7 +101,17 @@ function Create({ busy, send, cancel }: { busy: boolean; send: Send; cancel?: ()
           <button type="submit" className="sg-primary" disabled={busy || !name.trim()}>
             {tr('Создать спутника')}
           </button>
-          <Import {...{ send, busy, open }} />
+          <Import
+            send={send}
+            busy={busy}
+            open={(c, b) => {
+              open(c)
+              keep(b)
+            }}
+          />
+          <button type="button" disabled={busy} onClick={() => void send({ op: 'archived' })}>
+            {tr('Архив')}
+          </button>
           {cancel && (
             <button type="button" disabled={busy} onClick={cancel}>
               {tr('Отмена')}
@@ -229,6 +254,9 @@ function useWatch(person: Companion, send: Send, busy: boolean) {
 }
 
 function Room({
+  api,
+  trace,
+  modelUsed,
   person,
   model,
   models,
@@ -240,7 +268,9 @@ function Room({
   library,
   fromField,
   tested,
-}: Pick<Props, 'model' | 'models' | 'enter' | 'library' | 'fromField'> & {
+}: Pick<Props, 'api' | 'model' | 'models' | 'enter' | 'library' | 'fromField'> & {
+  trace?: CompanionResult['trace']
+  modelUsed?: boolean
   person: Companion
   send: Send
   pending?: CompanionCommand['op']
@@ -249,7 +279,7 @@ function Room({
   create: () => void
 }) {
   const [panel, show] = useState<
-    'talk' | 'tune' | 'memory' | 'avatar' | 'harness' | 'connection' | 'transfer'
+    'talk' | 'mind' | 'tune' | 'memory' | 'avatar' | 'harness' | 'connection' | 'transfer'
   >(fromField ? 'harness' : 'talk')
   const [blueprint, prepare] = useState<Character>()
   const { bindings } = useLab()
@@ -392,6 +422,7 @@ function Room({
           </button>
           {(
             [
+              ['mind', 'Опыт'],
               ['avatar', 'Аватар'],
               ['harness', 'Харнес'],
               ['connection', 'Модель'],
@@ -419,6 +450,16 @@ function Room({
           ))}
           <button
             type="button"
+            disabled={busy}
+            onClick={() => {
+              stop()
+              void send({ op: 'archived' })
+            }}
+          >
+            {tr('Архив')}
+          </button>
+          <button
+            type="button"
             className="cp-field"
             disabled={busy || panel === 'tune'}
             onClick={() => {
@@ -429,6 +470,11 @@ function Room({
             {tr('На поле')} ↗
           </button>
         </div>
+        {panel === 'mind' && (
+          <div className="cp-scroll">
+            <Mind person={person} {...{ send, busy }} />
+          </div>
+        )}
         {panel === 'avatar' && (
           <div className="cp-scroll">
             <Wardrobe {...{ person, send, busy }} />
@@ -446,7 +492,7 @@ function Room({
         )}
         {panel === 'transfer' && blueprint && (
           <div className="cp-scroll">
-            <Transfer {...{ blueprint, send, busy }} />
+            <Transfer target={target} {...{ blueprint, send, busy }} />
           </div>
         )}
         {panel === 'tune' && (
@@ -484,10 +530,12 @@ function Room({
               {person.history.map((entry) => (
                 <Past key={entry.step} entry={entry} name={person.config.name} />
               ))}
+              {trace?.length && pending !== 'talk' ? <Path visits={trace} model={modelUsed} /> : null}
               {pending === 'talk' && (
                 <div className="cp-turn">
                   <p>{message}</p>
                   <small role="status">{tr('Жду ответа модели…')}</small>
+                  <LiveVisit id={person.id} api={api} />
                 </div>
               )}
             </div>
@@ -567,6 +615,7 @@ export function Companions({ api, model, models, working, enter, library, fromFi
   const initial = useRef(last)
   const [data, update] = useState<CompanionResult>()
   const [creating, create] = useState(false)
+  const [archive, showArchive] = useState<CompanionResult>()
   const [pending, setPending] = useState<CompanionCommand['op']>()
   const [issue, showIssue] = useState('')
   const request = useRef<AbortController | null>(null)
@@ -586,15 +635,35 @@ export function Companions({ api, model, models, working, enter, library, fromFi
       }
       try {
         let result = await query(command)
-        if (command.op === 'list' && result.companions.length && !controller.signal.aborted)
+        if (command.op === 'archived') {
+          if (!controller.signal.aborted) showArchive(result)
+          return !controller.signal.aborted
+        }
+        if (command.op === 'archive' && !controller.signal.aborted) {
+          showArchive(undefined)
+          update(result)
+        }
+        if (
+          (command.op === 'list' || (command.op === 'archive' && !command.restore)) &&
+          result.companions.length &&
+          !controller.signal.aborted
+        )
           result = await query({
             op: 'open',
             id: result.companions.find((c) => c.id === initial.current)?.id ?? result.companions[0].id,
           })
         if (controller.signal.aborted) return false
         if (receive) {
+          if (result.backup) {
+            receive(result.backup.character, result.backup)
+            return true
+          }
           if (!result.character) throw Error(tr('Операция не выполнена.'))
           receive(result.character)
+          return true
+        }
+        if (command.op === 'backup' && result.backup) {
+          downloadGraph(result.backup, 'kepos.private.json')
           return true
         }
         if (result.companion) visit(result.companion.id)
@@ -634,7 +703,18 @@ export function Companions({ api, model, models, working, enter, library, fromFi
           {tr('Недоступные базы спутников пропущены')} · {data.unavailable}
         </div>
       )}
-      {!data ? (
+      {archive ? (
+        <CompanionArchive
+          data={archive}
+          person={creating ? null : data?.companion}
+          send={send}
+          busy={!!pending}
+          close={() => {
+            showIssue('')
+            showArchive(undefined)
+          }}
+        />
+      ) : !data ? (
         <div className="sg-empty">
           {pending ? (
             tr('Загрузка…')
@@ -660,6 +740,9 @@ export function Companions({ api, model, models, working, enter, library, fromFi
           key={data.companion.id}
           person={data.companion}
           companions={data.companions}
+          api={api}
+          trace={data.trace}
+          modelUsed={data.modelUsed}
           tested={data.tested}
           {...{ model, models, send, pending, enter, library, fromField }}
           create={() => {

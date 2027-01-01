@@ -12,7 +12,7 @@ mod art_history;
 #[cfg(feature = "web-host")]
 mod studio;
 #[cfg(feature = "web-host")]
-pub(super) use studio::LiveReply;
+pub(super) use studio::{LifeWorker, LiveReply};
 mod background;
 mod edits;
 mod generation;
